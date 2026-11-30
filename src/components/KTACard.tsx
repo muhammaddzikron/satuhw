@@ -53,6 +53,7 @@ export const KTACard: React.FC<KTACardProps> = ({
   className,
   photoOverride
 }) => {
+  const isPreviewSample = !application && !member;
   const app = application || member || defaultSampleApp;
   const settings: Partial<SystemSettings> = rawSettings || {};
   
@@ -129,7 +130,7 @@ export const KTACard: React.FC<KTACardProps> = ({
                   </td>
                   <td className="w-2 text-center py-0.1 text-gray-800 font-bold">:</td>
                   <td className="font-mono font-black tracking-wider py-0.1 text-emerald-700">
-                    {app.ktaNumber || app.nomorKTA || '11.02.0027'}
+                    {app.ktaNumber || app.nomorKTA || (isPreviewSample ? '11.02.0027' : 'MENUNGGU KODE')}
                   </td>
                 </tr>
                 <tr>
@@ -138,7 +139,7 @@ export const KTACard: React.FC<KTACardProps> = ({
                   </td>
                   <td className="text-center py-0.1 text-gray-800 font-bold">:</td>
                   <td className="font-black uppercase py-0.1 text-gray-950">
-                    {truncateText(app.nama || app.namaLengkap || 'CATUR TEDDY PAMUNGKAS', 32)}
+                    {truncateText(app.nama || app.namaLengkap || (isPreviewSample ? 'CATUR TEDDY PAMUNGKAS' : '-'), 32)}
                   </td>
                 </tr>
                 <tr>
@@ -147,7 +148,7 @@ export const KTACard: React.FC<KTACardProps> = ({
                   </td>
                   <td className="text-center py-0.1 text-gray-800 font-bold">:</td>
                   <td className="font-bold py-0.1 text-gray-900">
-                    {formatTempatTanggalLahir(app.tempatLahir, app.tanggalLahir) || 'Banyumas, 17 September 2012'}
+                    {formatTempatTanggalLahir(app.tempatLahir, app.tanggalLahir) || (isPreviewSample ? 'Banyumas, 17 September 2012' : '-')}
                   </td>
                 </tr>
                 <tr>
@@ -174,7 +175,7 @@ export const KTACard: React.FC<KTACardProps> = ({
                   </td>
                   <td className="text-center py-0.1 text-gray-800 font-bold">:</td>
                   <td className="font-bold py-0.1 text-emerald-700">
-                    {app.tingkatan || app.golongan || 'Pandu Pengenal'}
+                    {app.tingkatan || app.golongan || (isPreviewSample ? 'Pandu Pengenal' : 'Anggota HW')}
                   </td>
                 </tr>
                 <tr>
@@ -183,7 +184,7 @@ export const KTACard: React.FC<KTACardProps> = ({
                   </td>
                   <td className="text-center py-0.1 text-gray-800 font-bold align-top">:</td>
                   <td className="font-medium py-0.1 text-[6.2px] leading-tight text-gray-800">
-                    {truncateText(app.alamat || 'Tambaksari Kidul RT 07 RW 03, Kembaran, Banyumas', 55)}
+                    {truncateText(app.alamat || (isPreviewSample ? 'Tambaksari Kidul RT 07 RW 03, Kembaran, Banyumas' : '-'), 55)}
                   </td>
                 </tr>
               </tbody>

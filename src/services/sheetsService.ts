@@ -1757,7 +1757,7 @@ export const sheetsService = {
     return { success: true };
   },
 
-  async submitTestSubmission(id: string, submission: any): Promise<any> {
+  async submitTestSubmission(id: string, submission: any, extraParticipantInfo?: any): Promise<any> {
     clearSheetsCache('trainingApplications');
     clearFirestoreCache('training_applications');
     if (IS_API_VALID) {
@@ -1769,7 +1769,7 @@ export const sheetsService = {
         data: typeof submission === 'string' ? submission : JSON.stringify(submission)
       }).catch(() => {});
     }
-    const updated = await firestoreService.submitTestSubmission(id, submission);
+    const updated = await firestoreService.submitTestSubmission(id, submission, extraParticipantInfo);
     return { success: true, application: updated };
   },
 
@@ -3063,9 +3063,10 @@ export const sheetsService = {
       {
         id: 'doa-1',
         section: 'doa',
-        field1: 'Doa Sebelum Belajar',
-        field2: 'رَبِّ زِدْنِي عِلْمًا وَارْزُقْنِي فَهْمًا',
-        field3: 'Ya Allah, tambahkanlah kepadaku ilmu dan berikanlah aku pemahaman yang baik.'
+        field1: 'رَبِّ زِدْنِي عِلْمًا وَارْزُقْنِي فَهْمًا',
+        field2: 'Doa Sebelum Belajar',
+        field3: 'Rabbi zidni ‘ilman warzuqni fahman.',
+        field4: 'Ya Allah, tambahkanlah kepadaku ilmu dan berikanlah aku pemahaman yang baik.'
       }
     ];
   },

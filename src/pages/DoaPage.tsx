@@ -104,12 +104,18 @@ export default function DoaPage() {
               <h3 className="text-xl font-display font-bold text-gray-800">{selected.field2}</h3>
             </div>
             
-            <div className="space-y-6 bg-gray-50 p-6 rounded-[2rem] border border-gray-100">
+            <div className="space-y-6 bg-gray-50 p-6 rounded-[2rem] border border-gray-100 max-h-[60vh] overflow-y-auto">
               <p className="text-2xl font-serif text-right text-hw-dark leading-loose">{selected.field1}</p>
               <div className="space-y-2">
-                <p className="text-xs text-hw-green font-bold italic line-clamp-2">{selected.field3}</p>
-                <div className="h-px bg-gray-200"></div>
-                <p className="text-xs text-gray-600 leading-relaxed">"{selected.field4}"</p>
+                {selected.field3 && (
+                  <p className="text-xs text-hw-green font-bold italic leading-relaxed">{selected.field3}</p>
+                )}
+                {selected.field4 && (
+                  <>
+                    <div className="h-px bg-gray-200"></div>
+                    <p className="text-xs text-gray-600 leading-relaxed">"{selected.field4}"</p>
+                  </>
+                )}
               </div>
             </div>
           </motion.div>

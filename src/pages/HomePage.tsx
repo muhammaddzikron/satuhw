@@ -251,7 +251,7 @@ export default function HomePage() {
   });
   const [myKtaApp, setMyKtaApp] = useState<any | null>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem('hw_kta_applications') || '[]');
+      const stored = JSON.parse(localStorage.getItem('kta_applications') || localStorage.getItem('hw_kta_applications') || '[]');
       if (Array.isArray(stored) && user?.email) {
         return stored.find((a: any) => a.email && a.email.toLowerCase().trim() === user.email.toLowerCase().trim()) || null;
       }

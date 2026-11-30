@@ -760,57 +760,55 @@ export const kwardaPtmaService = {
   }> {
     const masterList = getKwardaPtmaMasterList();
 
-    // Read all cached lists
-    let pengurusList: PengurusOrgItem[] = [];
-    let sugliList: DewanSugliOrgItem[] = [];
-    let qabilahList: QabilahOrgItem[] = [];
-    let kegiatanList: KegiatanOrgItem[] = [];
-    let materiList: MateriOrgItem[] = [];
-
-    try {
-      pengurusList = safeStorageGet<PengurusOrgItem[]>('hw_kwarda_ptma_pengurus', []);
-      if (!pengurusList || pengurusList.length === 0) {
-        pengurusList = [...INITIAL_SEED_PENGURUS];
+    // Fetch & merge live Firestore collections in parallel with local cache + seed fallbacks
+    const loadMergedCollection = async <T extends { id: string }>(
+      collectionName: string,
+      storageKey: string,
+      seedData: T[]
+    ): Promise<T[]> => {
+      let localList: T[] = [];
+      try {
+        localList = safeStorageGet<T[]>(storageKey, []);
+        if (!Array.isArray(localList) || localList.length === 0) {
+          localList = [...seedData];
+        }
+      } catch {
+        localList = [...seedData];
       }
-    } catch {
-      pengurusList = [...INITIAL_SEED_PENGURUS];
-    }
 
-    try {
-      sugliList = safeStorageGet<DewanSugliOrgItem[]>('hw_kwarda_ptma_sugli', []);
-      if (!sugliList || sugliList.length === 0) {
-        sugliList = [...INITIAL_SEED_SUGLI];
+      try {
+        const snap = await withTimeout(getDocs(collection(db, collectionName)), 4000);
+        if (!snap.empty) {
+          const map = new Map<string, T>();
+          localList.forEach(item => { if (item?.id) map.set(item.id, item); });
+          snap.forEach(docSnap => {
+            const data = docSnap.data() as T;
+            const id = data?.id || docSnap.id;
+            map.set(id, { ...data, id });
+          });
+          const merged = Array.from(map.values());
+          safeStorageSet(storageKey, JSON.stringify(merged));
+          return merged;
+        }
+      } catch {
+        // Offline / timeout fallback cleanly uses cached or seed list
       }
-    } catch {
-      sugliList = [...INITIAL_SEED_SUGLI];
-    }
+      return localList;
+    };
 
-    try {
-      qabilahList = safeStorageGet<QabilahOrgItem[]>('hw_kwarda_ptma_qabilah', []);
-      if (!qabilahList || qabilahList.length === 0) {
-        qabilahList = [...INITIAL_SEED_QABILAH];
-      }
-    } catch {
-      qabilahList = [...INITIAL_SEED_QABILAH];
-    }
-
-    try {
-      kegiatanList = safeStorageGet<KegiatanOrgItem[]>('hw_kwarda_ptma_kegiatan', []);
-      if (!kegiatanList || kegiatanList.length === 0) {
-        kegiatanList = [...INITIAL_SEED_KEGIATAN];
-      }
-    } catch {
-      kegiatanList = [...INITIAL_SEED_KEGIATAN];
-    }
-
-    try {
-      materiList = safeStorageGet<MateriOrgItem[]>('hw_kwarda_ptma_materi', []);
-      if (!materiList || materiList.length === 0) {
-        materiList = [...INITIAL_SEED_MATERI];
-      }
-    } catch {
-      materiList = [...INITIAL_SEED_MATERI];
-    }
+    const [
+      pengurusList,
+      sugliList,
+      qabilahList,
+      kegiatanList,
+      materiList
+    ] = await Promise.all([
+      loadMergedCollection<PengurusOrgItem>('kwarda_ptma_pengurus', 'hw_kwarda_ptma_pengurus', INITIAL_SEED_PENGURUS),
+      loadMergedCollection<DewanSugliOrgItem>('kwarda_ptma_sugli', 'hw_kwarda_ptma_sugli', INITIAL_SEED_SUGLI),
+      loadMergedCollection<QabilahOrgItem>('kwarda_ptma_qabilah', 'hw_kwarda_ptma_qabilah', INITIAL_SEED_QABILAH),
+      loadMergedCollection<KegiatanOrgItem>('kwarda_ptma_kegiatan', 'hw_kwarda_ptma_kegiatan', INITIAL_SEED_KEGIATAN),
+      loadMergedCollection<MateriOrgItem>('kwarda_ptma_materi', 'hw_kwarda_ptma_materi', INITIAL_SEED_MATERI)
+    ]);
 
     // Build map for each org
     const pengurusMap = new Map<string, number>();

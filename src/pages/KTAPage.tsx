@@ -25,7 +25,7 @@ import {
   RefreshCw,
   Edit
 } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { firestoreService } from '../services/firestoreService';
@@ -99,16 +99,20 @@ const truncateText = (text: string, maxLen: number): string => {
 
 export default function KTAPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const qrVerifyId = searchParams.get('id')?.trim() || '';
   const { user, isAuthenticated, updateUser } = useAuthStore();
   // Fast initial cached state lookup
   const getInitialMyApplication = () => {
     if (!isAuthenticated || !user) return null;
     try {
+      let apps: any[] = [];
       const stored = localStorage.getItem('kta_applications');
       if (stored) {
-        const apps = JSON.parse(stored);
-        if (Array.isArray(apps)) {
-          const found = apps.find((app: any) => {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          apps = parsed;
+          const found = parsed.find((app: any) => {
             const userIdMatch = app.userId && user.id && String(app.userId) === String(user.id);
             const emailMatch = app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim();
             const namaMatch = app.nama && user.namaLengkap && app.nama.toLowerCase().trim() === user.namaLengkap.toLowerCase().trim();
@@ -118,17 +122,8 @@ export default function KTAPage() {
         }
       }
       if (user.isVerified) {
-        const getRegionalCode = (kab: string): string => {
-          const name = (kab || '').toLowerCase();
-          if (name.includes('klaten')) return '11.14';
-          if (name.includes('wonosobo')) return '11.29';
-          if (name.includes('banjarnegara')) return '11.01';
-          if (name.includes('brebes')) return '11.06';
-          if (name.includes('tegal')) return '11.35';
-          return '11.14';
-        };
-        const regionCode = getRegionalCode(user.asalKwarda || '');
-        const randomSeq = String(Math.floor(1000 + Math.random() * 9000));
+        const existingKta = (user as any).ktaNumber || (user as any).nomorKTA;
+        const generatedKta = existingKta || generateNextKtaForRegion(user.asalKwarda || '', user.qabilah || '', apps);
         return {
           id: `kta-sync-${user.id || 'verified'}`,
           userId: user.id || '',
@@ -141,7 +136,7 @@ export default function KTAPage() {
           asalDaerah: user.asalKwarda || '',
           status: 'approved',
           tanggalAjuan: new Date().toISOString(),
-          ktaNumber: (user as any).ktaNumber || `${regionCode}.${randomSeq}`,
+          ktaNumber: generatedKta,
           remark: '',
           tempatLahir: (user as any).tempatLahir || '',
           tanggalLahir: (user as any).tanggalLahir || '',
@@ -157,8 +152,9 @@ export default function KTAPage() {
 
   const initialApp = getInitialMyApplication();
   const [applications, setApplications] = useState<any[]>([]);
+  const [verifiedMembers, setVerifiedMembers] = useState<User[]>([]);
   const [myApplication, setMyApplication] = useState<any | null>(initialApp);
-  const validationUrl = `${window.location.origin}/kta?id=${myApplication?.id || myApplication?.ktaNumber || ''}`;
+  const validationUrl = `${window.location.origin}/#/kta?id=${encodeURIComponent(myApplication?.ktaNumber || myApplication?.nomorKTA || myApplication?.id || '')}`;
   const [loading, setLoading] = useState(!initialApp);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{type: 'success' | 'error', text: string} | null>(null);
@@ -189,7 +185,7 @@ export default function KTAPage() {
     nama: user?.namaLengkap || initialApp?.nama || '',
     alamat: user?.alamat || initialApp?.alamat || '',
     tingkatan: user?.golongan || initialApp?.tingkatan || 'Dewasa',
-    asalDaerah: user?.asalKwarda || initialApp?.asalDaerah || 'Banyumas',
+    asalDaerah: user?.asalKwarda || initialApp?.asalDaerah || 'Kabupaten Banyumas',
     noWa: user?.noHp || initialApp?.noWa || '',
     email: user?.email || initialApp?.email || '',
     sosmed: user?.sosmed || initialApp?.sosmed || '',
@@ -302,6 +298,7 @@ export default function KTAPage() {
         sheetsService.getMembers().catch(() => [])
       ]);
       setApplications(apps);
+      setVerifiedMembers(members);
       
       // Determine my application
       if (isAuthenticated && user) {
@@ -337,18 +334,12 @@ export default function KTAPage() {
 
         if (!found && isUserVerified) {
           // If the user is verified, but has no KTA application entry, synthesize one so they can see and download their card
-          const getRegionalCode = (kab: string): string => {
-            const name = (kab || '').toLowerCase();
-            if (name.includes('klaten')) return '11.14';
-            if (name.includes('wonosobo')) return '11.29';
-            if (name.includes('banjarnegara')) return '11.01';
-            if (name.includes('brebes')) return '11.06';
-            if (name.includes('tegal')) return '11.35';
-            return '11.14'; // Default to Klaten/general
-          };
-          
-          const regionCode = getRegionalCode(user.asalKwarda || '');
-          const randomSeq = String(Math.floor(1000 + Math.random() * 9000));
+          const existingKta = (user as any).ktaNumber || (user as any).nomorKTA || freshUser?.ktaNumber || (freshUser as any)?.nomorKTA;
+          const generatedKta = existingKta || generateNextKtaForRegion(
+            user.asalKwarda || freshUser?.asalKwarda || '',
+            user.qabilah || freshUser?.qabilah || '',
+            [...apps, ...members]
+          );
           
           found = {
             id: `kta-sync-${user.id || 'verified'}`,
@@ -362,11 +353,11 @@ export default function KTAPage() {
             asalDaerah: user.asalKwarda || freshUser?.asalKwarda || '',
             status: 'approved',
             tanggalAjuan: new Date().toISOString(),
-            ktaNumber: (user as any).ktaNumber || freshUser?.ktaNumber || `${regionCode}.${randomSeq}`,
+            ktaNumber: generatedKta,
             remark: '',
             tempatLahir: (user as any).tempatLahir || freshUser?.tempatLahir || '',
             tanggalLahir: (user as any).tanggalLahir || freshUser?.tanggalLahir || '',
-            jenisKelamin: user.jenisKelamin === 'P' ? 'Perempuan' : (user.jenisKelamin === 'L' ? 'Laki-laki' : 'Laki-laki'),
+            jenisKelamin: user.jenisKelamin === 'P' ? 'Perempuan' : 'Laki-laki',
             jenisKta: 'DIGITAL',
             qabilah: user.qabilah || freshUser?.qabilah || '',
             alamat: user.alamat || freshUser?.alamat || '',
@@ -792,6 +783,82 @@ export default function KTAPage() {
           Sistem Penerbitan & Registrasi KTA Resmi Pandu Hizbul Wathan Jawa Tengah. Dapatkan identitas anggota terverifikasi dan akses fitur lengkap.
         </p>
       </div>
+
+      {qrVerifyId && (() => {
+        const qNorm = qrVerifyId.toLowerCase();
+        const matchedApp = applications.find((a: any) =>
+          String(a.id || '').toLowerCase() === qNorm ||
+          String(a.ktaNumber || '').toLowerCase() === qNorm ||
+          String(a.nomorKTA || '').toLowerCase() === qNorm
+        );
+        const matchedMember = !matchedApp ? verifiedMembers.find((m: any) =>
+          String(m.id || '').toLowerCase() === qNorm ||
+          String(m.ktaNumber || '').toLowerCase() === qNorm ||
+          String(m.nomorKTA || '').toLowerCase() === qNorm
+        ) : null;
+        const record: any = matchedApp || matchedMember;
+        const isActiveRecord = Boolean(
+          record && (
+            record.status === 'approved' ||
+            record.status === 'aktif' ||
+            record.isVerified ||
+            record.ktaNumber ||
+            record.nomorKTA
+          )
+        );
+        return (
+          <div className={cn(
+            "p-5 rounded-3xl border shadow-sm space-y-3",
+            record && isActiveRecord ? "bg-emerald-50/70 border-emerald-200" : "bg-amber-50/70 border-amber-200"
+          )}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {record && isActiveRecord ? (
+                  <ShieldCheck size={18} className="text-emerald-600" />
+                ) : (
+                  <ShieldAlert size={18} className="text-amber-600" />
+                )}
+                <span className="text-xs font-black uppercase tracking-wider text-gray-800">
+                  Verifikasi QR KTA Resmi
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  searchParams.delete('id');
+                  setSearchParams(searchParams, { replace: true });
+                }}
+                className="text-[10px] font-bold text-gray-500 hover:text-gray-800 px-2 py-1 rounded-lg bg-white border border-gray-200 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+            {record ? (
+              <div className="bg-white rounded-2xl p-4 border border-emerald-100 space-y-1.5 text-xs">
+                <p className="font-black text-gray-900 uppercase">{record.nama || record.namaLengkap}</p>
+                <p className="font-mono font-bold text-emerald-700">{record.ktaNumber || record.nomorKTA || qrVerifyId}</p>
+                <p className="text-[11px] text-gray-600">
+                  Asal: <span className="font-semibold text-gray-800">{record.asalDaerah || record.asalKwarda || '-'}</span>
+                  {record.qabilah ? ` • ${record.qabilah}` : ''}
+                </p>
+                <p className="text-[11px] text-gray-600">
+                  Tingkatan: <span className="font-semibold text-gray-800">{record.tingkatan || record.golongan || 'Anggota HW'}</span>
+                </p>
+                <span className={cn(
+                  "inline-block mt-1 text-[9px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full",
+                  isActiveRecord ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800"
+                )}>
+                  {isActiveRecord ? 'Terdaftar & Terverifikasi Kwarwil HW Jateng' : 'Dalam Proses Verifikasi'}
+                </span>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-800 font-medium">
+                Data KTA dengan kode <span className="font-mono font-bold">{qrVerifyId}</span> tidak ditemukan dalam sistem.
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {message && (
         <motion.div 
@@ -1299,7 +1366,7 @@ export default function KTAPage() {
               <div className="space-y-1">
                 <label className="text-[10px] font-black uppercase text-gray-400 tracking-wider">Asal Kwarda atau Qabilah PTMA</label>
                 <select 
-                  value={formData.asalDaerah || 'Banyumas'}
+                  value={formData.asalDaerah || 'Kabupaten Banyumas'}
                   onChange={(e) => setFormData(prev => ({ ...prev, asalDaerah: e.target.value }))}
                   className="w-full px-4 py-3 bg-gray-50 border border-gray-200/50 rounded-xl focus:ring-2 focus:ring-hw-green/20 outline-none text-xs font-semibold"
                 >

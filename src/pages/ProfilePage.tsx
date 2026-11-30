@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService } from '../services/firestoreService';
 import { User, UserRole } from '../types';
 import { formatTempatTanggalLahir, normalizeDateForInput } from '../lib/utils';
 import { Navigate, Link } from 'react-router-dom';
@@ -128,10 +127,6 @@ export default function ProfilePage() {
               setLoading(true);
               const updatedUser = { ...user, photo: compressedBase64 };
               await sheetsService.saveMember(updatedUser);
-              await firestoreService.saveMember(updatedUser);
-              if (user.id) {
-                await firestoreService.updateMember(user.id, { photo: compressedBase64 });
-              }
 
               // Also sync KTA application photo in Firebase
               try {
@@ -143,7 +138,6 @@ export default function ProfilePage() {
                 if (userApp) {
                   const updatedApp = { ...userApp, photo: compressedBase64 };
                   await sheetsService.saveKTAApplication(updatedApp);
-                  await firestoreService.createKTAApplication(updatedApp);
                   setKtaApp(updatedApp);
                 }
               } catch (err) {
@@ -337,15 +331,8 @@ export default function ProfilePage() {
         delete (payload as any).password;
       }
       
-      // Save member to Firestore & Sheets
+      // Save member via sheetsService (which persists to Firestore + local cache + optional Sheets)
       const res = await sheetsService.saveMember(payload);
-      await firestoreService.saveMember(payload as User);
-      if (user.id) {
-        await firestoreService.updateMember(user.id, {
-          ...payload,
-          photo: formData.photo || user.photo || ''
-        });
-      }
       
       if (res && res.error) {
         throw new Error(res.error);
@@ -388,7 +375,6 @@ export default function ProfilePage() {
               ...(payload.tanggalLahir ? { tanggalLahir: payload.tanggalLahir } : {})
             };
             await sheetsService.saveKTAApplication(updatedApp);
-            await firestoreService.createKTAApplication(updatedApp);
             setKtaApp(updatedApp);
           }
         } catch (err) {
@@ -479,16 +465,6 @@ export default function ProfilePage() {
             >
               Update Sekarang
             </button>
-          </div>
-        )}
-
-        {/* Mock Mode Warning */}
-        {sheetsService.isMock() && !isEditing && (
-          <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-3">
-            <Info size={16} className="text-amber-500 shrink-0" />
-            <p className="text-[10px] font-bold text-amber-700 leading-tight uppercase tracking-tight">
-              Mode Demo: Perubahan data tidak akan tersimpan secara permanen karena API belum terhubung.
-            </p>
           </div>
         )}
 

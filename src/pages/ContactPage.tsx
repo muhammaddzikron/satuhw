@@ -5,22 +5,34 @@ import { Phone, Mail, Globe, MapPin, Instagram, Youtube, MessageCircle, ChevronR
 import { sheetsService } from '../services/sheetsService';
 import LoadingPage from './LoadingPage';
 
-const ContactItem = ({ icon: Icon, label, value, color, link }: { icon: any, label: string, value: string, color: string, link: string }) => (
-  <a href={link} target="_blank" rel="noopener noreferrer" className="group">
+const ContactItem = ({ icon: Icon, label, value, color, link }: { icon: any, label: string, value: string, color: string, link?: string }) => {
+  const content = (
     <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex items-center gap-4 hover:shadow-md transition-all">
       <div className={`w-12 h-12 rounded-2xl ${color} text-white flex items-center justify-center shadow-lg shadow-${color.split('-')[1]}-500/20`}>
         <Icon size={24} />
       </div>
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <p className="text-[10px] font-black text-gray-400 uppercase tracking-[0.15em]">{label}</p>
-        <p className="text-sm font-bold text-gray-800">{value}</p>
+        <p className="text-sm font-bold text-gray-800 truncate">{value}</p>
       </div>
-      <div className="text-gray-300 group-hover:text-hw-green transition-colors">
-        <ChevronRight size={20} />
-      </div>
+      {link && (
+        <div className="text-gray-300 group-hover:text-hw-green transition-colors">
+          <ChevronRight size={20} />
+        </div>
+      )}
     </div>
-  </a>
-);
+  );
+
+  if (!link || link === '#') {
+    return <div>{content}</div>;
+  }
+
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="group block">
+      {content}
+    </a>
+  );
+};
 
 export default function ContactPage() {
   const navigate = useNavigate();
@@ -40,6 +52,13 @@ export default function ContactPage() {
   }, []);
 
   if (loading) return <LoadingPage />;
+
+  const rawWebsite = String(kontak?.field3 || '').trim();
+  const websiteLink = rawWebsite && rawWebsite !== 'www...'
+    ? (/^https?:\/\//i.test(rawWebsite) ? rawWebsite : `https://${rawWebsite}`)
+    : undefined;
+  const waDigits = String(kontak?.field2 || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Kwarwil HW Jateng Jl. Singosari No.33, Wonodri, Kota Semarang, Jawa Tengah 50242')}`;
 
   return (
     <div className="space-y-8 pb-10">
@@ -62,21 +81,20 @@ export default function ContactPage() {
           label="WhatsApp" 
           value={kontak?.field2 || "+62 ..."} 
           color="bg-green-500" 
-          link={`https://wa.me/${String(kontak?.field2 || '').replace(/[^0-9]/g, '')}`} 
+          link={waDigits ? `https://wa.me/${waDigits}` : undefined} 
         />
         <ContactItem 
           icon={Phone} 
           label="Nama Kontak" 
           value={kontak?.field1 || "Admin HW"} 
           color="bg-blue-400" 
-          link="#" 
         />
         <ContactItem 
           icon={Globe} 
           label="Website Resmi" 
-          value={kontak?.field3 || "www..."} 
+          value={kontak?.field3 || "www.hwjateng.com"} 
           color="bg-blue-500" 
-          link={kontak?.field3 || "#"} 
+          link={websiteLink || "https://hwjateng.com"} 
         />
       </div>
 
@@ -91,9 +109,14 @@ export default function ContactPage() {
               Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242
             </p>
           </div>
-          <button className="px-6 py-3 bg-white text-hw-dark font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform">
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block px-6 py-3 bg-white text-hw-dark font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"
+          >
             Buka di Google Maps
-          </button>
+          </a>
         </div>
         
         {/* Background blobs */}

@@ -148,7 +148,7 @@ export default function ToolsPage() {
       {type === 'translate' && (
         <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-gray-100 shadow-sm mb-2">
           <select 
-            value={sourceLang || 'Bahasa Indonesia'}
+            value={sourceLang || 'Indonesian'}
             onChange={(e) => setSourceLang(e.target.value)}
             className="flex-1 bg-transparent border-none text-xs font-bold text-hw-green focus:ring-0 cursor-pointer"
           >
@@ -163,7 +163,7 @@ export default function ToolsPage() {
             <ArrowLeftRight size={14} />
           </button>
           <select 
-            value={targetLang || 'Bahasa Arab'}
+            value={targetLang || 'Arabic'}
             onChange={(e) => setTargetLang(e.target.value)}
             className="flex-1 bg-transparent border-none text-xs font-bold text-hw-green focus:ring-0 cursor-pointer text-right"
           >

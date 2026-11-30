@@ -283,12 +283,19 @@ export default function DaftarPelatihanPage() {
         console.error('Failed to load registered members and settings:', err);
       }
     };
-    fetchData();
+    let isMounted = true;
+    fetchData().then(() => {
+      if (!isMounted) {
+        if (unsubSettings) unsubSettings();
+        if (unsubActivities) unsubActivities();
+      }
+    });
     return () => {
+      isMounted = false;
       if (unsubSettings) unsubSettings();
       if (unsubActivities) unsubActivities();
     };
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, user?.id]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
@@ -404,6 +411,7 @@ export default function DaftarPelatihanPage() {
       // 2. Submit training registration
       const trainingPayload = {
         userId: currentUserId || 'guest-' + Date.now(),
+        activityId: selectedActivityId || '',
         nama: formData.namaLengkap,
         noWa: formData.noHp,
         email: formData.email,
@@ -413,7 +421,7 @@ export default function DaftarPelatihanPage() {
         asalDaerah: formData.asalKwarda,
         pelatihanAkanDiikuti: formData.pelatihanAkanDiikuti,
         lokasiPelatihan: formData.lokasiPelatihan || (Array.isArray(settings.trainingLocations) && settings.trainingLocations[0]) || '',
-        tanggalPelatihan: formData.tanggalPelatihan || (Array.isArray(settings.trainingLocations) && settings.trainingLocations[0]) || '',
+        tanggalPelatihan: formData.tanggalPelatihan || (Array.isArray(settings.trainingDates) && settings.trainingDates[0]) || '',
         biayaPelatihan: formData.biayaPelatihan || 'Rp 50.000',
         rekeningPembiayaan: formData.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: formData.noWhatsappPanitia || '089688754000',

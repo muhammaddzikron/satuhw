@@ -159,77 +159,6 @@ export default function PelatihanPage() {
         console.error('Failed to fetch settings for activities:', err);
       }
 
-      const unsubSettings = sheetsService.subscribeToSettings((settingsData: any) => {
-        if (settingsData) {
-          setTrainingSettings(settingsData);
-        }
-        if (settingsData && settingsData.trainingActivities !== undefined) {
-          const acts = (Array.isArray(settingsData.trainingActivities)
-            ? settingsData.trainingActivities
-            : JSON.parse(settingsData.trainingActivities || '[]')).filter(isOnlyTrainingActivity);
-          setTrainingActivities(prev => {
-            const map = new Map<string, any>();
-            (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
-            acts.forEach(a => {
-              if (a && a.id) {
-                if (map.has(a.id)) {
-                  map.set(a.id, { ...map.get(a.id), ...a });
-                } else {
-                  map.set(a.id, a);
-                }
-              }
-            });
-            return Array.from(map.values()).filter(isOnlyTrainingActivity);
-          });
-        }
-      });
-
-      const unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
-        if (acts && acts.length > 0) {
-          setTrainingActivities(prev => {
-            const map = new Map<string, any>();
-            (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
-            (acts || []).forEach(a => {
-              if (a && a.id && isOnlyTrainingActivity(a)) {
-                if (map.has(a.id)) {
-                  const existing = map.get(a.id) || {};
-                  map.set(a.id, { ...existing, ...a });
-                } else {
-                  map.set(a.id, a);
-                }
-              }
-            });
-            return Array.from(map.values()).filter(isOnlyTrainingActivity);
-          });
-        }
-      });
-
-      const unsubTrainingApps = sheetsService.subscribeToTrainingApplications((freshApps: any[]) => {
-        if (Array.isArray(freshApps) && freshApps.length > 0) {
-          setApplications(freshApps);
-          if (user) {
-            const myApp = findUserAppForLevel(freshApps, user, selectedActivity?.jenisPelatihan || selectedLevel);
-            setUserApp(myApp || null);
-
-            // Auto-grant jati1 role if registered as Jaya Melati 1
-            const hasJati1App = freshApps.some((a: any) => {
-              if (!isUserAppMatch(a, user)) return false;
-              const norm = normalizeLevelCode(a.pelatihanAkanDiikuti);
-              return norm === 'jati1' && a.status !== 'deleted' && a.status !== 'rejected';
-            });
-            if (hasJati1App) {
-              const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
-              if (!currentRoles.includes('jati1')) {
-                useAuthStore.getState().updateUser({
-                  roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
-                  activeRole: (user.activeRole === 'umum' || !user.activeRole) ? 'jati1' : user.activeRole
-                });
-              }
-            }
-          }
-        }
-      });
-
       // Find user app for selected level or activity
       if (user) {
         const myApp = findUserAppForLevel(apps || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
@@ -298,8 +227,50 @@ export default function PelatihanPage() {
     }
   };
 
+  // Subscribe to real-time Firestore streams ONCE per mount with proper cleanup
   useEffect(() => {
-    loadData();
+    let isMounted = true;
+
+    const unsubSettings = sheetsService.subscribeToSettings((settingsData: any) => {
+      if (!isMounted || !settingsData) return;
+      setTrainingSettings(settingsData);
+      if (settingsData.trainingActivities !== undefined) {
+        try {
+          const acts = (Array.isArray(settingsData.trainingActivities)
+            ? settingsData.trainingActivities
+            : JSON.parse(settingsData.trainingActivities || '[]')).filter(isOnlyTrainingActivity);
+          setTrainingActivities(prev => {
+            const map = new Map<string, any>();
+            (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
+            acts.forEach((a: any) => {
+              if (a && a.id) {
+                map.set(a.id, map.has(a.id) ? { ...map.get(a.id), ...a } : a);
+              }
+            });
+            return Array.from(map.values()).filter(isOnlyTrainingActivity);
+          });
+        } catch (e) {}
+      }
+    });
+
+    const unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
+      if (!isMounted || !acts || acts.length === 0) return;
+      setTrainingActivities(prev => {
+        const map = new Map<string, any>();
+        (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
+        acts.forEach((a: any) => {
+          if (a && a.id && isOnlyTrainingActivity(a)) {
+            map.set(a.id, map.has(a.id) ? { ...(map.get(a.id) || {}), ...a } : a);
+          }
+        });
+        return Array.from(map.values()).filter(isOnlyTrainingActivity);
+      });
+    });
+
+    const unsubTrainingApps = sheetsService.subscribeToTrainingApplications((freshApps: any[]) => {
+      if (!isMounted || !Array.isArray(freshApps) || freshApps.length === 0) return;
+      setApplications(freshApps);
+    });
 
     // Listen to real-time custom event when admin changes test settings
     const handleSettingsUpdated = (e: any) => {
@@ -320,10 +291,43 @@ export default function PelatihanPage() {
     window.addEventListener('storage', handleStorage);
 
     return () => {
+      isMounted = false;
+      unsubSettings();
+      unsubActivities();
+      unsubTrainingApps();
       window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleStorage);
     };
+  }, []);
+
+  useEffect(() => {
+    loadData();
   }, [selectedLevel, isAuthenticated, user?.id, user?.role, (user as any)?.adminType]);
+
+  // Keep userApp reactive whenever applications list, user, or selected level/activity updates
+  useEffect(() => {
+    if (!user) {
+      setUserApp(null);
+      return;
+    }
+    const myApp = findUserAppForLevel(applications || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
+    setUserApp(myApp || null);
+
+    const hasJati1App = (applications || []).some((a: any) => {
+      if (!isUserAppMatch(a, user)) return false;
+      const norm = normalizeLevelCode(a.pelatihanAkanDiikuti);
+      return norm === 'jati1' && a.status !== 'deleted' && a.status !== 'rejected';
+    });
+    if (hasJati1App) {
+      const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
+      if (!currentRoles.includes('jati1')) {
+        useAuthStore.getState().updateUser({
+          roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
+          activeRole: (user.activeRole === 'umum' || !user.activeRole) ? 'jati1' : user.activeRole
+        });
+      }
+    }
+  }, [applications, user?.id, user?.email, selectedActivity?.jenisPelatihan, selectedLevel]);
 
   useEffect(() => {
     const isRealAdmin = user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'sugli' || user?.role === 'kwarda' || user?.role === 'admin_diklat' || user?.role === 'diklat' || (user as any)?.adminType === 'diklat' || user?.email === 'diklat' || user?.email === 'diklat@hwjateng.com';
@@ -3098,19 +3102,13 @@ export default function PelatihanPage() {
                   statusPembayaran: 'Lunas',
                   statusKelulusan: 'Proses Pelatihan'
                 };
-                await Promise.all([
-                  sheetsService.applyTraining(targetApp).catch(e => console.warn(e)),
-                  firestoreService.createTrainingApplication(targetApp).catch(e => console.warn(e))
-                ]);
+                await sheetsService.applyTraining(targetApp).catch(e => console.warn(e));
                 setApplications(prev => [targetApp, ...prev]);
                 setUserApp(targetApp);
               }
 
               if (targetApp) {
-                await Promise.all([
-                  sheetsService.submitTestSubmission(targetApp.id, submission),
-                  firestoreService.submitTestSubmission(targetApp.id, submission, targetApp)
-                ]);
+                await sheetsService.submitTestSubmission(targetApp.id, submission, targetApp);
 
                 const updatedApp = {
                   ...targetApp,

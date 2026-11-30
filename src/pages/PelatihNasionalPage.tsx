@@ -93,13 +93,12 @@ export default function PelatihNasionalPage() {
     // Filter out default superadmin system accounts
     if (isSuperAdminAccount(m)) return false;
 
-    const targets = [
-      'jari1', 'jari2', 
-      'jaya matahari 1', 'jaya matahari 2', 
-      'jari 1', 'jari 2', 
-      'jaya matahari', 
-      'pelatih nasional', 
-      'pelatih'
+    const exactCodes = ['jari1', 'jari2', 'jayamatahari1', 'jayamatahari2', 'jaya_matahari_1', 'jaya_matahari_2'];
+    const verifiedPhrases = [
+      'jaya matahari 1', 'jaya matahari 2',
+      'jari 1', 'jari 2',
+      'jaya matahari',
+      'pelatih nasional'
     ];
 
     const checkValue = (val: any): boolean => {
@@ -119,7 +118,8 @@ export default function PelatihNasionalPage() {
             // fallback to string match
           }
         }
-        return targets.some(t => lower.includes(t));
+        if (exactCodes.includes(lower)) return true;
+        return verifiedPhrases.some(t => lower.includes(t));
       }
       return false;
     };
@@ -128,14 +128,11 @@ export default function PelatihNasionalPage() {
       checkValue(m.role) ||
       checkValue(m.roles) ||
       checkValue(m.activeRole) ||
-      checkValue(m.golongan) ||
+      checkValue((m as any).golonganPelatih) ||
       checkValue(m.pelatihan) ||
-      checkValue(m.pendidikan) ||
-      checkValue((m as any).kategori) ||
+      checkValue(m.golongan) ||
       checkValue((m as any).tingkat) ||
-      checkValue((m as any).tingkatan) ||
-      checkValue(m.upgradeRequests) ||
-      checkValue((m as any).pelatihanAkanDiikuti)
+      checkValue((m as any).tingkatan)
     );
   };
 

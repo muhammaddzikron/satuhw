@@ -136,15 +136,17 @@ export const getTrainingDisplayName = (key?: string): string => {
 export const isJayaMatahariMember = (m: any): boolean => {
   if (!m) return false;
 
-  const targets = [
+  const exactCodes = [
     'jari1', 'jari2',
     'jayamatahari1', 'jayamatahari2',
+    'jaya_matahari_1', 'jaya_matahari_2'
+  ];
+  const targets = [
     'jaya matahari 1', 'jaya matahari 2',
     'jaya_matahari_1', 'jaya_matahari_2',
     'jari 1', 'jari 2',
     'jaya matahari',
-    'pelatih nasional',
-    'pelatih'
+    'pelatih nasional'
   ];
 
   const checkValue = (val: any): boolean => {
@@ -160,6 +162,7 @@ export const isJayaMatahariMember = (m: any): boolean => {
           if (Array.isArray(parsed)) return parsed.some(v => checkValue(v));
         } catch (e) {}
       }
+      if (exactCodes.includes(lower)) return true;
       return targets.some(t => lower.includes(t));
     }
     return false;
@@ -172,13 +175,8 @@ export const isJayaMatahariMember = (m: any): boolean => {
     checkValue(m.golongan) ||
     checkValue(m.golonganPelatih) ||
     checkValue(m.pelatihan) ||
-    checkValue(m.pendidikan) ||
-    checkValue(m.kategori) ||
     checkValue(m.tingkat) ||
-    checkValue(m.tingkatan) ||
-    checkValue(m.upgradeRequests) ||
-    checkValue(m.pelatihanAkanDiikuti) ||
-    checkValue(m.kategoriUndangan)
+    checkValue(m.tingkatan)
   );
 };
 

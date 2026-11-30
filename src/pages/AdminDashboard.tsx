@@ -4023,17 +4023,6 @@ export default function AdminDashboard() {
           setBackgroundProcessingText('Menyimpan konten...');
           try {
             await sheetsService.saveContent(payload);
-            if (isPl) {
-              await sheetsService.savePlaylistItem(payload);
-            }
-            if (isGal) {
-              await sheetsService.saveGaleriItem(payload);
-            }
-            try {
-              await firestoreService.saveContent(payload);
-            } catch (fsErr) {
-              console.warn('Firestore content save warning:', fsErr);
-            }
             const allContents = await sheetsService.getContents();
             if (allContents) {
               setContents(allContents);
@@ -4138,7 +4127,6 @@ export default function AdminDashboard() {
         setBackgroundProcessingText(`Menghapus ${itemName}...`);
         try {
           await sheetsService.deleteContent(cleanId);
-          await firestoreService.deleteContent(cleanId);
           const allContents = await sheetsService.getContents();
           if (allContents) {
             setContents(allContents);
@@ -6478,6 +6466,7 @@ export default function AdminDashboard() {
                       { id: 'profil', label: 'Halaman Profil', icon: Globe, desc: 'Ubah teks tentang HW' },
                       { id: 'galeri', label: 'Galeri Video', icon: Youtube, desc: 'Kelola video Youtube' },
                       { id: 'playlist', label: 'Playlist Audio', icon: Music, desc: 'Kelola file mp3/audio' },
+                      { id: 'doa', label: 'Kumpulan Doa', icon: BookOpen, desc: 'Kelola doa harian & spiritual' },
                       { id: 'sosmed', label: 'Media Sosial', icon: Share2, desc: 'Update link sosmed' },
                       { id: 'kontak', label: 'Info Kontak', icon: Phone, desc: 'Update info qabilah' },
                       { id: 'running-text', label: 'Teks Berjalan', icon: FileText, desc: 'Update teks pengumuman berjalan' }
@@ -6513,7 +6502,7 @@ export default function AdminDashboard() {
                         <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Pengaturan Konten Aplikasi</p>
                       </div>
                     </div>
-    {['galeri', 'playlist'].includes(selectedContentSection) && (
+    {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
       <button 
         onClick={() => handleOpenContentModal()}
         className="px-5 py-3 bg-hw-dark text-white rounded-2xl shadow-lg shadow-hw-dark/20 flex items-center gap-2 text-xs font-bold"
@@ -6530,7 +6519,7 @@ export default function AdminDashboard() {
                           <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">
                             {contentList.length === 0 ? 'Belum ada data' : `Daftar Item (${contentList.length})`}
                           </h4>
-          {['galeri', 'playlist'].includes(selectedContentSection) && (
+          {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
             <button 
               onClick={() => handleOpenContentModal()}
               className="px-4 py-2 bg-hw-green text-white rounded-xl text-[10px] font-bold flex items-center gap-1.5 hover:scale-105 transition-all"
@@ -6860,7 +6849,7 @@ export default function AdminDashboard() {
                       onClick={() => handleOpenContentModal(item)}
                       className="p-2 text-gray-400 hover:text-hw-green transition-colors"
                     ><Edit2 size={16} /></button>
-                    {['galeri', 'playlist'].includes(selectedContentSection) && (
+                    {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
                       <button 
                         onClick={() => handleDeleteContent(item.id)}
                         className="p-2 text-gray-400 hover:text-red-500 transition-colors"
@@ -6980,8 +6969,8 @@ export default function AdminDashboard() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">Integrasi Database Google Sheets</h4>
-                  <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${sheetsService.isMock() ? 'bg-amber-500/10 text-amber-500' : 'bg-emerald-500/10 text-emerald-500'}`}>
-                    {sheetsService.isMock() ? 'Mode Simulasi' : 'Tersambung (Live)'}
+                  <span className="text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase bg-emerald-500/10 text-emerald-600">
+                    {sheetsService.isMock() ? 'Firebase Cloud Aktif (Sheets Opsional)' : 'Firebase + Google Sheets Live'}
                   </span>
                 </div>
                 <div className="bg-white p-6 rounded-[2rem] border border-gray-100 space-y-4 shadow-sm">
@@ -14350,6 +14339,58 @@ export default function AdminDashboard() {
                       value={contentFormData.field5}
                       onChange={(e) => setContentFormData(f => ({ ...f, field5: e.target.value }))}
                       className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none leading-relaxed font-sans"
+                    />
+                  </div>
+                </>
+              ) : selectedContentSection === 'doa' ? (
+                <>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Judul Doa <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: Doa Sebelum Belajar"
+                      value={contentFormData.field2}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field2: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Teks Arab <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      dir="rtl"
+                      placeholder="Tuliskan bacaan doa dalam huruf Arab..."
+                      value={contentFormData.field1}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field1: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-base font-serif text-right focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Teks Latin / Transliterasi
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Contoh: Rabbi zidni ‘ilman warzuqni fahman."
+                      value={contentFormData.field3}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field3: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Arti / Terjemahan Bahasa Indonesia
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="Tuliskan arti atau terjemahan doa..."
+                      value={contentFormData.field4}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field4: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none leading-relaxed"
                     />
                   </div>
                 </>

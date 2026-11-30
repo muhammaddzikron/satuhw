@@ -91,15 +91,25 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     }
   }, [isOpen, existingSubmission, durationMinutes]);
 
+  const autoSubmitTriggeredRef = React.useRef(false);
+  const handleAutoSubmitRef = React.useRef<() => void>(() => {});
+
+  useEffect(() => {
+    autoSubmitTriggeredRef.current = false;
+  }, [isOpen, existingSubmission]);
+
   // Countdown timer when test is active and not already completed
   useEffect(() => {
-    if (!isOpen || testCompletedResult || existingSubmission || timeLeft <= 0) return;
+    if (!isOpen || testCompletedResult || existingSubmission) return;
 
     const timer = setInterval(() => {
       setTimeLeft(prev => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleAutoSubmit();
+          if (!autoSubmitTriggeredRef.current) {
+            autoSubmitTriggeredRef.current = true;
+            setTimeout(() => handleAutoSubmitRef.current(), 0);
+          }
           return 0;
         }
         return prev - 1;
@@ -107,7 +117,7 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isOpen, testCompletedResult, existingSubmission, timeLeft]);
+  }, [isOpen, testCompletedResult, existingSubmission]);
 
   const handleSelectOption = (questionId: number, optionKey: string) => {
     if (testCompletedResult || existingSubmission) return;
@@ -129,9 +139,10 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
   };
 
   const handleAutoSubmit = async () => {
-    alert('Waktu pengerjaan telah habis! Jawaban Anda akan otomatis dikumpulkan.');
     await handleFinalSubmit();
   };
+
+  handleAutoSubmitRef.current = handleAutoSubmit;
 
   const handleFinalSubmit = async () => {
     setIsSubmitting(true);
