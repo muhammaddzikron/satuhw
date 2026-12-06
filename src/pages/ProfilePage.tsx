@@ -121,14 +121,14 @@ export default function ProfilePage() {
           
           setFormData(prev => ({ ...prev, photo: compressedBase64 }));
 
-          // If user changes photo outside full edit mode, save immediately to Firestore & Sheets
+          // If user changes photo outside full edit mode, save immediately to Google Spreadsheet
           if (!isEditing && user) {
             try {
               setLoading(true);
               const updatedUser = { ...user, photo: compressedBase64 };
               await sheetsService.saveMember(updatedUser);
 
-              // Also sync KTA application photo in Firebase
+              // Also sync KTA application photo in Spreadsheet
               try {
                 const apps = await sheetsService.getKTAApplications();
                 const userApp = apps.find((app: any) => 
@@ -145,7 +145,7 @@ export default function ProfilePage() {
               }
 
               updateUser({ photo: compressedBase64 });
-              setMessage({ type: 'success', text: 'Foto profil dan KTA berhasil diperbarui dan tersimpan di Firebase!' });
+              setMessage({ type: 'success', text: 'Foto profil dan KTA berhasil diperbarui dan tersimpan di Spreadsheet!' });
               setTimeout(() => setMessage(null), 3000);
             } catch (err: any) {
               console.error('Error auto saving photo:', err);
@@ -331,7 +331,7 @@ export default function ProfilePage() {
         delete (payload as any).password;
       }
       
-      // Save member via sheetsService (which persists to Firestore + local cache + optional Sheets)
+      // Save member via sheetsService (which persists to Google Spreadsheet + local cache)
       const res = await sheetsService.saveMember(payload);
       
       if (res && res.error) {
@@ -357,7 +357,7 @@ export default function ProfilePage() {
         }
       } catch (e) {}
 
-      // Also explicitly sync KTA Application in Firestore if it exists for this user
+      // Also explicitly sync KTA Application in Spreadsheet if it exists for this user
       if (formData.photo || formData.namaLengkap) {
         try {
           const apps = await sheetsService.getKTAApplications();

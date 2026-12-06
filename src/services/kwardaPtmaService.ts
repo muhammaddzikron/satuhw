@@ -1,12 +1,3 @@
-import {
-  collection,
-  doc,
-  getDocs,
-  setDoc,
-  deleteDoc,
-  writeBatch
-} from 'firebase/firestore';
-import { db } from '../lib/firebase';
 import { safeStorageGet, safeStorageSet } from '../utils/safeStorage';
 import {
   PengurusOrgItem,
@@ -16,74 +7,39 @@ import {
   MateriOrgItem,
   KwardaPtmaSummaryItem
 } from '../types';
-import { getKwardaPtmaMasterList, getKwardaPtmaByCode } from '../utils/kwardaPtmaUtils';
+import { getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
+import { IS_API_VALID, fetchSheetsApi, postSheetsApi, updateApiUrlFromStorage } from '../utils/sheetsClient';
 
-// Helper to prevent Firestore hanging offline or during cold start
-const withTimeout = <T>(promise: Promise<T>, ms: number = 8000): Promise<T> => {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('Firestore operation timeout')), ms))
-  ]);
-};
-
-// Helper to remove undefined fields and ensure document IDs are strings before saving to Firestore
-const cleanData = <T extends Record<string, any>>(obj: T): T => {
-  if (!obj || typeof obj !== 'object') return obj;
-  const result: any = Array.isArray(obj) ? [] : {};
-  for (const key in obj) {
-    if (obj[key] !== undefined && typeof obj[key] !== 'function') {
-      if (key === 'id' && obj[key] !== null && obj[key] !== undefined) {
-        result[key] = String(obj[key]);
-      } else if (typeof obj[key] === 'object' && obj[key] !== null && !((obj[key] as any) instanceof Date)) {
-        result[key] = cleanData(obj[key]);
-      } else {
-        result[key] = obj[key];
-      }
-    }
-  }
-  return result;
-};
-
-// Initial Seed Data for Demo & Pristine Experience
 const INITIAL_SEED_PENGURUS: PengurusOrgItem[] = [
-  // Banjarnegara (01)
   { id: 'peng-01-1', orgCode: '01', jabatan: 'Ketua Kwarda', nama: 'Sugeng Riyadi, M.Pd.', sortOrder: 1, createdAt: '2025-01-10T08:00:00.000Z' },
   { id: 'peng-01-2', orgCode: '01', jabatan: 'Sekretaris', nama: 'Ahmad Fauzi, S.Pd.I.', sortOrder: 2, createdAt: '2025-01-10T08:00:00.000Z' },
   { id: 'peng-01-3', orgCode: '01', jabatan: 'Bendahara', nama: 'Nur Hidayati, S.E.', sortOrder: 3, createdAt: '2025-01-10T08:00:00.000Z' },
-  // Klaten (14)
   { id: 'peng-14-1', orgCode: '14', jabatan: 'Ketua Kwarda', nama: 'Drs. H. Sri Nugroho, M.Hum.', sortOrder: 1, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'peng-14-2', orgCode: '14', jabatan: 'Wakil Ketua', nama: 'Muhammad Ridwan, S.Ag.', sortOrder: 2, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'peng-14-3', orgCode: '14', jabatan: 'Sekretaris', nama: 'Bambang Triyono, S.Kom.', sortOrder: 3, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'peng-14-4', orgCode: '14', jabatan: 'Bendahara', nama: 'Endang Kusparwati, S.Pd.', sortOrder: 4, createdAt: '2025-01-12T08:00:00.000Z' },
-  // UMS (36)
   { id: 'peng-36-1', orgCode: '36', jabatan: 'Ketua Qabilah PTMA', nama: 'Dr. Ihsan Maulana, M.Si.', sortOrder: 1, createdAt: '2025-01-15T08:00:00.000Z' },
   { id: 'peng-36-2', orgCode: '36', jabatan: 'Sekretaris Qabilah', nama: 'Rahmat Hidayat, S.Kom.', sortOrder: 2, createdAt: '2025-01-15T08:00:00.000Z' },
   { id: 'peng-36-3', orgCode: '36', jabatan: 'Bendahara Qabilah', nama: 'Dewi Lestari, S.Pd.', sortOrder: 3, createdAt: '2025-01-15T08:00:00.000Z' },
-  // UNIMUS (40)
   { id: 'peng-40-1', orgCode: '40', jabatan: 'Ketua Qabilah PTMA', nama: 'Dr. Arif Wibowo, M.Kes.', sortOrder: 1, createdAt: '2025-01-18T08:00:00.000Z' },
   { id: 'peng-40-2', orgCode: '40', jabatan: 'Sekretaris Qabilah', nama: 'Fajar Nugroho, S.Pd.', sortOrder: 2, createdAt: '2025-01-18T08:00:00.000Z' }
 ];
 
 const INITIAL_SEED_SUGLI: DewanSugliOrgItem[] = [
-  // Banjarnegara (01)
   { id: 'sugli-01-1', orgCode: '01', jabatan: 'Ketua Dewan Sugli', nama: 'Dimas Prasetyo', sortOrder: 1, createdAt: '2025-01-10T08:00:00.000Z' },
   { id: 'sugli-01-2', orgCode: '01', jabatan: 'Sekretaris Sugli', nama: 'Annisa Rahmawati', sortOrder: 2, createdAt: '2025-01-10T08:00:00.000Z' },
-  // Klaten (14)
   { id: 'sugli-14-1', orgCode: '14', jabatan: 'Ketua Dewan Sugli', nama: 'Bagas Aditya Pratama', sortOrder: 1, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'sugli-14-2', orgCode: '14', jabatan: 'Wakil Ketua Sugli', nama: 'Rizky Kurniawan', sortOrder: 2, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'sugli-14-3', orgCode: '14', jabatan: 'Sekretaris Sugli', nama: 'Siti Nurjanah', sortOrder: 3, createdAt: '2025-01-12T08:00:00.000Z' },
-  // UMS (36)
   { id: 'sugli-36-1', orgCode: '36', jabatan: 'Ketua Kafilah HW UMS', nama: 'Muhammad Farhan Syahputra', sortOrder: 1, createdAt: '2025-01-15T08:00:00.000Z' },
   { id: 'sugli-36-2', orgCode: '36', jabatan: 'Sekretaris Kafilah', nama: 'Nabila Zahra', sortOrder: 2, createdAt: '2025-01-15T08:00:00.000Z' },
   { id: 'sugli-36-3', orgCode: '36', jabatan: 'Bendahara Kafilah', nama: 'Fadli Rahman', sortOrder: 3, createdAt: '2025-01-15T08:00:00.000Z' }
 ];
 
 const INITIAL_SEED_QABILAH: QabilahOrgItem[] = [
-  // Banjarnegara (01)
   { id: 'qab-01-1', orgCode: '01', namaQabilah: 'Qabilah SMA Muhammadiyah 1 Banjarnegara', jumlahAnggota: 120, createdAt: '2025-01-10T08:00:00.000Z' },
   { id: 'qab-01-2', orgCode: '01', namaQabilah: 'Qabilah SMP Muhammadiyah 1 Banjarnegara', jumlahAnggota: 95, createdAt: '2025-01-10T08:00:00.000Z' },
   { id: 'qab-01-3', orgCode: '01', namaQabilah: 'Qabilah SD Muhammadiyah 1 Bawang', jumlahAnggota: 85, createdAt: '2025-01-10T08:00:00.000Z' },
-  // Klaten (14)
   { id: 'qab-14-1', orgCode: '14', namaQabilah: 'Qabilah SMA Muhammadiyah 1 Klaten', jumlahAnggota: 245, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'qab-14-2', orgCode: '14', namaQabilah: 'Qabilah SMK Muhammadiyah 1 Klaten Utara', jumlahAnggota: 380, createdAt: '2025-01-12T08:00:00.000Z' },
   { id: 'qab-14-3', orgCode: '14', namaQabilah: 'Qabilah SMP Muhammadiyah 1 Klaten', jumlahAnggota: 180, createdAt: '2025-01-12T08:00:00.000Z' },
@@ -92,7 +48,6 @@ const INITIAL_SEED_QABILAH: QabilahOrgItem[] = [
 ];
 
 const INITIAL_SEED_KEGIATAN: KegiatanOrgItem[] = [
-  // Banjarnegara (01)
   {
     id: 'keg-01-1',
     orgCode: '01',
@@ -102,7 +57,6 @@ const INITIAL_SEED_KEGIATAN: KegiatanOrgItem[] = [
     linkProposal: 'https://drive.google.com/file/d/sample-musyda-banjarnegara/view',
     createdAt: '2025-01-10T08:00:00.000Z'
   },
-  // Klaten (14)
   {
     id: 'keg-14-1',
     orgCode: '14',
@@ -121,7 +75,6 @@ const INITIAL_SEED_KEGIATAN: KegiatanOrgItem[] = [
     linkProposal: 'https://drive.google.com/file/d/sample-diklat-jm1-klaten/view',
     createdAt: '2025-01-12T08:00:00.000Z'
   },
-  // UMS (36)
   {
     id: 'keg-36-1',
     orgCode: '36',
@@ -134,7 +87,6 @@ const INITIAL_SEED_KEGIATAN: KegiatanOrgItem[] = [
 ];
 
 const INITIAL_SEED_MATERI: MateriOrgItem[] = [
-  // Banjarnegara (01)
   {
     id: 'mat-01-1',
     orgCode: '01',
@@ -145,7 +97,6 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     pemateri: 'Kwarda HW Banjarnegara',
     createdAt: '2025-01-10T08:00:00.000Z'
   },
-  // Klaten (14)
   {
     id: 'mat-14-1',
     orgCode: '14',
@@ -166,7 +117,6 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     pemateri: 'Kwarda Klaten / Kwarwil Jateng',
     createdAt: '2025-01-12T08:00:00.000Z'
   },
-  // UMS (36)
   {
     id: 'mat-36-1',
     orgCode: '36',
@@ -179,45 +129,70 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
   }
 ];
 
+const cleanData = <T extends Record<string, any>>(obj: T): T => {
+  if (!obj || typeof obj !== 'object') return obj;
+  const result: any = Array.isArray(obj) ? [] : {};
+  for (const key in obj) {
+    if (obj[key] !== undefined && typeof obj[key] !== 'function') {
+      if (key === 'id' && obj[key] !== null && obj[key] !== undefined) {
+        result[key] = String(obj[key]);
+      } else if (typeof obj[key] === 'object' && obj[key] !== null && !((obj[key] as any) instanceof Date)) {
+        result[key] = cleanData(obj[key]);
+      } else {
+        result[key] = obj[key];
+      }
+    }
+  }
+  return result;
+};
+
+async function loadKwardaCollection<T extends { id: string }>(
+  type: 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi',
+  storageKey: string,
+  seedData: T[]
+): Promise<T[]> {
+  let localData: T[] = [];
+  try {
+    const raw = safeStorageGet<T[]>(storageKey, []);
+    if (raw && Array.isArray(raw)) localData = raw;
+  } catch {}
+
+  if (!localData || localData.length === 0) {
+    localData = [...seedData];
+    safeStorageSet(storageKey, localData);
+  }
+
+  updateApiUrlFromStorage();
+  if (IS_API_VALID) {
+    try {
+      const remoteList = await fetchSheetsApi('getKwardaPtmaData', { type }, 8000);
+      if (Array.isArray(remoteList) && remoteList.length > 0) {
+        const map = new Map<string, T>();
+        localData.forEach(item => {
+          if (item?.id) map.set(String(item.id), item);
+        });
+        remoteList.forEach((item: any) => {
+          if (item?.id) map.set(String(item.id), item as T);
+        });
+        localData = Array.from(map.values());
+        safeStorageSet(storageKey, localData);
+      }
+    } catch (err) {
+      console.warn(`[Sheets] Fallback cache untuk ${type}:`, err);
+    }
+  }
+
+  return localData;
+}
+
 export const kwardaPtmaService = {
   // ---------------------------------------------------------------------------
   // PENGURUS
   // ---------------------------------------------------------------------------
   async getPengurusByOrg(orgCode: string): Promise<PengurusOrgItem[]> {
     const normCode = orgCode.trim().padStart(2, '0');
-    let localData: PengurusOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<PengurusOrgItem[]>('hw_kwarda_ptma_pengurus', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_PENGURUS];
-      safeStorageSet('hw_kwarda_ptma_pengurus', JSON.stringify(localData));
-    }
-
-    // Try fetching from Firestore asynchronously
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_pengurus')), 4000);
-      if (!snap.empty) {
-        const firestoreList: PengurusOrgItem[] = [];
-        snap.forEach(docSnap => {
-          firestoreList.push(docSnap.data() as PengurusOrgItem);
-        });
-        if (firestoreList.length > 0) {
-          // Merge with localData
-          const map = new Map<string, PengurusOrgItem>();
-          localData.forEach(item => map.set(item.id, item));
-          firestoreList.forEach(item => map.set(item.id, item));
-          localData = Array.from(map.values());
-          safeStorageSet('hw_kwarda_ptma_pengurus', JSON.stringify(localData));
-        }
-      }
-    } catch (err) {
-      // offline/timeout fallback safely
-    }
-
-    return localData
+    const all = await loadKwardaCollection<PengurusOrgItem>('pengurus', 'hw_kwarda_ptma_pengurus', INITIAL_SEED_PENGURUS);
+    return all
       .filter(item => (item.orgCode || '').padStart(2, '0') === normCode)
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
   },
@@ -226,13 +201,10 @@ export const kwardaPtmaService = {
     const cleanItem: PengurusOrgItem = {
       ...item,
       orgCode: item.orgCode.padStart(2, '0'),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      createdAt: item.createdAt || new Date().toISOString()
     };
-    if (!cleanItem.createdAt) {
-      cleanItem.createdAt = new Date().toISOString();
-    }
 
-    // 1. Update LocalStorage
     let list: PengurusOrgItem[] = [];
     try {
       list = safeStorageGet<PengurusOrgItem[]>('hw_kwarda_ptma_pengurus', []);
@@ -243,14 +215,15 @@ export const kwardaPtmaService = {
     } else {
       list.push(cleanItem);
     }
-    safeStorageSet('hw_kwarda_ptma_pengurus', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_pengurus', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    // 2. Persist to Firestore
-    try {
-      await withTimeout(setDoc(doc(db, 'kwarda_ptma_pengurus', cleanItem.id), cleanData(cleanItem), { merge: true }), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Failed to save pengurus in cloud, cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'pengurus', item: cleanData(cleanItem) });
+      } catch (err) {
+        console.warn('[Sheets] Failed to save pengurus to Spreadsheet, cached locally:', err);
+      }
     }
 
     return cleanItem;
@@ -258,7 +231,6 @@ export const kwardaPtmaService = {
 
   async saveAllPengurusOrder(orgCode: string, items: PengurusOrgItem[]): Promise<boolean> {
     const normCode = orgCode.padStart(2, '0');
-    // Update local sort orders
     let fullList: PengurusOrgItem[] = [];
     try {
       fullList = safeStorageGet<PengurusOrgItem[]>('hw_kwarda_ptma_pengurus', []);
@@ -280,42 +252,43 @@ export const kwardaPtmaService = {
       return item;
     });
 
-    safeStorageSet('hw_kwarda_ptma_pengurus', JSON.stringify(updatedFullList));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_pengurus', updatedFullList);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    // Save batch to Firestore
-    try {
-      const batch = writeBatch(db);
-      items.forEach((item, index) => {
-        const itemRef = doc(db, 'kwarda_ptma_pengurus', item.id);
-        batch.set(itemRef, cleanData({
-          ...item,
-          orgCode: normCode,
-          sortOrder: index + 1,
-          updatedAt: new Date().toISOString()
-        }), { merge: true });
-      });
-      await withTimeout(batch.commit(), 8000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Batch reorder pengurus cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        const batchPayload = items.map((item, index) =>
+          cleanData({
+            ...item,
+            orgCode: normCode,
+            sortOrder: index + 1,
+            updatedAt: new Date().toISOString()
+          })
+        );
+        await postSheetsApi({ action: 'saveKwardaPtmaBatch', type: 'pengurus', items: batchPayload });
+      } catch (err) {
+        console.warn('[Sheets] Batch reorder pengurus cached locally:', err);
+      }
     }
 
     return true;
   },
 
-  async deletePengurus(id: string, orgCode: string): Promise<boolean> {
+  async deletePengurus(id: string, _orgCode: string): Promise<boolean> {
     let list: PengurusOrgItem[] = [];
     try {
       list = safeStorageGet<PengurusOrgItem[]>('hw_kwarda_ptma_pengurus', []);
     } catch {}
     list = list.filter(item => item.id !== id);
-    safeStorageSet('hw_kwarda_ptma_pengurus', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_pengurus', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(deleteDoc(doc(db, 'kwarda_ptma_pengurus', id)), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Delete pengurus cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'pengurus', id });
+      } catch (err) {
+        console.warn('[Sheets] Delete pengurus cached locally:', err);
+      }
     }
 
     return true;
@@ -326,35 +299,8 @@ export const kwardaPtmaService = {
   // ---------------------------------------------------------------------------
   async getDewanSugliByOrg(orgCode: string): Promise<DewanSugliOrgItem[]> {
     const normCode = orgCode.trim().padStart(2, '0');
-    let localData: DewanSugliOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<DewanSugliOrgItem[]>('hw_kwarda_ptma_sugli', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_SUGLI];
-      safeStorageSet('hw_kwarda_ptma_sugli', JSON.stringify(localData));
-    }
-
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_sugli')), 4000);
-      if (!snap.empty) {
-        const firestoreList: DewanSugliOrgItem[] = [];
-        snap.forEach(docSnap => {
-          firestoreList.push(docSnap.data() as DewanSugliOrgItem);
-        });
-        if (firestoreList.length > 0) {
-          const map = new Map<string, DewanSugliOrgItem>();
-          localData.forEach(item => map.set(item.id, item));
-          firestoreList.forEach(item => map.set(item.id, item));
-          localData = Array.from(map.values());
-          safeStorageSet('hw_kwarda_ptma_sugli', JSON.stringify(localData));
-        }
-      }
-    } catch (err) {}
-
-    return localData
+    const all = await loadKwardaCollection<DewanSugliOrgItem>('sugli', 'hw_kwarda_ptma_sugli', INITIAL_SEED_SUGLI);
+    return all
       .filter(item => (item.orgCode || '').padStart(2, '0') === normCode)
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
   },
@@ -363,11 +309,9 @@ export const kwardaPtmaService = {
     const cleanItem: DewanSugliOrgItem = {
       ...item,
       orgCode: item.orgCode.padStart(2, '0'),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      createdAt: item.createdAt || new Date().toISOString()
     };
-    if (!cleanItem.createdAt) {
-      cleanItem.createdAt = new Date().toISOString();
-    }
 
     let list: DewanSugliOrgItem[] = [];
     try {
@@ -379,13 +323,15 @@ export const kwardaPtmaService = {
     } else {
       list.push(cleanItem);
     }
-    safeStorageSet('hw_kwarda_ptma_sugli', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_sugli', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(setDoc(doc(db, 'kwarda_ptma_sugli', cleanItem.id), cleanData(cleanItem), { merge: true }), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Save dewan sugli cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'sugli', item: cleanData(cleanItem) });
+      } catch (err) {
+        console.warn('[Sheets] Save dewan sugli cached locally:', err);
+      }
     }
 
     return cleanItem;
@@ -414,41 +360,43 @@ export const kwardaPtmaService = {
       return item;
     });
 
-    safeStorageSet('hw_kwarda_ptma_sugli', JSON.stringify(updatedFullList));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_sugli', updatedFullList);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      const batch = writeBatch(db);
-      items.forEach((item, index) => {
-        const itemRef = doc(db, 'kwarda_ptma_sugli', item.id);
-        batch.set(itemRef, cleanData({
-          ...item,
-          orgCode: normCode,
-          sortOrder: index + 1,
-          updatedAt: new Date().toISOString()
-        }), { merge: true });
-      });
-      await withTimeout(batch.commit(), 8000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Batch reorder sugli cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        const batchPayload = items.map((item, index) =>
+          cleanData({
+            ...item,
+            orgCode: normCode,
+            sortOrder: index + 1,
+            updatedAt: new Date().toISOString()
+          })
+        );
+        await postSheetsApi({ action: 'saveKwardaPtmaBatch', type: 'sugli', items: batchPayload });
+      } catch (err) {
+        console.warn('[Sheets] Batch reorder sugli cached locally:', err);
+      }
     }
 
     return true;
   },
 
-  async deleteDewanSugli(id: string, orgCode: string): Promise<boolean> {
+  async deleteDewanSugli(id: string, _orgCode: string): Promise<boolean> {
     let list: DewanSugliOrgItem[] = [];
     try {
       list = safeStorageGet<DewanSugliOrgItem[]>('hw_kwarda_ptma_sugli', []);
     } catch {}
     list = list.filter(item => item.id !== id);
-    safeStorageSet('hw_kwarda_ptma_sugli', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_sugli', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(deleteDoc(doc(db, 'kwarda_ptma_sugli', id)), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Delete dewan sugli cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'sugli', id });
+      } catch (err) {
+        console.warn('[Sheets] Delete dewan sugli cached locally:', err);
+      }
     }
 
     return true;
@@ -459,35 +407,8 @@ export const kwardaPtmaService = {
   // ---------------------------------------------------------------------------
   async getQabilahByOrg(orgCode: string): Promise<QabilahOrgItem[]> {
     const normCode = orgCode.trim().padStart(2, '0');
-    let localData: QabilahOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<QabilahOrgItem[]>('hw_kwarda_ptma_qabilah', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_QABILAH];
-      safeStorageSet('hw_kwarda_ptma_qabilah', JSON.stringify(localData));
-    }
-
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_qabilah')), 4000);
-      if (!snap.empty) {
-        const firestoreList: QabilahOrgItem[] = [];
-        snap.forEach(docSnap => {
-          firestoreList.push(docSnap.data() as QabilahOrgItem);
-        });
-        if (firestoreList.length > 0) {
-          const map = new Map<string, QabilahOrgItem>();
-          localData.forEach(item => map.set(item.id, item));
-          firestoreList.forEach(item => map.set(item.id, item));
-          localData = Array.from(map.values());
-          safeStorageSet('hw_kwarda_ptma_qabilah', JSON.stringify(localData));
-        }
-      }
-    } catch (err) {}
-
-    return localData.filter(item => (item.orgCode || '').padStart(2, '0') === normCode);
+    const all = await loadKwardaCollection<QabilahOrgItem>('qabilah', 'hw_kwarda_ptma_qabilah', INITIAL_SEED_QABILAH);
+    return all.filter(item => (item.orgCode || '').padStart(2, '0') === normCode);
   },
 
   async saveQabilah(item: QabilahOrgItem): Promise<QabilahOrgItem> {
@@ -495,11 +416,9 @@ export const kwardaPtmaService = {
       ...item,
       orgCode: item.orgCode.padStart(2, '0'),
       jumlahAnggota: Math.max(0, Number(item.jumlahAnggota) || 0),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      createdAt: item.createdAt || new Date().toISOString()
     };
-    if (!cleanItem.createdAt) {
-      cleanItem.createdAt = new Date().toISOString();
-    }
 
     let list: QabilahOrgItem[] = [];
     try {
@@ -511,31 +430,35 @@ export const kwardaPtmaService = {
     } else {
       list.push(cleanItem);
     }
-    safeStorageSet('hw_kwarda_ptma_qabilah', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_qabilah', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(setDoc(doc(db, 'kwarda_ptma_qabilah', cleanItem.id), cleanData(cleanItem), { merge: true }), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Save qabilah cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'qabilah', item: cleanData(cleanItem) });
+      } catch (err) {
+        console.warn('[Sheets] Save qabilah cached locally:', err);
+      }
     }
 
     return cleanItem;
   },
 
-  async deleteQabilah(id: string, orgCode: string): Promise<boolean> {
+  async deleteQabilah(id: string, _orgCode: string): Promise<boolean> {
     let list: QabilahOrgItem[] = [];
     try {
       list = safeStorageGet<QabilahOrgItem[]>('hw_kwarda_ptma_qabilah', []);
     } catch {}
     list = list.filter(item => item.id !== id);
-    safeStorageSet('hw_kwarda_ptma_qabilah', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_qabilah', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(deleteDoc(doc(db, 'kwarda_ptma_qabilah', id)), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Delete qabilah cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'qabilah', id });
+      } catch (err) {
+        console.warn('[Sheets] Delete qabilah cached locally:', err);
+      }
     }
 
     return true;
@@ -546,35 +469,8 @@ export const kwardaPtmaService = {
   // ---------------------------------------------------------------------------
   async getKegiatanByOrg(orgCode: string): Promise<KegiatanOrgItem[]> {
     const normCode = orgCode.trim().padStart(2, '0');
-    let localData: KegiatanOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<KegiatanOrgItem[]>('hw_kwarda_ptma_kegiatan', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_KEGIATAN];
-      safeStorageSet('hw_kwarda_ptma_kegiatan', JSON.stringify(localData));
-    }
-
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_kegiatan')), 4000);
-      if (!snap.empty) {
-        const firestoreList: KegiatanOrgItem[] = [];
-        snap.forEach(docSnap => {
-          firestoreList.push(docSnap.data() as KegiatanOrgItem);
-        });
-        if (firestoreList.length > 0) {
-          const map = new Map<string, KegiatanOrgItem>();
-          localData.forEach(item => map.set(item.id, item));
-          firestoreList.forEach(item => map.set(item.id, item));
-          localData = Array.from(map.values());
-          safeStorageSet('hw_kwarda_ptma_kegiatan', JSON.stringify(localData));
-        }
-      }
-    } catch (err) {}
-
-    return localData
+    const all = await loadKwardaCollection<KegiatanOrgItem>('kegiatan', 'hw_kwarda_ptma_kegiatan', INITIAL_SEED_KEGIATAN);
+    return all
       .filter(item => (item.orgCode || '').padStart(2, '0') === normCode)
       .sort((a, b) => new Date(b.jadwal || 0).getTime() - new Date(a.jadwal || 0).getTime());
   },
@@ -583,11 +479,9 @@ export const kwardaPtmaService = {
     const cleanItem: KegiatanOrgItem = {
       ...item,
       orgCode: item.orgCode.padStart(2, '0'),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      createdAt: item.createdAt || new Date().toISOString()
     };
-    if (!cleanItem.createdAt) {
-      cleanItem.createdAt = new Date().toISOString();
-    }
 
     let list: KegiatanOrgItem[] = [];
     try {
@@ -599,31 +493,35 @@ export const kwardaPtmaService = {
     } else {
       list.push(cleanItem);
     }
-    safeStorageSet('hw_kwarda_ptma_kegiatan', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_kegiatan', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(setDoc(doc(db, 'kwarda_ptma_kegiatan', cleanItem.id), cleanData(cleanItem), { merge: true }), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Save kegiatan cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'kegiatan', item: cleanData(cleanItem) });
+      } catch (err) {
+        console.warn('[Sheets] Save kegiatan cached locally:', err);
+      }
     }
 
     return cleanItem;
   },
 
-  async deleteKegiatan(id: string, orgCode: string): Promise<boolean> {
+  async deleteKegiatan(id: string, _orgCode: string): Promise<boolean> {
     let list: KegiatanOrgItem[] = [];
     try {
       list = safeStorageGet<KegiatanOrgItem[]>('hw_kwarda_ptma_kegiatan', []);
     } catch {}
     list = list.filter(item => item.id !== id);
-    safeStorageSet('hw_kwarda_ptma_kegiatan', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_kegiatan', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(deleteDoc(doc(db, 'kwarda_ptma_kegiatan', id)), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Delete kegiatan cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'kegiatan', id });
+      } catch (err) {
+        console.warn('[Sheets] Delete kegiatan cached locally:', err);
+      }
     }
 
     return true;
@@ -633,62 +531,14 @@ export const kwardaPtmaService = {
   // MATERI KWARDA / PTMA
   // ---------------------------------------------------------------------------
   async getAllMateri(): Promise<MateriOrgItem[]> {
-    let localData: MateriOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<MateriOrgItem[]>('hw_kwarda_ptma_materi', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_MATERI];
-      safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(localData));
-    }
-
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_materi')), 4000);
-      if (!snap.empty) {
-        const firestoreList = snap.docs.map(d => ({ id: d.id, ...d.data() } as MateriOrgItem));
-        const mergedMap = new Map<string, MateriOrgItem>();
-        localData.forEach(p => mergedMap.set(p.id, p));
-        firestoreList.forEach(p => mergedMap.set(p.id, p));
-        localData = Array.from(mergedMap.values());
-        safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(localData));
-      }
-    } catch (err) {
-      console.warn('[FIRESTORE] Using local storage for all materi:', err);
-    }
-
-    return localData.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    const all = await loadKwardaCollection<MateriOrgItem>('materi', 'hw_kwarda_ptma_materi', INITIAL_SEED_MATERI);
+    return all.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   },
 
   async getMateriByOrg(orgCode: string): Promise<MateriOrgItem[]> {
     const normCode = orgCode.trim().padStart(2, '0');
-    let localData: MateriOrgItem[] = [];
-    try {
-      const raw = safeStorageGet<MateriOrgItem[]>('hw_kwarda_ptma_materi', []);
-      if (raw && Array.isArray(raw)) localData = raw;
-    } catch {}
-
-    if (!localData || localData.length === 0) {
-      localData = [...INITIAL_SEED_MATERI];
-      safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(localData));
-    }
-
-    try {
-      const snap = await withTimeout(getDocs(collection(db, 'kwarda_ptma_materi')), 4000);
-      if (!snap.empty) {
-        const firestoreList = snap.docs.map(d => ({ id: d.id, ...d.data() } as MateriOrgItem));
-        const mergedMap = new Map<string, MateriOrgItem>();
-        localData.forEach(p => mergedMap.set(p.id, p));
-        firestoreList.forEach(p => mergedMap.set(p.id, p));
-        localData = Array.from(mergedMap.values());
-        safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(localData));
-      }
-    } catch (err) {
-      console.warn('[FIRESTORE] Using local storage for materi:', err);
-    }
-
-    return localData
+    const all = await loadKwardaCollection<MateriOrgItem>('materi', 'hw_kwarda_ptma_materi', INITIAL_SEED_MATERI);
+    return all
       .filter(item => (item.orgCode || '').padStart(2, '0') === normCode)
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   },
@@ -698,11 +548,9 @@ export const kwardaPtmaService = {
       ...item,
       id: item.id || `mat-${item.orgCode}-${Date.now()}`,
       orgCode: item.orgCode.padStart(2, '0'),
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      createdAt: item.createdAt || new Date().toISOString()
     };
-    if (!cleanItem.createdAt) {
-      cleanItem.createdAt = new Date().toISOString();
-    }
 
     let list: MateriOrgItem[] = [];
     try {
@@ -714,31 +562,35 @@ export const kwardaPtmaService = {
     } else {
       list.push(cleanItem);
     }
-    safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_materi', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(setDoc(doc(db, 'kwarda_ptma_materi', cleanItem.id), cleanData(cleanItem), { merge: true }), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Save materi cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'materi', item: cleanData(cleanItem) });
+      } catch (err) {
+        console.warn('[Sheets] Save materi cached locally:', err);
+      }
     }
 
     return cleanItem;
   },
 
-  async deleteMateri(id: string, orgCode: string): Promise<boolean> {
+  async deleteMateri(id: string, _orgCode: string): Promise<boolean> {
     let list: MateriOrgItem[] = [];
     try {
       list = safeStorageGet<MateriOrgItem[]>('hw_kwarda_ptma_materi', []);
     } catch {}
     list = list.filter(item => item.id !== id);
-    safeStorageSet('hw_kwarda_ptma_materi', JSON.stringify(list));
-    window.dispatchEvent(new Event('kwarda_ptma_updated'));
+    safeStorageSet('hw_kwarda_ptma_materi', list);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
-    try {
-      await withTimeout(deleteDoc(doc(db, 'kwarda_ptma_materi', id)), 6000);
-    } catch (err) {
-      console.warn('[FIRESTORE] Delete materi cached locally:', err);
+    if (IS_API_VALID) {
+      try {
+        await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'materi', id });
+      } catch (err) {
+        console.warn('[Sheets] Delete materi cached locally:', err);
+      }
     }
 
     return true;
@@ -760,57 +612,48 @@ export const kwardaPtmaService = {
   }> {
     const masterList = getKwardaPtmaMasterList();
 
-    // Fetch & merge live Firestore collections in parallel with local cache + seed fallbacks
-    const loadMergedCollection = async <T extends { id: string }>(
-      collectionName: string,
+    updateApiUrlFromStorage();
+    let batchRemote: Record<string, any[]> | null = null;
+    if (IS_API_VALID) {
+      try {
+        const res = await fetchSheetsApi('getKwardaPtmaData', {}, 9000);
+        if (res && typeof res === 'object' && !Array.isArray(res)) {
+          batchRemote = res;
+        }
+      } catch {}
+    }
+
+    const resolveList = async <T extends { id: string }>(
+      type: 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi',
       storageKey: string,
       seedData: T[]
     ): Promise<T[]> => {
-      let localList: T[] = [];
-      try {
-        localList = safeStorageGet<T[]>(storageKey, []);
-        if (!Array.isArray(localList) || localList.length === 0) {
+      if (batchRemote && Array.isArray(batchRemote[type]) && batchRemote[type].length > 0) {
+        let localList: T[] = [];
+        try {
+          localList = safeStorageGet<T[]>(storageKey, []);
+          if (!Array.isArray(localList) || localList.length === 0) localList = [...seedData];
+        } catch {
           localList = [...seedData];
         }
-      } catch {
-        localList = [...seedData];
+        const map = new Map<string, T>();
+        localList.forEach(item => { if (item?.id) map.set(String(item.id), item); });
+        batchRemote[type].forEach((item: any) => { if (item?.id) map.set(String(item.id), item as T); });
+        const merged = Array.from(map.values());
+        safeStorageSet(storageKey, merged);
+        return merged;
       }
-
-      try {
-        const snap = await withTimeout(getDocs(collection(db, collectionName)), 4000);
-        if (!snap.empty) {
-          const map = new Map<string, T>();
-          localList.forEach(item => { if (item?.id) map.set(item.id, item); });
-          snap.forEach(docSnap => {
-            const data = docSnap.data() as T;
-            const id = data?.id || docSnap.id;
-            map.set(id, { ...data, id });
-          });
-          const merged = Array.from(map.values());
-          safeStorageSet(storageKey, JSON.stringify(merged));
-          return merged;
-        }
-      } catch {
-        // Offline / timeout fallback cleanly uses cached or seed list
-      }
-      return localList;
+      return loadKwardaCollection<T>(type, storageKey, seedData);
     };
 
-    const [
-      pengurusList,
-      sugliList,
-      qabilahList,
-      kegiatanList,
-      materiList
-    ] = await Promise.all([
-      loadMergedCollection<PengurusOrgItem>('kwarda_ptma_pengurus', 'hw_kwarda_ptma_pengurus', INITIAL_SEED_PENGURUS),
-      loadMergedCollection<DewanSugliOrgItem>('kwarda_ptma_sugli', 'hw_kwarda_ptma_sugli', INITIAL_SEED_SUGLI),
-      loadMergedCollection<QabilahOrgItem>('kwarda_ptma_qabilah', 'hw_kwarda_ptma_qabilah', INITIAL_SEED_QABILAH),
-      loadMergedCollection<KegiatanOrgItem>('kwarda_ptma_kegiatan', 'hw_kwarda_ptma_kegiatan', INITIAL_SEED_KEGIATAN),
-      loadMergedCollection<MateriOrgItem>('kwarda_ptma_materi', 'hw_kwarda_ptma_materi', INITIAL_SEED_MATERI)
+    const [pengurusList, sugliList, qabilahList, kegiatanList, materiList] = await Promise.all([
+      resolveList<PengurusOrgItem>('pengurus', 'hw_kwarda_ptma_pengurus', INITIAL_SEED_PENGURUS),
+      resolveList<DewanSugliOrgItem>('sugli', 'hw_kwarda_ptma_sugli', INITIAL_SEED_SUGLI),
+      resolveList<QabilahOrgItem>('qabilah', 'hw_kwarda_ptma_qabilah', INITIAL_SEED_QABILAH),
+      resolveList<KegiatanOrgItem>('kegiatan', 'hw_kwarda_ptma_kegiatan', INITIAL_SEED_KEGIATAN),
+      resolveList<MateriOrgItem>('materi', 'hw_kwarda_ptma_materi', INITIAL_SEED_MATERI)
     ]);
 
-    // Build map for each org
     const pengurusMap = new Map<string, number>();
     pengurusList.forEach(p => {
       const code = (p.orgCode || '').padStart(2, '0');
@@ -852,8 +695,8 @@ export const kwardaPtmaService = {
 
     const items: KwardaPtmaSummaryItem[] = masterList.map(entity => {
       const code = entity.code;
-      const tQabilah = entity.type === 'Kwarda' ? (qabilahCountMap.get(code) || 0) : 0;
-      const tAnggota = entity.type === 'Kwarda' ? (qabilahAnggotaMap.get(code) || 0) : 0;
+      const tQabilah = entity.type === 'Kwarda' ? qabilahCountMap.get(code) || 0 : 0;
+      const tAnggota = entity.type === 'Kwarda' ? qabilahAnggotaMap.get(code) || 0 : 0;
       const tPengurus = pengurusMap.get(code) || 0;
       const tSugli = sugliMap.get(code) || 0;
       const tKegiatan = kegiatanMap.get(code) || 0;

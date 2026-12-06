@@ -253,7 +253,7 @@ import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService, parseRolesField } from '../services/firestoreService';
+import { parseRolesField } from '../utils/memberUtils';
 import { invalidateMasterMembersCache } from '../services/masterMembersService';
 import { User, Materi, Content } from '../types';
 import LoadingPage from './LoadingPage';
@@ -2064,10 +2064,7 @@ export default function AdminDashboard() {
       (async () => {
         setBackgroundProcessingText('Menyimpan revisi data KTA di latar belakang...');
         try {
-          await Promise.all([
-            sheetsService.saveKTAApplication(appToSave).catch(err => console.error("Sync sheets KTA error:", err)),
-            firestoreService.saveKTAApplication(appToSave).catch(err => console.error("Sync firestore KTA error:", err))
-          ]);
+          await sheetsService.saveKTAApplication(appToSave).catch(err => console.error("Sync sheets KTA error:", err));
 
           if (appToSave.email || appToSave.userId || appToSave.ktaNumber) {
             const matchingMember = members.find(m => 
@@ -2140,10 +2137,7 @@ export default function AdminDashboard() {
                 useAuthStore.getState().updateUser(updatedMember as Partial<User>);
               }
 
-              await Promise.all([
-                sheetsService.saveMember(updatedMember).catch(err => console.error("Sync member error:", err)),
-                firestoreService.saveMember(updatedMember as User).catch(err => console.error("Sync firestore member error:", err))
-              ]);
+              await sheetsService.saveMember(updatedMember).catch(err => console.error("Sync member error:", err));
             }
           }
           const [ktaData, membersData] = await Promise.all([
@@ -2205,8 +2199,8 @@ export default function AdminDashboard() {
       safeStorageSet('kta_applications', resequencedKtas);
       safeStorageSet('mock_members', resequencedMembers);
 
-      // 2. Sync to Firestore in background
-      const synced = await firestoreService.resequenceAndSaveAllKTAs();
+      // 2. Sync to Google Spreadsheet in background
+      const synced = await sheetsService.resequenceAndSaveAllKTAs();
       if (synced && synced.length > 0) {
         setKtaApps(synced);
       }
@@ -2336,8 +2330,6 @@ export default function AdminDashboard() {
 
       // 3. Background save & refresh
       (async () => {
-        await firestoreService.saveMember(updatedMember as User);
-        await firestoreService.updateMember(m.id, updatedMember);
         await sheetsService.saveMember(updatedMember);
         const refreshed = await sheetsService.getMembers();
         if (refreshed?.length) setMembers(refreshed);
@@ -2363,8 +2355,6 @@ export default function AdminDashboard() {
 
       // 2. Background save
       (async () => {
-        await firestoreService.saveMember(updatedMember as User);
-        await firestoreService.updateMember(m.id, updatedMember);
         await sheetsService.saveMember(updatedMember);
         const refreshed = await sheetsService.getMembers();
         if (refreshed?.length) setMembers(refreshed);
@@ -2650,14 +2640,13 @@ export default function AdminDashboard() {
       // 3. Dispatch global sync event
       window.dispatchEvent(new Event('training_applications_updated'));
 
-      // 4. Background persistence to Firestore and Sheets
+      // 4. Background persistence to Google Spreadsheet
       (async () => {
         for (const app of updatedApps) {
           if (app.preTestData) {
             try {
               const sub = typeof app.preTestData === 'string' ? JSON.parse(app.preTestData) : app.preTestData;
-              await firestoreService.submitTestSubmission(app.id, sub, app);
-              await sheetsService.submitTestSubmission(app.id, sub).catch(() => {});
+              await sheetsService.submitTestSubmission(app.id, sub, app).catch(() => {});
             } catch (err) {
               console.warn('Syncing sample pre-test submission error:', err);
             }
@@ -2665,15 +2654,14 @@ export default function AdminDashboard() {
           if (app.postTestData) {
             try {
               const sub = typeof app.postTestData === 'string' ? JSON.parse(app.postTestData) : app.postTestData;
-              await firestoreService.submitTestSubmission(app.id, sub, app);
-              await sheetsService.submitTestSubmission(app.id, sub).catch(() => {});
+              await sheetsService.submitTestSubmission(app.id, sub, app).catch(() => {});
             } catch (err) {
               console.warn('Syncing sample post-test submission error:', err);
             }
           }
           if (app.tugas) {
             try {
-              await firestoreService.updateAssignmentGrade(app.id, app.tugas);
+              await sheetsService.submitAssignment(app.id, app.tugas);
             } catch (err) {}
           }
         }
@@ -3029,7 +3017,7 @@ export default function AdminDashboard() {
 
       setSettings(updatedSettings);
 
-      // 2. Persist to Firestore settings and activities collection
+      // 2. Persist to Spreadsheet settings and activities
       await Promise.all([
         sheetsService.saveSettings(updatedSettings),
         sheetsService.saveActivity(payload).catch(err => console.warn('Activity sync warning:', err))
@@ -3127,7 +3115,7 @@ export default function AdminDashboard() {
         updatedAt: new Date().toISOString()
       };
 
-      // Save directly to Cloud Firestore / Sheets
+      // Save directly to Google Spreadsheet
       const saved = await sheetsService.saveActivity(payload);
       
       // Update state with confirmed payload
@@ -3288,10 +3276,7 @@ export default function AdminDashboard() {
       // Instant optimistic UI update
       setTrainingApps(prev => prev.map(a => (String(a.id) === String(appId) || isSameTrainingParticipant(a, app)) ? { ...a, kehadiran: kehadiranStr } : a));
       
-      await Promise.all([
-        sheetsService.updateAttendance(appId, kehadiranStr),
-        firestoreService.updateAttendance(appId, kehadiranStr, app)
-      ]);
+      await sheetsService.updateAttendance(appId, kehadiranStr, app);
     } catch (err: any) {
       alert('Gagal update kehadiran: ' + err.message);
     }
@@ -3456,38 +3441,31 @@ export default function AdminDashboard() {
         return updated;
       });
 
-      // 2. Persist to Firestore & Sheets in background
-      const extraUpdates: any = {};
-      if (fields.preTestScore !== undefined) {
-        extraUpdates.preTestScore = fields.preTestScore;
-        if (fields.preTestScore !== null) {
-          extraUpdates.preTestSubmittedAt = new Date().toISOString();
-          extraUpdates.preTestData = JSON.stringify({ testType: 'pre_test', score: fields.preTestScore, answers: {}, submittedAt: new Date().toISOString() });
-        }
+      // 2. Persist to Google Spreadsheet in background
+      if (fields.preTestScore !== undefined && fields.preTestScore !== null) {
+        const preSub = {
+          testType: 'pre_test',
+          score: fields.preTestScore,
+          answers: {},
+          submittedAt: new Date().toISOString()
+        };
+        await sheetsService.submitTestSubmission(appId, preSub).catch(() => {});
       }
-      if (fields.postTestScore !== undefined) {
-        extraUpdates.postTestScore = fields.postTestScore;
-        if (fields.postTestScore !== null) {
-          extraUpdates.postTestSubmittedAt = new Date().toISOString();
-          extraUpdates.postTestData = JSON.stringify({ testType: 'post_test', score: fields.postTestScore, answers: {}, submittedAt: new Date().toISOString() });
-        }
+      if (fields.postTestScore !== undefined && fields.postTestScore !== null) {
+        const postSub = {
+          testType: 'post_test',
+          score: fields.postTestScore,
+          answers: {},
+          submittedAt: new Date().toISOString()
+        };
+        await sheetsService.submitTestSubmission(appId, postSub).catch(() => {});
       }
 
-      await firestoreService.updateAssignmentGrade(
-        appId,
-        undefined,
-        fields.nilai,
-        fields.remark,
-        fields.statusKelulusan,
-        extraUpdates
-      );
-
-      if (fields.nilai !== undefined || fields.statusKelulusan !== undefined || fields.remark !== undefined || Object.keys(extraUpdates).length > 0) {
+      if (fields.nilai !== undefined || fields.statusKelulusan !== undefined || fields.remark !== undefined) {
         await sheetsService.updateGrade(appId, {
           grade: fields.nilai,
           remark: fields.remark,
-          statusKelulusan: fields.statusKelulusan,
-          extraUpdates
+          statusKelulusan: fields.statusKelulusan
         }).catch(() => {});
       }
 
@@ -4172,7 +4150,7 @@ export default function AdminDashboard() {
       const scanRes = await sheetsService.detectAllStoredMateri();
       if (scanRes && Array.isArray(scanRes.allMateri)) {
         setMateriList(scanRes.allMateri);
-        showToast('success', `Super Admin: Terdeteksi ${scanRes.total} materi dari semua sumber (Firestore, Kwarda, PTMA, dan Kurikulum)!`);
+        showToast('success', `Super Admin: Terdeteksi ${scanRes.total} materi dari semua sumber (Spreadsheet, Kwarda, PTMA, dan Kurikulum)!`);
       }
     } catch (err: any) {
       console.error('Deep scan error:', err);
@@ -4528,9 +4506,7 @@ export default function AdminDashboard() {
 
           await Promise.all([
             sheetsService.saveMember(payload).catch(e => console.warn("Sheets saveMember warning:", e)),
-            firestoreService.saveMember(payload as User).catch(e => console.warn("Firestore saveMember warning:", e)),
-            sheetsService.saveKTAApplication(ktaPayload).catch(e => console.warn("Sheets KTA sync warning:", e)),
-            firestoreService.saveKTAApplication(ktaPayload).catch(e => console.warn("Firestore KTA sync warning:", e))
+            sheetsService.saveKTAApplication(ktaPayload).catch(e => console.warn("Sheets KTA sync warning:", e))
           ]);
 
           const [data, ktaData] = await Promise.all([
@@ -4630,8 +4606,6 @@ export default function AdminDashboard() {
 
       // 2. Background save
       (async () => {
-        await firestoreService.saveMember(updated as User);
-        await firestoreService.updateMember(member.id, updated);
         await sheetsService.saveMember(updated);
         const data = await sheetsService.getMembers();
         if (data?.length) setMembers(data);
@@ -6289,7 +6263,7 @@ export default function AdminDashboard() {
                       onClick={handleDeepScanMateri}
                       disabled={isScanningMateri}
                       className="px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-2xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                      title="Deteksi seluruh materi yang tersimpan di Firestore, Kwarda, PTMA, dan kurikulum standar"
+                      title="Deteksi seluruh materi yang tersimpan di Spreadsheet, Kwarda, PTMA, dan kurikulum standar"
                     >
                       <Eye size={14} className={isScanningMateri ? 'animate-spin' : ''} />
                       <span>{isScanningMateri ? 'Mendeteksi...' : 'Deteksi Semua Materi'}</span>
@@ -6970,7 +6944,7 @@ export default function AdminDashboard() {
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">Integrasi Database Google Sheets</h4>
                   <span className="text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase bg-emerald-500/10 text-emerald-600">
-                    {sheetsService.isMock() ? 'Firebase Cloud Aktif (Sheets Opsional)' : 'Firebase + Google Sheets Live'}
+                    {sheetsService.isMock() ? 'Mode Cache Lokal Aktif (Isi URL Apps Script di bawah)' : 'Google Spreadsheet Live Aktif'}
                   </span>
                 </div>
                 <div className="bg-white p-6 rounded-[2rem] border border-gray-100 space-y-4 shadow-sm">
@@ -7072,41 +7046,41 @@ export default function AdminDashboard() {
               {/* Backup */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">Pusat Data & Migrasi 100% Cloud Firebase</h4>
+                  <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">Pusat Data & Sinkronisasi 100% Google Spreadsheet</h4>
                   <span className="text-[9px] font-black px-2.5 py-1 rounded-full uppercase bg-emerald-100 text-emerald-800 border border-emerald-300">
-                    🔥 100% Firebase Database Aktif
+                    📊 Penyimpanan Google Spreadsheet Aktif
                   </span>
                 </div>
 
-                {/* Banner 100% Firebase Standalone */}
+                {/* Banner Google Spreadsheet */}
                 <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 p-6 rounded-[2rem] text-white shadow-xl space-y-4 border border-emerald-500/30">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                       <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-400/30 flex items-center justify-center text-2xl shrink-0 shadow-lg">
-                        🔥
+                        📊
                       </div>
                       <div>
-                        <h5 className="text-base font-black tracking-wide text-white">Migrasi & Salin Semua Data ke Firebase</h5>
+                        <h5 className="text-base font-black tracking-wide text-white">Migrasi & Salin Semua Data ke Google Spreadsheet</h5>
                         <p className="text-xs text-emerald-250 font-medium mt-0.5 leading-relaxed">
-                          Aplikasi telah siap 100% mandiri di Cloud Firestore. Seluruh data Anggota, KTA, Pelatihan, Kegiatan, Materi, dan Konten tersimpan langsung di Firebase tanpa ketergantungan Google Sheets.
+                          Seluruh data Anggota, KTA, Pelatihan, Kegiatan, Materi, Playlist, dan Konten disimpan langsung ke Google Spreadsheet melalui Google Apps Script.
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={async () => {
-                        if (!confirm('Jalankan migrasi dan salin seluruh data (Anggota, KTA, Pelatihan, Kegiatan, Materi, Pengaturan) ke Firebase sekarang?')) return;
+                        if (!confirm('Kirim dan sinkronkan seluruh data (Anggota, KTA, Pelatihan, Kegiatan, Materi, Pengaturan) ke Google Spreadsheet sekarang?')) return;
                         try {
                           setIsSyncing(true);
-                          const res = await firestoreService.backupAndUploadAllToFirestore();
+                          const res = await sheetsService.uploadAllToSpreadsheet();
                           if (res.success) {
                             await fetchData();
-                            alert('✅ MIGRASI SUKSES: Seluruh data berhasil disalin 100% ke Cloud Firestore Firebase!');
+                            alert('✅ SINKRONISASI SUKSES: ' + (res.message || 'Seluruh data berhasil disalin ke Google Spreadsheet!'));
                           } else {
                             alert('Info: ' + res.message);
                           }
                         } catch (err: any) {
-                          alert('Gagal migrasi: ' + (err?.message || err));
+                          alert('Gagal sinkronisasi ke Spreadsheet: ' + (err?.message || err));
                         } finally {
                           setIsSyncing(false);
                         }
@@ -7115,7 +7089,7 @@ export default function AdminDashboard() {
                       className="px-6 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 shrink-0"
                     >
                       <RefreshCw size={16} className={isSyncing ? 'animate-spin' : ''} />
-                      {isSyncing ? 'Memindahkan Data...' : 'Salin Semua Data ke Firebase (100%)'}
+                      {isSyncing ? 'Mengunggah Data...' : 'Salin Semua Data ke Spreadsheet'}
                     </button>
                   </div>
                 </div>
@@ -7126,7 +7100,7 @@ export default function AdminDashboard() {
                       <Database size={28} />
                     </div>
                     <div>
-                      <h5 className="text-sm font-bold text-gray-800">Backup & Sinkronisasi Database</h5>
+                      <h5 className="text-sm font-bold text-gray-800">Backup & Sinkronisasi Spreadsheet</h5>
                       <p className="text-xs text-hw-blue font-medium mt-1">Terakhir backup: {settings.lastBackup}</p>
                     </div>
                   </div>
@@ -7135,11 +7109,11 @@ export default function AdminDashboard() {
                       onClick={async () => {
                         try {
                           setIsSyncing(true);
-                          const res = await firestoreService.initAndSyncWithFirestore();
+                          const res = await sheetsService.initAndSyncWithSpreadsheet();
                           await fetchData();
-                          alert('Database Firestore berhasil diperbarui: ' + (res.message || 'Sukses'));
+                          alert('Google Spreadsheet berhasil disinkronkan: ' + (res.message || 'Sukses'));
                         } catch (error: any) {
-                          alert('Gagal Sinkronisasi: ' + (error.message || 'Cek koneksi internet anda'));
+                          alert('Gagal Sinkronisasi: ' + (error.message || 'Cek koneksi internet & URL Apps Script anda'));
                         } finally {
                           setIsSyncing(false);
                         }
@@ -7148,7 +7122,7 @@ export default function AdminDashboard() {
                       className={`px-6 py-3 bg-white text-hw-blue border border-hw-blue/20 rounded-2xl text-xs font-bold hover:bg-hw-blue/5 transition-all flex items-center gap-2 ${isSyncing ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       <RefreshCw size={16} className={isSyncing ? 'animate-spin' : ''} /> 
-                      {isSyncing ? 'Syncing...' : 'Sync Firestore'}
+                      {isSyncing ? 'Syncing...' : 'Sync Spreadsheet'}
                     </button>
                     <button 
                       onClick={handleBackupNow}
@@ -10936,7 +10910,7 @@ export default function AdminDashboard() {
                   <div className="bg-white p-6 rounded-3xl border border-gray-150 shadow-xs space-y-4">
                     <h4 className="text-sm font-extrabold text-gray-800">Tambah Jenis / Kategori Kegiatan Baru</h4>
                     <p className="text-xs text-gray-500">
-                      Jenis kegiatan ini tersimpan secara permanen di Cloud Firestore dan langsung tersedia di seluruh perangkat.
+                      Jenis kegiatan ini tersimpan secara permanen di Google Spreadsheet dan langsung tersedia di seluruh perangkat.
                     </p>
                     <div className="flex gap-2 max-w-md">
                       <input

@@ -387,7 +387,7 @@ export default function HomePage() {
   });
 
   useEffect(() => {
-    // Realtime listeners for Firestore / Spreadsheet syncing
+    // Listeners for Spreadsheet syncing
     const unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
       if (acts && acts.length > 0) {
         setActivitiesList(acts);

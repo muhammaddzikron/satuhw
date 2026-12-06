@@ -28,7 +28,7 @@ export const handleDocumentFileUpload = (
 ) => {
   if (!file) return;
 
-  // Firestore single document limit is 1MB. Keep base64 proposal under ~650KB to leave room for other fields.
+  // Keep base64 proposal under ~650KB to respect Google Spreadsheet cell & local cache size limits.
   if (file.size > 650 * 1024) {
     if (onError) {
       onError('Ukuran file proposal terlalu besar untuk disimpan langsung (maksimal ~600KB).\n\nSilakan gunakan Link / URL Google Drive atau Dropbox ke kolom input URL Proposal agar dapat diakses semua orang.');

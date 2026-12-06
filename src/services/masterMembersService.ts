@@ -1,7 +1,7 @@
 import { User, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
 import { toProperName } from '../utils/nameUtils';
-import { parseRolesField } from './firestoreService';
+import { parseRolesField } from '../utils/memberUtils';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
 import { csvPart1 } from './kta_csv_part1';
 import { csvPart2 } from './kta_csv_part2';

@@ -3,7 +3,7 @@ import { Bell } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { NotificationModal } from './NotificationModal';
 import { calculateUnreadCount } from '../utils/notificationUtils';
-import { firestoreService } from '../services/firestoreService';
+import { sheetsService } from '../services/sheetsService';
 
 interface NotificationBellProps {
   className?: string;
@@ -44,12 +44,12 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     window.addEventListener('member_updated', handleUpdates);
     window.addEventListener('storage', handleUpdates);
 
-    // Subscribe to real-time KTA applications in Firestore for instantaneous detection
-    const unsubKta = firestoreService.subscribeToKTAApplications(() => {
+    // Subscribe to KTA and member updates from Google Spreadsheet / cache
+    const unsubKta = sheetsService.subscribeToKTAApplications(() => {
       updateCount();
     });
 
-    const unsubMembers = firestoreService.subscribeToMembers(() => {
+    const unsubMembers = sheetsService.subscribeToMembers(() => {
       updateCount();
     });
 

@@ -1,0 +1,176 @@
+import { User, UserRole } from '../types';
+import { normalizeTrainingKey, syncRolesAndPelatihan } from './trainingUtils';
+import { toProperName } from './nameUtils';
+import { normalizeDateForInput } from '../lib/utils';
+
+export const sessionAllocatedKtaNumbers = new Set<string>();
+
+export function isActivityDeleted(act: any, deletedIds: string[] = [], deletedTitles: string[] = []): boolean {
+  if (!act) return true;
+  if (act.id && deletedIds.includes(String(act.id))) return true;
+
+  const title = (act.namaKegiatan || act.title || act.jenisPelatihan || '').trim().toLowerCase();
+  if (title) {
+    for (const dt of deletedTitles) {
+      if (!dt) continue;
+      const dtNorm = dt.trim().toLowerCase();
+      if (dtNorm && title === dtNorm) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isSameActivity(a: any, b: any): boolean {
+  if (!a || !b) return false;
+  const idA = String(a.id || '').trim().toLowerCase();
+  const idB = String(b.id || '').trim().toLowerCase();
+  if (idA && idB && idA === idB) return true;
+
+  if (
+    (idA === 'keg-1' || idA === 'keg-silaturahmi-pelatih') &&
+    (idB === 'keg-1' || idB === 'keg-silaturahmi-pelatih')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export const cleanData = <T extends Record<string, any>>(obj: T): T => {
+  if (!obj || typeof obj !== 'object') return obj;
+  const result: any = Array.isArray(obj) ? [] : {};
+  for (const key in obj) {
+    if (obj[key] !== undefined && typeof obj[key] !== 'function') {
+      if ((key === 'id' || key === 'uid' || key === 'userId' || key === 'Id') && obj[key] !== null && obj[key] !== undefined) {
+        result[key] = String(obj[key]);
+      } else if (typeof obj[key] === 'object' && obj[key] !== null && !((obj[key] as any) instanceof Date)) {
+        result[key] = cleanData(obj[key]);
+      } else {
+        result[key] = obj[key];
+      }
+    }
+  }
+  return result;
+};
+
+export function parseRolesField(rolesVal: any, roleVal: any): UserRole[] {
+  const result: UserRole[] = [];
+
+  const addRole = (r: any) => {
+    if (!r) return;
+    const norm = normalizeTrainingKey(r);
+    if (norm && !result.includes(norm as UserRole)) {
+      result.push(norm as UserRole);
+    }
+  };
+
+  const parseVal = (v: any) => {
+    if (!v) return;
+    if (Array.isArray(v)) {
+      v.forEach(parseVal);
+    } else if (typeof v === 'string') {
+      const trimmed = v.trim();
+      if (!trimmed) return;
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) {
+            parsed.forEach(parseVal);
+            return;
+          }
+        } catch {}
+      }
+      trimmed.split(',').forEach(addRole);
+    } else {
+      addRole(v);
+    }
+  };
+
+  parseVal(rolesVal);
+  parseVal(roleVal);
+
+  if (result.length === 0) {
+    result.push('umum');
+  }
+  return result;
+}
+
+let _cachedMemberOverrides: Record<string, any> | null = null;
+let _cachedMemberOverridesTime = 0;
+
+export function invalidateMemberOverridesCache() {
+  _cachedMemberOverrides = null;
+  _cachedMemberOverridesTime = 0;
+}
+
+export function getMemberCustomOverrides(): Record<string, any> {
+  const now = Date.now();
+  if (_cachedMemberOverrides && now - _cachedMemberOverridesTime < 10000) {
+    return _cachedMemberOverrides;
+  }
+  try {
+    if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem('member_custom_edits');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && typeof parsed === 'object') {
+          _cachedMemberOverrides = parsed;
+          _cachedMemberOverridesTime = now;
+          return parsed;
+        }
+      }
+    }
+  } catch {}
+  _cachedMemberOverrides = {};
+  _cachedMemberOverridesTime = now;
+  return _cachedMemberOverrides;
+}
+
+export function applyMemberOverrides(member: any, customOverridesParam?: Record<string, any>): any {
+  if (!member) return member;
+  const customOverrides = customOverridesParam || getMemberCustomOverrides();
+
+  const mId = member.id ? String(member.id).trim() : '';
+  const mIdClean = mId.replace(/^user-/, '');
+  const mEmail =
+    member.email && !member.email.startsWith('member_') && !member.email.startsWith('user_')
+      ? String(member.email).toLowerCase().trim()
+      : '';
+  const mKta = String(member.ktaNumber || member.nomorKTA || '').trim();
+
+  const ov =
+    (mId && customOverrides[mId]) ||
+    (mIdClean && customOverrides[mIdClean]) ||
+    (mIdClean && customOverrides[`user-${mIdClean}`]) ||
+    (mEmail && customOverrides[mEmail]) ||
+    (mKta && customOverrides[mKta]);
+
+  const base = ov ? { ...member, ...ov } : member;
+  const rawRoles = parseRolesField(base.roles, base.role);
+  const synced = syncRolesAndPelatihan(rawRoles, base.pelatihan || [], base.role, !!ov);
+  const properName = toProperName(base.namaLengkap || base.nama);
+
+  return {
+    ...base,
+    namaLengkap: properName || base.namaLengkap || 'Anggota HW',
+    tanggalLahir: normalizeDateForInput(base.tanggalLahir || (base as any)?.tanggallahir || ''),
+    roles: synced.roles,
+    role: synced.primaryRole,
+    pelatihan: synced.pelatihan,
+    activeRole: base.activeRole || synced.primaryRole,
+  };
+}
+
+export function applyMemberListOverrides(members: User[]): User[] {
+  if (!Array.isArray(members)) return [];
+  const overrides = getMemberCustomOverrides();
+  return members.map(m => applyMemberOverrides(m, overrides));
+}
+
+export const isValidMemberName = (n?: string): boolean => {
+  if (!n) return false;
+  const lower = n.trim().toLowerCase();
+  return lower !== '' && lower !== 'tanpa nama' && lower !== '-' && lower !== 'null' && lower !== 'undefined';
+};

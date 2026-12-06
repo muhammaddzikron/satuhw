@@ -464,7 +464,7 @@ export default function App() {
     } catch (e) {}
   }, []);
 
-  // Real-time synchronization of current logged-in user profile from Firestore
+  // Synchronization of current logged-in user profile from Spreadsheet
   useEffect(() => {
     if (isAuthenticated && user?.id) {
       const unsub = sheetsService.subscribeToMember(user.id, (freshUser) => {

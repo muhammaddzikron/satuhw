@@ -39,7 +39,6 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService } from '../services/firestoreService';
 import { useAuthStore } from '../store/useAuthStore';
 import { 
   formatAudioUrl, 
@@ -716,11 +715,6 @@ export const PlaylistPage: React.FC = () => {
 
       // Call sheetsService with forced Google Spreadsheet sync
       const res = await sheetsService.savePlaylistItem(payload);
-      try {
-        await firestoreService.saveContent(payload);
-      } catch (e) {
-        console.warn('Firestore direct save:', e);
-      }
 
       // Remove from deletedContentIds if it was deleted previously
       try {
@@ -775,7 +769,7 @@ export const PlaylistPage: React.FC = () => {
         type: 'success',
         message: res.spreadsheetSynced 
           ? 'Lirik dan lagu berhasil disimpan ke Database & disinkronkan ke Spreadsheet!' 
-          : 'Lirik dan lagu berhasil disimpan ke Database lokal & Firestore!'
+          : 'Lirik dan lagu berhasil disimpan ke Database lokal!'
       });
 
       setTimeout(() => {
@@ -840,11 +834,8 @@ export const PlaylistPage: React.FC = () => {
         setCurrentTrackIndex(null);
       }
 
-      // 4. Remote delete from Firestore & Spreadsheet
-      await Promise.allSettled([
-        sheetsService.deleteContent(cleanId),
-        firestoreService.deleteContent(cleanId)
-      ]);
+      // 4. Remote delete from Google Spreadsheet
+      await sheetsService.deleteContent(cleanId);
 
       window.dispatchEvent(new CustomEvent('hw_contents_updated'));
     } catch (err) {
@@ -1674,7 +1665,7 @@ export const PlaylistPage: React.FC = () => {
                       {editingTrack ? 'Edit Lirik & Data Lagu' : 'Tambah Lagu Playlist Baru'}
                     </h3>
                     <p className="text-xs text-emerald-200 font-medium">
-                      Otomatis tersimpan ke Database Firestore & disinkronkan ke Google Spreadsheet
+                      Otomatis tersimpan ke Database & disinkronkan ke Google Spreadsheet
                     </p>
                   </div>
                 </div>
@@ -1841,7 +1832,7 @@ export const PlaylistPage: React.FC = () => {
                 <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 flex items-center gap-2.5">
                   <Database size={16} className="text-amber-600 shrink-0" />
                   <p className="text-[11px] text-amber-800 font-bold leading-tight">
-                    Data lirik akan dipaksa tersimpan ke Google Spreadsheet backend dan Firestore.
+                    Data lirik akan dipaksa tersimpan ke Google Spreadsheet backend dan cache lokal.
                   </p>
                 </div>
 

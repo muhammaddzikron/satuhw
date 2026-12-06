@@ -202,7 +202,7 @@ export default function KegiatanPage() {
       setIsEditParticipantModalOpen(false);
       setEditingParticipant(null);
 
-      // Save to Sheets & Firestore
+      // Save to Google Spreadsheet & cache
       await sheetsService.registerActivity(partToSave);
       clearSheetsCache('activity_applications');
       const updated = await sheetsService.getActivityApplications();
@@ -232,7 +232,7 @@ export default function KegiatanPage() {
       // Optimistic state update
       setActivityApps(prev => (prev || []).filter(a => String(a.id) !== partId));
 
-      // Delete from Sheets & Firestore
+      // Delete from Google Spreadsheet & cache
       await sheetsService.deleteActivityApplication(partId);
       clearSheetsCache('activity_applications');
       const updated = await sheetsService.getActivityApplications();
@@ -291,7 +291,7 @@ export default function KegiatanPage() {
   const [activityCategoriesList, setActivityCategoriesList] = useState<string[]>(['Rapat HW', 'Silaturahmi', 'Perkemahan', 'Musyawarah']);
 
   useEffect(() => {
-    // 1. Subscribe to real-time updates from Firestore (instant & cached)
+    // 1. Subscribe to updates from Google Spreadsheet & local cache
     const unsubCategories = sheetsService.subscribeToActivityCategories((cats: string[]) => {
       if (cats && Array.isArray(cats)) setActivityCategoriesList(cats);
     });
@@ -623,7 +623,7 @@ export default function KegiatanPage() {
           setActivities(sortActivitiesNewestFirst(freshActs));
         }
       }).catch(() => {});
-      alert(editingActivity ? 'Kegiatan berhasil diperbarui dan tersimpan ke Cloud Firestore!' : 'Kegiatan baru berhasil ditambahkan dan tersimpan ke Cloud Firestore!');
+      alert(editingActivity ? 'Kegiatan berhasil diperbarui dan tersimpan ke Google Spreadsheet!' : 'Kegiatan baru berhasil ditambahkan dan tersimpan ke Google Spreadsheet!');
       setIsAddActivityModalOpen(false);
       setEditingActivity(null);
       setNewActivityForm({

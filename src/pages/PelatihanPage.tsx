@@ -38,7 +38,6 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService } from '../services/firestoreService';
 import { isOnlyTrainingActivity } from '../utils/activityUtils';
 import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
@@ -227,7 +226,7 @@ export default function PelatihanPage() {
     }
   };
 
-  // Subscribe to real-time Firestore streams ONCE per mount with proper cleanup
+  // Subscribe to Spreadsheet & local cache streams ONCE per mount with proper cleanup
   useEffect(() => {
     let isMounted = true;
 
@@ -585,10 +584,7 @@ export default function PelatihanPage() {
           statusKelulusan: 'Proses Pelatihan',
           kehadiran: '{}'
         };
-        await Promise.all([
-          sheetsService.applyTraining(currentApp).catch(e => console.warn(e)),
-          firestoreService.createTrainingApplication(currentApp).catch(e => console.warn(e))
-        ]);
+        await sheetsService.applyTraining(currentApp).catch(e => console.warn(e));
         setApplications(prev => [currentApp, ...prev]);
         setUserApp(currentApp);
       }
@@ -640,11 +636,8 @@ export default function PelatihanPage() {
         }
       } catch (e) {}
 
-      // Background persist & sync to backend / sheets / firestore
-      await Promise.all([
-        sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr),
-        firestoreService.updateAttendance(currentApp.id, updatedKehadiranStr, currentApp)
-      ]);
+      // Background persist & sync to Google Spreadsheet
+      await sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr, currentApp);
 
       setActiveEditSession(null);
       alert(`Presensi ${status === 'hadir' ? 'Hadir' : status === 'izin' ? 'Izin' : 'Tidak Hadir'} berhasil disimpan! Data presensi otomatis terekap.`);
@@ -713,10 +706,7 @@ export default function PelatihanPage() {
       }
 
       const updatedTasksStr = JSON.stringify(updatedTasks);
-      await Promise.all([
-        sheetsService.submitAssignment(currentApp.id, updatedTasksStr),
-        firestoreService.updateAssignmentGrade(currentApp.id, updatedTasksStr, undefined)
-      ]);
+      await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
       const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
       setUserApp(updatedUserApp);
       setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
@@ -756,10 +746,7 @@ export default function PelatihanPage() {
       const updatedTasks = currentTasks.filter((_, idx) => idx !== taskIndex);
       const updatedTasksStr = JSON.stringify(updatedTasks);
 
-      await Promise.all([
-        sheetsService.submitAssignment(currentApp.id, updatedTasksStr),
-        firestoreService.updateAssignmentGrade(currentApp.id, updatedTasksStr, undefined)
-      ]);
+      await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
       const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
       setUserApp(updatedUserApp);
       setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
@@ -812,10 +799,7 @@ export default function PelatihanPage() {
       attendanceMap[sessionId] = { status, timestamp };
       const attendanceStr = JSON.stringify(attendanceMap);
 
-      await Promise.all([
-        sheetsService.updateAttendance(app.id, attendanceStr),
-        firestoreService.updateAttendance(app.id, attendanceStr, app)
-      ]);
+      await sheetsService.updateAttendance(app.id, attendanceStr, app);
       loadData();
     } catch (err: any) {
       alert('Gagal mengupdate kehadiran: ' + err.message);

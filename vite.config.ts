@@ -18,12 +18,6 @@ export default defineConfig(({mode}) => {
       dedupe: [
         'react',
         'react-dom',
-        'firebase/app',
-        '@firebase/app',
-        'firebase/auth',
-        '@firebase/auth',
-        'firebase/firestore',
-        '@firebase/firestore',
       ],
     },
     optimizeDeps: {
@@ -33,9 +27,6 @@ export default defineConfig(({mode}) => {
         'react-router-dom',
         'motion/react',
         'zustand',
-        'firebase/app',
-        'firebase/auth',
-        'firebase/firestore',
       ],
     },
     build: {
@@ -44,7 +35,6 @@ export default defineConfig(({mode}) => {
         output: {
           manualChunks: {
             'vendor-react': ['react', 'react-dom', 'react-router-dom', 'zustand'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
             'vendor-pdf': ['jspdf', 'jspdf-autotable', 'html2canvas'],
             'vendor-icons': ['lucide-react'],
           },

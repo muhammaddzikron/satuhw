@@ -23,12 +23,9 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService } from '../services/firestoreService';
 import { useAuthStore } from '../store/useAuthStore';
 import { KWARDA_QABILAH_JATENG } from './KTAPage';
 import { CopyAccountButton } from '../components/CopyAccountButton';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../lib/firebase';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -190,12 +187,11 @@ export default function RegisterPage() {
     setValidationError('');
     try {
       const cleanEmail = formData.email.trim().toLowerCase();
-      const password = formData.password || '12345hw';
 
-      // 1. Check for duplicates in Firestore / local database first
+      // 1. Check for duplicates in Google Spreadsheet / local database first
       let duplicateFound = false;
       try {
-        const existingMembers = await firestoreService.getMembers();
+        const existingMembers = await sheetsService.getMembers();
         duplicateFound = existingMembers.some(
           m => m.email && m.email.trim().toLowerCase() === cleanEmail
         );
@@ -206,36 +202,11 @@ export default function RegisterPage() {
         throw new Error(`Email "${cleanEmail}" sudah terdaftar sebagai anggota HW. Silakan login atau gunakan email lain.`);
       }
 
-      // 2. Register with Firebase Authentication if available
-      let firebaseUid = `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
-      try {
-        const userCred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        if (userCred?.user?.uid) {
-          firebaseUid = userCred.user.uid;
-        }
-      } catch (authErr: any) {
-        if (authErr?.code === 'auth/email-already-in-use') {
-          throw new Error(`Email "${cleanEmail}" sudah terdaftar di Firebase Auth. Silakan login menggunakan email Anda.`);
-        } else {
-          console.warn('Firebase Auth creation warning:', authErr?.message || authErr);
-        }
-      }
-
-      // 3. Register member with transaction (validates, checks duplicate, assigns KTA number, saves member & KTA application)
-      const regResult = await firestoreService.registerMemberWithTransaction(formData, firebaseUid);
-
-      // 4. Also synchronize immediately to Google Sheets
-      try {
-        await Promise.allSettled([
-          sheetsService.saveMember(regResult.user),
-          sheetsService.applyKTA(regResult.ktaApp)
-        ]);
-      } catch (sheetSyncErr) {
-        console.warn('Google Sheets sync warning on register:', sheetSyncErr);
-      }
+      // 2. Register member with KTA allocation & synchronize directly to Google Spreadsheet
+      const regResult = await sheetsService.registerMemberWithAllocation(formData);
 
       // Automatically authenticate user in state
-      setAuth(regResult.user, `fs-token-${firebaseUid}`);
+      setAuth(regResult.user, `sheets-token-${regResult.user.id}`);
 
       setIsSuccess(true);
     } catch (err: any) {

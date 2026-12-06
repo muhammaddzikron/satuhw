@@ -1,59 +1,95 @@
-import { safeStorageSet, safeStorageGet } from '../utils/safeStorage';
-import axios from 'axios';
+import { safeStorageSet } from '../utils/safeStorage';
 import { User, Materi, Content, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
-import { firestoreService, parseRolesField, applyMemberOverrides, applyMemberListOverrides, clearFirestoreCache } from './firestoreService';
-import { getMasterMembersList } from './masterMembersService';
-import { ensureUniqueKtaNumbers, isValidKtaNumberFormat } from '../utils/ktaUtils';
+import { getMasterMembersList, invalidateMasterMembersCache } from './masterMembersService';
+import { updateRegisteredApplicantStatus } from './registeredApplicants';
+import {
+  getKwardaCode,
+  ensureUniqueKtaNumbers,
+  isValidKtaNumberFormat,
+  parseKtaNumber,
+  generateNextKtaForRegion
+} from '../utils/ktaUtils';
 import { toProperName, sanitizeMemberList } from '../utils/nameUtils';
 import { pickValidImageUrl, normalizeDateForInput } from '../lib/utils';
 import { DEFAULT_LOCAL_KTA_FRONT, DEFAULT_LOCAL_KTA_BACK, getSafeKtaFront, getSafeKtaBack } from '../assets/ktaTemplates';
-import { DEFAULT_TRAINING_TYPES, DEFAULT_UPGRADE_FEES, normalizeTrainingKey, syncRolesAndPelatihan, consolidateTrainingApplications, DEFAULT_JM1_SOLO_ACTIVITY, migrateParticipantToJayaMelati1Solo } from '../utils/trainingUtils';
-import { sortActivitiesNewestFirst, extractYoutubeId, resolveVideoMetadata } from '../utils/activityUtils';
-import { 
-  parseTestScheduleSettings, 
-  DEFAULT_PRE_TEST_SETTINGS, 
-  DEFAULT_POST_TEST_SETTINGS, 
-  DEFAULT_50_QUESTIONS 
+import {
+  DEFAULT_TRAINING_TYPES,
+  DEFAULT_UPGRADE_FEES,
+  normalizeTrainingKey,
+  syncRolesAndPelatihan,
+  consolidateTrainingApplications,
+  DEFAULT_JM1_SOLO_ACTIVITY,
+  migrateParticipantToJayaMelati1Solo,
+  isSameTrainingParticipant,
+  normalizeParticipantName
+} from '../utils/trainingUtils';
+import {
+  isOnlyTrainingActivity,
+  sortActivityAppsByDate,
+  sortActivitiesNewestFirst,
+  extractYoutubeId,
+  resolveVideoMetadata
+} from '../utils/activityUtils';
+import {
+  parseTestScheduleSettings,
+  DEFAULT_PRE_TEST_SETTINGS,
+  DEFAULT_POST_TEST_SETTINGS,
+  DEFAULT_50_QUESTIONS
 } from '../data/trainingQuestions';
+import {
+  API_URL,
+  IS_API_VALID,
+  updateApiUrlFromStorage,
+  fetchSheetsApi,
+  postSheetsApi
+} from '../utils/sheetsClient';
+import {
+  cleanData,
+  parseRolesField,
+  invalidateMemberOverridesCache,
+  applyMemberOverrides,
+  applyMemberListOverrides,
+  isActivityDeleted,
+  isSameActivity,
+  isValidMemberName,
+  sessionAllocatedKtaNumbers
+} from '../utils/memberUtils';
 
-// Decoupled from Google Spreadsheet - 100% Firebase Firestore & Local Cache
-export let API_URL = '';
-export let IS_API_VALID = false;
+export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
+export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
 
-export const updateApiUrlFromStorage = () => {
-  API_URL = '';
-  IS_API_VALID = false;
-};
+export const DEFAULT_KTA_TEMPLATE_FRONT = DEFAULT_LOCAL_KTA_FRONT;
+export const DEFAULT_KTA_TEMPLATE_BACK = DEFAULT_LOCAL_KTA_BACK;
 
-// Run on load
-updateApiUrlFromStorage();
-
-console.log('[SHEETS SERVICE] Decoupled from spreadsheet. Using Firebase Firestore directly.');
-
-// In-Memory Cache and In-flight Promise Deduplication for ultra-fast response
 interface CacheItem<T> {
   data: T;
   timestamp: number;
 }
 const MEMORY_CACHE = new Map<string, CacheItem<any>>();
 const IN_FLIGHT_PROMISES = new Map<string, Promise<any>>();
-const DEFAULT_CACHE_TTL = 20000; // 20s TTL
+const DEFAULT_CACHE_TTL = 20000;
 
 export const clearSheetsCache = (keyPrefix?: string) => {
   if (!keyPrefix) {
     MEMORY_CACHE.clear();
   } else {
     for (const key of MEMORY_CACHE.keys()) {
-      if (key.startsWith(keyPrefix)) MEMORY_CACHE.delete(key);
+      if (key.startsWith(keyPrefix) || key.includes(keyPrefix)) {
+        MEMORY_CACHE.delete(key);
+      }
     }
   }
 };
 
-const cachedFetch = async <T>(cacheKey: string, fetchFn: () => Promise<T>, ttl: number = DEFAULT_CACHE_TTL): Promise<T> => {
+const cachedFetch = async <T>(
+  cacheKey: string,
+  fetchFn: () => Promise<T>,
+  ttl: number = DEFAULT_CACHE_TTL
+): Promise<T> => {
   const cached = MEMORY_CACHE.get(cacheKey);
   const now = Date.now();
-  if (cached && (now - cached.timestamp < ttl)) {
+  if (cached && now - cached.timestamp < ttl) {
     return cached.data;
   }
 
@@ -76,28 +112,141 @@ const cachedFetch = async <T>(cacheKey: string, fetchFn: () => Promise<T>, ttl: 
   return promise;
 };
 
-export const fetchSheetsApi = async (_action: string, _params: Record<string, any> = {}, _timeoutMs: number = 3500): Promise<any> => {
-  return null;
+const emitEvent = (eventName: string, detail?: any) => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(detail !== undefined ? new CustomEvent(eventName, { detail }) : new Event(eventName));
+  }
 };
 
-export const DEFAULT_KTA_TEMPLATE_FRONT = 'https://drive.google.com/uc?export=view&id=1OsI7x7zw-2BbckWntz_jkpGZyY94Z-7U';
-export const DEFAULT_KTA_TEMPLATE_BACK = 'https://drive.google.com/uc?export=view&id=1yeEeoE_SlV0npvu681GYKBxxKzuujiz1';
+const EXTRA_DEFAULT_MATERI: Materi[] = [
+  {
+    id: 'mat-jati2-modul-1',
+    judul: 'Kurikulum Lanjutan Jaya Melati 2: Dinamika Kelompok & Manajemen Konflik',
+    konten: 'Modul pendalaman kepemimpinan pembina lanjutan, supervisi qabilah, fasilitasi dinamika kelompok, dan teknik resolusi konflik.',
+    kategori: 'jati2',
+    tanggal: '2025-01-15T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX'
+  },
+  {
+    id: 'mat-jati2-modul-2',
+    judul: 'Kurikulum Jaya Melati 2: Desain Instruksional & Praktik Micro-Teaching',
+    konten: 'Penyusunan kurikulum pelatihan kepanduan, silabus pembinaan satuan, dan teknik pengajaran kepanduan interaktif.',
+    kategori: 'jati2',
+    tanggal: '2025-01-16T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX'
+  },
+  {
+    id: 'mat-jari1-modul-1',
+    judul: 'Buku Panduan Jaya Matahari 1: Kepemimpinan Dewan Pasukan & Regu Kerja',
+    konten: 'Kajian metode kepanduan bagi remaja penuntun, dinamika regu kerja, etika kepemimpinan Pratama dan Pinru.',
+    kategori: 'jari1',
+    tanggal: '2025-01-18T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1Yuu5YSPNrjn3_T9mOwdXjZlEWu2vJvYU'
+  },
+  {
+    id: 'mat-jari1-modul-2',
+    judul: 'Buku Panduan Jaya Matahari 1: Survival Lapangan, Peta Kompas & PPGD',
+    konten: 'Navigasi darat, membaca peta pita, teknik survival alam terbuka, serta pertolongan pertama gawat darurat (PPGD).',
+    kategori: 'jari1',
+    tanggal: '2025-01-19T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1Yuu5YSPNrjn3_T9mOwdXjZlEWu2vJvYU'
+  },
+  {
+    id: 'mat-jari2-modul-1',
+    judul: 'Kurikulum Jaya Matahari 2: Kepelatihan Kader Utama & Penggerak Qabilah',
+    konten: 'Pembekalan kader instruktur muda Hizbul Wathan untuk penguatan qabilah berbasis sekolah dan pesantren Muhammadiyah.',
+    kategori: 'jari2',
+    tanggal: '2025-01-20T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX'
+  },
+  {
+    id: 'mat-jawi-modul-1',
+    judul: 'Kurikulum Jaya Pertiwi: Pembinaan Khusus Kepanduan Putri Hizbul Wathan',
+    konten: 'Panduan pembinaan kepanduan putri, etika keislaman, tata boga kepanduan, dan kepemimpinan kader putri Aisyiyah/HW.',
+    kategori: 'jawi',
+    tanggal: '2025-01-20T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX'
+  },
+  {
+    id: 'mat-sugli-modul-1',
+    judul: 'Petunjuk Teknis Dewan Sugli: Tata Kerja & Manajemen Kafilah Penuntun HW',
+    konten: 'Pedoman penyelenggaraan dewan kerja penuntun (Dewan Sugli) tingkat Kwarda dan Kwarwil se-Jawa Tengah.',
+    kategori: 'sugli',
+    tanggal: '2025-01-20T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1bAvtgUjiSSbq5YYN9UYHQvW_JZZ6N78J'
+  },
+  {
+    id: 'mat-kwarda-modul-1',
+    judul: 'Pedoman Standarisasi Administrasi & Keorganisasian Kwarda HW se-Jawa Tengah',
+    konten: 'Buku pedoman baku persuratan, pengarsipan berkas KTA, akreditasi qabilah, dan koordinasi program kerja Kwartir Wilayah.',
+    kategori: 'kwarda',
+    tanggal: '2025-01-22T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1mR0e9iYJb0pT9_O1Qk8lq9f_SAMPLE'
+  },
+  {
+    id: 'mat-ptma-modul-1',
+    judul: 'Diktat Pembinaan Kepanduan HW di Perguruan Tinggi Muhammadiyah & Aisyiyah',
+    konten: 'Panduan tata kelola Kafilah Penuntun di PTMA, integrasi Al-Islam Kemuhammadiyahan dan pengabdian masyarakat Pandu HW.',
+    kategori: 'ptma',
+    tanggal: '2025-01-25T00:00:00.000Z',
+    coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX'
+  }
+];
 
-// Initialize mock data on load if not present and trigger Firestore sync
+const DEFAULT_ACTIVITIES = [
+  {
+    id: 'keg-silaturahmi-pelatih',
+    namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+    title: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+    kategori: 'Silaturahmi',
+    category: 'Silaturahmi',
+    tanggal: '29-30 Agustus 2026',
+    startDate: '2026-08-29',
+    endDate: '2026-08-30',
+    lokasi: 'Unimugo Kebumen',
+    location: 'Unimugo Kebumen',
+    biaya: 'Rp 100.000 / Kwarda/Qabilah PTMA',
+    biayaPelatihan: 'Rp 100.000 / Kwarda/Qabilah PTMA',
+    status: 'Buka',
+    kuota: '200 Orang',
+    deskripsi: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong (UNIMUGO) untuk penguatan silaturahmi, perkaderan, dan konsolidasi kepanduan Hizbul Wathan.',
+    description: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong (UNIMUGO) untuk penguatan silaturahmi, perkaderan, dan konsolidasi kepanduan Hizbul Wathan.',
+    gambarUrl: 'https://s3.ap-southeast-1.amazonaws.com/cdn.e-ujian.com/lembaga-header-portal/header_14134_14134.jpeg',
+    imageUrl: 'https://s3.ap-southeast-1.amazonaws.com/cdn.e-ujian.com/lembaga-header-portal/header_14134_14134.jpeg',
+    themeSongUrl: 'https://hwjateng.com/pelatnas.mp3',
+    themeSongTitle: 'Pelatih Nasional HW',
+    youtubeUrl: '',
+    videoUrl: '',
+    proposalUrl: 'https://drive.google.com/file/d/1glD4rL-ZxA_g1Kpe9hQKFDS',
+    proposal: 'https://drive.google.com/file/d/1glD4rL-ZxA_g1Kpe9hQKFDS',
+    linkProposal: 'https://drive.google.com/file/d/1glD4rL-ZxA_g1Kpe9hQKFDS',
+    rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+    rekeningPembayaran: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+    noWhatsappPanitia: '089688754000',
+    konfirmasiPembayaran: '089688754000',
+    penyelenggara: 'Kwartir Wilayah HW Jawa Tengah',
+    createdBy: 'muhammaddzikron@gmail.com',
+    creatorName: 'Muhammad Dzikron',
+    isPublished: true,
+    isPelatihan: false,
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z'
+  }
+];
+
 export const initMockData = () => {
   if (typeof window === 'undefined') return;
+  updateApiUrlFromStorage();
 
-  // Sync and backup with Firestore on boot
-  firestoreService.initAndSyncWithFirestore().then((res) => {
-    if (res.success) {
-      console.log('[FIRESTORE] Sync status:', res.message);
-    } else {
-      console.warn('[FIRESTORE] Cache active:', res.message);
-    }
-  }).catch((err) => {
-    console.warn('[FIRESTORE] Sync status:', err?.message || err);
-  });
-  
   try {
     const masterMembers = getMasterMembersList();
     const existingStored = localStorage.getItem('mock_members');
@@ -106,12 +255,10 @@ export const initMockData = () => {
     if (existingStored) {
       try {
         currentList = JSON.parse(existingStored);
-      } catch (e) {}
+      } catch {}
     }
 
     if (Array.isArray(currentList) && currentList.length > 0) {
-      // currentList has existing members with user changes.
-      // Append any master member not yet present in currentList
       masterMembers.forEach(mm => {
         if (!mm) return;
         const mmId = mm.id ? String(mm.id) : '';
@@ -134,9 +281,7 @@ export const initMockData = () => {
           );
         });
 
-        if (!exists) {
-          currentList.push(mm);
-        }
+        if (!exists) currentList.push(mm);
       });
       safeStorageSet('mock_members', currentList);
     } else {
@@ -148,18 +293,16 @@ export const initMockData = () => {
   }
 
   if (!localStorage.getItem('materi_initialized') || !localStorage.getItem('materi')) {
-    const parsedMateri = INITIAL_SPREADSHEET_DATA.materi.map((m: any, idx: number) => {
-      return {
-        id: m.id || `materi-${1000 + idx}`,
-        judul: m.judul || '',
-        konten: m.konten || '',
-        kategori: m.kategori || 'umum',
-        tanggal: m.tanggal || new Date().toISOString(),
-        coverImage: m.coverImage || m.coverimage || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
-        driveUrl: m.driveUrl || m.driveurl || '',
-        linkExternal: m.linkExternal || m.linkexternal || ''
-      };
-    });
+    const parsedMateri = INITIAL_SPREADSHEET_DATA.materi.map((m: any, idx: number) => ({
+      id: m.id || `materi-${1000 + idx}`,
+      judul: m.judul || '',
+      konten: m.konten || '',
+      kategori: m.kategori || 'umum',
+      tanggal: m.tanggal || new Date().toISOString(),
+      coverImage: m.coverImage || m.coverimage || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+      driveUrl: m.driveUrl || m.driveurl || '',
+      linkExternal: m.linkExternal || m.linkexternal || ''
+    }));
     safeStorageSet('materi', parsedMateri);
     safeStorageSet('materi_initialized', 'true');
   }
@@ -172,45 +315,14 @@ export const initMockData = () => {
   if (!localStorage.getItem('kta_applications_initialized') || !localStorage.getItem('kta_applications')) {
     safeStorageSet('kta_applications', []);
     safeStorageSet('kta_applications_initialized', 'true');
-  } else {
-    try {
-      const stored = localStorage.getItem('kta_applications');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        // Clean out invalid old dummy records (e.g. items missing 'nama' or 'status')
-        const valid = parsed.filter((k: any) => k && (k.nama || k.namaLengkap) && (k.status === 'pending' || k.status === 'approved' || k.status === 'rejected') && k.tingkatan);
-        if (valid.length !== parsed.length) {
-          safeStorageSet('kta_applications', valid);
-        }
-      }
-    } catch (e) {
-      console.error('Repair kta_applications error:', e);
-    }
   }
 
   if (!localStorage.getItem('training_applications_initialized') || !localStorage.getItem('training_applications')) {
-    safeStorageSet('training_applications', []);
+    const initialTrainings = Array.isArray((INITIAL_SPREADSHEET_DATA as any).training)
+      ? (INITIAL_SPREADSHEET_DATA as any).training
+      : [];
+    safeStorageSet('training_applications', initialTrainings);
     safeStorageSet('training_applications_initialized', 'true');
-  } else {
-    try {
-      const stored = localStorage.getItem('training_applications');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        let changed = false;
-        const repaired = parsed.map((t: any, idx: number) => {
-          if (!t.id) {
-            changed = true;
-            return { ...t, id: `training-repaired-${1000 + idx}` };
-          }
-          return t;
-        });
-        if (changed) {
-          safeStorageSet('training_applications', repaired);
-        }
-      }
-    } catch (e) {
-      console.error('Repair training_applications error:', e);
-    }
   }
 };
 
@@ -221,13 +333,74 @@ export const sheetsService = {
     updateApiUrlFromStorage();
     return IS_API_VALID;
   },
+
+  async fetch(action: string, params: Record<string, any> = {}, timeoutMs: number = 10000): Promise<any> {
+    return fetchSheetsApi(action, params, timeoutMs);
+  },
+
+  async post(data: any): Promise<any> {
+    return postSheetsApi(data);
+  },
+
+  isMock: () => !IS_API_VALID,
+
+  isMockEnabled() {
+    return !IS_API_VALID;
+  },
+
+  allocateKtaNumberLocal(asalDaerah?: string, qabilah?: string, requestedKta?: string): {
+    nomorKTA: string;
+    ktaNumber: string;
+    kodeProvinsi: string;
+    kodeKwarda: string;
+    nomorUrut: number;
+  } {
+    if (requestedKta && isValidKtaNumberFormat(requestedKta)) {
+      const parsed = parseKtaNumber(requestedKta);
+      if (parsed) {
+        sessionAllocatedKtaNumbers.add(requestedKta);
+        return {
+          nomorKTA: requestedKta,
+          ktaNumber: requestedKta,
+          kodeProvinsi: parsed.kodeProvinsi,
+          kodeKwarda: parsed.kodeKwarda,
+          nomorUrut: parsed.nomorUrut
+        };
+      }
+    }
+
+    const existingRecords: any[] = [];
+    try {
+      const kStored = localStorage.getItem('kta_applications');
+      if (kStored) existingRecords.push(...JSON.parse(kStored));
+    } catch {}
+    try {
+      const mStored = localStorage.getItem('mock_members');
+      if (mStored) existingRecords.push(...JSON.parse(mStored));
+    } catch {}
+    sessionAllocatedKtaNumbers.forEach(kta => existingRecords.push({ ktaNumber: kta, nomorKTA: kta }));
+
+    const nextKtaStr = generateNextKtaForRegion(asalDaerah, qabilah, existingRecords);
+    const parsedKta = parseKtaNumber(nextKtaStr);
+    sessionAllocatedKtaNumbers.add(nextKtaStr);
+    return {
+      nomorKTA: nextKtaStr,
+      ktaNumber: nextKtaStr,
+      kodeProvinsi: parsedKta?.kodeProvinsi || '11',
+      kodeKwarda: parsedKta?.kodeKwarda || getKwardaCode(asalDaerah, qabilah),
+      nomorUrut: parsedKta ? parsedKta.nomorUrut : 1
+    };
+  },
+
+  // --- AUTH ---
   async login(email: string, password: string): Promise<{ user: User; token: string }> {
     const cleanEmail = (email || '').trim().toLowerCase();
     const cleanPass = (password || '').trim();
 
-    // Medkom admin credential override
-    if ((cleanEmail === 'medkom' || cleanEmail === 'medkom@hwjateng.com' || cleanEmail === 'user medkom') &&
-        (cleanPass === '12345hwhw' || cleanPass === '12345hw' || cleanPass === 'medkom@hwjateng.com100%')) {
+    if (
+      (cleanEmail === 'medkom' || cleanEmail === 'medkom@hwjateng.com' || cleanEmail === 'user medkom') &&
+      (cleanPass === '12345hwhw' || cleanPass === '12345hw' || cleanPass === 'medkom@hwjateng.com100%')
+    ) {
       const medkomUser: User = {
         id: '1777209184010',
         email: 'medkom@hwjateng.com',
@@ -247,16 +420,13 @@ export const sheetsService = {
         isVerified: true,
         password: '12345hwhw'
       };
-      firestoreService.saveMember(medkomUser).catch(() => {});
-      return {
-        token: 'medkom-admin-token',
-        user: medkomUser
-      };
+      return { token: 'medkom-admin-token', user: medkomUser };
     }
 
-    // Admin Diklat credential override
-    if ((cleanEmail === 'diklat' || cleanEmail === 'diklat@hwjateng.com' || cleanEmail === 'admin diklat') &&
-        (cleanPass === 'didiklatjtg')) {
+    if (
+      (cleanEmail === 'diklat' || cleanEmail === 'diklat@hwjateng.com' || cleanEmail === 'admin diklat') &&
+      cleanPass === 'didiklatjtg'
+    ) {
       const diklatUser: User = {
         id: 'admin-diklat-1',
         email: 'diklat@hwjateng.com',
@@ -277,14 +447,9 @@ export const sheetsService = {
         isVerified: true,
         password: 'didiklatjtg'
       };
-      firestoreService.saveMember(diklatUser).catch(() => {});
-      return {
-        token: 'diklat-admin-token',
-        user: diklatUser
-      };
+      return { token: 'diklat-admin-token', user: diklatUser };
     }
 
-    // Add special check for super admin as requested
     if ((cleanEmail === 'admin' || cleanEmail === 'admin@hw.org') && (cleanPass === 'adnimku' || cleanPass === 'admin')) {
       const adminUser: User = {
         id: 'super-admin',
@@ -304,151 +469,53 @@ export const sheetsService = {
         sosmed: '@hw_pusat',
         isVerified: true
       };
-      // Non-blocking background save
-      firestoreService.saveMember(adminUser).catch(() => {});
-      return {
-        token: 'super-admin-token',
-        user: adminUser
-      };
+      return { token: 'super-admin-token', user: adminUser };
     }
 
-    // 1. If online Google Sheets API is configured, query spreadsheet first with 3.5s timeout for latest data
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        const apiPromise = this.post({
-          action: 'login',
-          email: cleanEmail,
-          password: cleanPass
-        });
-        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('API Timeout')), 3500));
-        const res: any = await Promise.race([apiPromise, timeoutPromise]);
+        const res: any = await Promise.race([
+          this.post({ action: 'login', email: cleanEmail, password: cleanPass }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('API Timeout')), 6000))
+        ]);
         if (res && res.user) {
-          const mappedUser = this.mapUser(res.user);
-          let finalUser = { ...mappedUser };
-          // Sync into localStorage & Firestore
+          let finalUser = applyMemberOverrides(this.mapUser(res.user));
           try {
-            // Check custom overrides
-            const storedOvStr = localStorage.getItem('member_custom_edits');
-            let customOverrides: Record<string, any> = {};
-            if (storedOvStr) {
-              try { customOverrides = JSON.parse(storedOvStr); } catch(e) {}
-            }
-            const mId = finalUser.id ? String(finalUser.id) : '';
-            const mEmail = finalUser.email ? finalUser.email.toLowerCase().trim() : '';
-            const mKta = (finalUser.ktaNumber || finalUser.nomorKTA || '').trim();
-            const mPhone = finalUser.noHp ? String(finalUser.noHp).replace(/[^0-9]/g, '') : '';
-            const ov = customOverrides[mId] || (mEmail ? customOverrides[mEmail] : null) || (mKta ? customOverrides[mKta] : null) || (mPhone && mPhone.length > 6 ? customOverrides[mPhone] : null);
-            if (ov) {
-              finalUser = { ...finalUser, ...ov };
-            }
-
-            const rawRoles = parseRolesField(finalUser.roles, finalUser.role);
-            const synced = syncRolesAndPelatihan(rawRoles, finalUser.pelatihan);
-            finalUser.roles = synced.roles;
-            finalUser.role = synced.primaryRole as UserRole;
-            finalUser.pelatihan = synced.pelatihan;
-            finalUser.activeRole = (finalUser.activeRole || synced.primaryRole) as UserRole;
-
             const stored = localStorage.getItem('mock_members');
             let parsed = stored ? JSON.parse(stored) : [];
-            if (Array.isArray(parsed)) {
-              const idx = parsed.findIndex((m: any) => 
+            if (!Array.isArray(parsed)) parsed = [];
+            const idx = parsed.findIndex(
+              (m: any) =>
                 (finalUser.id && m.id === finalUser.id) ||
                 (finalUser.email && m.email?.toLowerCase() === finalUser.email.toLowerCase())
-              );
-              if (idx >= 0) {
-                const ex = parsed[idx];
-                finalUser = {
-                  ...ex,
-                  ...finalUser,
-                  namaLengkap: (finalUser.namaLengkap && finalUser.namaLengkap !== 'Tanpa Nama' && finalUser.namaLengkap !== '-') ? finalUser.namaLengkap : (ex.namaLengkap || 'Anggota HW'),
-                  photo: finalUser.photo || ex.photo || '',
-                  noHp: finalUser.noHp || ex.noHp || '',
-                  alamat: finalUser.alamat || ex.alamat || '',
-                  qabilah: finalUser.qabilah || ex.qabilah || '',
-                  asalKwarda: finalUser.asalKwarda || ex.asalKwarda || '',
-                  tempatLahir: finalUser.tempatLahir || ex.tempatLahir || '',
-                  tanggalLahir: finalUser.tanggalLahir || ex.tanggalLahir || '',
-                  golongan: finalUser.golongan || ex.golongan || 'Dewasa',
-                  golonganPelatih: finalUser.golonganPelatih || ex.golonganPelatih || '',
-                  pelatihan: synced.pelatihan,
-                  roles: synced.roles,
-                  role: synced.primaryRole,
-                  ktaNumber: finalUser.ktaNumber || ex.ktaNumber || finalUser.nomorKTA || ex.nomorKTA || '',
-                };
-                parsed[idx] = finalUser;
-              } else {
-                parsed.push(finalUser);
-              }
-              safeStorageSet('mock_members', parsed);
-            }
-          } catch (e) {}
-          firestoreService.saveMember(finalUser).catch(() => {});
-          return {
-            token: res.token || `token-${finalUser.id}`,
-            user: finalUser
-          };
-        }
-      } catch (error: any) {
-        console.warn('Google Sheets login API call error or timeout, proceeding to Firestore/local cache:', error?.message || error);
-      }
-    }
-
-    // 2. Try Firestore with 1.8s timeout limit
-    try {
-      const fsPromise = firestoreService.login(cleanEmail, cleanPass);
-      const fsTimeout = new Promise<null>((_, reject) => setTimeout(() => reject(new Error('FS Timeout')), 1800));
-      const fsResult: any = await Promise.race([fsPromise, fsTimeout]).catch(() => null);
-      if (fsResult && fsResult.user) {
-        // Sync into localStorage
-        try {
-          const stored = localStorage.getItem('mock_members');
-          let parsed = stored ? JSON.parse(stored) : [];
-          if (Array.isArray(parsed)) {
-            const idx = parsed.findIndex((m: any) => 
-              (fsResult.user.id && m.id === fsResult.user.id) ||
-              (fsResult.user.email && m.email?.toLowerCase() === fsResult.user.email.toLowerCase())
             );
             if (idx >= 0) {
-              parsed[idx] = { ...parsed[idx], ...fsResult.user };
+              finalUser = { ...parsed[idx], ...finalUser };
+              parsed[idx] = finalUser;
             } else {
-              parsed.push(fsResult.user);
+              parsed.push(finalUser);
             }
             safeStorageSet('mock_members', parsed);
-          }
-        } catch (e) {}
-        return fsResult;
-      }
-    } catch (e) {
-      console.warn('Firestore login check skipped or timed out:', e);
-    }
-
-    // 3. Fallback to Local Cache Login
-    try {
-      const localResult = this.mockLogin(cleanEmail, cleanPass);
-      if (localResult && localResult.user) {
-        return localResult;
-      }
-    } catch (e: any) {
-      if (e.message?.includes('salah')) {
-        throw e;
+          } catch {}
+          return { token: res.token || `sheets-token-${finalUser.id}`, user: finalUser };
+        }
+      } catch (err: any) {
+        console.warn('Google Sheets login fallback to local cache:', err?.message || err);
       }
     }
 
-    throw new Error('Email atau password salah.');
+    return this.mockLogin(cleanEmail, cleanPass);
   },
 
   mapUser(data: any): User {
     if (!data) return {} as User;
-
-    // Helper to safely extract field values from varied Google Sheet column headers
     const getVal = (keys: string[]): string => {
       for (const k of keys) {
         if (data[k] !== undefined && data[k] !== null && String(data[k]).trim() !== '') {
           return String(data[k]).trim();
         }
       }
-      // Case-insensitive & clean search fallback
       const rawKeys = Object.keys(data);
       for (const target of keys) {
         const cleanTarget = target.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -460,43 +527,44 @@ export const sheetsService = {
       return '';
     };
 
-    // Helper to safely parse array-like fields from backend (might be JSON string, comma-separated string, or already an array)
     const parseArrayField = (val: any): any[] => {
       if (!val) return [];
       if (Array.isArray(val)) return val;
       if (typeof val !== 'string') return [val];
-      
       const trimmed = val.trim();
       if (!trimmed) return [];
-      
       if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
         try {
           return JSON.parse(trimmed);
-        } catch (e) {
-          // ignore error
-        }
+        } catch {}
       }
       return trimmed.split(',').map(s => s.trim()).filter(Boolean);
     };
 
     const idValue = getVal(['id', 'Id', 'userId', 'userid']);
     const emailValue = getVal(['email', 'Email', 'EMAIL', 'alamatEmail', 'alamat_email', 'Alamat Email', 'E-mail']);
-    const namaValue = getVal(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap', 'NAMA LENGKAP', 'FullName', 'Full Name', 'Nama Peserta']);
-    const ktaValue = getVal(['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA', 'No. KTA', 'NBM', 'No Kta', 'KTA', 'No_KTA']);
-    const phoneValue = getVal(['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'Phone', 'telepon', 'whatsapp', 'No HP', 'No. HP', 'No WA', 'No WhatsApp', 'Nomor WhatsApp', 'No Handphone', 'Kontak']);
-    const kwardaValue = getVal(['asalKwarda', 'asalkwarda', 'kwarda', 'Kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah', 'Asal Kwarda', 'Kwarcab', 'Cabang', 'Kwarda / Kwarcab']);
-    const qabilahValue = getVal(['qabilah', 'Qabilah', 'pangkalan', 'Pangkalan', 'gudep', 'Gudep', 'Gugus Depan', 'Qabilah / Pangkalan']);
-    const alamatValue = getVal(['alamat', 'Alamat', 'domisili', 'Domisili', 'Alamat Lengkap', 'Alamat Domisili']);
-    const tempatLahirValue = getVal(['tempatLahir', 'tempatlahir', 'tempat_lahir', 'Tempat Lahir', 'Tempat_Lahir', 'Kota Kelahiran']);
-    const tanggalLahirValue = getVal(['tanggalLahir', 'tanggallahir', 'tanggal_lahir', 'Tanggal Lahir', 'Tanggal_Lahir', 'Tgl Lahir']);
+    const namaValue = getVal(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap', 'FullName', 'Nama Peserta']);
+    const ktaValue = getVal(['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA', 'No. KTA', 'NBM', 'KTA']);
+    const phoneValue = getVal(['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'Phone', 'telepon', 'whatsapp', 'No HP', 'No WA', 'No WhatsApp']);
+    const kwardaValue = getVal(['asalKwarda', 'asalkwarda', 'kwarda', 'Kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah', 'Asal Kwarda']);
+    const qabilahValue = getVal(['qabilah', 'Qabilah', 'pangkalan', 'Pangkalan', 'gudep', 'Gudep']);
+    const alamatValue = getVal(['alamat', 'Alamat', 'domisili', 'Domisili', 'Alamat Lengkap']);
+    const tempatLahirValue = getVal(['tempatLahir', 'tempatlahir', 'tempat_lahir', 'Tempat Lahir']);
+    const tanggalLahirValue = getVal(['tanggalLahir', 'tanggallahir', 'tanggal_lahir', 'Tanggal Lahir']);
     const genderValue = getVal(['jenisKelamin', 'jeniskelamin', 'gender', 'Gender', 'jk', 'JK', 'Jenis Kelamin']);
-    const golonganValue = getVal(['golongan', 'Golongan', 'tingkatan', 'Tingkatan', 'jenjang', 'Jenjang']);
+    const golonganValue = getVal(['golongan', 'Golongan', 'tingkatan', 'Tingkatan', 'jenjang']);
     const golonganPelatihValue = getVal(['golonganPelatih', 'golonganpelatih', 'Golongan Pelatih', 'Pelatih Golongan']);
-    const pendidikanValue = getVal(['pendidikan', 'Pendidikan', 'Pendidikan Terakhir', 'Tingkat Pendidikan']);
-    const sosmedValue = getVal(['sosmed', 'Sosmed', 'instagram', 'Instagram', 'Media Sosial', 'Akun Sosmed']);
-    const photoValue = getVal(['photo', 'foto', 'Photo', 'Foto', 'photoUrl', 'image', 'Image', 'Foto Profil', 'Photo URL']);
+    const pendidikanValue = getVal(['pendidikan', 'Pendidikan', 'Pendidikan Terakhir']);
+    const sosmedValue = getVal(['sosmed', 'Sosmed', 'instagram', 'Instagram', 'Media Sosial']);
+    const photoValue = getVal(['photo', 'foto', 'Photo', 'Foto', 'photoUrl', 'image', 'Image', 'Foto Profil']);
 
-    const stableId = idValue ? String(idValue) : (emailValue ? `user-${emailValue.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}` : (phoneValue ? `user-${phoneValue.replace(/[^0-9]/g, '')}` : `user-${Date.now()}`));
+    const stableId = idValue
+      ? String(idValue)
+      : emailValue
+      ? `user-${emailValue.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}`
+      : phoneValue
+      ? `user-${phoneValue.replace(/[^0-9]/g, '')}`
+      : `user-${Date.now()}`;
 
     const rawVerified = data.isVerified !== undefined ? data.isVerified : data.isverified;
     const isVerified = rawVerified === true || rawVerified === 'true' || rawVerified === 1 || rawVerified === '1';
@@ -506,29 +574,30 @@ export const sheetsService = {
       id: stableId,
       email: emailValue,
       namaLengkap: properName || 'Anggota HW',
-      jenisKelamin: (genderValue.toUpperCase().startsWith('P') || genderValue.toLowerCase() === 'perempuan') ? 'P' : 'L',
+      jenisKelamin: genderValue.toUpperCase().startsWith('P') || genderValue.toLowerCase() === 'perempuan' ? 'P' : 'L',
       golongan: golonganValue || 'Dewasa',
       golonganPelatih: golonganPelatihValue,
-      pelatihan: parseArrayField(getVal(['pelatihan', 'Pelatihan', 'pelatihanAkanDiikuti', 'pelatihanakandiikuti', 'tingkatPelatihan'])),
+      pelatihan: parseArrayField(getVal(['pelatihan', 'Pelatihan', 'pelatihanAkanDiikuti', 'tingkatPelatihan'])),
       pendidikan: pendidikanValue,
       asalKwarda: kwardaValue,
       qabilah: qabilahValue,
       alamat: alamatValue,
       tempatLahir: tempatLahirValue,
-      tanggalLahir: tanggalLahirValue,
+      tanggalLahir: normalizeDateForInput(tanggalLahirValue),
       noHp: phoneValue,
       sosmed: sosmedValue,
       role: 'umum' as UserRole,
       roles: [] as UserRole[],
       activeRole: 'umum' as UserRole,
-      isVerified: isVerified,
+      isVerified,
       ktaNumber: ktaValue,
+      nomorKTA: ktaValue,
       upgradeRequests: parseArrayField(getVal(['upgradeRequests', 'upgraderequests'])),
       photo: photoValue,
       password: data.password || ''
     };
 
-    const rawRoleFromHeaders = getVal(['roles', 'Roles', 'role', 'Role', 'ROLE', 'ROLES', 'hakAkses', 'hak_akses', 'Hak Akses']);
+    const rawRoleFromHeaders = getVal(['roles', 'Roles', 'role', 'Role', 'hakAkses', 'Hak Akses']);
     const rolesArr = parseRolesField(data.roles || rawRoleFromHeaders, data.role || rawRoleFromHeaders);
     const synced = syncRolesAndPelatihan(rolesArr, user.pelatihan);
 
@@ -537,10 +606,14 @@ export const sheetsService = {
     user.pelatihan = synced.pelatihan;
     user.activeRole = (data.activeRole || synced.primaryRole || 'umum') as UserRole;
 
-    const rawStatus = (getVal(['status', 'Status', 'STATUS']) || (isVerified ? 'approved' : 'pending')).toLowerCase().trim();
-    const userStatus = (rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || isVerified) ? 'approved' : (rawStatus === 'rejected' || rawStatus === 'ditolak') ? 'rejected' : 'pending';
-    user.status = userStatus;
-    
+    const rawStatus = (getVal(['status', 'Status']) || (isVerified ? 'approved' : 'pending')).toLowerCase().trim();
+    user.status =
+      rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || isVerified
+        ? 'approved'
+        : rawStatus === 'rejected' || rawStatus === 'ditolak'
+        ? 'rejected'
+        : 'pending';
+
     return user;
   },
 
@@ -549,44 +622,39 @@ export const sheetsService = {
     const cleanPass = (password || '').trim();
     const cleanDigits = cleanInput.replace(/[^0-9]/g, '');
 
-    if ((cleanInput === 'diklat' || cleanInput === 'diklat@hwjateng.com' || cleanInput === 'admin diklat') &&
-        (cleanPass === 'didiklatjtg')) {
-      const diklatUser: User = {
-        id: 'admin-diklat-1',
-        email: 'diklat@hwjateng.com',
-        namaLengkap: 'Admin Diklat HW',
-        role: 'admin',
-        roles: ['admin', 'diklat'],
-        activeRole: 'admin',
-        adminType: 'diklat',
-        jenisKelamin: 'L',
-        golongan: 'Pembina',
-        pelatihan: ['Jati 3'],
-        pendidikan: 'S1',
-        asalKwarda: 'Pusdiklat',
-        qabilah: 'Diklat HW Jateng',
-        alamat: 'Pusdiklat HW Jateng',
-        noHp: '081234567890',
-        sosmed: '@diklathwjateng',
-        isVerified: true,
-        password: 'didiklatjtg'
-      };
+    if ((cleanInput === 'diklat' || cleanInput === 'diklat@hwjateng.com' || cleanInput === 'admin diklat') && cleanPass === 'didiklatjtg') {
       return {
         token: 'diklat-admin-token',
-        user: diklatUser
+        user: {
+          id: 'admin-diklat-1',
+          email: 'diklat@hwjateng.com',
+          namaLengkap: 'Admin Diklat HW',
+          role: 'admin',
+          roles: ['admin', 'diklat'],
+          activeRole: 'admin',
+          adminType: 'diklat',
+          jenisKelamin: 'L',
+          golongan: 'Pembina',
+          pelatihan: ['Jati 3'],
+          pendidikan: 'S1',
+          asalKwarda: 'Pusdiklat',
+          qabilah: 'Diklat HW Jateng',
+          alamat: 'Pusdiklat HW Jateng',
+          noHp: '081234567890',
+          sosmed: '@diklathwjateng',
+          isVerified: true,
+          password: 'didiklatjtg'
+        }
       };
     }
 
-    // Check in localStorage mock members database first
-    const stored = localStorage.getItem('mock_members');
     let members: any[] = [];
-    if (stored) {
-      try {
-        members = JSON.parse(stored);
-      } catch (e) {}
-    }
+    try {
+      const stored = localStorage.getItem('mock_members');
+      if (stored) members = JSON.parse(stored);
+      if (!Array.isArray(members)) members = [];
+    } catch {}
 
-    // Always merge master members list if not present
     try {
       const masterList = getMasterMembersList();
       masterList.forEach((mm: any) => {
@@ -594,23 +662,15 @@ export const sheetsService = {
         const mmEmail = mm.email ? mm.email.trim().toLowerCase() : '';
         const mmKta = (mm.ktaNumber || mm.nomorKTA || '').trim();
         const mmId = mm.id ? String(mm.id) : '';
-
         const existingIdx = members.findIndex((m: any) => {
           if (!m) return false;
           const mEmail = m.email ? m.email.trim().toLowerCase() : '';
           const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
           const mId = m.id ? String(m.id) : '';
-          return (
-            (mmEmail && mEmail && mmEmail === mEmail) ||
-            (mmKta && mKta && mmKta === mKta) ||
-            (mmId && mId && mmId === mId)
-          );
+          return (mmEmail && mEmail === mmEmail) || (mmKta && mKta === mmKta) || (mmId && mId === mmId);
         });
-
-        if (existingIdx === -1) {
-          members.push(mm);
-        } else {
-          // Keep best KTA and data
+        if (existingIdx === -1) members.push(mm);
+        else {
           const ex = members[existingIdx];
           members[existingIdx] = {
             ...mm,
@@ -620,102 +680,75 @@ export const sheetsService = {
           };
         }
       });
-    } catch (e) {}
+    } catch {}
 
-    // Check KTA applications as well
-    const ktaStored = localStorage.getItem('kta_applications');
-    if (ktaStored) {
-      try {
+    try {
+      const ktaStored = localStorage.getItem('kta_applications');
+      if (ktaStored) {
         const ktas = JSON.parse(ktaStored);
-        ktas.forEach((k: any) => {
-          if (k.email && !members.some((m: any) => m.email?.trim().toLowerCase() === k.email.trim().toLowerCase())) {
-            members.push({
-              id: k.userId || k.id || `user-${k.email.replace(/[^a-zA-Z0-9]/g, '_')}`,
-              email: k.email.trim().toLowerCase(),
-              namaLengkap: k.nama || k.namaLengkap || 'Anggota HW',
-              role: 'umum',
-              roles: ['umum'],
-              password: '12345hw',
-              photo: k.photo || '',
-              isVerified: k.status === 'approved'
-            });
-          }
-        });
-      } catch(e) {}
-    }
+        if (Array.isArray(ktas)) {
+          ktas.forEach((k: any) => {
+            if (k.email && !members.some((m: any) => m.email?.trim().toLowerCase() === k.email.trim().toLowerCase())) {
+              members.push({
+                id: k.userId || k.id || `user-${k.email.replace(/[^a-zA-Z0-9]/g, '_')}`,
+                email: k.email.trim().toLowerCase(),
+                namaLengkap: k.nama || k.namaLengkap || 'Anggota HW',
+                role: 'umum',
+                roles: ['umum'],
+                password: '12345hw',
+                photo: k.photo || '',
+                isVerified: k.status === 'approved'
+              });
+            }
+          });
+        }
+      }
+    } catch {}
 
-    // Find member by Email, WhatsApp number, or ID
     const found = members.find((m: any) => {
       if (!m) return false;
       const mEmail = (m.email || '').trim().toLowerCase();
       const mHp = String(m.noHp || m.nohp || m.noWa || '').replace(/[^0-9]/g, '');
       const mId = String(m.id || '').trim().toLowerCase();
-
-      return (
-        (mEmail && mEmail === cleanInput) ||
-        (mId && mId === cleanInput) ||
-        (mHp && cleanDigits && mHp.length > 5 && mHp === cleanDigits)
-      );
+      return (mEmail && mEmail === cleanInput) || (mId && mId === cleanInput) || (mHp && cleanDigits && mHp.length > 5 && mHp === cleanDigits);
     });
 
-    if (!cleanPass) {
-      throw new Error('Password tidak boleh kosong.');
-    }
+    if (!cleanPass) throw new Error('Password tidak boleh kosong.');
 
     if (found) {
-      const roles = Array.isArray(found.roles) ? found.roles : (found.role ? [found.role] : ['umum']);
-      const isAdmin = found.role === 'superadmin' || found.role === 'admin' || roles.includes('superadmin') || roles.includes('admin') || cleanInput === 'admin@hw.org' || cleanInput === 'admin@hw.or.id';
+      const roles = Array.isArray(found.roles) ? found.roles : found.role ? [found.role] : ['umum'];
+      const isAdmin =
+        found.role === 'superadmin' ||
+        found.role === 'admin' ||
+        roles.includes('superadmin') ||
+        roles.includes('admin') ||
+        cleanInput === 'admin@hw.org' ||
+        cleanInput === 'admin@hw.or.id';
       const isMedkom = (found.email && found.email.toLowerCase() === 'medkom@hwjateng.com') || found.id === '1777209184010';
-
-      let isValid = false;
       const storedPass = (found as any).password ? String((found as any).password).trim() : '';
 
+      let isValid = false;
       if (isMedkom) {
-        if (storedPass && storedPass !== 'adnimku' && storedPass !== '12345hw') {
-          isValid = (cleanPass === storedPass || cleanPass === '12345hwhw');
-        } else {
-          isValid = (cleanPass === '12345hwhw' || cleanPass === '12345hw' || cleanPass === 'adnimku');
-        }
+        isValid = storedPass && storedPass !== 'adnimku' && storedPass !== '12345hw'
+          ? cleanPass === storedPass || cleanPass === '12345hwhw'
+          : cleanPass === '12345hwhw' || cleanPass === '12345hw' || cleanPass === 'adnimku';
       } else if (isAdmin) {
-        if (storedPass && storedPass !== 'adnimku' && storedPass !== 'admin') {
-          isValid = (cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin');
-        } else {
-          isValid = (cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin');
-        }
+        isValid = storedPass && storedPass !== 'adnimku' && storedPass !== 'admin'
+          ? cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin'
+          : cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin';
       } else {
-        // Regular member
-        if (storedPass && storedPass !== 'adnimku' && storedPass !== 'admin') {
-          isValid = (cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email));
-        } else {
-          isValid = (cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email));
-        }
+        isValid = storedPass && storedPass !== 'adnimku' && storedPass !== 'admin'
+          ? cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email)
+          : cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email);
       }
 
       if (isValid) {
-        // Apply custom overrides to ensure updated roles/details are reflected
-        const storedOvStr = localStorage.getItem('member_custom_edits');
-        let customOverrides: Record<string, any> = {};
-        if (storedOvStr) {
-          try { customOverrides = JSON.parse(storedOvStr); } catch(e) {}
-        }
-        const mId = found.id ? String(found.id) : '';
-        const mEmail = found.email ? found.email.toLowerCase().trim() : '';
-        const mKta = (found.ktaNumber || found.nomorKTA || '').trim();
-        const mPhone = found.noHp ? String(found.noHp).replace(/[^0-9]/g, '') : '';
-        const ov = customOverrides[mId] || (mEmail ? customOverrides[mEmail] : null) || (mKta ? customOverrides[mKta] : null) || (mPhone && mPhone.length > 6 ? customOverrides[mPhone] : null);
-        
-        let mergedFound = ov ? { ...found, ...ov } : found;
-        const mapped = this.mapUser(mergedFound);
-        return {
-          token: `mock-token-${mapped.email || mapped.id}`,
-          user: mapped
-        };
-      } else {
-        throw new Error('Password yang Anda masukkan salah.');
+        const mapped = applyMemberOverrides(this.mapUser(found));
+        return { token: `sheets-local-${mapped.email || mapped.id}`, user: mapped };
       }
+      throw new Error('Password yang Anda masukkan salah.');
     }
 
-    // Special fallback for super admin
     if ((cleanInput === 'admin@hw.org' || cleanInput === 'admin') && (cleanPass === 'admin' || cleanPass === 'adnimku')) {
       return {
         token: 'mock-token-admin',
@@ -740,7 +773,6 @@ export const sheetsService = {
       };
     }
 
-    // Default mock behavior for registered members logging in with 12345hw
     if (cleanPass === '12345hw') {
       return {
         token: `mock-token-${cleanInput}`,
@@ -766,32 +798,6 @@ export const sheetsService = {
     }
 
     throw new Error('Email/ID atau password salah.');
-  },
-
-  isMock: () => !IS_API_VALID,
-
-  async post(data: any): Promise<any> {
-    updateApiUrlFromStorage();
-    if (!IS_API_VALID) throw new Error('Konfigurasi API Google Sheets belum diatur (VITE_GSHEET_API_URL)');
-    
-    // We use text/plain to avoid CORS preflight (OPTIONS) which Google Apps Script doesn't support
-    const response = await axios.post(API_URL!, JSON.stringify(data), {
-      headers: {
-        'Content-Type': 'text/plain',
-      },
-      timeout: 15000
-    });
-    
-    // Check if the response itself contains an error field (common pattern in GAS responses)
-    if (response.data && response.data.error) {
-      const errMsg = String(response.data.error);
-      if (errMsg.toLowerCase().includes('action not found')) {
-        throw new Error(`Aksi '${data.action}' tidak ditemukan di Apps Script Google Sheets Anda. Silakan perbarui kode Apps Script Anda dengan menyalin kode dari berkas 'backend/code.gs' terbaru di menu Pengaturan Admin.`);
-      }
-      throw new Error(errMsg);
-    }
-    
-    return response.data;
   },
 
   async register(userData: any): Promise<any> {
@@ -822,28 +828,126 @@ export const sheetsService = {
     };
     (newMember as any).password = cleanPass;
 
-    // Persist to Firestore and local storage
-    try {
-      await firestoreService.saveMember(newMember);
-    } catch (e) {
-      console.error('Save member error in register:', e);
-    }
+    await this.saveMember(newMember);
 
-    if (this.isMock()) {
-      return { success: true, message: 'Registrasi berhasil.' };
+    if (!IS_API_VALID) {
+      return { success: true, message: 'Registrasi berhasil disimpan di cache lokal.' };
     }
 
     try {
-      return await this.post({
-        action: 'register',
-        ...userData
-      });
+      return await this.post({ action: 'register', ...userData, id: newMember.id, email: cleanEmail });
     } catch (err: any) {
-      console.warn('Google Sheets register API warning:', err);
-      return { success: true, message: 'Registrasi berhasil tersimpan di database.' };
+      console.warn('Google Sheets register warning:', err);
+      return { success: true, message: 'Registrasi berhasil tersimpan.' };
     }
   },
 
+  async registerMemberWithAllocation(formData: any): Promise<{ user: User; ktaApp: any; ktaNumber: string }> {
+    const cleanEmail = (formData.email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Alamat email tidak valid.');
+    if (!formData.namaLengkap || formData.namaLengkap.trim().length < 3) throw new Error('Nama lengkap wajib diisi minimal 3 karakter.');
+    if (!formData.password || formData.password.length < 5) throw new Error('Password minimal terdiri dari 5 karakter.');
+    if (!formData.noHp || formData.noHp.trim().length < 8) throw new Error('Nomor WhatsApp wajib diisi.');
+
+    const existingMembers = await this.getMembers();
+    const isDuplicate = existingMembers.some(m => m.email && m.email.trim().toLowerCase() === cleanEmail);
+    if (isDuplicate) {
+      throw new Error(`Email "${cleanEmail}" sudah terdaftar sebagai anggota. Silakan login atau gunakan email lain.`);
+    }
+
+    const uid = `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const ktaInfo = this.allocateKtaNumberLocal(formData.asalKwarda || formData.qabilah);
+    const nowIso = new Date().toISOString();
+
+    const userPayload: any = cleanData({
+      id: uid,
+      uid,
+      namaLengkap: formData.namaLengkap.trim(),
+      nama: formData.namaLengkap.trim(),
+      tempatLahir: formData.tempatLahir || '',
+      tanggalLahir: formData.tanggalLahir || '',
+      jenisKelamin: formData.jenisKelamin || 'L',
+      golongan: formData.golongan || 'Penghela',
+      pendidikan: formData.pendidikan || 'SMA/SMK',
+      asalKwarda: formData.asalKwarda || 'Semarang',
+      qabilah: formData.qabilah || '',
+      asalQabilah: formData.qabilah || '',
+      alamat: formData.alamat || '',
+      noHp: formData.noHp.trim(),
+      sosmed: formData.sosmed || '',
+      email: cleanEmail,
+      password: formData.password,
+      photo: formData.photo || '',
+      pelatihan: Array.isArray(formData.pelatihan) ? formData.pelatihan : [],
+      jenisKta: formData.jenisKta || 'Fisik',
+      statusPembayaran: 'Belum Bayar',
+      statusAktivasi: 'Belum Aktif',
+      isVerified: false,
+      status: 'pending',
+      role: 'umum',
+      roles: ['umum'],
+      activeRole: 'umum',
+      nomorKTA: ktaInfo.nomorKTA,
+      ktaNumber: ktaInfo.ktaNumber,
+      kodeProvinsi: ktaInfo.kodeProvinsi,
+      kodeKwarda: ktaInfo.kodeKwarda,
+      nomorUrut: ktaInfo.nomorUrut,
+      tanggalDaftar: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    const ktaId = `kta-${uid}`;
+    const ktaPayload: any = cleanData({
+      id: ktaId,
+      userId: uid,
+      nama: formData.namaLengkap.trim(),
+      alamat: formData.alamat || '',
+      tingkatan: formData.golongan || 'Penghela',
+      asalDaerah: formData.asalKwarda || 'Semarang',
+      qabilah: formData.qabilah || '',
+      noWa: formData.noHp.trim(),
+      email: cleanEmail,
+      sosmed: formData.sosmed || '',
+      photo: formData.photo || '',
+      tempatLahir: formData.tempatLahir || '',
+      tanggalLahir: formData.tanggalLahir || '',
+      jenisKelamin: formData.jenisKelamin || 'L',
+      jenisKta: formData.jenisKta || 'Fisik',
+      pelatihan: Array.isArray(formData.pelatihan) ? formData.pelatihan : [],
+      statusPembayaran: 'Belum Bayar',
+      status: 'pending',
+      nomorKTA: ktaInfo.nomorKTA,
+      ktaNumber: ktaInfo.ktaNumber,
+      kodeProvinsi: ktaInfo.kodeProvinsi,
+      kodeKwarda: ktaInfo.kodeKwarda,
+      nomorUrut: ktaInfo.nomorUrut,
+      tanggalAjuan: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+
+    await this.saveMember(userPayload);
+    await this.saveKTAApplication(ktaPayload);
+
+    if (IS_API_VALID) {
+      await Promise.allSettled([
+        this.post({ action: 'register', ...userPayload }),
+        this.post({ action: 'applyKTA', ...ktaPayload })
+      ]);
+    }
+
+    return { user: userPayload as User, ktaApp: ktaPayload, ktaNumber: ktaInfo.ktaNumber };
+  },
+
+  async forgotPassword(email: string): Promise<any> {
+    if (!IS_API_VALID) {
+      return { success: true, message: 'Instruksi reset password telah dicatat (Mode Lokal).' };
+    }
+    return this.post({ action: 'forgotPassword', email });
+  },
+
+  // --- MATERI ---
   mapMateri(data: any): Materi {
     if (!data || typeof data !== 'object') {
       return { id: String(Date.now()), judul: '', konten: '', kategori: 'umum', tanggal: '' };
@@ -862,948 +966,6 @@ export const sheetsService = {
       kategoriMateri: data.kategoriMateri || data.kategorimateri,
       source: data.source
     };
-  },
-
-  async detectAllStoredMateri() {
-    clearSheetsCache('materi');
-    return firestoreService.detectAllStoredMateri();
-  },
-
-  async getMateri(role?: string): Promise<Materi[]> {
-    const roleKey = role || 'semua';
-    return cachedFetch(`materi_${roleKey}`, async () => {
-      // 1. Instantly retrieve from local Firestore / cache
-      const materiList = await firestoreService.getMateri();
-      const mapped = (materiList || [])
-        .map((m: any) => this.mapMateri(m))
-        .filter((m: any) => {
-          if (!role || role === 'semua' || role === 'admin' || role === 'superadmin' || role === 'all') return true;
-          const k = String(m.kategori || '').toLowerCase().trim().replace(/[\s_-]+/g, '');
-          const r = String(role).toLowerCase().trim().replace(/[\s_-]+/g, '');
-          return k === r || k.includes(r) || r.includes(k);
-        });
-
-      // 2. Non-blocking background sync with Google Sheets API if valid
-      if (IS_API_VALID) {
-        fetchSheetsApi('getMateri', { role: roleKey }, 3000).then((data) => {
-          let listData: any[] = [];
-          if (Array.isArray(data)) listData = data;
-          else if (data && Array.isArray(data.data)) listData = data.data;
-          else if (data && Array.isArray(data.materi)) listData = data.materi;
-
-          if (listData.length > 0) {
-            listData.forEach(item => {
-              if (item && item.judul) firestoreService.saveMateri(item).catch(() => {});
-            });
-          }
-        }).catch(() => {});
-      }
-
-      return mapped;
-    }, 30000);
-  },
-
-  async restoreDefaultMateri(): Promise<Materi[]> {
-    clearSheetsCache('materi');
-    const restored = await firestoreService.restoreDefaultMateri();
-    return (restored || []).map((m: any) => this.mapMateri(m));
-  },
-
-  subscribeToMateri(callback: (materi: Materi[]) => void): () => void {
-    return firestoreService.subscribeToMateri((items) => {
-      const mapped = (items || []).map((m: any) => this.mapMateri(m));
-      callback(mapped);
-    });
-  },
-
-  async saveMateri(materi: any): Promise<any> {
-    clearSheetsCache('materi');
-    if (!IS_API_VALID) {
-      const saved = await firestoreService.saveMateri(materi);
-      return { success: true, data: saved };
-    }
-    const payload = {
-      ...materi,
-      driveurl: materi.driveUrl || materi.driveurl || '',
-      coverimage: materi.coverImage || materi.coverimage || '',
-      linkexternal: materi.linkExternal || materi.linkexternal || ''
-    };
-    try {
-      const res = await this.post({ action: 'saveMateri', ...payload });
-      await firestoreService.saveMateri(materi);
-      return res;
-    } catch (err) {
-      const saved = await firestoreService.saveMateri(materi);
-      return { success: true, data: saved };
-    }
-  },
-
-  async deleteMateri(id: string): Promise<any> {
-    clearSheetsCache('materi');
-    if (!IS_API_VALID) {
-      await firestoreService.deleteMateri(id);
-      return { success: true };
-    }
-    try {
-      const res = await this.post({ action: 'deleteMateri', id });
-      await firestoreService.deleteMateri(id);
-      return res;
-    } catch (err) {
-      await firestoreService.deleteMateri(id);
-      return { success: true };
-    }
-  },
-
-  async getMembers(forceRefresh = false): Promise<User[]> {
-    const fetcher = async () => {
-      // Direct fast retrieval from Firestore / cached members
-      const fsMembers = await firestoreService.getMembers(forceRefresh);
-      const mappedFs = fsMembers.map((m: any) => this.mapUser(m));
-      const finalResult = sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(mappedFs)));
-      safeStorageSet('mock_members', finalResult);
-      return finalResult;
-    };
-
-    if (forceRefresh) {
-      clearSheetsCache('members');
-      return await fetcher();
-    }
-    return cachedFetch('members', fetcher, 30000);
-  },
-
-  async saveMember(userData: any): Promise<any> {
-    clearSheetsCache('members');
-    const rawRoles = parseRolesField(userData.roles, userData.role);
-    const synced = syncRolesAndPelatihan(rawRoles, userData.pelatihan, userData.role, true);
-    const primaryRole = synced.primaryRole;
-    const properName = toProperName(userData.namaLengkap || userData.nama);
-    const rawId = (userData.id !== undefined && userData.id !== null && String(userData.id).trim() !== '')
-      ? String(userData.id).trim()
-      : (userData.email ? `user-${userData.email.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}` : `user-${Date.now()}`);
-    const cleanUserData: User = {
-      ...userData,
-      id: rawId,
-      namaLengkap: properName || userData.namaLengkap || 'Anggota HW',
-      tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || ''),
-      role: primaryRole,
-      roles: synced.roles,
-      pelatihan: synced.pelatihan,
-      activeRole: userData.activeRole || primaryRole
-    };
-
-    // 1. Immediately store persistent custom override
-    try {
-      const storedOverrides = localStorage.getItem('member_custom_edits');
-      const overrides = storedOverrides ? JSON.parse(storedOverrides) : {};
-      const idStr = String(cleanUserData.id).trim();
-      const idClean = idStr.replace(/^user-/, '');
-      if (idStr) overrides[idStr] = cleanUserData;
-      if (idClean) overrides[idClean] = cleanUserData;
-      if (idClean) overrides[`user-${idClean}`] = cleanUserData;
-      if (cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')) {
-        overrides[cleanUserData.email.toLowerCase().trim()] = cleanUserData;
-      }
-      if (cleanUserData.ktaNumber) overrides[cleanUserData.ktaNumber.trim()] = cleanUserData;
-      if (cleanUserData.nomorKTA) overrides[cleanUserData.nomorKTA.trim()] = cleanUserData;
-      safeStorageSet('member_custom_edits', overrides);
-    } catch (e) {}
-
-    // 2. Immediately update local mock_members cache
-    try {
-      const stored = localStorage.getItem('mock_members');
-      let members: any[] = stored ? JSON.parse(stored) : [];
-      if (!Array.isArray(members)) members = [];
-      const cleanId = String(cleanUserData.id || '');
-      const cleanEmail = (cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')) ? cleanUserData.email.toLowerCase().trim() : '';
-      const cleanKta = cleanUserData.ktaNumber ? cleanUserData.ktaNumber.trim() : '';
-
-      const idx = members.findIndex((m: any) => {
-        if (!m) return false;
-        const mId = m.id ? String(m.id) : '';
-        const mEmail = (m.email && !m.email.startsWith('member_') && !m.email.startsWith('user_')) ? m.email.toLowerCase().trim() : '';
-        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
-
-        return (
-          (cleanId && mId && cleanId === mId) ||
-          (cleanEmail && mEmail && cleanEmail === mEmail) ||
-          (cleanKta && mKta && cleanKta === mKta)
-        );
-      });
-
-      if (idx >= 0) {
-        members[idx] = { ...members[idx], ...cleanUserData };
-      } else {
-        members.push(cleanUserData);
-      }
-      safeStorageSet('mock_members', sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(members))));
-
-      // Also sync KTA application in localStorage if exists
-      const ktaStored = localStorage.getItem('kta_applications');
-      if (ktaStored) {
-        let ktas: any[] = JSON.parse(ktaStored);
-        if (Array.isArray(ktas)) {
-          ktas.forEach((k: any) => {
-            if ((cleanId && k.userId && String(k.userId) === cleanId) ||
-                (cleanEmail && k.email && String(k.email).toLowerCase().trim() === cleanEmail)) {
-              if (cleanUserData.namaLengkap) k.nama = cleanUserData.namaLengkap;
-              if (cleanUserData.photo) k.photo = cleanUserData.photo;
-              if (cleanUserData.noHp) k.noWa = cleanUserData.noHp;
-              if (cleanUserData.asalKwarda) k.asalDaerah = cleanUserData.asalKwarda;
-              if (cleanUserData.qabilah) k.qabilah = cleanUserData.qabilah;
-              if (cleanUserData.alamat) k.alamat = cleanUserData.alamat;
-              if (cleanUserData.tempatLahir) k.tempatLahir = cleanUserData.tempatLahir;
-              if (cleanUserData.tanggalLahir) k.tanggalLahir = cleanUserData.tanggalLahir;
-              if (cleanUserData.jenisKelamin) k.jenisKelamin = cleanUserData.jenisKelamin;
-              if (cleanUserData.ktaNumber) k.ktaNumber = cleanUserData.ktaNumber;
-            }
-          });
-          safeStorageSet('kta_applications', ktas);
-        }
-      }
-    } catch (e) {
-      console.warn('Error updating local mock_members in saveMember:', e);
-    }
-
-    // 3. Persist to Firestore
-    try {
-      await firestoreService.saveMember(cleanUserData as User);
-      if (cleanUserData.id) {
-        await firestoreService.updateMember(cleanUserData.id, cleanUserData as User);
-      }
-    } catch (e) {
-      console.warn('Firestore update in saveMember warning:', e);
-    }
-
-    // 3. Post to Google Sheets if API is active
-    if (IS_API_VALID) {
-      const payload = {
-        ...cleanUserData,
-        id: cleanUserData.id,
-        email: cleanUserData.email,
-        namaLengkap: cleanUserData.namaLengkap,
-        nama: cleanUserData.namaLengkap,
-        noHp: cleanUserData.noHp,
-        noWa: cleanUserData.noHp,
-        asalKwarda: cleanUserData.asalKwarda,
-        asalDaerah: cleanUserData.asalKwarda,
-        qabilah: cleanUserData.qabilah,
-        alamat: cleanUserData.alamat,
-        tempatLahir: cleanUserData.tempatLahir,
-        tanggalLahir: cleanUserData.tanggalLahir,
-        jenisKelamin: cleanUserData.jenisKelamin,
-        golongan: cleanUserData.golongan,
-        golonganPelatih: cleanUserData.golonganPelatih,
-        photo: cleanUserData.photo,
-        foto: cleanUserData.photo,
-        sosmed: cleanUserData.sosmed,
-        isVerified: cleanUserData.isVerified,
-        statusAktivasi: cleanUserData.statusAktivasi,
-        statusPembayaran: cleanUserData.statusPembayaran,
-        ktaNumber: cleanUserData.ktaNumber,
-        nomorKTA: cleanUserData.ktaNumber,
-        role: (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        roles: (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        hakAkses: (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        'Hak Akses': (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        'Role': (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        'Roles': (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', '),
-        roleJson: JSON.stringify(cleanUserData.roles || [cleanUserData.role]),
-        rolesJson: JSON.stringify(cleanUserData.roles || [cleanUserData.role]),
-        pelatihan: Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan.join(', ') : (cleanUserData.pelatihan || ''),
-        pelatihanJson: Array.isArray(cleanUserData.pelatihan) ? JSON.stringify(cleanUserData.pelatihan) : cleanUserData.pelatihan,
-        upgradeRequests: Array.isArray(cleanUserData.upgradeRequests) ? JSON.stringify(cleanUserData.upgradeRequests) : cleanUserData.upgradeRequests
-      };
-      try {
-        const res = await this.post({ action: 'saveMember', ...payload });
-        return { success: true, message: 'Member saved successfully', member: cleanUserData, ...res };
-      } catch (err: any) {
-        console.warn('Google Sheets saveMember API call warning:', err);
-        return { success: true, message: 'Member saved locally and in database', member: cleanUserData };
-      }
-    }
-
-    return { success: true, message: 'Saved to database and local cache', member: cleanUserData };
-  },
-
-  async updateMember(idOrUser: string | Partial<User>, maybeUpdates?: Partial<User>): Promise<any> {
-    clearSheetsCache('members');
-    let mergedData: any = {};
-    if (typeof idOrUser === 'string') {
-      mergedData = { id: idOrUser, ...(maybeUpdates || {}) };
-    } else {
-      mergedData = { ...(idOrUser || {}), ...(maybeUpdates || {}) };
-    }
-    return this.saveMember(mergedData);
-  },
-
-  async deleteMember(id: string): Promise<any> {
-    clearSheetsCache('members');
-    if (!IS_API_VALID) {
-      await firestoreService.deleteMember(id);
-      return { success: true };
-    }
-    try {
-      const res = await this.post({ action: 'deleteMember', id });
-      await firestoreService.deleteMember(id);
-      return res;
-    } catch (err) {
-      await firestoreService.deleteMember(id);
-      return { success: true };
-    }
-  },
-
-  subscribeToMembers(callback: (members: User[]) => void): () => void {
-    // 1. Initial cached return
-    const cached = localStorage.getItem('mock_members');
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(parsed))));
-        }
-      } catch (e) {}
-    }
-
-    // 2. Fetch fresh data immediately
-    this.getMembers(true).then((freshMembers) => {
-      if (freshMembers && freshMembers.length > 0) {
-        callback(freshMembers);
-      }
-    }).catch(() => {});
-
-    // 3. Subscribe to real-time Firestore changes
-    const unsubFs = firestoreService.subscribeToMembers((fsMembers) => {
-      const mapped = fsMembers.map((m: any) => this.mapUser(m));
-      const finalResult = sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(mapped)));
-      safeStorageSet('mock_members', finalResult);
-      callback(finalResult);
-    });
-
-    return () => {
-      if (typeof unsubFs === 'function') unsubFs();
-    };
-  },
-
-  subscribeToMember(memberId: string, callback: (member: User | null) => void): () => void {
-    return firestoreService.subscribeToMember(memberId, callback);
-  },
-
-  async forgotPassword(email: string): Promise<any> {
-    if (!IS_API_VALID) {
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          resolve({ success: true, message: 'Instruksi reset password telah dikirim ke email Anda (Mock).' });
-        }, 1000);
-      });
-    }
-    return this.post({
-      action: 'forgotPassword',
-      email
-    });
-  },
-
-  async requestUpgrade(userId: string, category: string, userObj?: any): Promise<any> {
-    try {
-      let memberToUpdate: any = null;
-      const members = await firestoreService.getMembers();
-      
-      memberToUpdate = members.find((m: any) => 
-        (m.id && String(m.id) === String(userId)) || 
-        (userObj?.email && m.email && String(m.email).trim().toLowerCase() === String(userObj.email).trim().toLowerCase())
-      );
-
-      if (!memberToUpdate && userObj) {
-        memberToUpdate = { ...userObj, id: userId };
-      }
-
-      if (memberToUpdate) {
-        const currentRequests = Array.isArray(memberToUpdate.upgradeRequests) ? [...memberToUpdate.upgradeRequests] : [];
-        if (!currentRequests.includes(category)) {
-          currentRequests.push(category);
-        }
-        
-        const updatedMember = {
-          ...memberToUpdate,
-          ...(userObj || {}),
-          id: memberToUpdate.id || userId,
-          upgradeRequests: currentRequests
-        };
-
-        await firestoreService.saveMember(updatedMember);
-        await firestoreService.updateMember(updatedMember.id, { upgradeRequests: currentRequests });
-      }
-
-      if (IS_API_VALID) {
-        try {
-          await this.post({
-            action: 'requestUpgrade',
-            userId,
-            category
-          });
-        } catch (e) {
-          console.error('requestUpgrade API error:', e);
-        }
-      }
-
-      return { success: true, message: 'Permintaan upgrade berhasil dikirim!' };
-    } catch (e: any) {
-      console.error('requestUpgrade error:', e);
-      return { success: false, message: e.message || 'Gagal mengajukan upgrade' };
-    }
-  },
-
-  async getKTAApplications(forceRefresh = false): Promise<any[]> {
-    const fetcher = async () => {
-      // 1. Immediately retrieve from Firestore / local cache (ultra-fast)
-      let fsApps: any[] = [];
-      try {
-        fsApps = await firestoreService.getKTAApplications();
-      } catch (e) {}
-
-      const apps = [...fsApps];
-
-      // Also ensure all registered members from getMasterMembersList and mock_members are present
-      let allMembers: User[] = [];
-      try {
-        const masterList = getMasterMembersList();
-        const storedMembers = typeof localStorage !== 'undefined' ? localStorage.getItem('mock_members') : null;
-        const localMembers = storedMembers ? JSON.parse(storedMembers) : [];
-        const memberMap = new Map<string, User>();
-        [...masterList, ...localMembers].forEach((m: any) => {
-          if (!m) return;
-          const key = (m.id || m.uid || m.email || '').toString().toLowerCase().trim();
-          if (key) memberMap.set(key, m);
-          else if (m.namaLengkap || m.nama) memberMap.set(`${(m.namaLengkap || m.nama).toLowerCase().trim()}:::${(m.asalKwarda || m.asalDaerah || '').toLowerCase().trim()}`, m);
-        });
-        allMembers = Array.from(memberMap.values());
-      } catch (e) {}
-
-      const existingAppKeys = new Set<string>();
-      apps.forEach((a: any) => {
-        if (a.id) existingAppKeys.add(`id:${String(a.id).toLowerCase().trim()}`);
-        if (a.userId) existingAppKeys.add(`id:${String(a.userId).toLowerCase().trim()}`);
-        if (a.email && !a.email.startsWith('member_') && !a.email.startsWith('user_')) existingAppKeys.add(`email:${a.email.toLowerCase().trim()}`);
-        if (a.ktaNumber && a.ktaNumber !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.ktaNumber.trim()}`);
-        if (a.nomorKTA && a.nomorKTA !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.nomorKTA.trim()}`);
-        const aName = (a.nama || a.namaLengkap || '').toLowerCase().trim();
-        const aRegion = (a.asalDaerah || a.qabilah || '').toLowerCase().trim();
-        if (aName && aRegion) existingAppKeys.add(`name_region:${aName}:::${aRegion}`);
-      });
-
-      allMembers.forEach((m: any) => {
-        if (!m) return;
-        const mName = (m.namaLengkap || m.nama || '').trim();
-        if (!mName || mName === 'Tanpa Nama' || mName === '-' || mName.toLowerCase() === 'anggota hw') return;
-
-        const mId = m.id ? String(m.id).toLowerCase().trim() : '';
-        const mEmail = m.email ? String(m.email).toLowerCase().trim() : '';
-        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
-        const mRegion = (m.asalKwarda || m.asalDaerah || m.qabilah || '').toLowerCase().trim();
-
-        const isPresent = (
-          (mId && existingAppKeys.has(`id:${mId}`)) ||
-          (mEmail && !mEmail.startsWith('member_') && !mEmail.startsWith('user_') && existingAppKeys.has(`email:${mEmail}`)) ||
-          (mKta && mKta !== 'KTA-HW.JT.XXXX' && existingAppKeys.has(`kta:${mKta}`)) ||
-          (mName && mRegion && existingAppKeys.has(`name_region:${mName.toLowerCase()}:::${mRegion}`))
-        );
-
-        if (!isPresent) {
-          const ktaId = m.id ? `kta-${m.id}` : `kta-user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-          const rawStatus = (m.status || '').toString().toLowerCase().trim();
-          const rawKtaStatus = (m.statusKta || '').toString().toLowerCase().trim();
-          const isPending = m.isVerified === false || rawStatus === 'pending' || rawStatus === 'menunggu' || rawStatus === 'belum verifikasi' || rawKtaStatus === 'pending';
-          const isRejected = rawStatus === 'rejected' || rawStatus === 'ditolak' || rawKtaStatus === 'rejected';
-          const isApproved = !isPending && !isRejected && (m.isVerified === true || rawStatus === 'approved' || rawStatus === 'aktif');
-          const finalStatus: 'pending' | 'approved' | 'rejected' = isPending ? 'pending' : (isRejected ? 'rejected' : 'approved');
-          apps.push({
-            id: ktaId,
-            userId: m.id || ktaId,
-            nama: mName,
-            namaLengkap: mName,
-            email: m.email || '',
-            noWa: m.noHp || m.noWa || '',
-            asalDaerah: m.asalKwarda || m.asalDaerah || '',
-            qabilah: m.qabilah || '',
-            tingkatan: m.golongan || m.tingkatan || 'Dewasa',
-            tempatLahir: m.tempatLahir || '',
-            tanggalLahir: m.tanggalLahir || '',
-            jenisKelamin: m.jenisKelamin || 'L',
-            alamat: m.alamat || '',
-            nbm: m.nbm || '',
-            photo: m.photo || '',
-            status: finalStatus,
-            statusPembayaran: m.statusPembayaran || (isApproved ? 'Lunas' : 'Belum Bayar'),
-            statusAktivasi: m.statusAktivasi || (isApproved ? 'Aktif' : 'Belum Aktif'),
-            ktaNumber: mKta || '',
-            nomorKTA: mKta || '',
-            jenisKta: m.jenisKta || 'Digital',
-            createdAt: m.createdAt || new Date().toISOString()
-          });
-
-          if (mId) existingAppKeys.add(`id:${mId}`);
-          if (mEmail && !mEmail.startsWith('member_') && !mEmail.startsWith('user_')) existingAppKeys.add(`email:${mEmail}`);
-          if (mKta && mKta !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${mKta}`);
-          if (mName && mRegion) existingAppKeys.add(`name_region:${mName.toLowerCase()}:::${mRegion}`);
-        }
-      });
-
-      // Synchronize statuses: If a member is pending/unverified, their KTA MUST be 'pending'
-      apps.forEach((a: any) => {
-        const aEmail = (a.email || '').toLowerCase().trim();
-        const aUserId = a.userId ? String(a.userId).toLowerCase().trim() : '';
-        const aId = a.id ? String(a.id).toLowerCase().trim() : '';
-        const matchedMember = allMembers.find((m: any) => {
-          const mEmail = (m.email || '').toLowerCase().trim();
-          const mId = m.id ? String(m.id).toLowerCase().trim() : '';
-          return (mEmail && aEmail && mEmail === aEmail) || (mId && (mId === aUserId || mId === aId));
-        });
-        if (matchedMember) {
-          const mStatus = (matchedMember.status || '').toLowerCase().trim();
-          const mKtaStatus = ((matchedMember as any).statusKta || '').toLowerCase().trim();
-          if (matchedMember.isVerified === false || mStatus === 'pending' || mStatus === 'menunggu' || mKtaStatus === 'pending') {
-            a.status = 'pending';
-          } else if (matchedMember.isVerified === true && (a.status === 'pending' || !a.status)) {
-            a.status = 'approved';
-          }
-        }
-      });
-
-      // Normalize all statuses to lowercase 'pending' | 'approved' | 'rejected'
-      const normalizedApps = apps.map((a: any) => {
-        const rawStatus = (a.status || '').toString().trim().toLowerCase();
-        let normStatus: 'pending' | 'approved' | 'rejected' = 'pending';
-        if (rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || rawStatus === 'sukses' || rawStatus === 'terbit' || rawStatus === 'active') {
-          normStatus = 'approved';
-        } else if (rawStatus === 'rejected' || rawStatus === 'ditolak') {
-          normStatus = 'rejected';
-        } else {
-          normStatus = 'pending';
-        }
-        return { ...a, status: normStatus };
-      });
-
-      const finalApps = ensureUniqueKtaNumbers(normalizedApps);
-      safeStorageSet('kta_applications', finalApps);
-      return finalApps;
-    };
-
-    if (forceRefresh) {
-      clearSheetsCache('ktaApplications');
-      return await fetcher();
-    }
-    return cachedFetch('ktaApplications', fetcher, 20000);
-  },
-
-  subscribeToKTAApplications(callback: (apps: any[]) => void): () => void {
-    // 1. Initial cached return
-    const cached = localStorage.getItem('kta_applications');
-    if (cached) {
-      try {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(ensureUniqueKtaNumbers(parsed));
-        }
-      } catch (e) {}
-    }
-
-    // 2. Fetch fresh data immediately
-    this.getKTAApplications(false).then((freshApps) => {
-      if (freshApps && freshApps.length > 0) {
-        callback(freshApps);
-      }
-    }).catch(() => {});
-
-    // 3. Subscribe to Firestore real-time push
-    const unsubFs = firestoreService.subscribeToKTAApplications((apps) => {
-      const finalApps = ensureUniqueKtaNumbers(apps);
-      safeStorageSet('kta_applications', finalApps);
-      callback(finalApps);
-    });
-
-    return () => {
-      if (typeof unsubFs === 'function') unsubFs();
-    };
-  },
-
-  async applyKTA(ktaData: any): Promise<any> {
-    clearSheetsCache('kta');
-    if (!IS_API_VALID) {
-      const saved = await firestoreService.createKTAApplication(ktaData);
-      return { success: true, application: saved };
-    }
-    try {
-      const res = await this.post({ action: 'applyKTA', ...ktaData });
-      await firestoreService.createKTAApplication(ktaData);
-      return res;
-    } catch (e) {
-      const saved = await firestoreService.createKTAApplication(ktaData);
-      return { success: true, application: saved };
-    }
-  },
-
-  async saveKTAApplication(appData: any): Promise<any> {
-    clearSheetsCache('kta');
-    if (!IS_API_VALID) {
-      const saved = await firestoreService.createKTAApplication(appData);
-      return { success: true, application: saved };
-    }
-    try {
-      const res = await this.post({ action: 'saveKTAApplication', ...appData });
-      await firestoreService.createKTAApplication(appData);
-      return res;
-    } catch (e) {
-      const saved = await firestoreService.createKTAApplication(appData);
-      return { success: true, application: saved };
-    }
-  },
-
-  async saveTrainingApplicationAndSyncMember(appData: any): Promise<any> {
-    clearSheetsCache('training');
-    clearSheetsCache('members');
-    if (IS_API_VALID) {
-      try {
-        await this.post({
-          action: 'saveTrainingApplication',
-          ...appData
-        });
-      } catch (e) {
-        console.warn('saveTrainingApplication API warning:', e);
-      }
-    }
-    const savedApp = await firestoreService.createTrainingApplication(appData);
-    
-    // Sync to member in Firestore as well
-    const userId = appData.userId;
-    const email = appData.email;
-    if (userId || email || appData.nama) {
-      try {
-        const members = await firestoreService.getMembers();
-        const m = members.find((x: any) => 
-          (userId && String(x.id) === String(userId)) || 
-          (email && String(x.email).toLowerCase().trim() === String(email).toLowerCase().trim()) ||
-          (appData.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(appData.nama).toLowerCase().trim())
-        );
-
-        const isApprovedOrLunas = appData.status === 'approved' || appData.statusPembayaran === 'Lunas';
-
-        if (m) {
-          const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
-          if (appData.pelatihanAkanDiikuti && !pelatihanList.includes(appData.pelatihanAkanDiikuti)) {
-            pelatihanList.push(appData.pelatihanAkanDiikuti);
-          }
-          const updated = {
-            ...m,
-            namaLengkap: appData.nama || m.namaLengkap,
-            email: appData.email || m.email,
-            noHp: appData.noWa || appData.noHp || m.noHp,
-            nbm: appData.nbm || (m as any).nbm || m.ktaNumber || '',
-            tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
-            tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
-            jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
-            qabilah: appData.qabilah || m.qabilah,
-            asalKwarda: appData.asalDaerah || m.asalKwarda,
-            golongan: appData.golonganAnggota || m.golongan,
-            pelatihan: pelatihanList,
-            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : (m.statusPembayaran || 'Belum Bayar')),
-            statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
-            isVerified: isApprovedOrLunas ? true : m.isVerified
-          };
-          await firestoreService.saveMember(updated);
-        } else if (appData.nama && appData.nama.trim()) {
-          const newMember: any = {
-            id: userId || `user-manual-${Date.now()}`,
-            namaLengkap: appData.nama.trim(),
-            email: appData.email || '',
-            noHp: appData.noWa || appData.noHp || '',
-            nbm: appData.nbm || '',
-            tempatLahir: appData.tempatLahir || '',
-            tanggalLahir: appData.tanggalLahir || '',
-            jenisKelamin: appData.jenisKelamin || 'L',
-            qabilah: appData.qabilah || '',
-            asalKwarda: appData.asalDaerah || '',
-            golongan: appData.golonganAnggota || 'Pengenal',
-            pelatihan: appData.pelatihanAkanDiikuti ? [appData.pelatihanAkanDiikuti] : [],
-            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
-            statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
-            isVerified: isApprovedOrLunas,
-            statusKTA: 'Diproses',
-            createdAt: new Date().toISOString()
-          };
-          await firestoreService.saveMember(newMember);
-        }
-      } catch (err) {
-        console.error('Error syncing member in Firestore:', err);
-      }
-    }
-    return { success: true, application: savedApp };
-  },
-
-  async updateKTAStatus(id: string, status: 'approved' | 'rejected' | 'pending', param3?: string, param4?: string, appData?: any): Promise<any> {
-    clearSheetsCache('kta');
-    clearSheetsCache('members');
-    let remark = param4;
-    let ktaNumber = param3;
-
-    if (status === 'rejected') {
-      remark = param3 || param4 || 'Pengajuan KTA ditolak';
-      ktaNumber = undefined;
-    } else if (status === 'approved') {
-      const isKtaFormat = param3 && (
-        isValidKtaNumberFormat(param3) ||
-        /^\d{2}\.\d{2}\.\d{4}$/.test(param3) ||
-        param3.startsWith('KTA-') ||
-        (typeof param3 === 'string' && param3.includes('.') && param3.split('.').length === 3)
-      );
-      if (isKtaFormat) {
-        ktaNumber = param3;
-        remark = param4;
-      } else if (param3 && !param4) {
-        remark = param3;
-        ktaNumber = undefined;
-      }
-    }
-
-    try {
-      if (IS_API_VALID) {
-        this.post({ action: 'updateKTAStatus', id, status, ktaNumber, remark }).catch(e => console.warn('Background updateKTAStatus post error:', e));
-      }
-    } catch (e) {
-      console.warn('Sheets API updateKTAStatus warning:', e);
-    }
-    const updated = await firestoreService.updateKTAStatus(id, status, remark, new Date().toISOString(), ktaNumber, undefined, appData);
-    return { success: true, application: updated };
-  },
-
-  async bulkApproveKTA(applications: any[]): Promise<any> {
-    clearSheetsCache('kta');
-    clearSheetsCache('members');
-    return await firestoreService.bulkApproveKTAApplications(applications);
-  },
-
-  async deleteKTAApplication(id: string): Promise<any> {
-    clearSheetsCache('kta');
-    try {
-      if (IS_API_VALID) {
-        await this.post({ action: 'deleteKTAApplication', id }).catch(() => {});
-      }
-    } catch (e) {
-      console.warn('Sheets API deleteKTAApplication warning:', e);
-    }
-    await firestoreService.deleteKTAApplication(id);
-    return { success: true };
-  },
-
-  async getTrainingApplications(): Promise<any[]> {
-    return cachedFetch('trainingApplications', async () => {
-      // Direct fast retrieval from Firestore / cached training applications
-      return await firestoreService.getTrainingApplications();
-    }, 20000);
-  },
-
-  async applyTraining(trainingData: any): Promise<any> {
-    clearSheetsCache('training');
-    const existingApps = await firestoreService.getTrainingApplications();
-    const duplicate = existingApps.find((item: any) => {
-      if (item.status === 'rejected' || item.status === 'deleted') return false;
-      const samePelatihan = item.pelatihanAkanDiikuti && 
-        String(item.pelatihanAkanDiikuti).toLowerCase().trim() === String(trainingData.pelatihanAkanDiikuti || '').toLowerCase().trim();
-      if (!samePelatihan) return false;
-      
-      const itemUserId = String(item.userId || '');
-      const dataUserId = String(trainingData.userId || '');
-      const isUserMatch = dataUserId && itemUserId && dataUserId === itemUserId && !dataUserId.startsWith('guest-') && !itemUserId.startsWith('guest-');
-      
-      const itemEmail = String(item.email || '').trim().toLowerCase();
-      const dataEmail = String(trainingData.email || '').trim().toLowerCase();
-      const isEmailMatch = dataEmail && itemEmail && dataEmail !== '-' && itemEmail !== '-' && dataEmail === itemEmail;
-      
-      const itemWa = String(item.noWa || item.noHp || '').trim();
-      const dataWa = String(trainingData.noWa || trainingData.noHp || '').trim();
-      const isWaMatch = dataWa && itemWa && dataWa !== '-' && itemWa !== '-' && dataWa === itemWa;
-      
-      return !!(isUserMatch || isEmailMatch || isWaMatch);
-    });
-    
-    if (duplicate) {
-      throw new Error('Anda sudah mendaftar di pelatihan ini dan statusnya masih aktif/proses.');
-    }
-
-    if (IS_API_VALID) {
-      try {
-        await this.post({
-          action: 'applyTraining',
-          ...trainingData
-        });
-      } catch (e) {
-        console.warn('applyTraining API error:', e);
-      }
-    }
-    const savedApp = await firestoreService.createTrainingApplication(trainingData);
-    return { success: true, application: savedApp };
-  },
-
-  async updateTrainingStatus(id: string, status: 'approved' | 'rejected' | 'pending' | 'deleted', param3?: string, param4?: string): Promise<any> {
-    clearSheetsCache('training');
-    clearSheetsCache('members');
-    const remark = param3 || param4;
-    if (IS_API_VALID) {
-      this.post({ action: 'updateTrainingStatus', id, status, remark }).catch(e => console.warn('Background updateTrainingStatus post error:', e));
-    }
-    if (status === 'deleted') {
-      await firestoreService.deleteTrainingApplication(id);
-      return { success: true };
-    }
-    const updated = await firestoreService.updateTrainingStatus(id, status, remark);
-    
-    // If approved, update member role/isVerified/statusPembayaran in Firestore as well
-    if (status === 'approved' && updated) {
-      try {
-        const members = await firestoreService.getMembers();
-        const m = members.find((x: any) => 
-          (updated.userId && String(x.id) === String(updated.userId)) ||
-          (updated.email && String(x.email).toLowerCase().trim() === String(updated.email).toLowerCase().trim()) ||
-          (updated.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(updated.nama).toLowerCase().trim())
-        );
-        if (m) {
-          m.isVerified = true;
-          m.statusAktivasi = 'Aktif';
-          m.statusPembayaran = 'Lunas';
-          if (updated.pelatihanAkanDiikuti) {
-            const roleName = updated.pelatihanAkanDiikuti.toLowerCase().replace(/\s+/g, '');
-            let roles: string[] = Array.isArray(m.roles) ? [...m.roles] : [m.role || 'umum'];
-            if (!roles.includes(roleName as any)) {
-              roles.push(roleName);
-            }
-            m.roles = roles as any;
-            let pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
-            if (!pelatihanList.includes(updated.pelatihanAkanDiikuti)) {
-              pelatihanList.push(updated.pelatihanAkanDiikuti);
-            }
-            m.pelatihan = pelatihanList;
-          }
-          await firestoreService.saveMember(m);
-        } else if (updated.nama && updated.nama.trim()) {
-          const newMember: any = {
-            id: updated.userId || `user-manual-${Date.now()}`,
-            namaLengkap: updated.nama.trim(),
-            email: updated.email || '',
-            noHp: updated.noWa || updated.noHp || '',
-            nbm: updated.nbm || '',
-            tempatLahir: updated.tempatLahir || '',
-            tanggalLahir: updated.tanggalLahir || '',
-            jenisKelamin: updated.jenisKelamin || 'L',
-            qabilah: updated.qabilah || '',
-            asalKwarda: updated.asalDaerah || '',
-            golongan: updated.golonganAnggota || 'Pengenal',
-            pelatihan: updated.pelatihanAkanDiikuti ? [updated.pelatihanAkanDiikuti] : [],
-            statusPembayaran: 'Lunas',
-            statusAktivasi: 'Aktif',
-            isVerified: true,
-            statusKTA: 'Diproses',
-            createdAt: new Date().toISOString()
-          };
-          await firestoreService.saveMember(newMember);
-        }
-      } catch (err) {
-        console.error('Error updating member on training approval:', err);
-      }
-    }
-    return { success: true, application: updated };
-  },
-
-  async bulkSetAllTrainingParticipantsToActivity(activityData?: any): Promise<{ success: boolean; count: number }> {
-    clearSheetsCache('trainingApplications');
-    clearSheetsCache('members');
-    clearFirestoreCache('training_applications');
-    clearFirestoreCache('members');
-    return await firestoreService.bulkSetAllTrainingParticipantsToActivity(activityData);
-  },
-
-  async bulkSetAllTrainingParticipantsToJayaMelati1Solo(): Promise<{ success: boolean; count: number }> {
-    return this.bulkSetAllTrainingParticipantsToActivity();
-  },
-
-  async restoreSolo70TrainingParticipants(): Promise<{ success: boolean; count: number }> {
-    clearSheetsCache('trainingApplications');
-    clearSheetsCache('members');
-    clearFirestoreCache('training_applications');
-    clearFirestoreCache('members');
-    return await firestoreService.restoreSolo70TrainingParticipants();
-  },
-
-  async clearPostTestScoresForTraining(targetActivityId: string = 'act-jm1-solo'): Promise<{ success: boolean; count: number }> {
-    clearSheetsCache('trainingApplications');
-    clearFirestoreCache('training_applications');
-    return await firestoreService.clearPostTestScoresForTraining(targetActivityId);
-  },
-
-  async updateAttendance(id: string, kehadiran: string): Promise<any> {
-    clearSheetsCache('trainingApplications');
-    clearFirestoreCache('training_applications');
-    if (IS_API_VALID) {
-      this.post({ action: 'updateAttendance', id, kehadiran }).catch(() => {});
-    }
-    const res = await firestoreService.updateAttendance(id, kehadiran);
-    return { success: true, application: res };
-  },
-
-  async submitAssignment(id: string, tugas: string): Promise<any> {
-    clearSheetsCache('trainingApplications');
-    clearFirestoreCache('training_applications');
-    if (IS_API_VALID) {
-      this.post({ action: 'submitAssignment', id, tugas }).catch(() => {});
-    }
-    await firestoreService.updateAssignmentGrade(id, tugas, undefined);
-    return { success: true };
-  },
-
-  async submitTestSubmission(id: string, submission: any, extraParticipantInfo?: any): Promise<any> {
-    clearSheetsCache('trainingApplications');
-    clearFirestoreCache('training_applications');
-    if (IS_API_VALID) {
-      this.post({ 
-        action: 'submitTestSubmission', 
-        id, 
-        testType: submission.testType,
-        score: submission.score,
-        data: typeof submission === 'string' ? submission : JSON.stringify(submission)
-      }).catch(() => {});
-    }
-    const updated = await firestoreService.submitTestSubmission(id, submission, extraParticipantInfo);
-    return { success: true, application: updated };
-  },
-
-  async updateGrade(id: string, nilai: any): Promise<any> {
-    clearSheetsCache('trainingApplications');
-    clearFirestoreCache('training_applications');
-    const isObj = nilai && typeof nilai === 'object';
-    const gradeStr = isObj ? (nilai.grade || '') : String(nilai || '');
-    const remarkStr = isObj ? (nilai.remark || '') : undefined;
-    const statusKelulusanStr = isObj ? (nilai.statusKelulusan || '') : undefined;
-
-    if (IS_API_VALID) {
-      this.post({
-        action: 'updateGrade',
-        id,
-        nilai: gradeStr,
-        remark: remarkStr,
-        statusKelulusan: statusKelulusanStr
-      }).catch(() => {});
-    }
-    await firestoreService.updateAssignmentGrade(id, undefined, gradeStr, remarkStr, statusKelulusanStr);
-    return { success: true };
-  },
-
-  async updateTrainingSchedule(id: string, lokasiPelatihan: string, tanggalPelatihan: string, pelatihanAkanDiikuti?: string): Promise<any> {
-    if (IS_API_VALID) {
-      this.post({ action: 'updateTrainingSchedule', id, lokasiPelatihan, tanggalPelatihan, pelatihanAkanDiikuti }).catch(() => {});
-    }
-    const payload: any = { id, lokasiPelatihan, tanggalPelatihan };
-    if (pelatihanAkanDiikuti) {
-      payload.pelatihanAkanDiikuti = pelatihanAkanDiikuti;
-    }
-    await firestoreService.createTrainingApplication(payload);
-    return { success: true };
   },
 
   getMockMateri(): Materi[] {
@@ -1835,8 +997,1725 @@ export const sheetsService = {
     ];
   },
 
+  async getMateri(role?: string): Promise<Materi[]> {
+    const roleKey = role || 'semua';
+    return cachedFetch(`materi_${roleKey}`, async () => {
+      let deletedIds: string[] = [];
+      try {
+        const dStr = localStorage.getItem('hw_deleted_materi_ids');
+        if (dStr) deletedIds = JSON.parse(dStr).map(String);
+      } catch {}
+
+      const map = new Map<string, Materi>();
+
+      // 1. Seed defaults
+      const baseDefaults = Array.isArray(INITIAL_SPREADSHEET_DATA.materi) ? INITIAL_SPREADSHEET_DATA.materi : [];
+      [...baseDefaults, ...EXTRA_DEFAULT_MATERI].forEach((m: any) => {
+        const mapped = this.mapMateri(m);
+        if (!deletedIds.includes(String(mapped.id))) {
+          map.set(String(mapped.id), mapped);
+        }
+      });
+
+      // 2. LocalStorage materi
+      try {
+        const stored = localStorage.getItem('materi');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((m: any) => {
+              const mapped = this.mapMateri(m);
+              if (mapped.judul && !deletedIds.includes(String(mapped.id))) {
+                map.set(String(mapped.id), mapped);
+              }
+            });
+          }
+        }
+      } catch {}
+
+      // 3. Merge Kwarda/PTMA materi cache
+      try {
+        const oStr = localStorage.getItem('hw_kwarda_ptma_materi');
+        if (oStr) {
+          const parsedO = JSON.parse(oStr);
+          if (Array.isArray(parsedO)) {
+            parsedO.forEach((om: any) => {
+              if (!om || !om.namaMateri) return;
+              const id = String(om.id);
+              if (deletedIds.includes(id)) return;
+              map.set(id, {
+                id,
+                judul: om.namaMateri,
+                konten: om.keterangan || `Materi ${om.kategoriMateri || ''}`,
+                kategori: om.orgCode && Number(om.orgCode) >= 36 ? 'ptma' : 'kwarda',
+                tanggal: om.createdAt || new Date().toISOString(),
+                coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+                driveUrl: om.linkDrive || '',
+                pemateri: om.pemateri,
+                orgCode: om.orgCode,
+                kategoriMateri: om.kategoriMateri,
+                source: 'kwarda_ptma'
+              });
+            });
+          }
+        }
+      } catch {}
+
+      // 4. Fetch from Google Spreadsheet if active
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const remote = await fetchSheetsApi('getMateri', { role: 'semua' }, 8000);
+        let listData: any[] = [];
+        if (Array.isArray(remote)) listData = remote;
+        else if (remote && Array.isArray(remote.data)) listData = remote.data;
+        else if (remote && Array.isArray(remote.materi)) listData = remote.materi;
+
+        if (listData.length > 0) {
+          listData.forEach(item => {
+            const mapped = this.mapMateri(item);
+            if (mapped.judul && !deletedIds.includes(String(mapped.id))) {
+              map.set(String(mapped.id), mapped);
+            }
+          });
+        }
+      }
+
+      const fullList = Array.from(map.values());
+      safeStorageSet('materi', fullList);
+
+      return fullList.filter(m => {
+        if (!role || role === 'semua' || role === 'admin' || role === 'superadmin' || role === 'all') return true;
+        const k = String(m.kategori || '').toLowerCase().trim().replace(/[\s_-]+/g, '');
+        const r = String(role).toLowerCase().trim().replace(/[\s_-]+/g, '');
+        return k === r || k.includes(r) || r.includes(k);
+      });
+    }, 20000);
+  },
+
+  async restoreDefaultMateri(): Promise<Materi[]> {
+    clearSheetsCache('materi');
+    try {
+      localStorage.removeItem('hw_deleted_materi_ids');
+    } catch {}
+
+    const baseDefaults = Array.isArray(INITIAL_SPREADSHEET_DATA.materi) ? INITIAL_SPREADSHEET_DATA.materi : [];
+    const restored: Materi[] = [];
+    [...baseDefaults, ...EXTRA_DEFAULT_MATERI].forEach((m: any, idx: number) => {
+      if (!m || !m.judul) return;
+      const mapped = this.mapMateri({ ...m, id: m.id || `materi-default-${idx}` });
+      if (!restored.some(r => r.id === mapped.id || r.judul === mapped.judul)) {
+        restored.push(mapped);
+      }
+    });
+
+    safeStorageSet('materi', restored);
+
+    if (IS_API_VALID) {
+      Promise.allSettled(restored.slice(0, 30).map(item => this.post({ action: 'saveMateri', ...item }))).catch(() => {});
+    }
+
+    emitEvent('materi_updated', restored);
+    return restored;
+  },
+
+  async detectAllStoredMateri(): Promise<{
+    allMateri: Materi[];
+    total: number;
+    categories: Record<string, number>;
+    sources: Record<string, number>;
+    timestamp: string;
+  }> {
+    clearSheetsCache('materi');
+    const all = await this.getMateri('semua');
+    const categories: Record<string, number> = {};
+    const sources: Record<string, number> = {
+      'Spreadsheet Materi': 0,
+      'Kwarda & PTMA': 0,
+      'Kurikulum Standar HW': 0,
+      'Konten Web / Lainnya': 0
+    };
+
+    all.forEach(m => {
+      const kat = m.kategori || 'umum';
+      categories[kat] = (categories[kat] || 0) + 1;
+      if (m.source === 'kwarda_ptma' || m.orgCode) {
+        sources['Kwarda & PTMA']++;
+      } else if (String(m.id).startsWith('materi-default-') || String(m.id).startsWith('mat-')) {
+        sources['Kurikulum Standar HW']++;
+      } else {
+        sources['Spreadsheet Materi']++;
+      }
+    });
+
+    return {
+      allMateri: all,
+      total: all.length,
+      categories,
+      sources,
+      timestamp: new Date().toISOString()
+    };
+  },
+
+  subscribeToMateri(callback: (materi: Materi[]) => void): () => void {
+    this.getMateri('semua').then(callback).catch(() => callback([]));
+    const handler = () => {
+      try {
+        const stored = localStorage.getItem('materi');
+        if (stored) callback(JSON.parse(stored).map((m: any) => this.mapMateri(m)));
+      } catch {}
+    };
+    if (typeof window !== 'undefined') window.addEventListener('materi_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('materi_updated', handler);
+    };
+  },
+
+  async saveMateri(materi: any): Promise<any> {
+    clearSheetsCache('materi');
+    const rawId = materi.id ? String(materi.id) : `materi-${Date.now()}`;
+    const normKat = normalizeTrainingKey(materi.kategori) || (materi.kategori || 'umum').toLowerCase().trim();
+    const itemData = cleanData({
+      ...materi,
+      id: rawId,
+      kategori: normKat,
+      driveUrl: materi.driveUrl || materi.driveurl || '',
+      coverImage: materi.coverImage || materi.coverimage || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+      linkExternal: materi.linkExternal || materi.linkexternal || ''
+    });
+
+    try {
+      const dStr = localStorage.getItem('hw_deleted_materi_ids');
+      if (dStr) {
+        const filtered = JSON.parse(dStr).filter((id: string) => id !== rawId);
+        safeStorageSet('hw_deleted_materi_ids', filtered);
+      }
+    } catch {}
+
+    try {
+      const stored = localStorage.getItem('materi') || '[]';
+      let list: Materi[] = JSON.parse(stored);
+      if (!Array.isArray(list)) list = [];
+      const idx = list.findIndex(m => String(m.id) === rawId);
+      if (idx >= 0) list[idx] = { ...list[idx], ...itemData } as Materi;
+      else list.unshift(itemData as Materi);
+      safeStorageSet('materi', list);
+    } catch {}
+
+    emitEvent('materi_updated');
+
+    if (IS_API_VALID) {
+      try {
+        const res = await this.post({
+          action: 'saveMateri',
+          ...itemData,
+          driveurl: itemData.driveUrl,
+          coverimage: itemData.coverImage,
+          linkexternal: itemData.linkExternal
+        });
+        return { success: true, data: itemData, ...res };
+      } catch (err) {
+        console.warn('Sheets saveMateri warning:', err);
+      }
+    }
+
+    return { success: true, data: itemData };
+  },
+
+  async deleteMateri(id: string): Promise<any> {
+    clearSheetsCache('materi');
+    const strId = String(id);
+    try {
+      const dStr = localStorage.getItem('hw_deleted_materi_ids');
+      const deletedIds = dStr ? JSON.parse(dStr) : [];
+      if (!deletedIds.includes(strId)) {
+        deletedIds.push(strId);
+        safeStorageSet('hw_deleted_materi_ids', deletedIds);
+      }
+    } catch {}
+
+    try {
+      const stored = localStorage.getItem('materi') || '[]';
+      const list = JSON.parse(stored);
+      if (Array.isArray(list)) {
+        safeStorageSet('materi', list.filter((m: any) => String(m.id) !== strId));
+      }
+    } catch {}
+
+    emitEvent('materi_updated');
+
+    if (IS_API_VALID) {
+      try {
+        await this.post({ action: 'deleteMateri', id: strId });
+      } catch (err) {
+        console.warn('Sheets deleteMateri warning:', err);
+      }
+    }
+    return { success: true };
+  },
+
+  // --- MEMBERS ---
+  async getMembers(forceRefresh = false): Promise<User[]> {
+    const fetcher = async () => {
+      let deletedMemberIds: string[] = [];
+      try {
+        const dStr = localStorage.getItem('hw_deleted_member_ids');
+        if (dStr) deletedMemberIds = JSON.parse(dStr).map(String);
+      } catch {}
+
+      const memberMap = new Map<string, any>();
+      const addMemberToMap = (m: any) => {
+        if (!m) return;
+        const name = (m.namaLengkap || m.nama || '').trim();
+        if (!isValidMemberName(name)) return;
+        const idStr = m.id ? String(m.id).trim() : '';
+        if (idStr && deletedMemberIds.includes(idStr)) return;
+        const emailKey = m.email ? m.email.toLowerCase().trim() : '';
+        const key = idStr || (emailKey ? `email:${emailKey}` : `name:${name.toLowerCase()}`);
+        const prev = memberMap.get(key) || {};
+        memberMap.set(key, { ...prev, ...m });
+      };
+
+      // 1. Seed master members
+      getMasterMembersList().forEach(addMemberToMap);
+
+      // 2. LocalStorage mock_members
+      try {
+        const stored = localStorage.getItem('mock_members');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) parsed.forEach(addMemberToMap);
+        }
+      } catch {}
+
+      // 3. Google Spreadsheet getMembers
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const remote = await fetchSheetsApi('getMembers', {}, 12000);
+        let remoteList: any[] = [];
+        if (Array.isArray(remote)) remoteList = remote;
+        else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
+        else if (remote && Array.isArray(remote.members)) remoteList = remote.members;
+
+        if (remoteList.length > 0) {
+          remoteList.forEach(raw => {
+            const mapped = this.mapUser(raw);
+            if (!deletedMemberIds.includes(String(mapped.id))) {
+              addMemberToMap(mapped);
+            }
+          });
+        }
+      }
+
+      const finalResult = sanitizeMemberList(
+        ensureUniqueKtaNumbers(applyMemberListOverrides(Array.from(memberMap.values()).map(m => this.mapUser(m))))
+      );
+      safeStorageSet('mock_members', finalResult);
+      return finalResult;
+    };
+
+    if (forceRefresh) {
+      clearSheetsCache('members');
+      return fetcher();
+    }
+    return cachedFetch('members', fetcher, 25000);
+  },
+
+  async saveMember(userData: any): Promise<any> {
+    clearSheetsCache('members');
+    invalidateMemberOverridesCache();
+    invalidateMasterMembersCache();
+
+    const rawRoles = parseRolesField(userData.roles, userData.role);
+    const synced = syncRolesAndPelatihan(rawRoles, userData.pelatihan, userData.role, true);
+    const primaryRole = synced.primaryRole;
+    const properName = toProperName(userData.namaLengkap || userData.nama);
+    const rawId =
+      userData.id !== undefined && userData.id !== null && String(userData.id).trim() !== ''
+        ? String(userData.id).trim()
+        : userData.email
+        ? `user-${userData.email.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}`
+        : `user-${Date.now()}`;
+
+    const cleanUserData: User = {
+      ...userData,
+      id: rawId,
+      namaLengkap: properName || userData.namaLengkap || 'Anggota HW',
+      tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || ''),
+      role: primaryRole,
+      roles: synced.roles,
+      pelatihan: synced.pelatihan,
+      activeRole: userData.activeRole || primaryRole
+    };
+
+    // Persist override & mock_members cache
+    try {
+      const storedOverrides = localStorage.getItem('member_custom_edits');
+      const overrides = storedOverrides ? JSON.parse(storedOverrides) : {};
+      const idStr = String(cleanUserData.id).trim();
+      const idClean = idStr.replace(/^user-/, '');
+      if (idStr) overrides[idStr] = cleanUserData;
+      if (idClean) overrides[idClean] = cleanUserData;
+      if (idClean) overrides[`user-${idClean}`] = cleanUserData;
+      if (cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')) {
+        overrides[cleanUserData.email.toLowerCase().trim()] = cleanUserData;
+      }
+      if (cleanUserData.ktaNumber) overrides[cleanUserData.ktaNumber.trim()] = cleanUserData;
+      if (cleanUserData.nomorKTA) overrides[cleanUserData.nomorKTA.trim()] = cleanUserData;
+      safeStorageSet('member_custom_edits', overrides);
+    } catch {}
+
+    try {
+      const stored = localStorage.getItem('mock_members');
+      let members: any[] = stored ? JSON.parse(stored) : [];
+      if (!Array.isArray(members)) members = [];
+      const cleanId = String(cleanUserData.id || '');
+      const cleanEmail =
+        cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')
+          ? cleanUserData.email.toLowerCase().trim()
+          : '';
+      const cleanKta = cleanUserData.ktaNumber ? cleanUserData.ktaNumber.trim() : '';
+
+      const idx = members.findIndex((m: any) => {
+        if (!m) return false;
+        const mId = m.id ? String(m.id) : '';
+        const mEmail =
+          m.email && !m.email.startsWith('member_') && !m.email.startsWith('user_') ? m.email.toLowerCase().trim() : '';
+        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
+        return (cleanId && mId === cleanId) || (cleanEmail && mEmail === cleanEmail) || (cleanKta && mKta === cleanKta);
+      });
+
+      if (idx >= 0) members[idx] = { ...members[idx], ...cleanUserData };
+      else members.push(cleanUserData);
+
+      safeStorageSet('mock_members', sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(members))));
+
+      // Sync linked KTA cache
+      const ktaStored = localStorage.getItem('kta_applications');
+      if (ktaStored) {
+        const ktas: any[] = JSON.parse(ktaStored);
+        if (Array.isArray(ktas)) {
+          ktas.forEach((k: any) => {
+            if ((cleanId && k.userId && String(k.userId) === cleanId) || (cleanEmail && k.email && String(k.email).toLowerCase().trim() === cleanEmail)) {
+              if (cleanUserData.namaLengkap) k.nama = cleanUserData.namaLengkap;
+              if (cleanUserData.photo) k.photo = cleanUserData.photo;
+              if (cleanUserData.noHp) k.noWa = cleanUserData.noHp;
+              if (cleanUserData.asalKwarda) k.asalDaerah = cleanUserData.asalKwarda;
+              if (cleanUserData.qabilah) k.qabilah = cleanUserData.qabilah;
+              if (cleanUserData.alamat) k.alamat = cleanUserData.alamat;
+              if (cleanUserData.tempatLahir) k.tempatLahir = cleanUserData.tempatLahir;
+              if (cleanUserData.tanggalLahir) k.tanggalLahir = cleanUserData.tanggalLahir;
+              if (cleanUserData.jenisKelamin) k.jenisKelamin = cleanUserData.jenisKelamin;
+              if (cleanUserData.ktaNumber) k.ktaNumber = cleanUserData.ktaNumber;
+            }
+          });
+          safeStorageSet('kta_applications', ktas);
+        }
+      }
+    } catch (e) {
+      console.warn('Error updating local mock_members in saveMember:', e);
+    }
+
+    emitEvent('member_updated', cleanUserData);
+
+    if (IS_API_VALID) {
+      const rolesJoin = (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', ');
+      const payload = {
+        ...cleanUserData,
+        nama: cleanUserData.namaLengkap,
+        noWa: cleanUserData.noHp,
+        asalDaerah: cleanUserData.asalKwarda,
+        foto: cleanUserData.photo,
+        nomorKTA: cleanUserData.ktaNumber,
+        role: rolesJoin,
+        roles: rolesJoin,
+        hakAkses: rolesJoin,
+        roleJson: JSON.stringify(cleanUserData.roles || [cleanUserData.role]),
+        rolesJson: JSON.stringify(cleanUserData.roles || [cleanUserData.role]),
+        pelatihan: Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan.join(', ') : cleanUserData.pelatihan || '',
+        pelatihanJson: Array.isArray(cleanUserData.pelatihan) ? JSON.stringify(cleanUserData.pelatihan) : cleanUserData.pelatihan,
+        upgradeRequests: Array.isArray(cleanUserData.upgradeRequests)
+          ? JSON.stringify(cleanUserData.upgradeRequests)
+          : cleanUserData.upgradeRequests
+      };
+      try {
+        const res = await this.post({ action: 'saveMember', ...payload });
+        return { success: true, message: 'Member tersimpan ke Google Spreadsheet', member: cleanUserData, ...res };
+      } catch (err: any) {
+        console.warn('Google Sheets saveMember warning:', err);
+        return { success: true, message: 'Member tersimpan di cache lokal', member: cleanUserData };
+      }
+    }
+
+    return { success: true, message: 'Tersimpan di cache lokal', member: cleanUserData };
+  },
+
+  async updateMember(idOrUser: string | Partial<User>, maybeUpdates?: Partial<User>): Promise<any> {
+    clearSheetsCache('members');
+    const mergedData: any =
+      typeof idOrUser === 'string'
+        ? { id: idOrUser, ...(maybeUpdates || {}) }
+        : { ...(idOrUser || {}), ...(maybeUpdates || {}) };
+
+    // Merge with existing member record so fields aren't wiped
+    try {
+      const stored = localStorage.getItem('mock_members');
+      if (stored) {
+        const list = JSON.parse(stored);
+        if (Array.isArray(list)) {
+          const existing = list.find(
+            (m: any) =>
+              (mergedData.id && String(m.id) === String(mergedData.id)) ||
+              (mergedData.email && m.email && m.email.toLowerCase() === mergedData.email.toLowerCase())
+          );
+          if (existing) {
+            return this.saveMember({ ...existing, ...mergedData });
+          }
+        }
+      }
+    } catch {}
+    return this.saveMember(mergedData);
+  },
+
+  async deleteMember(id: string): Promise<any> {
+    clearSheetsCache('members');
+    const cleanId = String(id || '').trim();
+    try {
+      const dStr = localStorage.getItem('hw_deleted_member_ids');
+      const deleted = dStr ? JSON.parse(dStr) : [];
+      if (!deleted.includes(cleanId)) {
+        deleted.push(cleanId);
+        safeStorageSet('hw_deleted_member_ids', deleted);
+      }
+      const stored = localStorage.getItem('mock_members');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          safeStorageSet('mock_members', parsed.filter((m: any) => String(m.id) !== cleanId));
+        }
+      }
+    } catch {}
+    emitEvent('member_updated');
+
+    if (IS_API_VALID) {
+      try {
+        return await this.post({ action: 'deleteMember', id: cleanId });
+      } catch {}
+    }
+    return { success: true };
+  },
+
+  subscribeToMembers(callback: (members: User[]) => void): () => void {
+    try {
+      const cached = localStorage.getItem('mock_members');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          callback(sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(parsed))));
+        }
+      }
+    } catch {}
+
+    this.getMembers(false).then(fresh => {
+      if (fresh && fresh.length > 0) callback(fresh);
+    }).catch(() => {});
+
+    const handler = () => {
+      try {
+        const cached = localStorage.getItem('mock_members');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            callback(sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(parsed))));
+          }
+        }
+      } catch {}
+    };
+
+    if (typeof window !== 'undefined') window.addEventListener('member_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('member_updated', handler);
+    };
+  },
+
+  subscribeToMember(memberId: string, callback: (member: User | null) => void): () => void {
+    const cleanId = String(memberId || '').trim();
+    const resolveFromCache = () => {
+      try {
+        const stored = localStorage.getItem('mock_members');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            const match = parsed.find((m: any) => String(m.id) === cleanId || String(m.uid) === cleanId);
+            if (match) {
+              callback(applyMemberOverrides(match));
+              return true;
+            }
+          }
+        }
+      } catch {}
+      return false;
+    };
+
+    if (!resolveFromCache()) {
+      this.getMembers(false)
+        .then(list => {
+          const match = list.find(m => String(m.id) === cleanId || String(m.uid) === cleanId);
+          callback(match || null);
+        })
+        .catch(() => callback(null));
+    }
+
+    const handler = () => {
+      resolveFromCache();
+    };
+    if (typeof window !== 'undefined') window.addEventListener('member_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('member_updated', handler);
+    };
+  },
+
+  async requestUpgrade(userId: string, category: string, userObj?: any): Promise<any> {
+    try {
+      const members = await this.getMembers();
+      let memberToUpdate: any = members.find(
+        (m: any) =>
+          (m.id && String(m.id) === String(userId)) ||
+          (userObj?.email && m.email && String(m.email).trim().toLowerCase() === String(userObj.email).trim().toLowerCase())
+      );
+
+      if (!memberToUpdate && userObj) {
+        memberToUpdate = { ...userObj, id: userId };
+      }
+
+      if (memberToUpdate) {
+        const currentRequests = Array.isArray(memberToUpdate.upgradeRequests) ? [...memberToUpdate.upgradeRequests] : [];
+        if (!currentRequests.includes(category)) {
+          currentRequests.push(category);
+        }
+        await this.saveMember({
+          ...memberToUpdate,
+          ...(userObj || {}),
+          id: memberToUpdate.id || userId,
+          upgradeRequests: currentRequests
+        });
+      }
+
+      if (IS_API_VALID) {
+        await this.post({ action: 'requestUpgrade', userId, category }).catch(e => console.error('requestUpgrade API error:', e));
+      }
+      return { success: true, message: 'Permintaan upgrade berhasil dikirim!' };
+    } catch (e: any) {
+      console.error('requestUpgrade error:', e);
+      return { success: false, message: e.message || 'Gagal mengajukan upgrade' };
+    }
+  },
+
+  // --- KTA APPLICATIONS ---
+  async getKTAApplications(forceRefresh = false): Promise<any[]> {
+    const fetcher = async () => {
+      let deletedKtaIds: string[] = [];
+      try {
+        const dStr = localStorage.getItem('hw_deleted_kta_ids');
+        if (dStr) deletedKtaIds = JSON.parse(dStr).map(String);
+      } catch {}
+
+      const appMap = new Map<string, any>();
+
+      const addKta = (k: any) => {
+        if (!k) return;
+        const name = (k.nama || k.namaLengkap || '').trim();
+        if (!isValidMemberName(name)) return;
+        const id = String(k.id || '').trim();
+        if (id && deletedKtaIds.includes(id)) return;
+        const key = id || (k.email ? `email:${String(k.email).toLowerCase().trim()}` : `name:${name.toLowerCase()}`);
+        const prev = appMap.get(key) || {};
+        appMap.set(key, { ...prev, ...k });
+      };
+
+      // 1. Local cache
+      try {
+        const stored = localStorage.getItem('kta_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) parsed.forEach(addKta);
+        }
+      } catch {}
+
+      // 2. Remote Spreadsheet
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const remote = await fetchSheetsApi('getKTAApplications', {}, 10000);
+        let remoteList: any[] = [];
+        if (Array.isArray(remote)) remoteList = remote;
+        else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
+        else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
+        remoteList.forEach(addKta);
+      }
+
+      const apps = Array.from(appMap.values());
+
+      // Ensure master & local members are represented
+      let allMembers: User[] = [];
+      try {
+        const masterList = getMasterMembersList();
+        const storedMembers = localStorage.getItem('mock_members');
+        const localMembers = storedMembers ? JSON.parse(storedMembers) : [];
+        const memberMap = new Map<string, User>();
+        [...masterList, ...(Array.isArray(localMembers) ? localMembers : [])].forEach((m: any) => {
+          if (!m) return;
+          const key = (m.id || m.uid || m.email || '').toString().toLowerCase().trim();
+          if (key) memberMap.set(key, m);
+          else if (m.namaLengkap || m.nama) {
+            memberMap.set(`${(m.namaLengkap || m.nama).toLowerCase().trim()}:::${(m.asalKwarda || m.asalDaerah || '').toLowerCase().trim()}`, m);
+          }
+        });
+        allMembers = Array.from(memberMap.values());
+      } catch {}
+
+      const existingAppKeys = new Set<string>();
+      apps.forEach((a: any) => {
+        if (a.id) existingAppKeys.add(`id:${String(a.id).toLowerCase().trim()}`);
+        if (a.userId) existingAppKeys.add(`id:${String(a.userId).toLowerCase().trim()}`);
+        if (a.email && !a.email.startsWith('member_') && !a.email.startsWith('user_')) existingAppKeys.add(`email:${a.email.toLowerCase().trim()}`);
+        if (a.ktaNumber && a.ktaNumber !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.ktaNumber.trim()}`);
+        if (a.nomorKTA && a.nomorKTA !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.nomorKTA.trim()}`);
+        const aName = (a.nama || a.namaLengkap || '').toLowerCase().trim();
+        const aRegion = (a.asalDaerah || a.qabilah || '').toLowerCase().trim();
+        if (aName && aRegion) existingAppKeys.add(`name_region:${aName}:::${aRegion}`);
+      });
+
+      allMembers.forEach((m: any) => {
+        if (!m) return;
+        const mName = (m.namaLengkap || m.nama || '').trim();
+        if (!isValidMemberName(mName) || mName.toLowerCase() === 'anggota hw') return;
+        const mId = m.id ? String(m.id).toLowerCase().trim() : '';
+        const mEmail = m.email ? String(m.email).toLowerCase().trim() : '';
+        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
+        const mRegion = (m.asalKwarda || m.asalDaerah || m.qabilah || '').toLowerCase().trim();
+
+        const isPresent =
+          (mId && existingAppKeys.has(`id:${mId}`)) ||
+          (mEmail && !mEmail.startsWith('member_') && !mEmail.startsWith('user_') && existingAppKeys.has(`email:${mEmail}`)) ||
+          (mKta && mKta !== 'KTA-HW.JT.XXXX' && existingAppKeys.has(`kta:${mKta}`)) ||
+          (mName && mRegion && existingAppKeys.has(`name_region:${mName.toLowerCase()}:::${mRegion}`));
+
+        if (!isPresent) {
+          const ktaId = m.id ? `kta-${m.id}` : `kta-user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          if (deletedKtaIds.includes(ktaId)) return;
+          const rawStatus = (m.status || '').toString().toLowerCase().trim();
+          const rawKtaStatus = (m.statusKta || '').toString().toLowerCase().trim();
+          const isPending = m.isVerified === false || rawStatus === 'pending' || rawStatus === 'menunggu' || rawKtaStatus === 'pending';
+          const isRejected = rawStatus === 'rejected' || rawStatus === 'ditolak' || rawKtaStatus === 'rejected';
+          const isApproved = !isPending && !isRejected && (m.isVerified === true || rawStatus === 'approved' || rawStatus === 'aktif');
+          apps.push({
+            id: ktaId,
+            userId: m.id || ktaId,
+            nama: mName,
+            namaLengkap: mName,
+            email: m.email || '',
+            noWa: m.noHp || m.noWa || '',
+            asalDaerah: m.asalKwarda || m.asalDaerah || '',
+            qabilah: m.qabilah || '',
+            tingkatan: m.golongan || m.tingkatan || 'Dewasa',
+            tempatLahir: m.tempatLahir || '',
+            tanggalLahir: m.tanggalLahir || '',
+            jenisKelamin: m.jenisKelamin || 'L',
+            alamat: m.alamat || '',
+            nbm: m.nbm || '',
+            photo: m.photo || '',
+            status: isPending ? 'pending' : isRejected ? 'rejected' : 'approved',
+            statusPembayaran: m.statusPembayaran || (isApproved ? 'Lunas' : 'Belum Bayar'),
+            statusAktivasi: m.statusAktivasi || (isApproved ? 'Aktif' : 'Belum Aktif'),
+            ktaNumber: mKta || '',
+            nomorKTA: mKta || '',
+            jenisKta: m.jenisKta || 'Digital',
+            createdAt: m.createdAt || new Date().toISOString()
+          });
+        }
+      });
+
+      const normalizedApps = apps.map((a: any) => {
+        const rawStatus = (a.status || '').toString().trim().toLowerCase();
+        let normStatus: 'pending' | 'approved' | 'rejected' = 'pending';
+        if (['approved', 'aktif', 'disetujui', 'sukses', 'terbit', 'active'].includes(rawStatus)) {
+          normStatus = 'approved';
+        } else if (['rejected', 'ditolak'].includes(rawStatus)) {
+          normStatus = 'rejected';
+        }
+        return { ...a, status: normStatus };
+      });
+
+      const finalApps = ensureUniqueKtaNumbers(normalizedApps);
+      safeStorageSet('kta_applications', finalApps);
+      return finalApps;
+    };
+
+    if (forceRefresh) {
+      clearSheetsCache('ktaApplications');
+      return fetcher();
+    }
+    return cachedFetch('ktaApplications', fetcher, 20000);
+  },
+
+  subscribeToKTAApplications(callback: (apps: any[]) => void): () => void {
+    try {
+      const cached = localStorage.getItem('kta_applications');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          callback(ensureUniqueKtaNumbers(parsed));
+        }
+      }
+    } catch {}
+
+    this.getKTAApplications(false).then(fresh => {
+      if (fresh && fresh.length > 0) callback(fresh);
+    }).catch(() => {});
+
+    const handler = () => {
+      try {
+        const cached = localStorage.getItem('kta_applications');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) callback(ensureUniqueKtaNumbers(parsed));
+        }
+      } catch {}
+    };
+
+    if (typeof window !== 'undefined') window.addEventListener('kta_applications_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('kta_applications_updated', handler);
+    };
+  },
+
+  async saveKTAApplication(appData: any): Promise<any> {
+    clearSheetsCache('kta');
+    let ktaNum = appData.nomorKTA || appData.ktaNumber;
+    let ktaInfo: any = null;
+    if (ktaNum && isValidKtaNumberFormat(ktaNum)) {
+      const parsed = parseKtaNumber(ktaNum);
+      ktaInfo = {
+        nomorKTA: ktaNum,
+        ktaNumber: ktaNum,
+        kodeProvinsi: parsed?.kodeProvinsi || '11',
+        kodeKwarda: parsed?.kodeKwarda || getKwardaCode(appData.asalDaerah || appData.asalKwarda, appData.qabilah || appData.qabilahPtma),
+        nomorUrut: parsed?.nomorUrut || 0
+      };
+    } else {
+      ktaInfo = this.allocateKtaNumberLocal(appData.asalDaerah || appData.asalKwarda, appData.qabilah || appData.qabilahPtma, ktaNum);
+    }
+
+    const rawStatus = (appData.status || '').toString().toLowerCase().trim();
+    const normalizedStatus: 'pending' | 'approved' | 'rejected' =
+      rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui'
+        ? 'approved'
+        : rawStatus === 'rejected' || rawStatus === 'ditolak'
+        ? 'rejected'
+        : 'pending';
+
+    const newApp = cleanData({
+      ...appData,
+      id: appData.id || `kta-${Date.now()}`,
+      status: normalizedStatus,
+      tanggalAjuan: appData.tanggalAjuan || new Date().toISOString(),
+      ...(ktaInfo
+        ? {
+            nomorKTA: ktaInfo.nomorKTA,
+            ktaNumber: ktaInfo.ktaNumber,
+            kodeProvinsi: ktaInfo.kodeProvinsi,
+            kodeKwarda: ktaInfo.kodeKwarda,
+            nomorUrut: ktaInfo.nomorUrut
+          }
+        : {})
+    });
+
+    try {
+      const list = JSON.parse(localStorage.getItem('kta_applications') || '[]');
+      const arr = Array.isArray(list) ? list : [];
+      const idx = arr.findIndex((x: any) => String(x.id) === String(newApp.id));
+      if (idx >= 0) arr[idx] = { ...arr[idx], ...newApp };
+      else arr.unshift(newApp);
+      safeStorageSet('kta_applications', ensureUniqueKtaNumbers(arr));
+    } catch {}
+
+    emitEvent('kta_applications_updated');
+
+    if (IS_API_VALID) {
+      try {
+        await this.post({ action: 'saveKTAApplication', ...newApp });
+      } catch (e) {
+        console.warn('Sheets saveKTAApplication warning:', e);
+      }
+    }
+
+    return { success: true, application: newApp };
+  },
+
+  async applyKTA(ktaData: any): Promise<any> {
+    clearSheetsCache('kta');
+    const saved = await this.saveKTAApplication(ktaData);
+    if (IS_API_VALID) {
+      try {
+        await this.post({ action: 'applyKTA', ...(saved.application || ktaData) });
+      } catch (e) {
+        console.warn('Sheets applyKTA warning:', e);
+      }
+    }
+    return saved;
+  },
+
+  async resequenceAndSaveAllKTAs(): Promise<any[]> {
+    try {
+      const ktas = await this.getKTAApplications(true);
+      const resequenced = ensureUniqueKtaNumbers(ktas);
+      safeStorageSet('kta_applications', resequenced);
+
+      try {
+        const membersStored = localStorage.getItem('mock_members');
+        if (membersStored) {
+          const members = JSON.parse(membersStored);
+          let memberUpdated = false;
+          members.forEach((m: any) => {
+            const matchedKta = resequenced.find(
+              (k: any) =>
+                (k.email && m.email && String(k.email).trim().toLowerCase() === String(m.email).trim().toLowerCase()) ||
+                (k.userId && m.id && String(k.userId) === String(m.id))
+            );
+            if (matchedKta) {
+              m.ktaNumber = matchedKta.ktaNumber;
+              m.nomorKTA = matchedKta.nomorKTA;
+              memberUpdated = true;
+            }
+          });
+          if (memberUpdated) {
+            safeStorageSet('mock_members', members);
+            emitEvent('member_updated');
+          }
+        }
+      } catch {}
+
+      if (IS_API_VALID && resequenced.length > 0) {
+        for (const k of resequenced.slice(0, 100)) {
+          await this.post({ action: 'saveKTAApplication', ...k }).catch(() => {});
+        }
+      }
+
+      emitEvent('kta_applications_updated');
+      return resequenced;
+    } catch (e) {
+      console.warn('Error resequencing KTAs:', e);
+      return [];
+    }
+  },
+
+  async updateKTAStatus(
+    id: string,
+    status: 'approved' | 'rejected' | 'pending',
+    param3?: string,
+    param4?: string,
+    appData?: any
+  ): Promise<any> {
+    clearSheetsCache('kta');
+    clearSheetsCache('members');
+
+    let remark = param4;
+    let ktaNumber = param3;
+
+    if (status === 'rejected') {
+      remark = param3 || param4 || 'Pengajuan KTA ditolak';
+      ktaNumber = undefined;
+    } else if (status === 'approved') {
+      const isKtaFormat =
+        param3 &&
+        (isValidKtaNumberFormat(param3) ||
+          /^\d{2}\.\d{2}\.\d{4}$/.test(param3) ||
+          param3.startsWith('KTA-') ||
+          (typeof param3 === 'string' && param3.includes('.') && param3.split('.').length === 3));
+      if (isKtaFormat) {
+        ktaNumber = param3;
+        remark = param4;
+      } else if (param3 && !param4) {
+        remark = param3;
+        ktaNumber = undefined;
+      }
+    }
+
+    const list = await this.getKTAApplications();
+    const idx = list.findIndex((x: any) => String(x.id) === String(id));
+    let targetApp = idx >= 0 ? { ...list[idx] } : appData ? { ...appData, id } : { id };
+
+    if (status === 'approved' && (!ktaNumber || !isValidKtaNumberFormat(ktaNumber))) {
+      const existingKta = targetApp.ktaNumber || targetApp.nomorKTA;
+      if (existingKta && isValidKtaNumberFormat(existingKta)) {
+        ktaNumber = existingKta;
+      } else {
+        const allocated = this.allocateKtaNumberLocal(
+          targetApp.asalDaerah || targetApp.asalKwarda,
+          targetApp.qabilah || targetApp.qabilahPtma
+        );
+        ktaNumber = allocated.ktaNumber;
+      }
+    }
+
+    targetApp = {
+      ...targetApp,
+      status,
+      ...(remark !== undefined ? { remark } : {}),
+      ...(ktaNumber ? { ktaNumber, nomorKTA: ktaNumber } : {}),
+      verifiedAt: status === 'approved' ? new Date().toISOString() : targetApp.verifiedAt,
+      statusPembayaran: status === 'approved' ? 'Lunas' : targetApp.statusPembayaran,
+      statusAktivasi: status === 'approved' ? 'Aktif' : targetApp.statusAktivasi,
+      isVerified: status === 'approved'
+    };
+
+    if (idx >= 0) list[idx] = targetApp;
+    else list.unshift(targetApp);
+    safeStorageSet('kta_applications', ensureUniqueKtaNumbers(list));
+    emitEvent('kta_applications_updated');
+
+    // Sync member status in local cache & Sheets
+    if (targetApp.userId || targetApp.email) {
+      updateRegisteredApplicantStatus(targetApp.email || targetApp.userId, status, ktaNumber);
+      const members = await this.getMembers();
+      const matched = members.find(
+        m =>
+          (targetApp.userId && String(m.id) === String(targetApp.userId)) ||
+          (targetApp.email && m.email && m.email.toLowerCase().trim() === String(targetApp.email).toLowerCase().trim())
+      );
+      if (matched) {
+        await this.updateMember(matched.id, {
+          isVerified: status === 'approved',
+          status,
+          statusPembayaran: status === 'approved' ? 'Lunas' : matched.statusPembayaran,
+          statusAktivasi: status === 'approved' ? 'Aktif' : matched.statusAktivasi,
+          ...(ktaNumber ? { ktaNumber, nomorKTA: ktaNumber } : {})
+        });
+      }
+    }
+
+    if (IS_API_VALID) {
+      this.post({ action: 'updateKTAStatus', id, status, ktaNumber, remark }).catch(e =>
+        console.warn('Background updateKTAStatus warning:', e)
+      );
+    }
+
+    return { success: true, application: targetApp };
+  },
+
+  async bulkApproveKTA(applications: any[]): Promise<any> {
+    clearSheetsCache('kta');
+    clearSheetsCache('members');
+    let approvedCount = 0;
+    for (const app of applications || []) {
+      await this.updateKTAStatus(app.id, 'approved', app.ktaNumber || app.nomorKTA, 'Disetujui massal oleh Admin', app);
+      approvedCount++;
+    }
+    return { success: true, approvedCount };
+  },
+
+  async deleteKTAApplication(id: string): Promise<any> {
+    clearSheetsCache('kta');
+    const cleanId = String(id || '').trim();
+    try {
+      const dStr = localStorage.getItem('hw_deleted_kta_ids');
+      const deleted = dStr ? JSON.parse(dStr) : [];
+      if (!deleted.includes(cleanId)) {
+        deleted.push(cleanId);
+        safeStorageSet('hw_deleted_kta_ids', deleted);
+      }
+      const list = JSON.parse(localStorage.getItem('kta_applications') || '[]');
+      if (Array.isArray(list)) {
+        safeStorageSet('kta_applications', list.filter((x: any) => String(x.id) !== cleanId));
+      }
+    } catch {}
+    emitEvent('kta_applications_updated');
+
+    if (IS_API_VALID) {
+      try {
+        await this.post({ action: 'deleteKTAApplication', id: cleanId });
+      } catch {}
+    }
+    return { success: true };
+  },
+
+  async deletePendingKtaApplications(): Promise<{ success: boolean; deletedCount: number }> {
+    clearSheetsCache('kta');
+    const list = await this.getKTAApplications();
+    const pending = list.filter((k: any) => k.status === 'pending');
+    for (const p of pending) {
+      await this.deleteKTAApplication(p.id);
+    }
+    return { success: true, deletedCount: pending.length };
+  },
+
+  async syncApprovedKtasToMembers(): Promise<{
+    success: boolean;
+    addedCount: number;
+    updatedCount: number;
+    deletedPendingCount: number;
+    message?: string;
+    error?: string;
+  }> {
+    clearSheetsCache('kta');
+    clearSheetsCache('members');
+    const ktas = await this.getKTAApplications(true);
+    const members = await this.getMembers(true);
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    for (const k of ktas) {
+      if (k.status !== 'approved') continue;
+      const m = members.find(
+        x =>
+          (k.userId && String(x.id) === String(k.userId)) ||
+          (k.email && x.email && x.email.toLowerCase().trim() === String(k.email).toLowerCase().trim())
+      );
+      if (!m) {
+        await this.saveMember({
+          id: k.userId || `user-${k.id || Date.now()}`,
+          namaLengkap: k.nama || 'Anggota HW',
+          email: k.email || '',
+          noHp: k.noWa || '',
+          asalKwarda: k.asalDaerah || 'Jawa Tengah',
+          qabilah: k.qabilah || '',
+          tingkatan: k.tingkatan || 'Dewasa',
+          golongan: k.tingkatan || 'Dewasa',
+          role: k.role || 'anggota',
+          roles: parseRolesField(k.roles, k.role || 'anggota'),
+          ktaNumber: k.ktaNumber || k.nomorKTA || '',
+          nomorKTA: k.ktaNumber || k.nomorKTA || '',
+          photo: k.photo || '',
+          isVerified: true,
+          status: 'approved',
+          statusPembayaran: 'Lunas',
+          statusAktivasi: 'Aktif'
+        });
+        addedCount++;
+      } else if (!m.isVerified || (k.ktaNumber && m.ktaNumber !== k.ktaNumber)) {
+        await this.updateMember(m.id, {
+          isVerified: true,
+          status: 'approved',
+          statusPembayaran: 'Lunas',
+          statusAktivasi: 'Aktif',
+          ktaNumber: k.ktaNumber || k.nomorKTA || m.ktaNumber,
+          nomorKTA: k.ktaNumber || k.nomorKTA || m.nomorKTA
+        });
+        updatedCount++;
+      }
+    }
+
+    if (IS_API_VALID) {
+      this.post({ action: 'syncApprovedKtasToMembers' }).catch(() => {});
+    }
+    return { success: true, addedCount, updatedCount, deletedPendingCount: 0 };
+  },
+
+  // --- TRAINING APPLICATIONS ---
+  async getTrainingApplications(forceRefresh = false): Promise<any[]> {
+    const fetcher = async () => {
+      let deletedIds: string[] = [];
+      try {
+        const dStr = localStorage.getItem('hw_deleted_training_ids');
+        if (dStr) deletedIds = JSON.parse(dStr).map(String);
+      } catch {}
+
+      let localStored: any[] = [];
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) localStored = JSON.parse(stored);
+        if (!Array.isArray(localStored)) localStored = [];
+      } catch {
+        localStored = [];
+      }
+
+      let combined: any[] = [...localStored];
+
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const remote = await fetchSheetsApi('getTrainingApplications', {}, 10000);
+        let remoteList: any[] = [];
+        if (Array.isArray(remote)) remoteList = remote;
+        else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
+        else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
+        if (remoteList.length > 0) {
+          combined = [...remoteList, ...localStored];
+        }
+      }
+
+      if (combined.length === 0 && Array.isArray((INITIAL_SPREADSHEET_DATA as any).training) && (INITIAL_SPREADSHEET_DATA as any).training.length > 0) {
+        combined = [...(INITIAL_SPREADSHEET_DATA as any).training];
+      }
+
+      combined = combined.filter(t => t && !deletedIds.includes(String(t.id)));
+      const cleanTrainings = consolidateTrainingApplications(combined);
+      safeStorageSet('training_applications', cleanTrainings);
+      return cleanTrainings;
+    };
+
+    if (forceRefresh) {
+      clearSheetsCache('trainingApplications');
+      return fetcher();
+    }
+    return cachedFetch('trainingApplications', fetcher, 20000);
+  },
+
+  subscribeToTrainingApplications(callback: (apps: any[]) => void): () => void {
+    try {
+      const stored = localStorage.getItem('training_applications');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          callback(consolidateTrainingApplications(parsed));
+        }
+      }
+    } catch {}
+
+    this.getTrainingApplications(false).then(fresh => {
+      if (fresh) callback(fresh);
+    }).catch(() => {});
+
+    const handler = () => {
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) callback(consolidateTrainingApplications(parsed));
+        }
+      } catch {}
+    };
+
+    if (typeof window !== 'undefined') window.addEventListener('training_applications_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('training_applications_updated', handler);
+    };
+  },
+
+  async createTrainingApplication(appData: any): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    let existingList: any[] = [];
+    try {
+      const stored = localStorage.getItem('training_applications') || '[]';
+      existingList = JSON.parse(stored);
+      if (!Array.isArray(existingList)) existingList = [];
+    } catch {}
+
+    const targetId = appData.id || `training-${Date.now()}`;
+    const existingApp = existingList.find(
+      x =>
+        x &&
+        (String(x.id) === String(targetId) ||
+          (x.email &&
+            appData.email &&
+            x.email.toLowerCase() === appData.email.toLowerCase() &&
+            normalizeTrainingKey(x.pelatihanAkanDiikuti) === normalizeTrainingKey(appData.pelatihanAkanDiikuti)))
+    );
+
+    const newApp = cleanData({
+      ...existingApp,
+      ...appData,
+      id: targetId,
+      status: (appData.status || existingApp?.status || 'pending').toString().toLowerCase().trim(),
+      tanggalAjuan: appData.tanggalAjuan || existingApp?.tanggalAjuan || new Date().toISOString(),
+      preTestScore: appData.preTestScore !== undefined ? appData.preTestScore : existingApp?.preTestScore,
+      preTestData: appData.preTestData || existingApp?.preTestData || '',
+      preTestSubmittedAt: appData.preTestSubmittedAt || existingApp?.preTestSubmittedAt || '',
+      postTestScore: appData.postTestScore !== undefined ? appData.postTestScore : existingApp?.postTestScore,
+      postTestData: appData.postTestData || existingApp?.postTestData || '',
+      postTestSubmittedAt: appData.postTestSubmittedAt || existingApp?.postTestSubmittedAt || ''
+    });
+
+    const filtered = existingList.filter(x => x && String(x.id) !== String(newApp.id));
+    filtered.unshift(newApp);
+    safeStorageSet('training_applications', consolidateTrainingApplications(filtered));
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({ action: 'saveTrainingApplication', ...newApp }).catch(e =>
+        console.warn('Sheets saveTrainingApplication warning:', e)
+      );
+    }
+
+    return newApp;
+  },
+
+  async saveTrainingApplicationAndSyncMember(appData: any): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    clearSheetsCache('members');
+    const savedApp = await this.createTrainingApplication(appData);
+
+    const userId = appData.userId;
+    const email = appData.email;
+    if (userId || email || appData.nama) {
+      try {
+        const members = await this.getMembers();
+        const m = members.find(
+          (x: any) =>
+            (userId && String(x.id) === String(userId)) ||
+            (email && String(x.email).toLowerCase().trim() === String(email).toLowerCase().trim()) ||
+            (appData.nama && String(x.namaLengkap || (x as any).nama || '').toLowerCase().trim() === String(appData.nama).toLowerCase().trim())
+        );
+
+        const isApprovedOrLunas = appData.status === 'approved' || appData.statusPembayaran === 'Lunas';
+
+        if (m) {
+          const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
+          if (appData.pelatihanAkanDiikuti && !pelatihanList.includes(appData.pelatihanAkanDiikuti)) {
+            pelatihanList.push(appData.pelatihanAkanDiikuti);
+          }
+          await this.saveMember({
+            ...m,
+            namaLengkap: appData.nama || m.namaLengkap,
+            email: appData.email || m.email,
+            noHp: appData.noWa || appData.noHp || m.noHp,
+            nbm: appData.nbm || (m as any).nbm || m.ktaNumber || '',
+            tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
+            tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
+            jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
+            qabilah: appData.qabilah || m.qabilah,
+            asalKwarda: appData.asalDaerah || m.asalKwarda,
+            golongan: appData.golonganAnggota || m.golongan,
+            pelatihan: pelatihanList,
+            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : m.statusPembayaran || 'Belum Bayar'),
+            statusAktivasi: isApprovedOrLunas ? 'Aktif' : m.statusAktivasi || 'Belum Aktif',
+            isVerified: isApprovedOrLunas ? true : m.isVerified
+          });
+        } else if (appData.nama && appData.nama.trim()) {
+          await this.saveMember({
+            id: userId || `user-manual-${Date.now()}`,
+            namaLengkap: appData.nama.trim(),
+            email: appData.email || '',
+            noHp: appData.noWa || appData.noHp || '',
+            nbm: appData.nbm || '',
+            tempatLahir: appData.tempatLahir || '',
+            tanggalLahir: appData.tanggalLahir || '',
+            jenisKelamin: appData.jenisKelamin || 'L',
+            qabilah: appData.qabilah || '',
+            asalKwarda: appData.asalDaerah || '',
+            golongan: appData.golonganAnggota || 'Pengenal',
+            pelatihan: appData.pelatihanAkanDiikuti ? [appData.pelatihanAkanDiikuti] : [],
+            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
+            statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
+            isVerified: isApprovedOrLunas,
+            statusKTA: 'Diproses',
+            createdAt: new Date().toISOString()
+          });
+        }
+      } catch (err) {
+        console.error('Error syncing member in saveTrainingApplicationAndSyncMember:', err);
+      }
+    }
+    return { success: true, application: savedApp };
+  },
+
+  async applyTraining(trainingData: any): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    const existingApps = await this.getTrainingApplications();
+    const duplicate = existingApps.find((item: any) => {
+      if (item.status === 'rejected' || item.status === 'deleted') return false;
+      const samePelatihan =
+        item.pelatihanAkanDiikuti &&
+        String(item.pelatihanAkanDiikuti).toLowerCase().trim() === String(trainingData.pelatihanAkanDiikuti || '').toLowerCase().trim();
+      if (!samePelatihan) return false;
+
+      const itemUserId = String(item.userId || '');
+      const dataUserId = String(trainingData.userId || '');
+      const isUserMatch =
+        dataUserId && itemUserId && dataUserId === itemUserId && !dataUserId.startsWith('guest-') && !itemUserId.startsWith('guest-');
+
+      const itemEmail = String(item.email || '').trim().toLowerCase();
+      const dataEmail = String(trainingData.email || '').trim().toLowerCase();
+      const isEmailMatch = dataEmail && itemEmail && dataEmail !== '-' && itemEmail !== '-' && dataEmail === itemEmail;
+
+      const itemWa = String(item.noWa || item.noHp || '').trim();
+      const dataWa = String(trainingData.noWa || trainingData.noHp || '').trim();
+      const isWaMatch = dataWa && itemWa && dataWa !== '-' && itemWa !== '-' && dataWa === itemWa;
+
+      return !!(isUserMatch || isEmailMatch || isWaMatch);
+    });
+
+    if (duplicate) {
+      throw new Error('Anda sudah mendaftar di pelatihan ini dan statusnya masih aktif/proses.');
+    }
+
+    const savedApp = await this.createTrainingApplication(trainingData);
+    if (IS_API_VALID) {
+      this.post({ action: 'applyTraining', ...savedApp }).catch(e => console.warn('applyTraining API warning:', e));
+    }
+    return { success: true, application: savedApp };
+  },
+
+  async deleteTrainingApplication(id: string): Promise<boolean> {
+    clearSheetsCache('trainingApplications');
+    const cleanId = String(id || '').trim();
+    try {
+      const dStr = localStorage.getItem('hw_deleted_training_ids');
+      const deleted = dStr ? JSON.parse(dStr) : [];
+      if (!deleted.includes(cleanId)) {
+        deleted.push(cleanId);
+        safeStorageSet('hw_deleted_training_ids', deleted);
+      }
+      const list = JSON.parse(localStorage.getItem('training_applications') || '[]');
+      if (Array.isArray(list)) {
+        safeStorageSet('training_applications', list.filter((t: any) => String(t.id) !== cleanId));
+      }
+    } catch {}
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({ action: 'deleteTrainingApplication', id: cleanId }).catch(() => {});
+    }
+    return true;
+  },
+
+  async updateTrainingStatus(
+    id: string,
+    status: 'approved' | 'rejected' | 'pending' | 'deleted',
+    param3?: string,
+    param4?: string
+  ): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    clearSheetsCache('members');
+    const remark = param3 || param4;
+
+    if (status === 'deleted') {
+      await this.deleteTrainingApplication(id);
+      return { success: true };
+    }
+
+    const list = await this.getTrainingApplications();
+    const idx = list.findIndex((t: any) => String(t.id) === String(id));
+    let updated: any = null;
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], status, ...(remark !== undefined ? { remark } : {}) };
+      updated = list[idx];
+      safeStorageSet('training_applications', list);
+    }
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({ action: 'updateTrainingStatus', id, status, remark }).catch(e =>
+        console.warn('Background updateTrainingStatus warning:', e)
+      );
+    }
+
+    if (status === 'approved' && updated) {
+      try {
+        const members = await this.getMembers();
+        const m = members.find(
+          (x: any) =>
+            (updated.userId && String(x.id) === String(updated.userId)) ||
+            (updated.email && String(x.email).toLowerCase().trim() === String(updated.email).toLowerCase().trim()) ||
+            (updated.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(updated.nama).toLowerCase().trim())
+        );
+        if (m) {
+          const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
+          if (updated.pelatihanAkanDiikuti && !pelatihanList.includes(updated.pelatihanAkanDiikuti)) {
+            pelatihanList.push(updated.pelatihanAkanDiikuti);
+          }
+          const roleName = updated.pelatihanAkanDiikuti ? updated.pelatihanAkanDiikuti.toLowerCase().replace(/\s+/g, '') : '';
+          const roles: string[] = Array.isArray(m.roles) ? [...m.roles] : [m.role || 'umum'];
+          if (roleName && !roles.includes(roleName)) roles.push(roleName);
+
+          await this.saveMember({
+            ...m,
+            isVerified: true,
+            statusAktivasi: 'Aktif',
+            statusPembayaran: 'Lunas',
+            roles,
+            pelatihan: pelatihanList
+          });
+        }
+      } catch (err) {
+        console.error('Error updating member on training approval:', err);
+      }
+    }
+
+    return { success: true, application: updated };
+  },
+
+  async bulkSetAllTrainingParticipantsToActivity(activityData?: any): Promise<{ success: boolean; count: number }> {
+    clearSheetsCache('trainingApplications');
+    clearSheetsCache('members');
+    const list = await this.getTrainingApplications();
+    const updatedList = list.map(app => {
+      const migrated = migrateParticipantToJayaMelati1Solo(app);
+      if (activityData) {
+        return {
+          ...migrated,
+          pelatihanAkanDiikuti: activityData.namaKegiatan || activityData.jenisPelatihan || migrated.pelatihanAkanDiikuti,
+          lokasiPelatihan: activityData.lokasi || activityData.lokasiPelatihan || migrated.lokasiPelatihan,
+          tanggalPelatihan: activityData.tanggal || activityData.tanggalPelatihan || migrated.tanggalPelatihan
+        };
+      }
+      return migrated;
+    });
+    safeStorageSet('training_applications', consolidateTrainingApplications(updatedList));
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      Promise.allSettled(updatedList.slice(0, 80).map(item => this.post({ action: 'saveTrainingApplication', ...item }))).catch(() => {});
+    }
+    return { success: true, count: updatedList.length };
+  },
+
+  async bulkSetAllTrainingParticipantsToJayaMelati1Solo(): Promise<{ success: boolean; count: number }> {
+    return this.bulkSetAllTrainingParticipantsToActivity();
+  },
+
+  async restoreSolo70TrainingParticipants(): Promise<{ success: boolean; count: number }> {
+    clearSheetsCache('trainingApplications');
+    clearSheetsCache('members');
+    try {
+      localStorage.removeItem('hw_deleted_training_ids');
+    } catch {}
+    const solo70 = ((INITIAL_SPREADSHEET_DATA as any).training || []).map((t: any, idx: number) => ({
+      ...t,
+      id: t.id || `train-jm1-solo-${idx + 1}`
+    }));
+    safeStorageSet('training_applications', solo70);
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      Promise.allSettled(solo70.slice(0, 80).map((item: any) => this.post({ action: 'saveTrainingApplication', ...item }))).catch(() => {});
+    }
+    return { success: true, count: solo70.length };
+  },
+
+  async clearPostTestScoresForTraining(targetActivityId: string = 'all'): Promise<{ success: boolean; count: number }> {
+    clearSheetsCache('trainingApplications');
+    let localStored: any[] = [];
+    try {
+      localStored = JSON.parse(localStorage.getItem('training_applications') || '[]');
+      if (!Array.isArray(localStored)) localStored = [];
+    } catch {}
+
+    let modifiedCount = 0;
+    const updatedList = localStored.map((app: any) => {
+      if (!app) return app;
+      const appActId = app.activityId || '';
+      const appKegiatan = (app.namaKegiatan || app.pelatihanAkanDiikuti || '').toLowerCase();
+      const isTarget =
+        targetActivityId === 'all' ||
+        !targetActivityId ||
+        appActId === targetActivityId ||
+        appKegiatan.includes('solo') ||
+        appKegiatan.includes('jaya melati 1 solo') ||
+        String(app.id || '').startsWith('train-jm1-solo') ||
+        app.postTestScore !== undefined ||
+        app.postTestData;
+
+      if (isTarget) {
+        modifiedCount++;
+        const copy = { ...app };
+        delete copy.postTestScore;
+        delete copy.postTestData;
+        delete copy.postTestSubmittedAt;
+        delete copy.posttestscore;
+        delete copy.posttestdata;
+        delete copy.posttestsubmittedat;
+        delete copy.post_test_score;
+        delete copy.post_test_data;
+        delete copy.post_test_submitted_at;
+        copy.statusKelulusan = 'Proses Pelatihan';
+        copy.nilai = '';
+        copy.remark = 'Sedang mengikuti proses pelatihan Jaya Melati 1 Kwarda HW Solo.';
+        return copy;
+      }
+      return app;
+    });
+
+    safeStorageSet('training_applications', consolidateTrainingApplications(updatedList));
+    try {
+      localStorage.removeItem('offline_post_test_submissions');
+      localStorage.removeItem('post_test_submissions');
+    } catch {}
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      Promise.allSettled(
+        updatedList.filter(a => a && a.id).slice(0, 80).map(item => this.post({ action: 'saveTrainingApplication', ...item }))
+      ).catch(() => {});
+    }
+
+    return { success: true, count: modifiedCount || updatedList.length };
+  },
+
+  async updateAttendance(id: string | number, kehadiranStr: string, extraAppInfo?: any): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    const appId = String(id || '').trim();
+    const list = await this.getTrainingApplications();
+
+    let foundIdx = list.findIndex(t => String(t.id) === appId);
+    if (foundIdx === -1 && extraAppInfo) {
+      foundIdx = list.findIndex(t => isSameTrainingParticipant(t, extraAppInfo));
+    }
+
+    let updated: any = null;
+    if (foundIdx >= 0) {
+      list[foundIdx] = { ...list[foundIdx], kehadiran: kehadiranStr };
+      updated = list[foundIdx];
+    } else if (extraAppInfo) {
+      updated = cleanData({ ...extraAppInfo, id: appId || `training-${Date.now()}`, kehadiran: kehadiranStr });
+      list.unshift(updated);
+    }
+
+    safeStorageSet('training_applications', consolidateTrainingApplications(list));
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({ action: 'updateAttendance', id: updated?.id || appId, kehadiran: kehadiranStr }).catch(() => {});
+    }
+
+    return { success: true, application: updated };
+  },
+
+  async updateAssignmentGrade(
+    id: string | number,
+    tugasStr?: string,
+    nilaiStr?: string,
+    remarkStr?: string,
+    statusKelulusanStr?: string
+  ): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    const appId = String(id || '').trim();
+    const updates: any = {};
+    if (tugasStr !== undefined) updates.tugas = tugasStr;
+    if (nilaiStr !== undefined) updates.nilai = nilaiStr;
+    if (remarkStr !== undefined) updates.remark = remarkStr;
+    if (statusKelulusanStr !== undefined) updates.statusKelulusan = statusKelulusanStr;
+
+    const list = await this.getTrainingApplications();
+    const idx = list.findIndex(t => String(t.id) === appId);
+    let updated: any = null;
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...updates };
+      updated = list[idx];
+      safeStorageSet('training_applications', list);
+    }
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({
+        action: 'updateAssignmentGrade',
+        id: appId,
+        tugas: tugasStr,
+        nilai: nilaiStr,
+        remark: remarkStr,
+        statusKelulusan: statusKelulusanStr
+      }).catch(() => {});
+    }
+
+    return { success: true, application: updated };
+  },
+
+  async submitAssignment(id: string, tugas: string): Promise<any> {
+    return this.updateAssignmentGrade(id, tugas, undefined);
+  },
+
+  async submitTestSubmission(id: string, submission: any, extraParticipantInfo?: any): Promise<any> {
+    clearSheetsCache('trainingApplications');
+    const appId = String(id || '').trim();
+    const testType = submission?.testType === 'posttest' ? 'posttest' : 'pretest';
+    const score = Number(submission?.score ?? 0);
+    const serializedData = typeof submission === 'string' ? submission : JSON.stringify(submission);
+    const submittedAt = submission?.submittedAt || new Date().toISOString();
+
+    const list = await this.getTrainingApplications();
+    let idx = list.findIndex(t => String(t.id) === appId);
+    if (idx === -1 && extraParticipantInfo) {
+      idx = list.findIndex(t => isSameTrainingParticipant(t, extraParticipantInfo));
+    }
+
+    const testFields =
+      testType === 'pretest'
+        ? { preTestScore: score, preTestData: serializedData, preTestSubmittedAt: submittedAt }
+        : { postTestScore: score, postTestData: serializedData, postTestSubmittedAt: submittedAt };
+
+    let updated: any = null;
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...testFields };
+      updated = list[idx];
+    } else {
+      updated = cleanData({
+        ...(extraParticipantInfo || {}),
+        id: appId || `training-${Date.now()}`,
+        nama: extraParticipantInfo?.nama || 'Peserta Pelatihan',
+        email: extraParticipantInfo?.email || '',
+        status: extraParticipantInfo?.status || 'approved',
+        ...testFields
+      });
+      list.unshift(updated);
+    }
+
+    safeStorageSet('training_applications', consolidateTrainingApplications(list));
+    emitEvent('training_applications_updated');
+
+    if (IS_API_VALID) {
+      this.post({
+        action: 'submitTestSubmission',
+        id: updated.id,
+        testType,
+        score,
+        data: serializedData,
+        submittedAt
+      }).catch(() => {});
+    }
+
+    return { success: true, application: updated };
+  },
+
+  async updateGrade(
+    id: string,
+    nilaiOrObj: any,
+    statusKelulusanArg?: string,
+    remarkArg?: string
+  ): Promise<any> {
+    const isObj = nilaiOrObj && typeof nilaiOrObj === 'object';
+    const gradeStr = isObj ? nilaiOrObj.grade ?? nilaiOrObj.nilai ?? '' : String(nilaiOrObj ?? '');
+    const remarkStr = isObj ? nilaiOrObj.remark : remarkArg;
+    const statusKelulusanStr = isObj ? nilaiOrObj.statusKelulusan : statusKelulusanArg;
+
+    if (IS_API_VALID) {
+      this.post({
+        action: 'updateGrade',
+        id,
+        nilai: gradeStr,
+        remark: remarkStr,
+        statusKelulusan: statusKelulusanStr
+      }).catch(() => {});
+    }
+
+    return this.updateAssignmentGrade(id, undefined, gradeStr, remarkStr, statusKelulusanStr);
+  },
+
+  async updateTrainingSchedule(
+    id: string,
+    lokasiPelatihan: string,
+    tanggalPelatihan: string,
+    pelatihanAkanDiikuti?: string
+  ): Promise<any> {
+    if (IS_API_VALID) {
+      this.post({ action: 'updateTrainingSchedule', id, lokasiPelatihan, tanggalPelatihan, pelatihanAkanDiikuti }).catch(() => {});
+    }
+    const payload: any = { id, lokasiPelatihan, tanggalPelatihan };
+    if (pelatihanAkanDiikuti) payload.pelatihanAkanDiikuti = pelatihanAkanDiikuti;
+    await this.createTrainingApplication(payload);
+    return { success: true };
+  },
+
+  // --- CONTENTS / PLAYLIST / GALERI ---
   subscribeToContents(callback: (contents: Content[]) => void): () => void {
-    return firestoreService.subscribeToContents(callback);
+    this.getContents().then(callback).catch(() => callback([]));
+    const handler = () => {
+      try {
+        const stored = localStorage.getItem('contents');
+        if (stored) callback(JSON.parse(stored));
+      } catch {}
+    };
+    if (typeof window !== 'undefined') window.addEventListener('contents_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('contents_updated', handler);
+    };
   },
 
   async getContents(section?: string): Promise<Content[]> {
@@ -1852,16 +2731,6 @@ export const sheetsService = {
       return c === t;
     };
 
-    // 1. Retrieve from Firestore / local cache
-    let fsContents: Content[] = [];
-    try {
-      const fetched = await firestoreService.getContents();
-      if (Array.isArray(fetched) && fetched.length > 0) {
-        fsContents = fetched;
-      }
-    } catch (e) {}
-
-    // Retrieve deleted IDs first so they are never re-injected
     let deletedIds: string[] = [];
     try {
       const rawSettings = localStorage.getItem('hw_settings');
@@ -1871,136 +2740,73 @@ export const sheetsService = {
           deletedIds = p.deletedContentIds.map((x: any) => String(x));
         }
       }
-    } catch (e) {}
+    } catch {}
 
-    // 2. Retrieve mock/default contents (excluding playlist to avoid ghost tracks)
-    const mockContents = this.getMockContents ? this.getMockContents() : [];
     const contentMap = new Map<string, Content>();
-
-    // Seed with defaults (strictly skip playlist and deleted IDs)
+    const mockContents = this.getMockContents();
     mockContents.forEach((m: any) => {
       if (!m || m.section === 'playlist') return;
       if (m.id && deletedIds.includes(String(m.id))) return;
-      const key = (m.id || (m.section + '-' + (m.field2 || m.judul || m.field1 || ''))).toString().trim().toLowerCase();
+      const key = (m.id || `${m.section}-${m.field2 || m.judul || m.field1 || ''}`).toString().trim().toLowerCase();
       if (key) contentMap.set(key, m);
     });
 
-    // Overwrite or append with Firestore content (user uploaded / persistent)
-    fsContents.forEach((c: any) => {
-      if (!c) return;
-      if (c.id && deletedIds.includes(String(c.id))) return;
-      const titleKey = (c.field2 || c.judul || c.title || '').toString().trim().toLowerCase();
-      const idKey = (c.id || '').toString().trim().toLowerCase();
-      
-      // Match by exact ID or by section + title
-      let existingKey = '';
-      if (idKey && contentMap.has(idKey)) {
-        existingKey = idKey;
-      } else {
-        for (const [k, v] of contentMap.entries()) {
-          const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
-          if (c.section === v.section && titleKey && titleKey === vTitle) {
-            existingKey = k;
-            break;
+    const mergeList = (arr: any[], defaultSection?: string) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((c: any) => {
+        if (!c) return;
+        if (c.id && deletedIds.includes(String(c.id))) return;
+        const item = defaultSection ? { ...c, section: c.section || defaultSection } : c;
+        const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase();
+        const idKey = (item.id || '').toString().trim().toLowerCase();
+        let existingKey = '';
+        if (idKey && contentMap.has(idKey)) existingKey = idKey;
+        else {
+          for (const [k, v] of contentMap.entries()) {
+            const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
+            if (item.section === v.section && titleKey && titleKey === vTitle) {
+              existingKey = k;
+              break;
+            }
           }
         }
-      }
+        if (existingKey) contentMap.set(existingKey, { ...contentMap.get(existingKey), ...item });
+        else contentMap.set(idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
+      });
+    };
 
-      if (existingKey) {
-        contentMap.set(existingKey, { ...contentMap.get(existingKey), ...c });
-      } else {
-        const newKey = idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-        contentMap.set(newKey, c);
-      }
-    });
-
-    // Merge from local storage hw_playlist or playlist to ensure uploaded and edited songs are preserved
+    // Local caches
     try {
-      const plStored = localStorage.getItem('hw_playlist') || localStorage.getItem('playlist');
-      if (plStored) {
-        const parsedPl = JSON.parse(plStored);
-        if (Array.isArray(parsedPl)) {
-          parsedPl.forEach((item: any) => {
-            if (!item) return;
-            if (item.id && deletedIds.includes(String(item.id))) return;
-            const idKey = (item.id || '').toString().trim().toLowerCase();
-            const itemTitle = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase();
-            let matchedKey = '';
-            if (idKey && contentMap.has(idKey)) {
-              matchedKey = idKey;
-            } else {
-              for (const [k, v] of contentMap.entries()) {
-                const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
-                if (itemTitle && itemTitle === vTitle) {
-                  matchedKey = k;
-                  break;
-                }
-              }
-            }
-            if (matchedKey) {
-              contentMap.set(matchedKey, { ...contentMap.get(matchedKey), ...item, section: 'playlist' });
-            } else {
-              const newKey = idKey || `playlist-custom-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-              contentMap.set(newKey, { ...item, section: 'playlist' });
-            }
-          });
-        }
-      }
-    } catch (e) {}
-
-    // Merge from local storage hw_galeri or galeri to ensure admin saved videos are preserved
+      mergeList(JSON.parse(localStorage.getItem('contents') || '[]'));
+    } catch {}
     try {
-      const galStored = localStorage.getItem('hw_galeri') || localStorage.getItem('galeri');
-      if (galStored) {
-        const parsedGal = JSON.parse(galStored);
-        if (Array.isArray(parsedGal)) {
-          parsedGal.forEach((item: any) => {
-            if (!item) return;
-            if (item.id && deletedIds.includes(String(item.id))) return;
-            const idKey = (item.id || '').toString().trim().toLowerCase();
-            const itemTitle = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase();
-            let matchedKey = '';
-            if (idKey && contentMap.has(idKey)) {
-              matchedKey = idKey;
-            } else {
-              for (const [k, v] of contentMap.entries()) {
-                const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
-                if (itemTitle && itemTitle === vTitle) {
-                  matchedKey = k;
-                  break;
-                }
-              }
-            }
-            if (matchedKey) {
-              contentMap.set(matchedKey, { ...contentMap.get(matchedKey), ...item, section: 'galeri' });
-            } else {
-              const newKey = idKey || `galeri-custom-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-              contentMap.set(newKey, { ...item, section: 'galeri' });
-            }
-          });
-        }
+      mergeList(JSON.parse(localStorage.getItem('hw_playlist') || localStorage.getItem('playlist') || '[]'), 'playlist');
+    } catch {}
+    try {
+      mergeList(JSON.parse(localStorage.getItem('hw_galeri') || localStorage.getItem('galeri') || '[]'), 'galeri');
+    } catch {}
+
+    // Remote Google Spreadsheet
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      const [remoteContents, remotePlaylist] = await Promise.all([
+        fetchSheetsApi('getContents', section ? { section } : {}, 8000),
+        !section || section === 'playlist' ? fetchSheetsApi('getPlaylist', {}, 8000) : Promise.resolve(null)
+      ]);
+      const apiContents: Content[] = Array.isArray(remoteContents)
+        ? remoteContents
+        : remoteContents?.contents || [];
+      mergeList(apiContents);
+      if (Array.isArray(remotePlaylist)) {
+        mergeList(remotePlaylist, 'playlist');
       }
-    } catch (e) {}
+    }
 
     let contents = Array.from(contentMap.values());
     if (deletedIds.length > 0) {
       contents = contents.filter(c => c && c.id && !deletedIds.includes(String(c.id)));
     }
-
-    // 3. Non-blocking background sync with Google Sheets if valid
-    if (IS_API_VALID) {
-      fetchSheetsApi('getContents', section ? { section } : {}, 3500).then((data) => {
-        let apiData: Content[] = [];
-        if (Array.isArray(data) && data.length > 0) apiData = data;
-        else if (data && Array.isArray(data.contents) && data.contents.length > 0) apiData = data.contents;
-        
-        if (apiData.length > 0) {
-          apiData.forEach(c => {
-            if (c && c.section) firestoreService.saveContent(c).catch(() => {});
-          });
-        }
-      }).catch(() => {});
-    }
+    safeStorageSet('contents', contents);
 
     return section ? contents.filter((c: any) => isSectionMatch(c.section, section)) : contents;
   },
@@ -2008,47 +2814,40 @@ export const sheetsService = {
   async getGalleryVideos(): Promise<any[]> {
     const isVideoSection = (s: string | undefined) => {
       const clean = (s || '').trim().toLowerCase();
-      return clean === 'galeri' || clean === 'video' || clean === 'videos' || clean === 'galeri_video' || clean === 'galeri-video' || clean === 'gallery' || clean === 'youtube' || clean === 'media';
+      return ['galeri', 'video', 'videos', 'galeri_video', 'galeri-video', 'gallery', 'youtube', 'media'].includes(clean);
     };
 
     const videoMap = new Map<string, any>();
 
-    // 1. Load from Contents (Firestore / local storage / Google Spreadsheet)
     try {
       const allContents = await this.getContents();
-      if (Array.isArray(allContents)) {
-        allContents.forEach((c: any) => {
-          if (!c) return;
-          const meta = resolveVideoMetadata(c);
-          const isGalSec = isVideoSection(c.section);
-          if (isGalSec || meta.videoId || (meta.url && (meta.url.includes('youtube.com') || meta.url.includes('youtu.be')))) {
-            const key = meta.videoId || meta.url || c.id;
-            if (key) {
-              videoMap.set(key, {
-                id: c.id || (meta.videoId ? `video-${meta.videoId}` : `video-${key}`),
-                section: 'galeri',
-                field1: meta.url,
-                field2: meta.title,
-                field3: meta.category,
-                field4: meta.date || '',
-                field5: meta.description || '',
-                videoId: meta.videoId,
-                title: meta.title,
-                url: meta.url,
-                category: meta.category,
-                description: meta.description,
-                date: meta.date || '',
-                source: 'galeri'
-              });
-            }
+      allContents.forEach((c: any) => {
+        if (!c) return;
+        const meta = resolveVideoMetadata(c);
+        if (isVideoSection(c.section) || meta.videoId || (meta.url && (meta.url.includes('youtube.com') || meta.url.includes('youtu.be')))) {
+          const key = meta.videoId || meta.url || c.id;
+          if (key) {
+            videoMap.set(key, {
+              id: c.id || (meta.videoId ? `video-${meta.videoId}` : `video-${key}`),
+              section: 'galeri',
+              field1: meta.url,
+              field2: meta.title,
+              field3: meta.category,
+              field4: meta.date || '',
+              field5: meta.description || '',
+              videoId: meta.videoId,
+              title: meta.title,
+              url: meta.url,
+              category: meta.category,
+              description: meta.description,
+              date: meta.date || '',
+              source: 'galeri'
+            });
           }
-        });
-      }
-    } catch (e) {
-      console.warn('Error loading contents for gallery videos:', e);
-    }
+        }
+      });
+    } catch {}
 
-    // 1b. Load from localStorage hw_galeri to ensure instant availability of admin-saved videos
     try {
       const galStored = localStorage.getItem('hw_galeri') || localStorage.getItem('galeri');
       if (galStored) {
@@ -2079,98 +2878,49 @@ export const sheetsService = {
           });
         }
       }
-    } catch (e) {}
+    } catch {}
 
-    // 2. Load from HW Activities
     try {
       const activities = await this.getActivities();
-      if (Array.isArray(activities)) {
-        activities.forEach((act: any) => {
-          if (!act) return;
-          const meta = resolveVideoMetadata(act);
-          if (meta.videoId) {
-            const key = meta.videoId;
-            if (!videoMap.has(key)) {
-              videoMap.set(key, {
-                id: `act-vid-${act.id || key}`,
-                section: 'galeri',
-                field1: meta.url,
-                field2: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
-                field3: act.kategori || meta.category || 'Kegiatan HW',
-                field4: act.tanggal || meta.date || '',
-                field5: act.deskripsi || meta.description || '',
-                videoId: meta.videoId,
-                title: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
-                url: meta.url,
-                category: act.kategori || meta.category || 'Kegiatan HW',
-                description: act.deskripsi || meta.description || '',
-                date: act.tanggal || meta.date || '',
-                source: 'kegiatan'
-              });
-            }
-          }
-        });
-      }
-    } catch (e) {
-      console.warn('Error loading activities for gallery videos:', e);
-    }
-
-    // 3. Load from Materi (educational videos)
-    try {
-      const materiList = await this.getMateri('semua');
-      if (Array.isArray(materiList)) {
-        materiList.forEach((m: any) => {
-          if (!m) return;
-          const meta = resolveVideoMetadata({
-            field1: m.videoUrl || m.youtubeUrl || m.link || m.fileUrl || '',
-            field2: m.judul || m.title || m.nama || '',
-            field3: m.kategori || m.category || 'Materi HW',
-            field5: m.deskripsi || m.description || ''
+      activities.forEach((act: any) => {
+        if (!act) return;
+        const meta = resolveVideoMetadata(act);
+        if (meta.videoId && !videoMap.has(meta.videoId)) {
+          videoMap.set(meta.videoId, {
+            id: `act-vid-${act.id || meta.videoId}`,
+            section: 'galeri',
+            field1: meta.url,
+            field2: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
+            field3: act.kategori || meta.category || 'Kegiatan HW',
+            field4: act.tanggal || meta.date || '',
+            field5: act.deskripsi || meta.description || '',
+            videoId: meta.videoId,
+            title: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
+            url: meta.url,
+            category: act.kategori || meta.category || 'Kegiatan HW',
+            description: act.deskripsi || meta.description || '',
+            date: act.tanggal || meta.date || '',
+            source: 'kegiatan'
           });
-          if (meta.videoId && !videoMap.has(meta.videoId)) {
-            videoMap.set(meta.videoId, {
-              id: `materi-vid-${m.id || meta.videoId}`,
-              section: 'galeri',
-              field1: meta.url,
-              field2: meta.title,
-              field3: meta.category,
-              field4: '',
-              field5: meta.description,
-              videoId: meta.videoId,
-              title: meta.title,
-              url: meta.url,
-              category: meta.category,
-              description: meta.description,
-              date: '',
-              source: 'materi'
-            });
-          }
-        });
-      }
-    } catch (e) {}
+        }
+      });
+    } catch {}
 
-    // Filter out deleted items saved by admin
     let deletedIds: string[] = [];
     try {
       const rawSettings = localStorage.getItem('hw_settings');
       if (rawSettings) {
         const p = JSON.parse(rawSettings);
-        if (Array.isArray(p.deletedContentIds)) {
-          deletedIds = p.deletedContentIds.map((x: any) => String(x));
-        }
+        if (Array.isArray(p.deletedContentIds)) deletedIds = p.deletedContentIds.map((x: any) => String(x));
       }
-    } catch (e) {}
+    } catch {}
 
-    const result = Array.from(videoMap.values()).filter(v => {
+    return Array.from(videoMap.values()).filter(v => {
       const vId = (v.videoId || '').trim();
       const id = String(v.id || '').trim();
-      if (deletedIds.includes(id) || (vId && deletedIds.includes(`video-${vId}`))) {
-        return false;
-      }
+      if (deletedIds.includes(id) || (vId && deletedIds.includes(`video-${vId}`))) return false;
       return Boolean(vId || v.url);
     });
-
-    return result;
   },
 
   async saveContent(content: any): Promise<any> {
@@ -2189,7 +2939,6 @@ export const sheetsService = {
     const f4 = (content.field4 || content.date || content.tanggal || '').toString().trim();
     const f5 = (content.field5 || content.lyrics || content.lirik || content.description || content.deskripsi || '').toString().trim();
 
-    // Inverted URL and Title detection
     const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
     const isUrl2 = f2.startsWith('http') || f2.includes('youtube.com') || f2.includes('youtu.be') || f2.endsWith('.mp3');
     if (!isUrl1 && isUrl2) {
@@ -2198,10 +2947,10 @@ export const sheetsService = {
       f2 = temp;
     }
 
-    const normalized: any = {
+    const normalized: any = cleanData({
       ...content,
-      id: content.id || (isPlaylist ? `playlist-${Date.now()}` : (isGallery ? `galeri-${Date.now()}` : `content-${Date.now()}`)),
-      section: content.section || (isPlaylist ? 'playlist' : (isGallery ? 'galeri' : 'konten')),
+      id: content.id || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : `content-${Date.now()}`),
+      section: content.section || (isPlaylist ? 'playlist' : isGallery ? 'galeri' : 'konten'),
       field1: f1,
       field2: f2,
       field3: f3,
@@ -2209,7 +2958,7 @@ export const sheetsService = {
       field5: f5,
       judul: f2,
       title: f2
-    };
+    });
 
     if (isPlaylist) {
       const vokalisVal = (content as any).vokalis || (content as any).vocalist || (content as any).penyanyi || f4 || 'Paduan Suara HW';
@@ -2224,18 +2973,18 @@ export const sheetsService = {
       normalized.lyrics = f5;
 
       try {
-        const plStored = localStorage.getItem('hw_playlist') || '[]';
-        let parsedPl = JSON.parse(plStored);
+        let parsedPl = JSON.parse(localStorage.getItem('hw_playlist') || '[]');
         if (!Array.isArray(parsedPl)) parsedPl = [];
-        const pIdx = parsedPl.findIndex((c: any) => String(c.id) === String(normalized.id) || ((c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase()));
-        if (pIdx >= 0) {
-          parsedPl[pIdx] = { ...parsedPl[pIdx], ...normalized };
-        } else {
-          parsedPl.unshift(normalized);
-        }
-        localStorage.setItem('hw_playlist', JSON.stringify(parsedPl));
-        localStorage.setItem('playlist', JSON.stringify(parsedPl));
-      } catch (e) {}
+        const pIdx = parsedPl.findIndex(
+          (c: any) =>
+            String(c.id) === String(normalized.id) ||
+            (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase()
+        );
+        if (pIdx >= 0) parsedPl[pIdx] = { ...parsedPl[pIdx], ...normalized };
+        else parsedPl.unshift(normalized);
+        safeStorageSet('hw_playlist', parsedPl);
+        safeStorageSet('playlist', parsedPl);
+      } catch {}
     }
 
     if (isGallery) {
@@ -2249,85 +2998,68 @@ export const sheetsService = {
       if (vId) normalized.videoId = vId;
 
       try {
-        const galStored = localStorage.getItem('hw_galeri') || '[]';
-        let parsedGal = JSON.parse(galStored);
+        let parsedGal = JSON.parse(localStorage.getItem('hw_galeri') || '[]');
         if (!Array.isArray(parsedGal)) parsedGal = [];
-        const gIdx = parsedGal.findIndex((c: any) => String(c.id) === String(normalized.id) || ((c.field1 || c.url || '').trim().toLowerCase() === (normalized.field1 || normalized.url || '').trim().toLowerCase()));
-        if (gIdx >= 0) {
-          parsedGal[gIdx] = { ...parsedGal[gIdx], ...normalized };
-        } else {
-          parsedGal.unshift(normalized);
-        }
-        localStorage.setItem('hw_galeri', JSON.stringify(parsedGal));
-        localStorage.setItem('galeri', JSON.stringify(parsedGal));
-      } catch (e) {}
+        const gIdx = parsedGal.findIndex(
+          (c: any) =>
+            String(c.id) === String(normalized.id) ||
+            (c.field1 || c.url || '').trim().toLowerCase() === (normalized.field1 || normalized.url || '').trim().toLowerCase()
+        );
+        if (gIdx >= 0) parsedGal[gIdx] = { ...parsedGal[gIdx], ...normalized };
+        else parsedGal.unshift(normalized);
+        safeStorageSet('hw_galeri', parsedGal);
+        safeStorageSet('galeri', parsedGal);
+      } catch {}
     }
 
-    // Unmark from deletedContentIds if it was previously deleted
     try {
       const rawSettings = localStorage.getItem('hw_settings');
       if (rawSettings) {
         const p = JSON.parse(rawSettings);
         if (Array.isArray(p.deletedContentIds) && p.deletedContentIds.includes(String(normalized.id))) {
           p.deletedContentIds = p.deletedContentIds.filter((x: any) => String(x) !== String(normalized.id));
-          localStorage.setItem('hw_settings', JSON.stringify(p));
+          safeStorageSet('hw_settings', p);
         }
       }
-    } catch (e) {}
+    } catch {}
 
-    // Update Firestore first for fast persistent storage
-    const saved = await firestoreService.saveContent(normalized);
-
-    // Update local cache immediately
     try {
-      const stored = localStorage.getItem('contents');
-      let parsed = stored ? JSON.parse(stored) : [];
+      let parsed = JSON.parse(localStorage.getItem('contents') || '[]');
       if (!Array.isArray(parsed)) parsed = [];
-      const idx = parsed.findIndex((c: any) => c.id === normalized.id || (c.section === normalized.section && (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase()));
-      if (idx >= 0) {
-        parsed[idx] = { ...parsed[idx], ...normalized };
-      } else {
-        parsed.push(normalized);
-      }
+      const idx = parsed.findIndex(
+        (c: any) =>
+          c.id === normalized.id ||
+          (c.section === normalized.section && (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase())
+      );
+      if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
+      else parsed.push(normalized);
       safeStorageSet('contents', parsed);
-    } catch (e) {}
+    } catch {}
 
-    // Force save to Google Spreadsheet via Apps Script API
+    emitEvent('contents_updated');
+
     let spreadsheetSynced = false;
     if (IS_API_VALID) {
       try {
         const promises: Promise<any>[] = [this.post({ action: 'saveContent', ...normalized })];
-        if (normalized.section === 'playlist') {
-          promises.push(this.post({ action: 'savePlaylistItem', ...normalized }));
-        }
-        if (normalized.section === 'galeri') {
-          promises.push(this.post({ action: 'saveGaleriItem', ...normalized }));
-        }
+        if (isPlaylist) promises.push(this.post({ action: 'savePlaylistItem', ...normalized }));
+        if (isGallery) promises.push(this.post({ action: 'saveGaleriItem', ...normalized }));
         const results = await Promise.allSettled(promises);
         spreadsheetSynced = results.some(r => r.status === 'fulfilled');
-        console.log('[SHEETS] Save content result:', { normalizedId: normalized.id, spreadsheetSynced, results });
       } catch (err) {
-        console.warn('[SHEETS] Google Apps Script saveContent error:', err);
+        console.warn('[SHEETS] saveContent warning:', err);
       }
     }
 
-    return { success: true, content: saved || normalized, spreadsheetSynced };
+    return { success: true, content: normalized, spreadsheetSynced };
   },
 
   async savePlaylistItem(item: any): Promise<any> {
-    return this.saveContent({
-      ...item,
-      section: 'playlist',
-      type: 'list'
-    });
+    return this.saveContent({ ...item, section: 'playlist', type: 'list' });
   },
 
   async saveGaleriItem(item: any): Promise<any> {
-    return this.saveContent({
-      ...item,
-      section: 'galeri',
-      type: 'list'
-    });
+    return this.saveContent({ ...item, section: 'galeri', type: 'list' });
   },
 
   async deletePlaylistItem(id: string): Promise<any> {
@@ -2343,43 +3075,32 @@ export const sheetsService = {
     clearSheetsCache('playlist');
     clearSheetsCache('galeri');
     const cleanId = String(id || '').trim();
+
+    ['hw_playlist', 'playlist', 'hw_galeri', 'galeri', 'contents'].forEach(key => {
+      try {
+        const stored = localStorage.getItem(key);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            safeStorageSet(key, parsed.filter((x: any) => String(x.id) !== cleanId));
+          }
+        }
+      } catch {}
+    });
+
     try {
-      const plStored = localStorage.getItem('hw_playlist');
-      if (plStored) {
-        const parsedPl = JSON.parse(plStored);
-        if (Array.isArray(parsedPl)) {
-          localStorage.setItem('hw_playlist', JSON.stringify(parsedPl.filter((x: any) => String(x.id) !== cleanId)));
-        }
+      const rawSettings = localStorage.getItem('hw_settings');
+      const p = rawSettings ? JSON.parse(rawSettings) : {};
+      const deleted = Array.isArray(p.deletedContentIds) ? p.deletedContentIds : [];
+      if (!deleted.includes(cleanId)) {
+        deleted.push(cleanId);
+        p.deletedContentIds = deleted;
+        safeStorageSet('hw_settings', p);
       }
-      const plStored2 = localStorage.getItem('playlist');
-      if (plStored2) {
-        const parsedPl2 = JSON.parse(plStored2);
-        if (Array.isArray(parsedPl2)) {
-          localStorage.setItem('playlist', JSON.stringify(parsedPl2.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      }
-      const galStored = localStorage.getItem('hw_galeri');
-      if (galStored) {
-        const parsedGal = JSON.parse(galStored);
-        if (Array.isArray(parsedGal)) {
-          localStorage.setItem('hw_galeri', JSON.stringify(parsedGal.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      }
-      const galStored2 = localStorage.getItem('galeri');
-      if (galStored2) {
-        const parsedGal2 = JSON.parse(galStored2);
-        if (Array.isArray(parsedGal2)) {
-          localStorage.setItem('galeri', JSON.stringify(parsedGal2.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      }
-      const cStored = localStorage.getItem('contents');
-      if (cStored) {
-        const parsedC = JSON.parse(cStored);
-        if (Array.isArray(parsedC)) {
-          localStorage.setItem('contents', JSON.stringify(parsedC.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      }
-    } catch (e) {}
+    } catch {}
+
+    emitEvent('contents_updated');
+
     if (IS_API_VALID) {
       Promise.allSettled([
         this.post({ action: 'deletePlaylistItem', id: cleanId }),
@@ -2387,35 +3108,12 @@ export const sheetsService = {
         this.post({ action: 'deleteContent', id: cleanId })
       ]).catch(() => {});
     }
-    await firestoreService.deleteContent(cleanId);
+
     return { success: true };
   },
-  
-  async getSettings(): Promise<any> {
-    const localSettle = localStorage.getItem('hw_settings');
-    let localParsed = null;
-    if (localSettle) {
-      try {
-        localParsed = JSON.parse(localSettle);
-        if (localParsed) {
-          let updated = false;
-          if (localParsed.ktaTemplateFront && (localParsed.ktaTemplateFront.includes('1OsI7x7zw') || localParsed.ktaTemplateFront.includes('1yeEeoE') || localParsed.ktaTemplateFront.includes('1OsI7x7zw-2BbckWntz_jkpGZyY94Z-7U') || localParsed.ktaTemplateFront.includes('design_card-depan.jpg'))) {
-            localParsed.ktaTemplateFront = 'https://hwjateng.com/wp-content/uploads/2026/07/depan.png';
-            updated = true;
-          }
-          if (localParsed.ktaTemplateBack && (localParsed.ktaTemplateBack.includes('1yeEeoE') || localParsed.ktaTemplateBack.includes('1OsI7x7zw') || localParsed.ktaTemplateBack.includes('1yeEeoE_SlV0npvu681GYKBxxKzuujiz1') || localParsed.ktaTemplateBack.includes('design_card-depan.jpg'))) {
-            localParsed.ktaTemplateBack = 'https://hwjateng.com/wp-content/uploads/2026/07/Belakang.jpg';
-            updated = true;
-          }
-          if (updated) {
-            safeStorageSet('hw_settings', localParsed);
-          }
-        }
-      } catch (e) {
-        console.error('Failed to parse local settings', e);
-      }
-    }
 
+  // --- SETTINGS ---
+  async getSettings(): Promise<any> {
     const safeParse = (val: any, fallback: any) => {
       if (!val) return fallback;
       if (typeof val === 'string') {
@@ -2423,33 +3121,39 @@ export const sheetsService = {
         if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
           try {
             return JSON.parse(trimmed);
-          } catch (e) {
-            console.error('Failed to parse JSON setting', e);
-          }
+          } catch {}
         }
-        if (trimmed.includes(',')) {
-          return trimmed.split(',').map((x: string) => x.trim()).filter(Boolean);
+        if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+          try {
+            return JSON.parse(trimmed);
+          } catch {}
         }
+        if (trimmed.includes(',')) return trimmed.split(',').map((x: string) => x.trim()).filter(Boolean);
         if (trimmed === '') return fallback;
         return [trimmed];
       }
-      if (Array.isArray(val)) {
-        return val;
-      }
+      if (Array.isArray(val) || typeof val === 'object') return val;
       return fallback;
     };
 
-    const DEFAULT_TYPES = DEFAULT_TRAINING_TYPES;
-    const DEFAULT_ACTIVITIES: any[] = [DEFAULT_JM1_SOLO_ACTIVITY];
+    let localParsed: any = null;
+    try {
+      const localSettle = localStorage.getItem('hw_settings');
+      if (localSettle) localParsed = JSON.parse(localSettle);
+    } catch {}
 
-    const fsSettings = await firestoreService.getSettings();
+    let remoteSettings: any = null;
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      const apiRes = await fetchSheetsApi('getSettings', {}, 8000);
+      if (apiRes && typeof apiRes === 'object') {
+        remoteSettings = apiRes;
+      }
+    }
 
-    const cleanKtaFront = (url?: string) => getSafeKtaFront(url);
-    const cleanKtaBack = (url?: string) => getSafeKtaBack(url);
-
-    const parsed = fsSettings || localParsed || { 
-      appName: 'HW App', 
-      orgName: 'HW Org', 
+    const parsed = {
+      appName: 'HW App',
+      orgName: 'HW Org',
       waConfirmation: '628',
       lastBackup: '-',
       ktaTemplateFront: DEFAULT_LOCAL_KTA_FRONT,
@@ -2462,18 +3166,21 @@ export const sheetsService = {
       ktaTandaTanganKetua: '',
       ktaTandaTanganSekretaris: '',
       ktaStempelImage: '',
-      trainingTypes: DEFAULT_TYPES,
-      trainingActivities: DEFAULT_ACTIVITIES,
+      trainingTypes: DEFAULT_TRAINING_TYPES,
+      trainingActivities: [DEFAULT_JM1_SOLO_ACTIVITY],
       trainingLocations: ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng'],
       trainingDates: ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026'],
-      upgradeFees: DEFAULT_UPGRADE_FEES
+      upgradeFees: DEFAULT_UPGRADE_FEES,
+      ...(localParsed || {}),
+      ...(remoteSettings || {})
     };
+
     const result = {
       ...parsed,
-      ktaTemplateFront: cleanKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
-      ktaTemplateBack: cleanKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
-      ktaFrontBg: cleanKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
-      ktaBackBg: cleanKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
+      ktaTemplateFront: getSafeKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
+      ktaTemplateBack: getSafeKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
+      ktaFrontBg: getSafeKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
+      ktaBackBg: getSafeKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
       ktaKetuaNama: parsed.ktaKetuaNama || 'TAUFIQ',
       ktaKetuaNbm: parsed.ktaKetuaNbm || 'NBM 1015096',
       ktaSekretarisNama: parsed.ktaSekretarisNama || 'MUHAMMAD DZIKRON',
@@ -2482,8 +3189,8 @@ export const sheetsService = {
       ktaTandaTanganKetua: parsed.ktaTandaTanganKetua || '',
       ktaTandaTanganSekretaris: parsed.ktaTandaTanganSekretaris || '',
       ktaStempelImage: parsed.ktaStempelImage || '',
-      trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TYPES),
-      trainingActivities: safeParse(parsed.trainingActivities, DEFAULT_ACTIVITIES),
+      trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
+      trainingActivities: safeParse(parsed.trainingActivities, [DEFAULT_JM1_SOLO_ACTIVITY]),
       trainingLocations: safeParse(parsed.trainingLocations, ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng']),
       trainingDates: safeParse(parsed.trainingDates, ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026']),
       upgradeFees: safeParse(parsed.upgradeFees, DEFAULT_UPGRADE_FEES),
@@ -2492,48 +3199,52 @@ export const sheetsService = {
       trainingQuestions: safeParse(parsed.trainingQuestions, DEFAULT_50_QUESTIONS),
       assignedTasks: safeParse(parsed.assignedTasks, [])
     };
+
     safeStorageSet('hw_settings', result);
-
-    // Non-blocking background sync with Google Sheets API if valid
-    if (IS_API_VALID) {
-      fetchSheetsApi('getSettings', {}, 3500).then((apiSettings) => {
-        if (apiSettings && typeof apiSettings === 'object') {
-          const merged = { ...result, ...apiSettings };
-          firestoreService.saveSettings(merged).catch(() => {});
-        }
-      }).catch(() => {});
-    }
-
     return result;
   },
 
   subscribeToSettings(callback: (settings: any) => void): () => void {
-    return firestoreService.subscribeToSettings(callback);
+    this.getSettings().then(callback).catch(() => {});
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail) {
+        callback(detail);
+        return;
+      }
+      try {
+        const stored = localStorage.getItem('hw_settings');
+        if (stored) callback(JSON.parse(stored));
+      } catch {}
+    };
+    if (typeof window !== 'undefined') window.addEventListener('hw_settings_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('hw_settings_updated', handler);
+    };
   },
 
   async saveSettings(settings: any): Promise<any> {
+    if (settings?.gSheetApiUrl && typeof localStorage !== 'undefined') {
+      localStorage.setItem('VITE_GSHEET_API_URL', String(settings.gSheetApiUrl).trim());
+      updateApiUrlFromStorage();
+    }
+
     const normalizedSettings = {
       ...settings,
       preTestSettings: parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
       postTestSettings: parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS)
     };
     safeStorageSet('hw_settings', normalizedSettings);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('hw_settings_updated', { detail: normalizedSettings }));
-    }
-    try {
-      await firestoreService.saveSettings(normalizedSettings);
-    } catch (e) {
-      console.warn('saveSettings Firestore error:', e);
-    }
+    emitEvent('hw_settings_updated', normalizedSettings);
 
+    updateApiUrlFromStorage();
     if (!IS_API_VALID) {
       return { success: true };
     }
 
     const serializedSettings: any = {};
     for (const key in normalizedSettings) {
-      if (Array.isArray(normalizedSettings[key]) || typeof normalizedSettings[key] === 'object') {
+      if (Array.isArray(normalizedSettings[key]) || (typeof normalizedSettings[key] === 'object' && normalizedSettings[key] !== null)) {
         serializedSettings[key] = JSON.stringify(normalizedSettings[key]);
       } else {
         serializedSettings[key] = normalizedSettings[key];
@@ -2541,323 +3252,345 @@ export const sheetsService = {
     }
 
     try {
-      return await this.post({
-        action: 'saveSettings',
-        settings: serializedSettings
-      });
+      return await this.post({ action: 'saveSettings', settings: serializedSettings });
     } catch (e) {
       console.warn('saveSettings Sheets API error:', e);
       return { success: true };
     }
   },
 
+  // --- SPREADSHEET SYNC & BACKUP ---
   async syncDatabase(): Promise<any> {
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        const actApps = await firestoreService.getActivityApplications();
+        const actApps = await this.getActivityApplications();
         if (actApps && actApps.length > 0) {
-          for (const a of actApps) {
-            await this.post({ action: 'registerActivity', ...a }).catch((e) => console.warn('syncDatabase registerActivity warning:', e));
+          for (const a of actApps.slice(0, 50)) {
+            await this.post({ action: 'registerActivity', ...a }).catch(() => {});
           }
         }
-        await this.post({ action: 'syncDatabase' }).catch((e) => console.warn('syncDatabase GAS warning:', e));
+        await this.post({ action: 'syncDatabase' }).catch(e => console.warn('syncDatabase GAS warning:', e));
       } catch (e) {
         console.warn('syncDatabase error:', e);
       }
     }
-    return await firestoreService.backupAndUploadAllToFirestore();
+
+    await Promise.allSettled([
+      this.getMembers(true),
+      this.getKTAApplications(true),
+      this.getTrainingApplications(true),
+      this.getMateri('semua'),
+      this.getContents(),
+      this.getActivities(),
+      this.getSettings()
+    ]);
+
+    return { success: true, message: IS_API_VALID ? 'Database Google Spreadsheet berhasil disinkronkan.' : 'Database lokal berhasil disegarkan.' };
   },
 
-  async deletePendingKtaApplications(): Promise<any> {
-    return await firestoreService.deletePendingKtaApplications();
-  },
-
-  async syncApprovedKtasToMembers(): Promise<any> {
-    if (IS_API_VALID) {
-      this.post({ action: 'syncApprovedKtasToMembers' }).catch(e => console.warn('Background syncApprovedKtasToMembers warning:', e));
-    }
-    return await firestoreService.syncApprovedKtasToMembers();
+  async initAndSyncWithSpreadsheet(): Promise<{ success: boolean; message: string }> {
+    const res = await this.syncDatabase();
+    return { success: !!res?.success, message: res?.message || 'Sinkronisasi Spreadsheet selesai.' };
   },
 
   async backupNow(): Promise<any> {
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        const actApps = await firestoreService.getActivityApplications();
+        const actApps = await this.getActivityApplications();
         if (actApps && actApps.length > 0) {
-          actApps.forEach(a => {
+          actApps.slice(0, 50).forEach(a => {
             this.post({ action: 'registerActivity', ...a }).catch(() => {});
           });
         }
         const res = await this.post({ action: 'backupNow' });
-        if (res && res.success) {
-          // Also back up Firestore in background
-          firestoreService.backupAndUploadAllToFirestore().catch(() => {});
-          return res;
-        }
+        if (res && res.success) return res;
       } catch (e) {
-        console.warn('Sheets backupNow warning, falling back to Firestore backup:', e);
+        console.warn('Sheets backupNow warning:', e);
       }
     }
-    return await firestoreService.backupAndUploadAllToFirestore();
+    return this.syncDatabase();
   },
 
-  // --- KEGIATAN HW JATENG METHODS ---
-  async getActivityCategories(): Promise<string[]> {
-    try {
-      const fsCats = await firestoreService.getActivityCategories();
-      if (fsCats && fsCats.length > 0) return fsCats;
-    } catch (e) {
-      console.warn('getActivityCategories Firestore error:', e);
+  async uploadAllToSpreadsheet(): Promise<{ success: boolean; message: string; uploaded: number }> {
+    updateApiUrlFromStorage();
+    if (!IS_API_VALID) {
+      return {
+        success: false,
+        uploaded: 0,
+        message: 'URL Google Spreadsheet (VITE_GSHEET_API_URL) belum diatur. Silakan isi URL Web App Apps Script pada Pengaturan.'
+      };
     }
+
+    let uploaded = 0;
+    try {
+      await this.post({ action: 'syncDatabase' }).catch(() => {});
+
+      const settings = await this.getSettings();
+      await this.saveSettings(settings).catch(() => {});
+      uploaded++;
+
+      const activities = await this.getActivities();
+      for (const act of activities) {
+        await this.post({ action: 'saveActivity', ...act }).catch(() => {});
+        uploaded++;
+      }
+
+      const actApps = await this.getActivityApplications();
+      for (const app of actApps) {
+        await this.post({ action: 'registerActivity', ...app }).catch(() => {});
+        uploaded++;
+      }
+
+      const ktas = JSON.parse(localStorage.getItem('kta_applications') || '[]');
+      if (Array.isArray(ktas)) {
+        for (const k of ktas.slice(0, 100)) {
+          await this.post({ action: 'saveKTAApplication', ...k }).catch(() => {});
+          uploaded++;
+        }
+      }
+
+      const trainings = JSON.parse(localStorage.getItem('training_applications') || '[]');
+      if (Array.isArray(trainings)) {
+        for (const t of trainings.slice(0, 100)) {
+          await this.post({ action: 'saveTrainingApplication', ...t }).catch(() => {});
+          uploaded++;
+        }
+      }
+
+      return { success: true, uploaded, message: `Berhasil mengunggah ${uploaded} entri ke Google Spreadsheet.` };
+    } catch (err: any) {
+      return { success: false, uploaded, message: err?.message || 'Gagal mengunggah ke Google Spreadsheet.' };
+    }
+  },
+
+  // --- ACTIVITY CATEGORIES ---
+  async getActivityCategories(): Promise<string[]> {
+    const defaults = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
+    let localCats: string[] = [];
+    try {
+      const stored = localStorage.getItem('hw_activity_categories');
+      if (stored) localCats = JSON.parse(stored);
+    } catch {}
+
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      try {
-        const response = await this.fetch('getActivityCategories');
-        if (Array.isArray(response) && response.length > 0) return response;
-      } catch (e) {
-        console.warn('getActivityCategories Sheets API error:', e);
+      const response = await fetchSheetsApi('getActivityCategories', {}, 8000);
+      if (Array.isArray(response) && response.length > 0) {
+        const merged = Array.from(new Set([...response, ...localCats]));
+        safeStorageSet('hw_activity_categories', merged);
+        return merged;
       }
     }
-    return await firestoreService.getActivityCategories();
+
+    const result = localCats.length > 0 ? localCats : defaults;
+    safeStorageSet('hw_activity_categories', result);
+    return result;
   },
 
   async saveActivityCategory(categoryName: string): Promise<string[]> {
-    const fsResult = await firestoreService.saveActivityCategory(categoryName);
-    if (IS_API_VALID) {
-      this.post({ action: 'saveActivityCategory', name: categoryName, categoryName }).catch(e => console.warn('saveActivityCategory Sheets API warning:', e));
+    const clean = (categoryName || '').trim();
+    if (!clean) return this.getActivityCategories();
+    const current = await this.getActivityCategories();
+    if (!current.includes(clean)) {
+      current.push(clean);
+      safeStorageSet('hw_activity_categories', current);
+      emitEvent('hw_activity_categories_updated', current);
     }
-    return fsResult;
+    if (IS_API_VALID) {
+      this.post({ action: 'saveActivityCategory', name: clean, categoryName: clean }).catch(() => {});
+    }
+    return current;
   },
 
   async deleteActivityCategory(categoryName: string): Promise<string[]> {
-    const fsResult = await firestoreService.deleteActivityCategory(categoryName);
+    const clean = (categoryName || '').trim().toLowerCase();
+    const current = await this.getActivityCategories();
+    const filtered = current.filter(c => c.toLowerCase() !== clean);
+    safeStorageSet('hw_activity_categories', filtered);
+    emitEvent('hw_activity_categories_updated', filtered);
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivityCategory', name: categoryName, categoryName }).catch(e => console.warn('deleteActivityCategory Sheets API warning:', e));
+      this.post({ action: 'deleteActivityCategory', name: categoryName, categoryName }).catch(() => {});
     }
-    return fsResult;
+    return filtered;
   },
 
   subscribeToActivityCategories(callback: (categories: string[]) => void): () => void {
-    return firestoreService.subscribeToActivityCategories(callback);
+    this.getActivityCategories().then(callback).catch(() => {});
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (Array.isArray(detail)) {
+        callback(detail);
+        return;
+      }
+      try {
+        const stored = localStorage.getItem('hw_activity_categories');
+        if (stored) callback(JSON.parse(stored));
+      } catch {}
+    };
+    if (typeof window !== 'undefined') window.addEventListener('hw_activity_categories_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('hw_activity_categories_updated', handler);
+    };
   },
 
+  // --- ACTIVITIES ---
   subscribeToActivities(callback: (activities: any[]) => void): () => void {
-    return firestoreService.subscribeToActivities(callback);
+    this.getActivities().then(callback).catch(() => callback(DEFAULT_ACTIVITIES));
+    const handler = () => {
+      try {
+        const stored = localStorage.getItem('hw_activities');
+        if (stored) callback(sortActivitiesNewestFirst(JSON.parse(stored)));
+      } catch {}
+    };
+    if (typeof window !== 'undefined') window.addEventListener('hw_activities_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('hw_activities_updated', handler);
+    };
   },
 
-  subscribeToActivityApplications(callback: (apps: any[]) => void): () => void {
-    if (IS_API_VALID) {
-      this.getActivityApplications().then(apps => {
-        if (apps && apps.length > 0) callback(apps);
-      }).catch(() => {});
-    }
-    return firestoreService.subscribeToActivityApplications(callback);
-  },
-
-  subscribeToTrainingApplications(callback: (apps: any[]) => void): () => void {
-    return firestoreService.subscribeToTrainingApplications(callback);
-  },
-
-  async getActivities(): Promise<any[]> {
+  async getActivities(forceRefresh = false): Promise<any[]> {
+    if (forceRefresh) clearSheetsCache('activities');
     return cachedFetch('activities', async () => {
-      const fsActs = await firestoreService.getActivities();
-      if (!IS_API_VALID) return fsActs;
-      
-      fetchSheetsApi('getActivities', {}, 3500).then((sheetData) => {
+      let deletedIds: string[] = [];
+      let deletedTitles: string[] = [];
+      try {
+        deletedIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]');
+        deletedTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]');
+      } catch {}
+
+      let localActs: any[] = [];
+      try {
+        localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+        if (!Array.isArray(localActs)) localActs = [];
+      } catch {}
+
+      const map = new Map<string, any>();
+      if (localActs.length === 0) {
+        DEFAULT_ACTIVITIES.forEach(a => {
+          if (!isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
+        });
+      }
+      localActs.forEach(a => {
+        if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
+      });
+
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const sheetData = await fetchSheetsApi('getActivities', {}, 9000);
         if (Array.isArray(sheetData) && sheetData.length > 0) {
-          const map = new Map<string, any>();
-          fsActs.forEach(a => { if (a && a.id) map.set(a.id, a); });
-
           sheetData.forEach((sheetAct: any, idx: number) => {
-          if (!sheetAct) return;
-          const sheetTitle = sheetAct.namakegiatan || sheetAct.namaKegiatan || sheetAct.title || sheetAct.jenispelatihan || sheetAct.jenisPelatihan || sheetAct.judul || '';
-          const sheetLoc = sheetAct.lokasipelatihan || sheetAct.lokasiPelatihan || sheetAct.lokasi || sheetAct.location || '';
-          const sheetDate = sheetAct.tanggalpelatihan || sheetAct.tanggalPelatihan || sheetAct.tanggal || sheetAct.startDate || '';
-          const sheetBiaya = sheetAct.biayapelatihan || sheetAct.biayaPelatihan || sheetAct.biaya || 'Gratis';
-          const sheetDesc = sheetAct.deskripsi || sheetAct.description || '';
-          const sheetCat = sheetAct.kategori || sheetAct.category || 'Silaturahmi';
-          const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
-          const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
-          const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
-          const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
-          const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
-          const sheetKonfirmasi = sheetAct.nowhatsapppanitia || sheetAct.noWhatsappPanitia || sheetAct.konfirmasipembayaran || sheetAct.konfirmasiPembayaran || sheetAct.nowakonfirmasi || sheetAct.noWaKonfirmasi || sheetAct.nowa || '';
-          const sheetYoutube = sheetAct.youtubeurl || sheetAct.youtubeUrl || sheetAct.videourl || sheetAct.videoUrl || sheetAct.youtube || sheetAct.linkyoutube || sheetAct.linkYoutube || sheetAct.video || '';
-          const sheetKuota = sheetAct.kuota || sheetAct.quota || sheetAct.kapasitas || 'Terbuka';
-          const sheetPenyelenggara = sheetAct.penyelenggara || sheetAct.panitia || 'Kwartir Wilayah HW Jawa Tengah';
+            if (!sheetAct) return;
+            const sheetTitle = sheetAct.namakegiatan || sheetAct.namaKegiatan || sheetAct.title || sheetAct.jenispelatihan || sheetAct.jenisPelatihan || sheetAct.judul || '';
+            const sheetLoc = sheetAct.lokasipelatihan || sheetAct.lokasiPelatihan || sheetAct.lokasi || sheetAct.location || '';
+            const sheetDate = sheetAct.tanggalpelatihan || sheetAct.tanggalPelatihan || sheetAct.tanggal || sheetAct.startDate || '';
+            const sheetBiaya = sheetAct.biayapelatihan || sheetAct.biayaPelatihan || sheetAct.biaya || 'Gratis';
+            const sheetDesc = sheetAct.deskripsi || sheetAct.description || '';
+            const sheetCat = sheetAct.kategori || sheetAct.category || 'Silaturahmi';
+            const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
+            const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
+            const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
+            const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
+            const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
+            const sheetKonfirmasi = sheetAct.nowhatsapppanitia || sheetAct.noWhatsappPanitia || sheetAct.konfirmasipembayaran || sheetAct.konfirmasiPembayaran || sheetAct.nowakonfirmasi || sheetAct.noWaKonfirmasi || sheetAct.nowa || '';
+            const sheetYoutube = sheetAct.youtubeurl || sheetAct.youtubeUrl || sheetAct.videourl || sheetAct.videoUrl || sheetAct.youtube || sheetAct.linkyoutube || sheetAct.linkYoutube || sheetAct.video || '';
+            const sheetKuota = sheetAct.kuota || sheetAct.quota || sheetAct.kapasitas || 'Terbuka';
+            const sheetPenyelenggara = sheetAct.penyelenggara || sheetAct.panitia || 'Kwartir Wilayah HW Jawa Tengah';
 
-          const rawSheetRegType = (sheetAct.registrationtype || sheetAct.registrationType || sheetAct.jenispendaftaran || sheetAct.jenisPendaftaran || '').toString().toLowerCase().trim();
-          const rawSheetExtLinks = sheetAct.externallinks || sheetAct.externalLinks || sheetAct.linkeksternal || sheetAct.linkEksternal || sheetAct.externalurl || sheetAct.externalUrl || sheetAct.linkpendaftaran || sheetAct.linkPendaftaran || '';
-          
-          let parsedSheetLinks: any[] = [];
-          if (Array.isArray(rawSheetExtLinks)) {
-            parsedSheetLinks = rawSheetExtLinks;
-          } else if (typeof rawSheetExtLinks === 'string' && rawSheetExtLinks.trim()) {
-            try {
-              const p = JSON.parse(rawSheetExtLinks);
-              if (Array.isArray(p)) parsedSheetLinks = p;
-              else if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
-            } catch (e) {
-              if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
+            const rawSheetRegType = (sheetAct.registrationtype || sheetAct.registrationType || sheetAct.jenispendaftaran || sheetAct.jenisPendaftaran || '').toString().toLowerCase().trim();
+            const rawSheetExtLinks = sheetAct.externallinks || sheetAct.externalLinks || sheetAct.linkeksternal || sheetAct.linkEksternal || sheetAct.externalurl || sheetAct.externalUrl || sheetAct.linkpendaftaran || sheetAct.linkPendaftaran || '';
+
+            let parsedSheetLinks: any[] = [];
+            if (Array.isArray(rawSheetExtLinks)) {
+              parsedSheetLinks = rawSheetExtLinks;
+            } else if (typeof rawSheetExtLinks === 'string' && rawSheetExtLinks.trim()) {
+              try {
+                const p = JSON.parse(rawSheetExtLinks);
+                if (Array.isArray(p)) parsedSheetLinks = p;
+                else if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
+              } catch {
+                if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
+              }
             }
-          }
 
-          if (!sheetTitle && !sheetLoc && !sheetDate) return;
+            if (!sheetTitle && !sheetLoc && !sheetDate) return;
 
-          const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || (`keg-sheet-${idx}-${Date.now().toString().slice(-4)}`)).toString().trim();
-          const fsAct = map.get(actId);
+            const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || `keg-sheet-${idx}`).toString().trim();
+            const localAct = map.get(actId);
+            const rawReg =
+              rawSheetRegType === 'external' || rawSheetRegType === 'eksternal'
+                ? 'external'
+                : rawSheetRegType === 'internal'
+                ? 'internal'
+                : parsedSheetLinks.length > 0
+                ? 'external'
+                : localAct?.registrationType || 'internal';
+            const extL = rawReg === 'external' ? (parsedSheetLinks.length > 0 ? parsedSheetLinks : localAct?.externalLinks || []) : [];
 
-          if (fsAct) {
-            const fsTime = new Date(fsAct.updatedAt || fsAct.createdAt || 0).getTime();
-            const sheetTime = new Date(sheetAct.updatedAt || sheetAct.createdat || 0).getTime();
-
-            // Determine registration type and links
-            const fsRegType = (fsAct.registrationType || fsAct.jenisPendaftaran || '').toString().toLowerCase().trim();
-            const finalRegType = (fsTime >= sheetTime || !rawSheetRegType)
-              ? (fsRegType === 'external' || fsRegType === 'eksternal' ? 'external' : (fsRegType === 'internal' ? 'internal' : (fsAct.externalLinks && fsAct.externalLinks.length > 0 ? 'external' : 'internal')))
-              : (rawSheetRegType === 'external' || rawSheetRegType === 'eksternal' ? 'external' : (rawSheetRegType === 'internal' ? 'internal' : (parsedSheetLinks.length > 0 ? 'external' : 'internal')));
-
-            const finalExtLinks = finalRegType === 'external'
-              ? ((fsAct.externalLinks && fsAct.externalLinks.length > 0 && fsTime >= sheetTime)
-                  ? fsAct.externalLinks
-                  : (parsedSheetLinks.length > 0 ? parsedSheetLinks : (fsAct.externalLinks || [])))
-              : [];
-
-            if (fsTime >= sheetTime && fsTime > 0) {
-              const merged = {
-                ...sheetAct,
-                ...fsAct,
-                id: actId,
-                namaKegiatan: fsAct.namaKegiatan || fsAct.title || sheetTitle,
-                title: fsAct.namaKegiatan || fsAct.title || sheetTitle,
-                lokasi: fsAct.lokasi || fsAct.lokasiPelatihan || sheetLoc,
-                location: fsAct.lokasi || fsAct.lokasiPelatihan || sheetLoc,
-                lokasiPelatihan: fsAct.lokasi || fsAct.lokasiPelatihan || sheetLoc,
-                tanggal: fsAct.tanggal || fsAct.tanggalPelatihan || sheetDate,
-                startDate: fsAct.tanggal || fsAct.tanggalPelatihan || sheetDate,
-                tanggalPelatihan: fsAct.tanggal || fsAct.tanggalPelatihan || sheetDate,
-                biaya: fsAct.biaya || fsAct.biayaPelatihan || sheetBiaya,
-                biayaPelatihan: fsAct.biaya || fsAct.biayaPelatihan || sheetBiaya,
-                kuota: fsAct.kuota || sheetKuota,
-                penyelenggara: fsAct.penyelenggara || sheetPenyelenggara,
-                deskripsi: fsAct.deskripsi || fsAct.description || sheetDesc,
-                description: fsAct.deskripsi || fsAct.description || sheetDesc,
-                kategori: fsAct.kategori || fsAct.category || sheetCat,
-                category: fsAct.kategori || fsAct.category || sheetCat,
-                gambarUrl: pickValidImageUrl(fsAct.gambarUrl || fsAct.imageUrl || fsAct.gambar || fsAct.posterUrl || fsAct.coverImage, sheetImg),
-                imageUrl: pickValidImageUrl(fsAct.gambarUrl || fsAct.imageUrl || fsAct.gambar || fsAct.posterUrl || fsAct.coverImage, sheetImg),
-                youtubeUrl: fsAct.youtubeUrl || fsAct.videoUrl || fsAct.youtube || sheetYoutube,
-                videoUrl: fsAct.youtubeUrl || fsAct.videoUrl || fsAct.youtube || sheetYoutube,
-                themeSongUrl: fsAct.themeSongUrl || fsAct.themeSong || sheetSongUrl,
-                themeSongTitle: fsAct.themeSongTitle || fsAct.themeSongName || sheetSongTitle,
-                proposalUrl: fsAct.proposalUrl || fsAct.proposal || sheetProposal,
-                rekeningPembayaran: fsAct.rekeningPembayaran || fsAct.rekeningPembiayaan || sheetRekening,
-                rekeningPembiayaan: fsAct.rekeningPembayaran || fsAct.rekeningPembiayaan || sheetRekening,
-                noWhatsappPanitia: fsAct.noWhatsappPanitia || fsAct.konfirmasiPembayaran || sheetKonfirmasi,
-                konfirmasiPembayaran: fsAct.noWhatsappPanitia || fsAct.konfirmasiPembayaran || sheetKonfirmasi,
-                registrationType: finalRegType,
-                jenisPendaftaran: finalRegType === 'external' ? 'eksternal' : 'internal',
-                externalLinks: finalExtLinks,
-                linkEksternal: finalExtLinks,
-                externalUrl: finalExtLinks[0]?.url || '',
-                linkPendaftaran: finalExtLinks[0]?.url || '',
-                status: fsAct.status || sheetAct.status || 'Buka'
-              };
-              map.set(actId, merged);
-            } else {
-              const merged = {
-                ...fsAct,
-                ...sheetAct,
-                id: actId,
-                namaKegiatan: sheetTitle || fsAct.namaKegiatan || fsAct.title,
-                title: sheetTitle || fsAct.namaKegiatan || fsAct.title,
-                lokasi: sheetLoc || fsAct.lokasi || fsAct.lokasiPelatihan,
-                location: sheetLoc || fsAct.lokasi || fsAct.lokasiPelatihan,
-                lokasiPelatihan: sheetLoc || fsAct.lokasi || fsAct.lokasiPelatihan,
-                tanggal: sheetDate || fsAct.tanggal || fsAct.tanggalPelatihan,
-                startDate: sheetDate || fsAct.tanggal || fsAct.tanggalPelatihan,
-                tanggalPelatihan: sheetDate || fsAct.tanggal || fsAct.tanggalPelatihan,
-                biaya: sheetBiaya || fsAct.biaya || fsAct.biayaPelatihan,
-                biayaPelatihan: sheetBiaya || fsAct.biaya || fsAct.biayaPelatihan,
-                kuota: sheetKuota || fsAct.kuota,
-                penyelenggara: sheetPenyelenggara || fsAct.penyelenggara,
-                deskripsi: sheetDesc || fsAct.deskripsi || fsAct.description,
-                description: sheetDesc || fsAct.deskripsi || fsAct.description,
-                kategori: sheetCat || fsAct.kategori || fsAct.category,
-                category: sheetCat || fsAct.kategori || fsAct.category,
-                gambarUrl: pickValidImageUrl(sheetImg, fsAct.gambarUrl || fsAct.imageUrl || fsAct.gambar || fsAct.posterUrl || fsAct.coverImage),
-                imageUrl: pickValidImageUrl(sheetImg, fsAct.gambarUrl || fsAct.imageUrl || fsAct.gambar || fsAct.posterUrl || fsAct.coverImage),
-                youtubeUrl: sheetYoutube || fsAct.youtubeUrl || fsAct.videoUrl || fsAct.youtube || '',
-                videoUrl: sheetYoutube || fsAct.youtubeUrl || fsAct.videoUrl || fsAct.youtube || '',
-                themeSongUrl: sheetSongUrl || fsAct.themeSongUrl || fsAct.themeSong,
-                themeSongTitle: sheetSongTitle || fsAct.themeSongTitle || fsAct.themeSongName,
-                proposalUrl: sheetProposal || fsAct.proposalUrl || fsAct.proposal,
-                rekeningPembayaran: sheetRekening || fsAct.rekeningPembayaran || fsAct.rekeningPembiayaan,
-                rekeningPembiayaan: sheetRekening || fsAct.rekeningPembayaran || fsAct.rekeningPembiayaan,
-                noWhatsappPanitia: sheetKonfirmasi || fsAct.noWhatsappPanitia || fsAct.konfirmasiPembayaran,
-                konfirmasiPembayaran: sheetKonfirmasi || fsAct.noWhatsappPanitia || fsAct.konfirmasiPembayaran,
-                registrationType: finalRegType,
-                jenisPendaftaran: finalRegType === 'external' ? 'eksternal' : 'internal',
-                externalLinks: finalExtLinks,
-                linkEksternal: finalExtLinks,
-                externalUrl: finalExtLinks[0]?.url || '',
-                linkPendaftaran: finalExtLinks[0]?.url || '',
-                status: sheetAct.status || fsAct.status || 'Buka'
-              };
-              map.set(actId, merged);
-              firestoreService.saveActivity(merged).catch(() => {});
-            }
-          } else {
-            const rawReg = (rawSheetRegType === 'external' || rawSheetRegType === 'eksternal') ? 'external' : (rawSheetRegType === 'internal' ? 'internal' : (parsedSheetLinks.length > 0 ? 'external' : 'internal'));
-            const extL = rawReg === 'external' ? parsedSheetLinks : [];
             const normalizedSheetAct = {
+              ...(localAct || {}),
               ...sheetAct,
               id: actId,
-              namaKegiatan: sheetTitle,
-              title: sheetTitle,
-              lokasi: sheetLoc,
-              location: sheetLoc,
-              lokasiPelatihan: sheetLoc,
-              tanggal: sheetDate,
-              startDate: sheetDate,
-              tanggalPelatihan: sheetDate,
-              biaya: sheetBiaya || 'Gratis',
-              biayaPelatihan: sheetBiaya || 'Gratis',
+              namaKegiatan: sheetTitle || localAct?.namaKegiatan || '',
+              title: sheetTitle || localAct?.title || '',
+              lokasi: sheetLoc || localAct?.lokasi || '',
+              location: sheetLoc || localAct?.location || '',
+              lokasiPelatihan: sheetLoc || localAct?.lokasiPelatihan || '',
+              tanggal: sheetDate || localAct?.tanggal || '',
+              startDate: sheetDate || localAct?.startDate || '',
+              tanggalPelatihan: sheetDate || localAct?.tanggalPelatihan || '',
+              biaya: sheetBiaya || localAct?.biaya || 'Gratis',
+              biayaPelatihan: sheetBiaya || localAct?.biayaPelatihan || 'Gratis',
               kuota: sheetKuota,
               penyelenggara: sheetPenyelenggara,
-              deskripsi: sheetDesc,
-              description: sheetDesc,
-              kategori: sheetCat || 'Silaturahmi',
-              category: sheetCat || 'Silaturahmi',
-              gambarUrl: pickValidImageUrl(sheetImg),
-              imageUrl: pickValidImageUrl(sheetImg),
-              youtubeUrl: sheetYoutube,
-              videoUrl: sheetYoutube,
-              themeSongUrl: sheetSongUrl,
-              themeSongTitle: sheetSongTitle,
-              proposalUrl: sheetProposal,
-              rekeningPembayaran: sheetRekening || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              rekeningPembiayaan: sheetRekening || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              noWhatsappPanitia: sheetKonfirmasi || '089688754000',
-              konfirmasiPembayaran: sheetKonfirmasi || '089688754000',
+              deskripsi: sheetDesc || localAct?.deskripsi || '',
+              description: sheetDesc || localAct?.description || '',
+              kategori: sheetCat || localAct?.kategori || 'Silaturahmi',
+              category: sheetCat || localAct?.category || 'Silaturahmi',
+              gambarUrl: pickValidImageUrl(sheetImg, localAct?.gambarUrl),
+              imageUrl: pickValidImageUrl(sheetImg, localAct?.imageUrl),
+              youtubeUrl: sheetYoutube || localAct?.youtubeUrl || '',
+              videoUrl: sheetYoutube || localAct?.videoUrl || '',
+              themeSongUrl: sheetSongUrl || localAct?.themeSongUrl || '',
+              themeSongTitle: sheetSongTitle || localAct?.themeSongTitle || '',
+              proposalUrl: sheetProposal || localAct?.proposalUrl || '',
+              rekeningPembayaran: sheetRekening || localAct?.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              rekeningPembiayaan: sheetRekening || localAct?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              noWhatsappPanitia: sheetKonfirmasi || localAct?.noWhatsappPanitia || '089688754000',
+              konfirmasiPembayaran: sheetKonfirmasi || localAct?.konfirmasiPembayaran || '089688754000',
               registrationType: rawReg,
               jenisPendaftaran: rawReg === 'external' ? 'eksternal' : 'internal',
               externalLinks: extL,
               linkEksternal: extL,
               externalUrl: extL[0]?.url || '',
               linkPendaftaran: extL[0]?.url || '',
-              status: sheetAct.status || 'Buka'
+              status: sheetAct.status || localAct?.status || 'Buka'
             };
-            map.set(actId, normalizedSheetAct);
-            firestoreService.saveActivity(normalizedSheetAct).catch(() => {});
-          }
-        });
-      }
-    }).catch(() => {});
 
-    return sortActivitiesNewestFirst(fsActs);
-  }, 20000);
-},
+            if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
+              map.set(actId, normalizedSheetAct);
+            }
+          });
+        }
+      }
+
+      const deduped: any[] = [];
+      for (const item of Array.from(map.values())) {
+        const existingIdx = deduped.findIndex(e => isSameActivity(e, item));
+        if (existingIdx >= 0) {
+          const itemTime = new Date(item.updatedAt || item.createdAt || 0).getTime();
+          const exTime = new Date(deduped[existingIdx].updatedAt || deduped[existingIdx].createdAt || 0).getTime();
+          deduped[existingIdx] = itemTime >= exTime ? { ...deduped[existingIdx], ...item } : { ...item, ...deduped[existingIdx] };
+        } else {
+          deduped.push(item);
+        }
+      }
+
+      safeStorageSet('hw_activities', deduped);
+      return sortActivitiesNewestFirst(deduped);
+    }, 20000);
+  },
 
   async saveActivity(activityData: any): Promise<any> {
     clearSheetsCache('activities');
@@ -2870,23 +3603,45 @@ export const sheetsService = {
     const biayaVal = activityData.biaya || activityData.biayaPelatihan || 'Gratis';
     const catVal = activityData.kategori || activityData.category || 'Silaturahmi';
     const kuotaVal = activityData.kuota || 'Terbuka';
-    const imgVal = activityData.gambarUrl || activityData.imageUrl || 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+    const imgVal =
+      activityData.gambarUrl ||
+      activityData.imageUrl ||
+      'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
     const youtubeUrlVal = activityData.youtubeUrl || activityData.videoUrl || activityData.youtube || activityData.linkYoutube || '';
     const songUrlVal = activityData.themeSongUrl || activityData.themeSong || '';
     const songTitleVal = activityData.themeSongTitle || activityData.themeSongName || '';
     const proposalVal = activityData.proposalUrl || activityData.proposal || activityData.linkProposal || '';
-    const rekeningVal = activityData.rekeningPembayaran || activityData.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng';
+    const rekeningVal =
+      activityData.rekeningPembayaran ||
+      activityData.rekeningPembiayaan ||
+      'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng';
     const konfirmasiVal = activityData.noWhatsappPanitia || activityData.konfirmasiPembayaran || '089688754000';
 
     const regTypeInput = (activityData.registrationType || activityData.jenisPendaftaran || '').toString().toLowerCase().trim();
-    const finalRegType = (regTypeInput === 'external' || regTypeInput === 'eksternal') ? 'external' : 'internal';
-    const cleanedLinks = finalRegType === 'external' ? (
-      Array.isArray(activityData.externalLinks) ? activityData.externalLinks.filter((l: any) => l && (l.url?.trim() || l.label?.trim())) :
-      Array.isArray(activityData.linkEksternal) ? activityData.linkEksternal.filter((l: any) => l && (l.url?.trim() || l.label?.trim())) :
-      (activityData.externalUrl || activityData.linkPendaftaran ? [{ id: '1', label: 'Formulir Pendaftaran', url: (activityData.externalUrl || activityData.linkPendaftaran).trim() }] : [])
-    ) : [];
+    const finalRegType = regTypeInput === 'external' || regTypeInput === 'eksternal' ? 'external' : 'internal';
+    const cleanedLinks =
+      finalRegType === 'external'
+        ? Array.isArray(activityData.externalLinks)
+          ? activityData.externalLinks.filter((l: any) => l && (l.url?.trim() || l.label?.trim()))
+          : Array.isArray(activityData.linkEksternal)
+          ? activityData.linkEksternal.filter((l: any) => l && (l.url?.trim() || l.label?.trim()))
+          : activityData.externalUrl || activityData.linkPendaftaran
+          ? [{ id: '1', label: 'Formulir Pendaftaran', url: (activityData.externalUrl || activityData.linkPendaftaran).trim() }]
+          : []
+        : [];
 
-    const normalizedPayload = {
+    const isPel =
+      activityData.isPelatihan === true ||
+      (activityData.isPelatihan !== false &&
+        isOnlyTrainingActivity({
+          kategori: catVal,
+          category: catVal,
+          namaKegiatan: titleVal,
+          title: titleVal,
+          jenisPelatihan: activityData.jenisPelatihan
+        }));
+
+    const normalizedPayload = cleanData({
       ...activityData,
       id: actId,
       namaKegiatan: titleVal,
@@ -2899,6 +3654,7 @@ export const sheetsService = {
       tanggal: dateVal,
       startDate: dateVal,
       tanggalPelatihan: dateVal,
+      isPelatihan: isPel,
       biaya: biayaVal,
       biayaPelatihan: biayaVal,
       kuota: kuotaVal,
@@ -2927,47 +3683,274 @@ export const sheetsService = {
       linkPendaftaran: cleanedLinks[0]?.url || '',
       status: activityData.status || 'Buka',
       updatedAt: nowIso
-    };
+    });
 
-    const saved = await firestoreService.saveActivity(normalizedPayload);
+    try {
+      const delIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]').filter((dId: string) => dId !== actId);
+      safeStorageSet('hw_deleted_activities', delIds);
+      if (titleVal) {
+        const delTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]').filter(
+          (dT: string) => dT.toLowerCase() !== titleVal.toLowerCase()
+        );
+        safeStorageSet('hw_deleted_activity_titles', delTitles);
+      }
+      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+      const arr = Array.isArray(localActs) ? localActs : [];
+      const idx = arr.findIndex((a: any) => a && a.id === actId);
+      if (idx >= 0) arr[idx] = { ...arr[idx], ...normalizedPayload };
+      else arr.unshift(normalizedPayload);
+      safeStorageSet('hw_activities', arr);
+    } catch {}
+
+    emitEvent('hw_activities_updated');
+
     if (IS_API_VALID) {
       const sheetPayload = {
         ...normalizedPayload,
         externalLinks: JSON.stringify(cleanedLinks),
-        linkEksternal: JSON.stringify(cleanedLinks),
-        linkPendaftaran: cleanedLinks[0]?.url || '',
-        externalUrl: cleanedLinks[0]?.url || '',
-        registrationType: finalRegType,
-        jenisPendaftaran: finalRegType === 'external' ? 'eksternal' : 'internal'
+        linkEksternal: JSON.stringify(cleanedLinks)
       };
-      this.post({ action: 'saveActivity', ...sheetPayload }).catch(e => console.warn('saveActivity Sheets API warning:', e));
+      this.post({ action: 'saveActivity', ...sheetPayload }).catch(e => console.warn('saveActivity Sheets warning:', e));
     }
-    return saved || normalizedPayload;
+
+    return normalizedPayload;
   },
 
   async deleteActivity(id: string, title?: string): Promise<boolean> {
     clearSheetsCache('activities');
-    const res = await firestoreService.deleteActivity(id, title);
+    const cleanId = String(id || '').trim();
+    try {
+      const delIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]');
+      if (!delIds.includes(cleanId)) {
+        delIds.push(cleanId);
+        safeStorageSet('hw_deleted_activities', delIds);
+      }
+      if (title) {
+        const delTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]');
+        if (!delTitles.includes(title)) {
+          delTitles.push(title);
+          safeStorageSet('hw_deleted_activity_titles', delTitles);
+        }
+      }
+      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+      if (Array.isArray(localActs)) {
+        safeStorageSet('hw_activities', localActs.filter((a: any) => String(a.id) !== cleanId));
+      }
+    } catch {}
+
+    emitEvent('hw_activities_updated');
+
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivity', id }).catch(e => console.warn('deleteActivity Sheets API warning:', e));
+      this.post({ action: 'deleteActivity', id: cleanId }).catch(e => console.warn('deleteActivity Sheets warning:', e));
     }
-    return res;
+    return true;
+  },
+
+  // --- ACTIVITY APPLICATIONS ---
+  getDefaultActivityApplications(): any[] {
+    return [
+      {
+        id: 'actreg-dzikron',
+        activityId: 'keg-silaturahmi-pelatih',
+        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+        userId: 'user-dzikron',
+        namaLengkap: 'Muhammad Dzikron',
+        unsur: 'Kwarwil HW Jateng',
+        utusan: 'Kwarwil HW Jateng',
+        jabatan: 'Sekretaris',
+        kategoriUndangan: 'Pelatih Nasional HW Jateng',
+        noHp: '081226854000',
+        status: 'approved',
+        tanggalDaftar: '2026-08-01T08:00:00.000Z'
+      },
+      {
+        id: 'actreg-burhan',
+        activityId: 'keg-silaturahmi-pelatih',
+        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+        userId: 'user-burhan',
+        namaLengkap: 'BURHAN UTAMSI',
+        unsur: 'Kwarda HW',
+        utusan: 'Kwarda HW Kabupaten Purworejo',
+        asalKwarda: 'Kabupaten Purworejo',
+        jabatan: 'Ketua',
+        kategoriUndangan: 'Alumni Jati 2 HW Jateng di Klaten',
+        noHp: '08562737944',
+        status: 'approved',
+        tanggalDaftar: '2026-08-02T08:00:00.000Z'
+      },
+      {
+        id: 'actreg-jalu',
+        activityId: 'keg-silaturahmi-pelatih',
+        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+        userId: 'user-jalu',
+        namaLengkap: 'JALU SURONO',
+        unsur: 'Kwarda HW',
+        utusan: 'Kwarda HW Kabupaten Klaten',
+        asalKwarda: 'Kabupaten Klaten',
+        jabatan: 'Anggota',
+        kategoriUndangan: 'Alumni Jati 2 HW Jateng di Klaten',
+        noHp: '081548754225',
+        status: 'approved',
+        tanggalDaftar: '2026-08-03T08:00:00.000Z'
+      },
+      {
+        id: 'actreg-retiana',
+        activityId: 'keg-silaturahmi-pelatih',
+        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+        userId: 'user-retiana',
+        namaLengkap: 'Retiana Maharani',
+        unsur: 'Kwarda HW',
+        utusan: 'Kwarda HW Kabupaten Kebumen',
+        asalKwarda: 'Kabupaten Kebumen',
+        jabatan: 'Anggota',
+        kategoriUndangan: 'Pelatih Nasional HW Jateng',
+        noHp: '085799354000',
+        status: 'approved',
+        tanggalDaftar: '2026-08-04T08:00:00.000Z'
+      },
+      {
+        id: 'actreg-taufiq',
+        activityId: 'keg-silaturahmi-pelatih',
+        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
+        userId: 'user-taufiq',
+        namaLengkap: 'TAUFIQ',
+        unsur: 'Kwarwil HW Jateng',
+        utusan: 'Kwarwil HW Jateng',
+        jabatan: 'Ketua Kwarwil',
+        kategoriUndangan: 'Pelatih Nasional HW Jateng',
+        noHp: '081234567890',
+        status: 'approved',
+        tanggalDaftar: '2026-08-06T08:00:00.000Z'
+      }
+    ];
+  },
+
+  deduplicateActivityApps(rawApps: any[], deletedAppIds: string[] = []): any[] {
+    if (!Array.isArray(rawApps)) return [];
+
+    let deletedIds: string[] = [...deletedAppIds];
+    try {
+      const localDel = JSON.parse(localStorage.getItem('deleted_activity_app_ids') || '[]');
+      if (Array.isArray(localDel)) {
+        localDel.forEach((d: string) => {
+          if (d && !deletedIds.includes(String(d))) deletedIds.push(String(d));
+        });
+      }
+    } catch {}
+
+    const validApps = rawApps.filter(a => a && a.id && !deletedIds.includes(String(a.id)));
+    const normPhone = (p: any) => {
+      if (!p) return '';
+      let str = String(p).replace(/\D/g, '');
+      if (str.startsWith('0')) str = str.substring(1);
+      else if (str.startsWith('62')) str = str.substring(2);
+      return str;
+    };
+
+    const deduped: any[] = [];
+    const byId = new Map<string, number>();
+    const byActPhone = new Map<string, number>();
+    const byActName = new Map<string, number>();
+
+    for (const rawItem of validApps) {
+      let actId = rawItem.activityId || rawItem.activity_id || rawItem.kegiatanId || rawItem.idKegiatan || '';
+      if (actId === 'keg-1') actId = 'keg-silaturahmi-pelatih';
+      const itemNama = (rawItem.namaLengkap || rawItem.nama || 'Anggota HW').trim();
+      const actTitle =
+        rawItem.namaKegiatan ||
+        rawItem.activityTitle ||
+        rawItem.title ||
+        (actId === 'keg-silaturahmi-pelatih'
+          ? 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2'
+          : 'Kegiatan HW Jateng');
+
+      if (!actId) {
+        actId =
+          actTitle.toLowerCase().includes('silaturahmi') || actTitle.toLowerCase().includes('pelatih nasional')
+            ? 'keg-silaturahmi-pelatih'
+            : `keg-${actTitle.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+      }
+
+      const normalizedItem = {
+        ...rawItem,
+        id: String(rawItem.id),
+        activityId: actId,
+        namaKegiatan: actTitle,
+        namaLengkap: itemNama,
+        email: (rawItem.email || '').trim().toLowerCase(),
+        noHp: rawItem.noHp || rawItem.noWa || '',
+        noWa: rawItem.noWa || rawItem.noHp || '',
+        unsur: rawItem.unsur || '',
+        utusan: rawItem.utusan || '',
+        qabilahPtma: rawItem.qabilahPtma || rawItem.qabilah || '',
+        qabilah: rawItem.qabilah || rawItem.qabilahPtma || '',
+        asalKwarda: rawItem.asalKwarda || rawItem.utusan || '',
+        jabatan: rawItem.jabatan || 'Peserta',
+        kategoriUndangan: rawItem.kategoriUndangan || 'Tidak Ada / Umum',
+        status: rawItem.status || 'approved',
+        tanggalDaftar: rawItem.tanggalDaftar || new Date().toISOString()
+      };
+
+      const itemPhone = normPhone(normalizedItem.noHp || normalizedItem.noWa);
+      const itemNameClean = normalizeParticipantName(normalizedItem.namaLengkap);
+
+      let existingIdx = -1;
+      if (byId.has(normalizedItem.id)) existingIdx = byId.get(normalizedItem.id)!;
+      else if (itemPhone && itemPhone.length >= 7 && byActPhone.has(`${actId}:${itemPhone}`)) {
+        existingIdx = byActPhone.get(`${actId}:${itemPhone}`)!;
+      } else if (itemNameClean && itemNameClean.length >= 3 && byActName.has(`${actId}:${itemNameClean}`)) {
+        existingIdx = byActName.get(`${actId}:${itemNameClean}`)!;
+      }
+
+      if (existingIdx >= 0) {
+        deduped[existingIdx] = { ...deduped[existingIdx], ...normalizedItem };
+      } else {
+        const newIdx = deduped.length;
+        deduped.push(normalizedItem);
+        byId.set(normalizedItem.id, newIdx);
+        if (itemPhone && itemPhone.length >= 7) byActPhone.set(`${actId}:${itemPhone}`, newIdx);
+        if (itemNameClean && itemNameClean.length >= 3) byActName.set(`${actId}:${itemNameClean}`, newIdx);
+      }
+    }
+
+    return sortActivityAppsByDate(deduped, true);
+  },
+
+  subscribeToActivityApplications(callback: (apps: any[]) => void): () => void {
+    const emitCurrent = () => {
+      try {
+        const defaultApps = this.getDefaultActivityApplications();
+        const localApps = JSON.parse(localStorage.getItem('activity_applications') || '[]');
+        callback(this.deduplicateActivityApps([...defaultApps, ...(Array.isArray(localApps) ? localApps : [])]));
+      } catch {}
+    };
+
+    emitCurrent();
+    this.getActivityApplications().then(callback).catch(() => {});
+
+    const handler = () => emitCurrent();
+    if (typeof window !== 'undefined') window.addEventListener('activity_applications_updated', handler);
+    return () => {
+      if (typeof window !== 'undefined') window.removeEventListener('activity_applications_updated', handler);
+    };
   },
 
   async getActivityApplications(): Promise<any[]> {
     return cachedFetch('activityApplications', async () => {
       updateApiUrlFromStorage();
-      const fsApps = await firestoreService.getActivityApplications();
-      if (!IS_API_VALID) {
-        return fsApps;
-      }
-
+      const defaultApps = this.getDefaultActivityApplications();
+      let localApps: any[] = [];
       try {
-        const response = await axios.get(`${API_URL}?action=getActivityApplications&_t=${Date.now()}`, { timeout: 15000 });
-        let apiApps: any[] = [];
-        if (Array.isArray(response.data) && response.data.length > 0) {
-          apiApps = response.data.map((item: any, idx: number) => {
-            return {
+        localApps = JSON.parse(localStorage.getItem('activity_applications') || '[]');
+        if (!Array.isArray(localApps)) localApps = [];
+      } catch {}
+
+      let apiApps: any[] = [];
+      if (IS_API_VALID) {
+        const responseData = await fetchSheetsApi('getActivityApplications', {}, 15000);
+        if (Array.isArray(responseData) && responseData.length > 0) {
+          apiApps = responseData
+            .map((item: any, idx: number) => ({
               id: item.id || item.Id || `actreg-api-${idx}`,
               activityId: item.activityId || item.activityid || item.kegiatanId || 'keg-silaturahmi-pelatih',
               namaKegiatan: item.namaKegiatan || item.namakegiatan || item.title || '',
@@ -2984,64 +3967,69 @@ export const sheetsService = {
               qabilah: item.qabilah || item.Qabilah || '',
               status: item.status || 'approved',
               tanggalDaftar: item.tanggalDaftar || item.tanggaldaftar || new Date().toISOString()
-            };
-          }).filter((item: any) => {
-            const name = (item.namaLengkap || item.nama || '').trim();
-            return name && name !== '-' && name.toLowerCase() !== 'tanpa nama' && item.status !== 'deleted';
-          });
-
-          apiApps.forEach(app => firestoreService.registerActivity(app).catch(() => {}));
+            }))
+            .filter((item: any) => {
+              const name = (item.namaLengkap || item.nama || '').trim();
+              return name && name !== '-' && name.toLowerCase() !== 'tanpa nama' && item.status !== 'deleted';
+            });
         }
-
-        // Auto-sync any local/firestore applications to Sheets if Sheets is missing them in background
-        const missingApps = fsApps.filter(fsApp => {
-          const normN = (n: string) => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-          const normP = (p: string) => String(p || '').replace(/\D/g, '').replace(/^(0|62)/, '');
-          const fsName = normN(fsApp.namaLengkap);
-          const fsPhone = normP(fsApp.noHp);
-          
-          return !apiApps.some(apiApp => {
-            if (fsApp.id && apiApp.id && fsApp.id === apiApp.id) return true;
-            const apiName = normN(apiApp.namaLengkap);
-            const apiPhone = normP(apiApp.noHp);
-            if (fsPhone && apiPhone && fsPhone === apiPhone && fsPhone.length >= 7) return true;
-            if (fsName && apiName && fsName === apiName && fsName.length >= 3) return true;
-            return false;
-          });
-        });
-
-        if (missingApps.length > 0) {
-          setTimeout(() => {
-            for (const app of missingApps) {
-              this.post({ action: 'registerActivity', ...app }).catch((err) => console.warn('Auto-sync registerActivity error:', err));
-            }
-          }, 500);
-        }
-
-        return firestoreService.deduplicateActivityApps([...fsApps, ...apiApps]);
-      } catch (e) {
-        console.warn('getActivityApplications Sheets API error, falling back to Firestore:', (e as any)?.message || e);
-        return fsApps;
       }
+
+      const merged = this.deduplicateActivityApps([...defaultApps, ...localApps, ...apiApps]);
+      safeStorageSet('activity_applications', merged);
+      return merged;
     }, 15000);
   },
 
   async registerActivity(appData: any): Promise<any> {
     clearSheetsCache('activityApplications');
-    const saved = await firestoreService.registerActivity(appData);
+    const actId = appData.activityId === 'keg-1' ? 'keg-silaturahmi-pelatih' : appData.activityId || 'keg-silaturahmi-pelatih';
+    const newApp = cleanData({
+      ...appData,
+      id: appData.id || `actreg-${Date.now()}`,
+      activityId: actId,
+      namaLengkap: appData.namaLengkap || appData.nama || 'Peserta Kegiatan',
+      status: appData.status || 'approved',
+      tanggalDaftar: appData.tanggalDaftar || new Date().toISOString()
+    });
+
+    try {
+      const localApps = JSON.parse(localStorage.getItem('activity_applications') || '[]');
+      const merged = this.deduplicateActivityApps([newApp, ...(Array.isArray(localApps) ? localApps : [])]);
+      safeStorageSet('activity_applications', merged);
+    } catch {}
+
+    emitEvent('activity_applications_updated');
+
     if (IS_API_VALID) {
-      this.post({ action: 'registerActivity', ...saved }).catch(e => console.warn('registerActivity Sheets API error:', e));
+      this.post({ action: 'registerActivity', ...newApp }).catch(e => console.warn('registerActivity Sheets error:', e));
     }
-    return saved;
+    return newApp;
   },
 
   async deleteActivityApplication(id: string): Promise<boolean> {
     clearSheetsCache('activityApplications');
-    const res = await firestoreService.deleteActivityApplication(id);
+    const cleanId = String(id || '').trim();
+    try {
+      const delIds = JSON.parse(localStorage.getItem('deleted_activity_app_ids') || '[]');
+      if (!delIds.includes(cleanId)) {
+        delIds.push(cleanId);
+        safeStorageSet('deleted_activity_app_ids', delIds);
+      }
+      const localApps = JSON.parse(localStorage.getItem('activity_applications') || '[]');
+      if (Array.isArray(localApps)) {
+        safeStorageSet('activity_applications', localApps.filter((a: any) => String(a.id) !== cleanId));
+      }
+    } catch {}
+
+    emitEvent('activity_applications_updated');
+
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivityApplication', id }).catch(e => console.warn('deleteActivityApplication Sheets API error:', e));
+      this.post({ action: 'deleteActivityApplication', id: cleanId }).catch(e =>
+        console.warn('deleteActivityApplication Sheets error:', e)
+      );
     }
-    return res;
+    return true;
   },
 
   getMockContents(): Content[] {
@@ -3049,8 +4037,9 @@ export const sheetsService = {
       {
         id: 'content-profil-1',
         section: 'profil',
-        field1: 'https://images.unsplash.com/photo-1544027993-37dbfe43562a?w=800', // Image URL
-        field2: 'Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.\n\nNama “Hizbul Wathan” berasal dari bahasa Arab yang berarti “Pembela Tanah Air” atau “Golongan Pecinta Tanah Air”. Organisasi ini berakar dari gerakan kepanduan yang dirintis oleh KH Ahmad Dahlan pada tahun 1918. Awalnya bernama Padvinder Muhammadiyah, kemudian pada 30 Januari 1920 resmi menggunakan nama Hizbul Wathan.\n\nSebagai gerakan kepanduan Islam, HW menjadikan Al-Qur’an dan As-Sunnah sebagai landasan utama dalam membentuk karakter generasi muda. Melalui berbagai kegiatan kepanduan, pelatihan kepemimpinan, pengabdian masyarakat, petualangan alam terbuka, dan pendidikan keterampilan hidup, HW berupaya melahirkan kader yang beriman, berilmu, berakhlak, serta memiliki semangat pengabdian kepada agama, bangsa, dan kemanusiaan.\n\nKwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah merupakan struktur kepemimpinan Hizbul Wathan tingkat Provinsi Jawa Tengah yang bertugas mengoordinasikan, membina, dan mengembangkan gerakan kepanduan Hizbul Wathan di seluruh kabupaten dan kota di Jawa Tengah.\n\nSebagai salah satu wilayah dengan basis Muhammadiyah yang kuat, HW Jawa Tengah memiliki peran strategis dalam kaderisasi generasi muda melalui pendidikan kepanduan yang berlandaskan nilai-nilai Islam berkemajuan. Kwarwil HW Jawa Tengah menjadi pusat koordinasi berbagai program pelatihan, pengembangan kader, kegiatan kepanduan, serta penguatan organisasi di tingkat daerah hingga qabilah.\n\nSaat ini Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dipimpin oleh:\n\nKetua: Taufiq\nSekretaris: Muhammad Dzikron\n\nDi bawah kepemimpinan tersebut, Kwarwil HW Jawa Tengah terus mengembangkan program-program kaderisasi yang adaptif terhadap perkembangan zaman dengan tetap menjaga nilai-nilai dasar kepanduan Hizbul Wathan dan ideologi Muhammadiyah.\n\nKwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah pembinaan generasi muda Muhammadiyah yang unggul, berkarakter, dan berdaya saing. Dengan semangat kepanduan Islami, Kwarwil HW Jawa Tengah terus bergerak dan menggerakkan kader-kader terbaik untuk menjadi pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah dalam mewujudkan masyarakat Islam yang sebenar-benarnya.'
+        field1: 'https://images.unsplash.com/photo-1544027993-37dbfe43562a?w=800',
+        field2:
+          'Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.\n\nNama “Hizbul Wathan” berasal dari bahasa Arab yang berarti “Pembela Tanah Air” atau “Golongan Pecinta Tanah Air”. Organisasi ini berakar dari gerakan kepanduan yang dirintis oleh KH Ahmad Dahlan pada tahun 1918. Awalnya bernama Padvinder Muhammadiyah, kemudian pada 30 Januari 1920 resmi menggunakan nama Hizbul Wathan.'
       },
       {
         id: 'sosmed-1',
@@ -3069,9 +4058,5 @@ export const sheetsService = {
         field4: 'Ya Allah, tambahkanlah kepadaku ilmu dan berikanlah aku pemahaman yang baik.'
       }
     ];
-  },
-  
-  isMockEnabled() {
-    return !IS_API_VALID;
   }
-} as any;
+};

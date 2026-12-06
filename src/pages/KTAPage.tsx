@@ -28,7 +28,6 @@ import {
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
-import { firestoreService } from '../services/firestoreService';
 import { User } from '../types';
 import { cn, getDriveDirectLink, getCorsSafeUrl, safeHtml2Canvas, safeCanvasToDataURL, formatIndonesianDate } from '../lib/utils';
 import { KWARDA_QABILAH_JATENG, getKwardaCode, parseKtaNumber, generateNextKtaForRegion } from '../utils/ktaUtils';
@@ -682,7 +681,6 @@ export default function KTAPage() {
             }
           } catch (e) {}
 
-          firestoreService.saveMember(updatedUserObj).catch(() => {});
           sheetsService.saveMember(updatedUserObj).catch(() => {});
         }
         

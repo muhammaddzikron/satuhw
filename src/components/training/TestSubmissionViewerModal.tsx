@@ -17,7 +17,6 @@ import {
   reconstructAnswersForScore,
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
-import { firestoreService } from '../../services/firestoreService';
 import { sheetsService } from '../../services/sheetsService';
 
 interface TestSubmissionViewerModalProps {
@@ -228,8 +227,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         };
         updated.preTestScore = scoreNum;
         updated.preTestData = JSON.stringify(subData);
-        await firestoreService.submitTestSubmission(updated.id, subData, updated);
-        await sheetsService.submitTestSubmission(updated.id, subData).catch(() => {});
+        await sheetsService.submitTestSubmission(updated.id, subData, updated);
       } else if (activeTab === 'post_test') {
         const existingData = typeof updated.postTestData === 'string' 
           ? JSON.parse(updated.postTestData || '{}') 
@@ -244,8 +242,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         };
         updated.postTestScore = scoreNum;
         updated.postTestData = JSON.stringify(subData);
-        await firestoreService.submitTestSubmission(updated.id, subData, updated);
-        await sheetsService.submitTestSubmission(updated.id, subData).catch(() => {});
+        await sheetsService.submitTestSubmission(updated.id, subData, updated);
       }
       setCurrentApp(updated);
       if (onUpdateApplication) {
@@ -268,19 +265,12 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         statusKelulusan: footerStatus || currentApp.statusKelulusan,
         remark: footerRemark
       };
-      await firestoreService.updateAssignmentGrade(
-        updated.id,
-        undefined,
-        updated.nilai,
-        updated.remark,
-        updated.statusKelulusan
-      );
       await sheetsService.updateGrade(
-        updated.id, 
-        updated.nilai, 
-        updated.statusKelulusan, 
+        updated.id,
+        updated.nilai,
+        updated.statusKelulusan,
         updated.remark
-      ).catch(() => {});
+      );
       setCurrentApp(updated);
       if (onUpdateApplication) {
         onUpdateApplication(updated);
@@ -304,19 +294,17 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
       if (updated.preTestData) {
         try {
           const subPre = typeof updated.preTestData === 'string' ? JSON.parse(updated.preTestData) : updated.preTestData;
-          await firestoreService.submitTestSubmission(updated.id, subPre, updated);
-          await sheetsService.submitTestSubmission(updated.id, subPre).catch(() => {});
+          await sheetsService.submitTestSubmission(updated.id, subPre, updated);
         } catch (err) {}
       }
       if (updated.postTestData) {
         try {
           const subPost = typeof updated.postTestData === 'string' ? JSON.parse(updated.postTestData) : updated.postTestData;
-          await firestoreService.submitTestSubmission(updated.id, subPost, updated);
-          await sheetsService.submitTestSubmission(updated.id, subPost).catch(() => {});
+          await sheetsService.submitTestSubmission(updated.id, subPost, updated);
         } catch (err) {}
       }
       if (updated.tugas) {
-        await firestoreService.updateAssignmentGrade(updated.id, updated.tugas).catch(() => {});
+        await sheetsService.submitAssignment(updated.id, updated.tugas).catch(() => {});
       }
       window.dispatchEvent(new Event('training_applications_updated'));
     } catch (err) {

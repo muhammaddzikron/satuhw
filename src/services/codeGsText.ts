@@ -107,6 +107,10 @@ function doGet(e) {
     return handleGetActivityCategories();
   }
 
+  if (action == 'getKwardaPtmaData') {
+    return handleGetKwardaPtmaData(e.parameter.type);
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -157,6 +161,14 @@ function doPost(e) {
 
     if (action == 'deletePlaylistItem') {
       return handleDeletePlaylistItem(data.id);
+    }
+
+    if (action == 'saveGaleriItem') {
+      return handleSaveGaleriItem(data);
+    }
+
+    if (action == 'deleteGaleriItem') {
+      return handleDeleteContent(data.id);
     }
 
     if (action == 'saveSettings') {
@@ -219,6 +231,14 @@ function doPost(e) {
       return handleUpdateGrade(data.id, data.nilai, data.remark, data.statusKelulusan);
     }
 
+    if (action == 'updateAssignmentGrade') {
+      return handleUpdateAssignmentGrade(data.id, data.tugas, data.nilai, data.remark, data.statusKelulusan);
+    }
+
+    if (action == 'deleteTrainingApplication') {
+      return handleDeleteTrainingApplication(data.id);
+    }
+
     if (action == 'updateTrainingSchedule') {
       return handleUpdateTrainingSchedule(data.id, data.lokasiPelatihan, data.tanggalPelatihan);
     }
@@ -249,6 +269,22 @@ function doPost(e) {
 
     if (action == 'deleteActivityCategory') {
       return handleDeleteActivityCategory(data);
+    }
+
+    if (action == 'getKwardaPtmaData') {
+      return handleGetKwardaPtmaData(data.type);
+    }
+
+    if (action == 'saveKwardaPtmaItem') {
+      return handleSaveKwardaPtmaItem(data.type, data.item || data);
+    }
+
+    if (action == 'saveKwardaPtmaBatch') {
+      return handleSaveKwardaPtmaBatch(data.type, data.items);
+    }
+
+    if (action == 'deleteKwardaPtmaItem') {
+      return handleDeleteKwardaPtmaItem(data.type, data.id);
     }
     
     return responseError("Action not found: " + action);
@@ -328,6 +364,16 @@ function getSheet(name) {
     sheet.appendRow(['appName', 'Aplikasi HW Banyumas']);
     sheet.appendRow(['orgName', 'Kwarda Hizbul Wathan Banyumas']);
     sheet.appendRow(['lastBackup', '-']);
+  } else if (name == 'KwardaPtma_Pengurus') {
+    sheet.appendRow(['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Sugli') {
+    sheet.appendRow(['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Qabilah') {
+    sheet.appendRow(['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Kegiatan') {
+    sheet.appendRow(['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Materi') {
+    sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
   }
   return sheet;
 }
@@ -360,6 +406,11 @@ function handleSyncDatabase() {
   ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
   ensureHeaders('Settings', ['key', 'value']);
+  ensureHeaders('KwardaPtma_Pengurus', ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Sugli', ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Qabilah', ['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -3394,5 +3445,197 @@ function handleDeleteActivityCategory(data) {
     return responseOk({ success: true, message: "Kategori/Jenis kegiatan berhasil dihapus" });
   }
   return responseError("Kategori/Jenis kegiatan tidak ditemukan");
+}
+
+function handleSaveGaleriItem(data) {
+  var payload = {
+    id: (data.id || 'galeri-' + new Date().getTime().toString()).toString().trim(),
+    section: 'galeri',
+    type: data.type || 'video',
+    field1: data.field1 || data.videoUrl || data.url || '',
+    field2: data.field2 || data.judul || data.title || 'Video Hizbul Wathan',
+    field3: data.field3 || data.kategori || data.category || 'Galeri HW',
+    field4: data.field4 || data.tanggal || data.date || new Date().toISOString().split('T')[0],
+    field5: data.field5 || data.deskripsi || data.description || '',
+    field6: data.field6 || ''
+  };
+  return handleSaveContent(payload);
+}
+
+function handleDeleteTrainingApplication(id) {
+  var sheet = getSheet('Training_Applications');
+  var apps = getRowsAsObjects(sheet);
+  var targetId = (id || '').toString().trim();
+  var rowIndex = apps.findIndex(function(app) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    return appId === targetId && appId !== '';
+  });
+  if (rowIndex > -1) {
+    sheet.deleteRow(rowIndex + 2);
+    return responseOk({ success: true, message: "Data peserta pelatihan berhasil dihapus" });
+  }
+  return responseError("Data peserta pelatihan tidak ditemukan");
+}
+
+function handleUpdateAssignmentGrade(id, tugas, nilai, remark, statusKelulusan) {
+  var sheet = getSheet('Training_Applications');
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase() : "";
+  });
+  var apps = getRowsAsObjects(sheet);
+  var targetId = (id || '').toString().trim();
+  var rowIndex = apps.findIndex(function(app) {
+    return (app.id || app.Id || '').toString().trim() === targetId;
+  });
+  if (rowIndex === -1) return responseError("Training Application not found");
+
+  var colTugas = headers.indexOf('tugas') + 1;
+  if (colTugas > 0 && tugas !== undefined) sheet.getRange(rowIndex + 2, colTugas).setValue(tugas);
+  var colNilai = headers.indexOf('nilai') + 1;
+  if (colNilai > 0 && nilai !== undefined) sheet.getRange(rowIndex + 2, colNilai).setValue(nilai);
+  var colRemark = headers.indexOf('remark') + 1;
+  if (colRemark > 0 && remark !== undefined) sheet.getRange(rowIndex + 2, colRemark).setValue(remark);
+  var colStatusKelulusan = headers.indexOf('statuskelulusan') + 1;
+  if (colStatusKelulusan > 0 && statusKelulusan !== undefined) sheet.getRange(rowIndex + 2, colStatusKelulusan).setValue(statusKelulusan);
+
+  return responseOk({ success: true });
+}
+
+function getKwardaPtmaSheetName(type) {
+  var t = (type || '').toString().trim().toLowerCase();
+  if (t === 'pengurus') return 'KwardaPtma_Pengurus';
+  if (t === 'sugli') return 'KwardaPtma_Sugli';
+  if (t === 'qabilah') return 'KwardaPtma_Qabilah';
+  if (t === 'kegiatan') return 'KwardaPtma_Kegiatan';
+  if (t === 'materi') return 'KwardaPtma_Materi';
+  return null;
+}
+
+function getKwardaPtmaHeaders(type) {
+  var t = (type || '').toString().trim().toLowerCase();
+  if (t === 'pengurus') return ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt'];
+  if (t === 'sugli') return ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt'];
+  if (t === 'qabilah') return ['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt'];
+  if (t === 'kegiatan') return ['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt'];
+  if (t === 'materi') return ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt'];
+  return [];
+}
+
+function mapKwardaRow(type, row) {
+  var t = (type || '').toString().trim().toLowerCase();
+  var base = {
+    id: (row.id || '').toString(),
+    orgCode: (row.orgcode || row.orgCode || '').toString(),
+    updatedAt: (row.updatedat || row.updatedAt || '').toString()
+  };
+  if (t === 'pengurus') {
+    base.namaLengkap = row.namalengkap || row.namaLengkap || '';
+    base.nbm = row.nbm || '';
+    base.jabatan = row.jabatan || '';
+    base.periode = row.periode || '';
+    base.noHp = row.nohp || row.noHp || '';
+  } else if (t === 'sugli') {
+    base.namaLengkap = row.namalengkap || row.namaLengkap || '';
+    base.nbm = row.nbm || '';
+    base.jabatan = row.jabatan || '';
+    base.asalQabilah = row.asalqabilah || row.asalQabilah || '';
+    base.noHp = row.nohp || row.noHp || '';
+  } else if (t === 'qabilah') {
+    base.namaQabilah = row.namaqabilah || row.namaQabilah || '';
+    base.tingkat = row.tingkat || 'Penuntun';
+    base.jumlahAnggota = Number(row.jumlahanggota || row.jumlahAnggota || 0);
+    base.namaPembina = row.namapembina || row.namaPembina || '';
+    base.alamat = row.alamat || '';
+    base.noHp = row.nohp || row.noHp || '';
+  } else if (t === 'kegiatan') {
+    base.namaKegiatan = row.namakegiatan || row.namaKegiatan || '';
+    base.tanggal = row.tanggal || '';
+    base.tempat = row.tempat || '';
+    base.peserta = row.peserta || '';
+    base.keterangan = row.keterangan || '';
+  } else if (t === 'materi') {
+    base.namaMateri = row.namamateri || row.namaMateri || '';
+    base.kategoriMateri = row.kategorimateri || row.kategoriMateri || '';
+    base.linkDrive = row.linkdrive || row.linkDrive || '';
+    base.keterangan = row.keterangan || '';
+    base.pemateri = row.pemateri || '';
+  }
+  return base;
+}
+
+function handleGetKwardaPtmaData(type) {
+  var types = ['pengurus', 'sugli', 'qabilah', 'kegiatan', 'materi'];
+  if (type && types.indexOf(type.toLowerCase()) !== -1) {
+    var sheetName = getKwardaPtmaSheetName(type);
+    var sheet = getSheet(sheetName);
+    ensureHeaders(sheetName, getKwardaPtmaHeaders(type));
+    var rows = getRowsAsObjects(sheet);
+    return responseOk(rows.map(function(r) { return mapKwardaRow(type, r); }));
+  }
+  var res = {};
+  types.forEach(function(t) {
+    var sName = getKwardaPtmaSheetName(t);
+    var sh = getSheet(sName);
+    ensureHeaders(sName, getKwardaPtmaHeaders(t));
+    var rws = getRowsAsObjects(sh);
+    res[t] = rws.map(function(r) { return mapKwardaRow(t, r); });
+  });
+  return responseOk(res);
+}
+
+function handleSaveKwardaPtmaItem(type, item) {
+  var sheetName = getKwardaPtmaSheetName(type);
+  if (!sheetName || !item) return responseError("Tipe data Kwarda/PTMA tidak valid");
+  var sheet = getSheet(sheetName);
+  var reqHeaders = getKwardaPtmaHeaders(type);
+  ensureHeaders(sheetName, reqHeaders);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase() : "";
+  });
+  var rows = getRowsAsObjects(sheet);
+  var targetId = (item.id || (type + '-' + new Date().getTime().toString())).toString().trim();
+  var rowIndex = rows.findIndex(function(r) {
+    return (r.id || '').toString().trim() === targetId;
+  });
+  var rowData = new Array(headers.length).fill("");
+  headers.forEach(function(h, i) {
+    if (h === 'id') rowData[i] = targetId;
+    else if (h === 'orgcode') rowData[i] = item.orgCode || '';
+    else if (h === 'updatedat') rowData[i] = item.updatedAt || new Date().toISOString();
+    else {
+      var matchKey = Object.keys(item).find(function(k) { return k.toLowerCase() === h; });
+      rowData[i] = matchKey && item[matchKey] !== undefined ? item[matchKey] : "";
+    }
+  });
+  if (rowIndex > -1) {
+    sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+  } else {
+    sheet.appendRow(rowData);
+  }
+  return responseOk({ success: true, item: item });
+}
+
+function handleSaveKwardaPtmaBatch(type, items) {
+  if (!Array.isArray(items)) return responseError("Items harus array");
+  items.forEach(function(item) {
+    handleSaveKwardaPtmaItem(type, item);
+  });
+  return responseOk({ success: true, count: items.length });
+}
+
+function handleDeleteKwardaPtmaItem(type, id) {
+  var sheetName = getKwardaPtmaSheetName(type);
+  if (!sheetName) return responseError("Tipe data Kwarda/PTMA tidak valid");
+  var sheet = getSheet(sheetName);
+  var rows = getRowsAsObjects(sheet);
+  var targetId = (id || '').toString().trim();
+  var rowIndex = rows.findIndex(function(r) {
+    return (r.id || '').toString().trim() === targetId;
+  });
+  if (rowIndex > -1) {
+    sheet.deleteRow(rowIndex + 2);
+    return responseOk({ success: true });
+  }
+  return responseError("Item tidak ditemukan");
 }
 `;
