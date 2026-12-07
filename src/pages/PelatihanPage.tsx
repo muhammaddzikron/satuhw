@@ -953,25 +953,37 @@ export default function PelatihanPage() {
         )}
       </div>
 
-      {/* Hero Header Card */}
-      <div className="flex flex-col gap-2 bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 p-6 rounded-[2.5rem] text-white shadow-xl relative overflow-hidden">
+      {/* Horizontal Hero Header Card */}
+      <div className="bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 p-6 sm:p-7 rounded-3xl text-white shadow-lg relative overflow-hidden border border-emerald-600/30">
         <div className="absolute -right-6 -bottom-6 opacity-10 pointer-events-none">
           <GraduationCap size={180} />
         </div>
-
-        <div className="flex items-center gap-2">
-          <GraduationCap className="text-emerald-200 animate-pulse" size={24} />
-          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-100 bg-white/10 px-3 py-1 rounded-full border border-white/20">
-            Satu HW Training Portal
-          </span>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <GraduationCap className="text-emerald-200" size={22} />
+              <span className="text-[11px] font-black uppercase tracking-wider text-emerald-100 bg-white/15 px-3 py-1 rounded-full border border-white/20">
+                Satu HW Training Portal
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black text-white leading-tight font-display">
+              Pelatihan Kepanduan HW Jawa Tengah
+            </h2>
+            <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed">
+              Daftar kegiatan pelatihan resmi HW Jateng. Setelah terverifikasi sebagai peserta, Anda dapat mengakses materi, absensi per sesi, tugas tim pelatih, dan mengunduh piagam kelulusan.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 shrink-0">
+            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">Program Resmi</p>
+              <p className="text-sm font-black text-white mt-0.5">Jati · Jari · Jawi</p>
+            </div>
+            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
+              <p className="text-[10px] uppercase tracking-wider text-sky-200 font-bold">Jadwal Dibuka</p>
+              <p className="text-sm font-black text-white mt-0.5">{trainingActivities.filter(act => act.status !== 'Tutup').length} Pelatihan</p>
+            </div>
+          </div>
         </div>
-
-        <h2 className="text-2xl font-black text-white leading-tight font-display">
-          Pelatihan Kepanduan HW Jawa Tengah
-        </h2>
-        <p className="text-xs text-emerald-100 font-medium max-w-xl leading-relaxed">
-          Daftar kegiatan pelatihan resmi HW Jateng. Setelah terverifikasi sebagai peserta, Anda dapat mengakses materi, absensi per sesi, tugas tim pelatih, dan mengunduh piagam kelulusan.
-        </p>
       </div>
 
       {/* Main View Switcher */}
@@ -1169,26 +1181,27 @@ export default function PelatihanPage() {
                     <p className="text-xs text-gray-400 font-bold uppercase tracking-widest">Memuat kegiatan pelatihan...</p>
                   </div>
                 ) : trainingActivities.filter(act => act.status !== 'Tutup').length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                     {trainingActivities
                       .filter(act => act.status !== 'Tutup')
                       .map((act) => {
                         const { isVerified, userApplication } = isUserVerifiedForActivity(act.jenisPelatihan);
                         const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
-                        const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+                        const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
+                        const img = cleanRawImg ? (getDriveDirectLink(cleanRawImg) || cleanRawImg) : '';
 
                         return (
                           <div 
                             key={act.id}
-                            className={`p-5 rounded-[2rem] border transition-all space-y-3.5 relative overflow-hidden ${
+                            className={`p-5 rounded-3xl border transition-all space-y-3.5 relative overflow-hidden flex flex-col justify-between ${
                               isVerified 
                                 ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/50 border-emerald-200 shadow-md' 
-                                : 'bg-white hover:bg-gray-50/80 border-gray-150/80 shadow-xs'
+                                : 'bg-white hover:border-teal-300 hover:shadow-md border-slate-200/80 shadow-2xs'
                             }`}
                           >
-                            {/* Thumbnail / Poster (Same size as Kegiatan) */}
-                            {img && (
-                              <div className="h-44 sm:h-52 w-full rounded-2xl overflow-hidden bg-gray-100 relative -mt-1 shadow-inner">
+                            {/* Thumbnail / Poster */}
+                            <div className="h-44 w-full rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 relative -mt-1 shadow-inner flex items-center justify-center">
+                              {img ? (
                                 <img 
                                   src={getCorsSafeUrl(img, act.id) || img} 
                                   alt={act.namaKegiatan} 
@@ -1197,39 +1210,24 @@ export default function PelatihanPage() {
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover" 
                                   onError={(e) => {
-                                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+                                    (e.target as HTMLImageElement).style.display = 'none';
                                   }}
                                 />
-                                <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white text-[9.5px] font-black uppercase tracking-widest px-3 py-1 rounded-xl border border-white/20 shadow-xs">
-                                  {act.jenisPelatihan || 'Pelatihan HW'}
+                              ) : (
+                                <div className="flex flex-col items-center gap-2 text-white/85">
+                                  <GraduationCap size={32} />
+                                  <span className="text-[11px] font-bold uppercase tracking-wider">{act.jenisPelatihan || 'Pelatihan HW'}</span>
                                 </div>
-                                <span className="absolute top-3 right-3 text-[9.5px] font-black uppercase tracking-wider px-3 py-1 rounded-xl shadow-md backdrop-blur-xs bg-emerald-600 text-white">
-                                  Pendaftaran Buka
-                                </span>
+                              )}
+                              <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white text-[9.5px] font-black uppercase tracking-widest px-3 py-1 rounded-xl border border-white/20 shadow-xs">
+                                {act.jenisPelatihan || 'Pelatihan HW'}
                               </div>
-                            )}
+                              <span className="absolute top-3 right-3 text-[9.5px] font-black uppercase tracking-wider px-3 py-1 rounded-xl shadow-md backdrop-blur-xs bg-emerald-600 text-white">
+                                Pendaftaran Buka
+                              </span>
+                            </div>
 
-                            {/* Card Header Tag (if no thumbnail) */}
-                            {!img && (
-                              <div className="flex items-start justify-between gap-3 flex-wrap">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-emerald-700 text-white shadow-xs">
-                                    {act.jenisPelatihan || 'Pelatihan Jaya Melati'}
-                                  </span>
-                                  <span className="text-[9px] font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 uppercase tracking-wider">
-                                    Pendaftaran Buka
-                                  </span>
-                                </div>
-
-                                {isVerified && (
-                                  <span className="text-[9.5px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1 animate-pulse">
-                                    <CheckCircle2 size={12} /> Peserta Terverifikasi
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {img && isVerified && (
+                            {isVerified && (
                               <div className="flex items-center justify-end">
                                 <span className="text-[9.5px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1 animate-pulse">
                                   <CheckCircle2 size={12} /> Peserta Terverifikasi
@@ -1404,12 +1402,13 @@ export default function PelatihanPage() {
               {/* Verified Activity Header Summary */}
               {(() => {
                 const rawImg = selectedActivity.gambarUrl || selectedActivity.imageUrl || selectedActivity.gambar || selectedActivity.posterUrl || selectedActivity.coverImage || selectedActivity.thumbnailUrl;
-                const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+                const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
+                const img = cleanRawImg ? (getDriveDirectLink(cleanRawImg) || cleanRawImg) : '';
 
                 return (
-                  <div className="bg-white p-5 rounded-[2rem] border border-gray-100 shadow-sm space-y-3 text-left overflow-hidden relative">
-                    {img && (
-                      <div className="h-36 sm:h-44 w-full rounded-2xl overflow-hidden bg-gray-100 relative -mt-1 shadow-inner">
+                  <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs text-left overflow-hidden relative grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                    <div className="lg:col-span-4 h-36 sm:h-40 w-full rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 relative shadow-inner flex items-center justify-center">
+                      {img ? (
                         <img 
                           src={getCorsSafeUrl(img, selectedActivity.id) || img} 
                           alt={selectedActivity.namaKegiatan} 
@@ -1418,31 +1417,35 @@ export default function PelatihanPage() {
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover" 
                           onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+                            (e.target as HTMLImageElement).style.display = 'none';
                           }}
                         />
-                        <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white text-[9.5px] font-black uppercase tracking-widest px-3 py-1 rounded-xl border border-white/20 shadow-xs">
-                          {selectedActivity.jenisPelatihan || selectedLevel}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-emerald-700 text-white">
-                        {selectedActivity.jenisPelatihan || selectedLevel}
-                      </span>
-                      {userApp?.statusKelulusan === 'Lulus' && (
-                        <span className="text-[10px] font-black bg-amber-500 text-white px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                          <Sparkles size={12} /> LULUS PELATIHAN 🎉
-                        </span>
+                      ) : (
+                        <GraduationCap size={32} className="text-white/85" />
                       )}
+                      <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white text-[9.5px] font-black uppercase tracking-widest px-3 py-1 rounded-xl border border-white/20 shadow-xs">
+                        {selectedActivity.jenisPelatihan || selectedLevel}
+                      </div>
                     </div>
-                    <h3 className="font-display font-black text-gray-800 text-lg sm:text-xl">
-                      {selectedActivity.namaKegiatan}
-                    </h3>
-                    <p className="text-xs text-gray-500 font-medium">
-                      {selectedActivity.lokasiPelatihan || 'Pusdiklat HW'} • {selectedActivity.tanggalPelatihan || 'Jadwal Pelatihan'}
-                    </p>
+
+                    <div className="lg:col-span-8 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-emerald-700 text-white">
+                          {selectedActivity.jenisPelatihan || selectedLevel}
+                        </span>
+                        {userApp?.statusKelulusan === 'Lulus' && (
+                          <span className="text-[10px] font-black bg-amber-500 text-white px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
+                            <Sparkles size={12} /> LULUS PELATIHAN
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display font-black text-gray-800 text-lg sm:text-xl">
+                        {selectedActivity.namaKegiatan}
+                      </h3>
+                      <p className="text-xs text-gray-500 font-medium">
+                        {selectedActivity.lokasiPelatihan || 'Pusdiklat HW'} • {selectedActivity.tanggalPelatihan || 'Jadwal Pelatihan'}
+                      </p>
+                    </div>
                   </div>
                 );
               })()}
@@ -1737,7 +1740,7 @@ export default function PelatihanPage() {
                               <p className="text-xs font-bold">Belum ada berkas materi tambahan yang diunggah untuk tingkat ini.</p>
                             </div>
                           ) : (
-                            <div className="grid grid-cols-1 gap-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                               {materiList.map((item, index) => (
                                 <div
                                   key={`materi-item-${item.id}-${index}`}
@@ -1878,7 +1881,7 @@ export default function PelatihanPage() {
                               </p>
                             </div>
 
-                            <div className="space-y-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                               {program.sessions.map((ses) => {
                                 const status = getAttendanceStatus(attendanceMap, ses.id);
                                 const timestamp = getAttendanceTimestamp(attendanceMap, ses.id);
@@ -2273,7 +2276,7 @@ export default function PelatihanPage() {
                                     {myTasks.length} Tugas Diberikan
                                   </span>
                                 </div>
-                                <div className="space-y-3">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                                   {myTasks.map((t) => {
                                     const tasksList = parseTasks(userApp);
                                     const submittedItem = tasksList.find((sub: any) => 
@@ -2375,8 +2378,9 @@ export default function PelatihanPage() {
                               </div>
                             </div>
 
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                             {/* Submission Form */}
-                            <div id="assignment-submission-form" className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-4">
+                            <div id="assignment-submission-form" className="lg:col-span-5 bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-4">
                               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                                 <div>
                                   <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
@@ -2474,6 +2478,24 @@ export default function PelatihanPage() {
                               </form>
                             </div>
 
+                            {/* Right Column: Standard Syllabus & Submitted History */}
+                            <div className="lg:col-span-7 space-y-5">
+                            <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                              <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
+                                Penugasan Silabus Kurikulum
+                              </h4>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                {program.assignments.map((asg) => (
+                                  <div key={asg.id} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 space-y-1">
+                                    <h5 className="text-xs font-black text-gray-800 flex items-center gap-1.5">
+                                      <FileText size={14} className="text-hw-green shrink-0" /> {asg.title}
+                                    </h5>
+                                    <p className="text-[11px] text-gray-500 leading-normal">{asg.description}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
                             {/* Submitted Assignment History */}
                             {userApp && (
                               <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
@@ -2556,6 +2578,8 @@ export default function PelatihanPage() {
                                 )}
                               </div>
                             )}
+                            </div>
+                            </div>
 
                             {/* Trainer Review & Grade Card */}
                             {userApp && (userApp.nilai || userApp.remark || userApp.statusKelulusan) && (
@@ -2607,7 +2631,8 @@ export default function PelatihanPage() {
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (
                             /* ACTIVE CERTIFICATE FOR VALIDATED PARTICIPANTS */
-                            <div className="space-y-4">
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                              <div className="lg:col-span-4 space-y-4">
                               <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm text-left">
                                 <div className="flex items-center gap-2 text-emerald-600 mb-1">
                                   <Sparkles size={18} />
@@ -2620,8 +2645,19 @@ export default function PelatihanPage() {
                                 </p>
                               </div>
 
+                              {/* Download Certificate Action */}
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={() => window.print()}
+                                  className="bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white text-xs font-black uppercase tracking-wider py-3.5 px-6 rounded-2xl flex-1 shadow-md hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  <Download size={16} /> Cetak / Unduh Piagam Digital
+                                </button>
+                              </div>
+                            </div>
+                            <div className="lg:col-span-8">
                               {/* Certificate View Graphic */}
-                              <div className="bg-amber-50/80 border-2 border-amber-300 rounded-3xl p-6 relative overflow-hidden shadow-lg flex flex-col items-center justify-center text-center space-y-4 font-serif">
+                              <div className="bg-amber-50/80 border-2 border-amber-300 rounded-3xl p-6 sm:p-8 relative overflow-hidden shadow-lg flex flex-col items-center justify-center text-center space-y-4 font-serif">
                                 <div className="absolute inset-2 border-2 border-dashed border-amber-400/40 rounded-[1.2rem] pointer-events-none" />
 
                                 <img 
@@ -2667,16 +2703,7 @@ export default function PelatihanPage() {
                                   </div>
                                 </div>
                               </div>
-
-                              {/* Download Certificate Action */}
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => window.print()}
-                                  className="bg-hw-green hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider py-3.5 px-6 rounded-2xl flex-1 shadow-md hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                                >
-                                  <Download size={16} /> Cetak / Unduh Piagam Digital
-                                </button>
-                              </div>
+                            </div>
                             </div>
                           ) : (
                             /* LOCKED PIAGAM NOTICE IF NOT VALIDATED BY ADMIN YET */
@@ -2805,7 +2832,7 @@ export default function PelatihanPage() {
               <p className="text-xs font-bold">Tidak ada data pendaftar yang cocok.</p>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredApps.map((app) => {
                 const attendanceMap = parseAttendance(app);
                 const tasks = parseTasks(app);

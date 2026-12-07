@@ -224,21 +224,21 @@ export default function RegisterPage() {
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }} 
         animate={{ opacity: 1, scale: 1 }} 
-        className="flex flex-col items-center justify-center min-h-[70vh] text-center p-4 space-y-6 max-w-md mx-auto"
+        className="flex flex-col items-center justify-center min-h-[70vh] text-center p-4 space-y-6 max-w-3xl mx-auto"
       >
-        <div className="w-20 h-20 bg-hw-green/10 text-hw-green rounded-full flex items-center justify-center border border-hw-green/20 shadow-inner">
+        <div className="w-20 h-20 bg-emerald-50 text-teal-700 rounded-full flex items-center justify-center border border-teal-200 shadow-inner">
           <CheckCircle2 size={44} className="stroke-[2.5]" />
         </div>
         
         <div className="space-y-2">
-          <h2 className="text-xl font-display font-black text-gray-800">Pendaftaran KTA Berhasil!</h2>
-          <p className="text-gray-500 text-xs">
+          <h2 className="text-2xl font-display font-black text-slate-800">Pendaftaran KTA Berhasil!</h2>
+          <p className="text-slate-500 text-xs sm:text-sm">
             Akun Anda telah terdaftar dan pengajuan KTA sedang diproses.
           </p>
         </div>
 
         {/* ACCOUNT INFO CARD */}
-        <div className="bg-white p-5 rounded-[2.5rem] border border-gray-100 shadow-sm w-full space-y-4 text-left">
+        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm w-full space-y-4 text-left">
           <div className="border-b border-gray-100 pb-3">
             <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">DATA LOGIN ANDA</span>
             <div className="text-xs space-y-1 text-gray-600">
@@ -318,43 +318,102 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="pt-2 max-w-md mx-auto">
-      <div className="flex items-center justify-between mb-4 px-2">
-        <button 
-          onClick={() => navigate('/')}
-          className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-extrabold rounded-xl transition-colors flex items-center gap-1 cursor-pointer"
-        >
-          <ArrowLeft size={12} /> Kembali ke Beranda
-        </button>
-      </div>
-
-      <div className="mb-4 text-center">
-        <h2 className="text-xl font-display font-black text-gray-800 flex items-center justify-center gap-2">
-          <Sparkles className="text-hw-green fill-hw-green/20" size={20} />
-          Pendaftaran KTA HW
-        </h2>
-        <p className="text-gray-500 text-xs">Aktivasi KTA Resmi & Akun Aplikasi</p>
-      </div>
-
-      {/* Progress Bars */}
-      <div className="flex gap-2 mb-6 px-2 h-1.5">
-        {[1, 2, 3].map(i => (
-          <div 
-            key={`step-${i}`} 
-            className={`flex-1 rounded-full transition-all duration-500 ${step >= i ? 'bg-hw-green' : 'bg-gray-200'}`} 
-          />
-        ))}
-      </div>
-
-      {validationError && (
-        <div className="mb-4 p-3.5 bg-rose-50 border border-rose-100 rounded-2xl text-xs font-semibold text-rose-600 flex items-center gap-2">
-          <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0" />
-          {validationError}
+    <div className="pt-2 pb-16">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div className="flex items-center gap-3">
+          <button 
+            onClick={() => navigate('/')}
+            className="px-3.5 py-2 bg-white border border-slate-200 hover:border-teal-300 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft size={14} /> Beranda
+          </button>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-display font-black text-slate-800 flex items-center gap-2">
+              <Sparkles className="text-teal-600 fill-teal-600/20" size={20} />
+              Pendaftaran KTA HW
+            </h2>
+            <p className="text-slate-500 text-xs">Aktivasi KTA Resmi &amp; Akun Aplikasi SATU HW JATENG</p>
+          </div>
         </div>
-      )}
 
-      <form onSubmit={handleRegister} className="space-y-6 pb-12">
-        <AnimatePresence mode="wait">
+        <p className="text-slate-500 text-xs">
+          Sudah memiliki akun?{' '}
+          <Link to="/login" className="text-teal-700 font-extrabold hover:underline">Masuk Aplikasi</Link>
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        {/* Left Progress & Payment Info Sidebar */}
+        <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+          <div className="bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-600 text-white p-6 rounded-3xl shadow-lg space-y-4">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-100">Tahapan Pendaftaran</p>
+              <h3 className="text-lg font-display font-bold mt-0.5">Langkah {step} dari 3</h3>
+            </div>
+            <div className="space-y-2.5">
+              {[
+                { num: 1, title: 'Informasi Login & Akun' },
+                { num: 2, title: 'Identitas Anggota & Foto KTA' },
+                { num: 3, title: 'Struktur Kepanduan & Wilayah' },
+              ].map((item) => (
+                <div
+                  key={item.num}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl border text-xs font-semibold transition-all ${
+                    step === item.num
+                      ? 'bg-white text-teal-800 border-white shadow-sm'
+                      : step > item.num
+                        ? 'bg-white/20 text-white border-white/25'
+                        : 'bg-white/5 text-white/75 border-white/10'
+                  }`}
+                >
+                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                    step === item.num ? 'bg-teal-600 text-white' : 'bg-white/20 text-white'
+                  }`}>
+                    {step > item.num ? <Check size={12} /> : item.num}
+                  </span>
+                  <span>{item.title}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-teal-700 font-bold text-xs">
+              <CreditCard size={15} />
+              <span>Rekening Resmi KTA</span>
+            </div>
+            <div className="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-100 text-xs space-y-1">
+              <p className="font-bold text-slate-800">Bank Syariah Indonesia (BSI)</p>
+              <CopyAccountButton accountNumber="7307427448" showNumber={true} />
+              <p className="text-[10px] text-slate-500 font-semibold uppercase">a.n. Kwarwil HW Jateng</p>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Digital: <strong>Rp 10.000</strong> • Cetak Fisik + Ongkir: <strong>Rp 50.000</strong>. Konfirmasi transfer via WA Medkom <strong>089688754000</strong>.
+            </p>
+          </div>
+        </div>
+
+        {/* Right Form Column */}
+        <div className="lg:col-span-8">
+          {/* Progress Bars (mobile) */}
+          <div className="flex lg:hidden gap-2 mb-5 h-1.5">
+            {[1, 2, 3].map(i => (
+              <div 
+                key={`step-${i}`} 
+                className={`flex-1 rounded-full transition-all duration-500 ${step >= i ? 'bg-teal-600' : 'bg-slate-200'}`} 
+              />
+            ))}
+          </div>
+
+          {validationError && (
+            <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-semibold text-rose-600 flex items-center gap-2">
+              <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0" />
+              {validationError}
+            </div>
+          )}
+
+          <form onSubmit={handleRegister} className="space-y-6 pb-8">
+            <AnimatePresence mode="wait">
           {/* STEP 1: LOGIN INFO */}
           {step === 1 && (
             <motion.div 
@@ -758,12 +817,7 @@ export default function RegisterPage() {
           )}
         </AnimatePresence>
       </form>
-
-      <div className="mt-2 text-center pb-12">
-        <p className="text-gray-500 text-xs">
-          Sudah memiliki akun?{' '}
-          <Link to="/login" className="text-hw-green font-extrabold hover:underline">Masuk Aplikasi</Link>
-        </p>
+        </div>
       </div>
     </div>
   );

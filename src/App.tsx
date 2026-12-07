@@ -51,11 +51,6 @@ const KwardaPtmaPage = lazy(() => import('./pages/KwardaPtmaPage'));
 const Header = React.memo(() => {
   const location = useLocation();
   const { isAuthenticated, user } = useAuthStore();
-  const isWide =
-    location.pathname === '/' ||
-    location.pathname === '/playlist' ||
-    location.pathname === '/gallery';
-  const isFullWidth = location.pathname === '/admin' || location.pathname === '/kwarda-ptma';
 
   const navLinkClass = (active: boolean) =>
     cn(
@@ -67,12 +62,7 @@ const Header = React.memo(() => {
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center isolate">
-      <div
-        className={cn(
-          "mx-auto w-full flex items-center justify-between gap-8",
-          (isWide || isFullWidth) ? "max-w-7xl" : "max-w-md"
-        )}
-      >
+      <div className="mx-auto w-full max-w-7xl flex items-center justify-between gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
         <Link to="/" className="flex items-center gap-2.5 group cursor-pointer touch-manipulation shrink-0">
           <img
@@ -85,31 +75,29 @@ const Header = React.memo(() => {
           </span>
         </Link>
 
-        {/* Zone 2: Clean Single-Line Nav Links on Desktop (Home / Wide routes) */}
-        {(isWide || isFullWidth) && (
-          <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi Utama">
-            <Link to="/" className={navLinkClass(location.pathname === '/')}>
-              Beranda
-            </Link>
-            <Link to="/materi" className={navLinkClass(location.pathname === '/materi')}>
-              Materi
-            </Link>
-            <Link to="/kegiatan" className={navLinkClass(location.pathname === '/kegiatan')}>
-              Kegiatan
-            </Link>
-            <Link to="/pelatihan" className={navLinkClass(location.pathname === '/pelatihan')}>
-              Pelatihan
-            </Link>
-            <Link
-              to={isAuthenticated ? "/kwarda-ptma" : "/about"}
-              className={navLinkClass(
-                isAuthenticated ? location.pathname === '/kwarda-ptma' : location.pathname === '/about'
-              )}
-            >
-              {isAuthenticated ? 'Kwarda & PTMA' : 'Profil HW'}
-            </Link>
-          </nav>
-        )}
+        {/* Zone 2: Clean Single-Line Nav Links on Desktop across all pages */}
+        <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi Utama">
+          <Link to="/" className={navLinkClass(location.pathname === '/')}>
+            Beranda
+          </Link>
+          <Link to="/materi" className={navLinkClass(location.pathname === '/materi')}>
+            Materi
+          </Link>
+          <Link to="/kegiatan" className={navLinkClass(location.pathname === '/kegiatan')}>
+            Kegiatan
+          </Link>
+          <Link to="/pelatihan" className={navLinkClass(location.pathname === '/pelatihan')}>
+            Pelatihan
+          </Link>
+          <Link
+            to={isAuthenticated ? "/kwarda-ptma" : "/about"}
+            className={navLinkClass(
+              isAuthenticated ? location.pathname === '/kwarda-ptma' : location.pathname === '/about'
+            )}
+          >
+            {isAuthenticated ? 'Kwarda & PTMA' : 'Profil HW'}
+          </Link>
+        </nav>
 
         {/* Zone 3: Primary Action + Notification */}
         <div className="flex items-center gap-2.5 shrink-0">
@@ -453,9 +441,9 @@ const Navigation = () => {
   );
 };
 
-const PageTransition = ({ children, fullWidth, homeWidth }: { children: React.ReactNode, fullWidth?: boolean, homeWidth?: boolean }) => (
+const PageTransition = ({ children, fullWidth }: { children: React.ReactNode, fullWidth?: boolean, homeWidth?: boolean }) => (
   <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-4 sm:px-6 w-full">
-    <div className={cn("mx-auto w-full", (fullWidth || homeWidth) ? "max-w-7xl" : "max-w-md")}>
+    <div className={cn("mx-auto w-full", fullWidth ? "max-w-[1440px]" : "max-w-7xl")}>
       {children}
     </div>
   </div>

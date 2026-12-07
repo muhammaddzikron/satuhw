@@ -50,7 +50,10 @@ import {
   Disc,
   Radio,
   Square,
-  Building2
+  Building2,
+  FileText,
+  AlertCircle,
+  Mic
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -60,29 +63,8 @@ import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
-import { formatAudioUrl } from '../utils/audioUtils';
-
-const sortPlaylistWithSahabatFirst = (list: Content[]): Content[] => {
-  const seen = new Set<string>();
-  const filtered = (list || []).filter(item => {
-    if (!item) return false;
-    const title = (item.field2 || (item as any).judul || (item as any).title || '').trim().toLowerCase();
-    if (!title) return false;
-    if (seen.has(title)) return false;
-    seen.add(title);
-    return true;
-  });
-
-  return filtered.sort((a, b) => {
-    const titleA = (a.field2 || (a as any).judul || (a as any).title || '').trim().toLowerCase();
-    const titleB = (b.field2 || (b as any).judul || (b as any).title || '').trim().toLowerCase();
-    const isSahabatA = titleA === 'sahabat hw' || (a.field1 && a.field1.includes('sahabathw'));
-    const isSahabatB = titleB === 'sahabat hw' || (b.field1 && b.field1.includes('sahabathw'));
-    if (isSahabatA && !isSahabatB) return -1;
-    if (!isSahabatA && isSahabatB) return 1;
-    return 0;
-  });
-};
+import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
+import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 
 const MenuCard = React.memo(({ to, icon: Icon, label, accent = 'emerald', gradient, state, onClick }: { to?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
@@ -191,40 +173,7 @@ export default function HomePage() {
     return Array.from(map.values());
   });
 
-  const [playlistItems, setPlaylistItems] = useState<Content[]>(() => {
-    const isPlSec = (s?: string) => ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes((s || '').trim().toLowerCase());
-    let deletedIds: string[] = [];
-    try {
-      const s = localStorage.getItem('hw_settings');
-      if (s) {
-        const parsedS = JSON.parse(s);
-        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map(String);
-      }
-    } catch {}
-
-    const map = new Map<string, any>();
-    try {
-      const stored = JSON.parse(localStorage.getItem('contents') || '[]');
-      if (Array.isArray(stored)) {
-        stored.forEach((c: any) => {
-          if (c && isPlSec(c.section) && !deletedIds.includes(String(c.id))) {
-            const k = String(c.id || c.field2 || '').trim().toLowerCase();
-            if (k) map.set(k, c);
-          }
-        });
-      }
-      const plStored = JSON.parse(localStorage.getItem('hw_playlist') || localStorage.getItem('playlist') || '[]');
-      if (Array.isArray(plStored)) {
-        plStored.forEach((c: any) => {
-          if (c && !deletedIds.includes(String(c.id))) {
-            const k = String(c.id || c.field2 || '').trim().toLowerCase();
-            if (k) map.set(k, { ...(map.get(k) || {}), ...c });
-          }
-        });
-      }
-    } catch {}
-    return sortPlaylistWithSahabatFirst(Array.from(map.values()));
-  });
+  const [playlistItems, setPlaylistItems] = useState<any[]>(() => mergeAndNormalizePlaylist([]));
 
   const [sosmed, setSosmed] = useState<Content | null>(() => {
     try {
@@ -355,7 +304,12 @@ export default function HomePage() {
   const [currentTrackIndex, setCurrentTrackIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(true);
+  const [audioErrorNotice, setAudioErrorNotice] = useState<string | null>(null);
+  const [showModalLyrics, setShowModalLyrics] = useState(false);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
+  const driveCandidatesRef = React.useRef<string[]>([]);
+  const driveCandidateIndexRef = React.useRef<number>(0);
+  const loadedTrackKeyRef = React.useRef<string>('');
 
   // Training Banner & Modal States - only training activities created by admin
   const [trainingActivities, setTrainingActivities] = useState<any[]>(() => {
@@ -432,14 +386,13 @@ export default function HomePage() {
         }, 300);
       }
     });
-    const isPlSec = (s?: string) => ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes((s || '').trim().toLowerCase());
     const unsubContents = sheetsService.subscribeToContents((contents: Content[]) => {
       if (Array.isArray(contents)) {
         sheetsService.getGalleryVideos().then(vids => {
           if (Array.isArray(vids)) setGalleryItems(vids);
         }).catch(() => {});
-        const pl = contents.filter(c => isPlSec(c.section));
-        setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
+        const pl = contents.filter(c => isPlaylistSectionName(c?.section));
+        setPlaylistItems(mergeAndNormalizePlaylist(pl));
         const sm = contents.find(c => c.section === 'sosmed');
         if (sm) setSosmed(sm);
         const kt = contents.find(c => c.section === 'kontak');
@@ -454,8 +407,10 @@ export default function HomePage() {
         if (Array.isArray(vids)) setGalleryItems(vids);
       }).catch(() => {});
       sheetsService.getContents('playlist').then(pl => {
-        if (Array.isArray(pl)) setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
-      }).catch(() => {});
+        setPlaylistItems(mergeAndNormalizePlaylist(Array.isArray(pl) ? pl : []));
+      }).catch(() => {
+        setPlaylistItems(mergeAndNormalizePlaylist([]));
+      });
     };
 
     refreshGalleryAndPlaylist();
@@ -555,11 +510,6 @@ export default function HomePage() {
     return () => clearInterval(timer);
   }, []);
 
-  const getDriveStreamUrl = (url: string) => {
-    if (!url) return '';
-    return formatAudioUrl(url);
-  };
-
   const handlePlayTrack = (index: number) => {
     if (currentTrackIndex === index) {
       if (isPlaying) {
@@ -572,6 +522,8 @@ export default function HomePage() {
         setIsPlaying(true);
       }
     } else {
+      setShowModalLyrics(false);
+      setAudioErrorNotice(null);
       setCurrentTrackIndex(index);
       setIsPlaying(true);
     }
@@ -581,6 +533,9 @@ export default function HomePage() {
     if (audioRef.current) {
       audioRef.current.pause();
     }
+    loadedTrackKeyRef.current = '';
+    setShowModalLyrics(false);
+    setAudioErrorNotice(null);
     setIsPlaying(false);
     setCurrentTrackIndex(null);
   };
@@ -613,18 +568,65 @@ export default function HomePage() {
     }
   };
 
-  //@ts-ignore
   useEffect(() => {
-    if (currentTrackIndex !== null && audioRef.current && playlistItems[currentTrackIndex]) {
-      const streamUrl = getDriveStreamUrl(playlistItems[currentTrackIndex].field1);
-      audioRef.current.src = streamUrl;
-      audioRef.current.load(); // Force re-load
-      audioRef.current.play().catch(err => {
-        console.warn('Play warning:', err);
-        setIsPlaying(false);
-      });
+    if (currentTrackIndex === null || !audioRef.current || !playlistItems[currentTrackIndex]) {
+      loadedTrackKeyRef.current = '';
+      return;
     }
-  }, [currentTrackIndex]);
+
+    const rawItem = playlistItems[currentTrackIndex];
+    const meta = resolveTrackMetadata(rawItem);
+    const resolvedAudio = rawItem.audioUrl || rawItem.field1 || meta.audioUrl || '';
+    const trackKey = `${currentTrackIndex}::${rawItem.id || ''}::${resolvedAudio}`;
+    if (loadedTrackKeyRef.current === trackKey) return;
+    loadedTrackKeyRef.current = trackKey;
+
+    setAudioErrorNotice(null);
+    const candidates = isGoogleDriveUrl(resolvedAudio)
+      ? getGoogleDriveAudioCandidates(resolvedAudio)
+      : [formatAudioUrl(resolvedAudio, rawItem.updatedAt || rawItem.id)];
+
+    driveCandidatesRef.current = candidates;
+    driveCandidateIndexRef.current = 0;
+
+    const initialUrl = candidates[0] || '';
+    audioRef.current.src = initialUrl;
+    audioRef.current.load();
+    audioRef.current.play()
+      .then(() => {
+        setIsPlaying(true);
+        setAudioErrorNotice(null);
+      })
+      .catch(err => {
+        console.warn('Play warning:', err);
+      });
+  }, [currentTrackIndex, playlistItems]);
+
+  const handleHomeAudioError = () => {
+    const candidates = driveCandidatesRef.current;
+    const nextIdx = driveCandidateIndexRef.current + 1;
+
+    if (candidates && nextIdx < candidates.length && audioRef.current) {
+      driveCandidateIndexRef.current = nextIdx;
+      const fallbackUrl = candidates[nextIdx];
+      audioRef.current.src = fallbackUrl;
+      audioRef.current.load();
+      audioRef.current.play().then(() => {
+        setIsPlaying(true);
+        setAudioErrorNotice(null);
+      }).catch(() => {});
+      return;
+    }
+
+    setIsPlaying(false);
+    const currentItem = currentTrackIndex !== null ? playlistItems[currentTrackIndex] : null;
+    const resolvedAudio = currentItem?.audioUrl || currentItem?.field1 || '';
+    if (resolvedAudio && isGoogleDriveUrl(resolvedAudio)) {
+      setAudioErrorNotice('Lagu Google Drive ini belum dapat diputar langsung. Pastikan akses file Drive diset ke "Siapa saja yang memiliki link".');
+    } else {
+      setAudioErrorNotice('File audio tidak dapat dimuat atau format belum didukung.');
+    }
+  };
 
   const renderVideoPreview = () => (
     <>
@@ -688,11 +690,14 @@ export default function HomePage() {
       ) : (
         playlistItems.slice(0, 5).map((rawTrack, idx) => {
           const isCurrent = currentTrackIndex === idx;
-          const track = resolveTrackMetadata(rawTrack);
+          const fallbackMeta = resolveTrackMetadata(rawTrack);
+          const title = rawTrack.title || rawTrack.field2 || fallbackMeta.title;
+          const creator = rawTrack.creator || rawTrack.field3 || fallbackMeta.creator;
+          const vocalist = rawTrack.vocalist || rawTrack.field4 || fallbackMeta.vocalist;
 
           return (
             <div
-              key={track.id || idx}
+              key={rawTrack.id || idx}
               onClick={() => handlePlayTrack(idx)}
               className={cn(
                 "px-3.5 py-3 transition-colors flex items-center gap-3 group cursor-pointer min-h-[58px]",
@@ -718,10 +723,10 @@ export default function HomePage() {
 
               <div className="flex-1 min-w-0">
                 <h4 className={cn("text-xs sm:text-sm truncate", isCurrent ? "font-semibold text-teal-900" : "font-medium text-slate-800")}>
-                  {track.title}
+                  {title}
                 </h4>
                 <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                  Cipt. {track.creator}{track.vocalist ? ` · ${track.vocalist}` : ''}
+                  Cipt. {creator}{vocalist ? ` · ${vocalist}` : ''}
                 </p>
               </div>
 
@@ -748,6 +753,7 @@ export default function HomePage() {
       {playlistItems.length > 5 && (
         <Link
           to="/playlist"
+          state={{ selectedTrackId: currentTrackIndex !== null ? playlistItems[currentTrackIndex]?.id : undefined }}
           className="flex items-center justify-center gap-1.5 py-3 text-xs font-semibold text-teal-700 hover:bg-gradient-to-r hover:from-emerald-50/70 hover:to-sky-50/70 transition-colors"
         >
           <span>Lihat Semua {playlistItems.length} Lagu HW</span>
@@ -1373,6 +1379,7 @@ export default function HomePage() {
               </div>
               <Link
                 to="/playlist"
+                state={{ selectedTrackId: currentTrackIndex !== null ? playlistItems[currentTrackIndex]?.id : undefined }}
                 className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
               >
                 <span>Buka Pemutar</span>
@@ -1602,21 +1609,28 @@ export default function HomePage() {
               className="relative w-full max-w-sm pointer-events-auto"
             >
               {(() => {
-                const currentMeta = resolveTrackMetadata(playlistItems[currentTrackIndex]);
+                const rawItem = playlistItems[currentTrackIndex];
+                const fallbackMeta = resolveTrackMetadata(rawItem);
+                const title = rawItem.title || rawItem.field2 || fallbackMeta.title;
+                const creator = rawItem.creator || rawItem.field3 || fallbackMeta.creator;
+                const vocalist = rawItem.vocalist || rawItem.field4 || fallbackMeta.vocalist;
+                const lyrics = rawItem.lyrics || rawItem.field5 || fallbackMeta.lyrics;
+                const category = rawItem.category || fallbackMeta.category;
+                const theme = rawItem.theme || fallbackMeta.theme;
+
                 return (
                   <div className="bg-linear-to-b from-slate-900 via-slate-950 to-emerald-950 text-white p-6 rounded-3xl shadow-2xl shadow-black/80 border border-emerald-500/30 relative overflow-hidden">
                     
-                    {/* Background glow & disc watermarks */}
+                    {/* Background glow */}
                     <div className="absolute -right-8 -top-8 w-40 h-40 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
                     
-                    {/* Top Header: Badge & Close Button */}
+                    {/* Top Header */}
                     <div className="flex items-center justify-between gap-2 mb-4 relative z-10">
                       <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
                         <Radio size={11} className={isPlaying ? 'animate-pulse text-emerald-400' : ''} />
-                        <span>{isPlaying ? 'Sedang Diputar' : 'Musik HW'}</span>
+                        <span>{isPlaying ? 'Sedang Diputar' : category || 'Musik HW'}</span>
                       </div>
 
-                      {/* Close 'X' button to dismiss */}
                       <button 
                         type="button"
                         onClick={handleClosePlayer}
@@ -1627,31 +1641,59 @@ export default function HomePage() {
                       </button>
                     </div>
 
-                    {/* Disc Vinyl Cover & Visualizer */}
-                    <div className="flex flex-col items-center text-center my-3 relative z-10">
+                    {/* Vinyl Cover & Track Metadata */}
+                    <div className="flex flex-col items-center text-center my-2 relative z-10">
                       <div className="relative my-2">
-                        <div className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-linear-to-br ${currentMeta.theme.gradient} flex items-center justify-center text-white shadow-2xl border-4 border-slate-800 ring-2 ring-emerald-500/30 relative overflow-hidden`}>
+                        <div className={`w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-linear-to-br ${theme?.gradient || 'from-emerald-600 to-sky-600'} flex items-center justify-center text-white shadow-2xl border-4 border-slate-800 ring-2 ring-emerald-500/30 relative overflow-hidden`}>
                           <Disc size={54} className={isPlaying ? 'animate-spin-slow' : ''} />
-                          {/* Center hole of vinyl */}
                           <div className="absolute w-6 h-6 rounded-full bg-slate-950 border-2 border-white/40 flex items-center justify-center">
                             <div className="w-2 h-2 rounded-full bg-hw-yellow" />
                           </div>
                         </div>
                       </div>
 
-                      {/* Title & Category */}
                       <h3 className="text-base sm:text-lg font-display font-black text-white px-2 mt-2 line-clamp-2 leading-tight">
-                        {currentMeta.title}
+                        {title}
                       </h3>
 
-                      {/* Prominent Creator Display */}
-                      <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-950/90 text-emerald-300 text-xs font-bold border border-emerald-500/40 shadow-xs">
-                        <Sparkles size={12} className="text-amber-400 shrink-0" />
-                        <span className="text-emerald-400 font-extrabold uppercase tracking-wider text-[10px]">Cipt:</span>
-                        <span className="text-white font-black truncate max-w-[200px]">
-                          {currentMeta.creator}
-                        </span>
+                      <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-950/90 text-emerald-300 text-xs font-bold border border-emerald-500/40 shadow-xs">
+                          <Sparkles size={12} className="text-amber-400 shrink-0" />
+                          <span className="text-emerald-400 font-extrabold uppercase tracking-wider text-[10px]">Cipt:</span>
+                          <span className="text-white font-black truncate max-w-[180px]">{creator}</span>
+                        </div>
+                        {vocalist && (
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-sky-950/90 text-sky-200 text-xs font-semibold border border-sky-500/30">
+                            <Mic size={12} className="text-sky-400 shrink-0" />
+                            <span className="text-white truncate max-w-[180px]">{vocalist}</span>
+                          </div>
+                        )}
                       </div>
+
+                      {audioErrorNotice && (
+                        <div className="mt-3 w-full bg-rose-950/80 border border-rose-500/40 rounded-xl p-2.5 text-[11px] text-rose-200 flex items-start gap-2 text-left">
+                          <AlertCircle size={14} className="text-rose-400 shrink-0 mt-0.5" />
+                          <span>{audioErrorNotice}</span>
+                        </div>
+                      )}
+
+                      {lyrics && (
+                        <div className="mt-3 w-full">
+                          <button
+                            type="button"
+                            onClick={() => setShowModalLyrics(prev => !prev)}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-teal-300 hover:text-white transition-colors cursor-pointer"
+                          >
+                            <FileText size={13} />
+                            <span>{showModalLyrics ? 'Sembunyikan Lirik' : 'Lihat Lirik Lagu'}</span>
+                          </button>
+                          {showModalLyrics && (
+                            <div className="mt-2 max-h-36 overflow-y-auto bg-slate-900/80 border border-white/10 rounded-xl p-3 text-left text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+                              {lyrics}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Equalizer animation when playing */}
@@ -1670,7 +1712,6 @@ export default function HomePage() {
 
                     {/* Playback Controls */}
                     <div className="flex items-center justify-center gap-2.5 sm:gap-3 mt-4 pt-4 border-t border-white/10 relative z-10">
-                      {/* Auto play toggle */}
                       <button 
                         type="button"
                         onClick={() => setAutoPlayEnabled(!autoPlayEnabled)}
@@ -1682,7 +1723,6 @@ export default function HomePage() {
                         <RefreshCw size={14} className={autoPlayEnabled ? 'animate-spin-slow' : ''} />
                       </button>
 
-                      {/* Prev */}
                       <button 
                         type="button"
                         onClick={handlePrevTrack}
@@ -1692,7 +1732,6 @@ export default function HomePage() {
                         <SkipBack size={20} fill="currentColor" />
                       </button>
 
-                      {/* Stop Button */}
                       <button 
                         type="button"
                         onClick={handleStopTrack}
@@ -1702,7 +1741,6 @@ export default function HomePage() {
                         <Square size={16} fill="currentColor" />
                       </button>
 
-                      {/* Main Play/Pause */}
                       <button 
                         type="button"
                         onClick={() => handlePlayTrack(currentTrackIndex)}
@@ -1716,7 +1754,6 @@ export default function HomePage() {
                         )}
                       </button>
 
-                      {/* Next */}
                       <button 
                         type="button"
                         onClick={handleNextTrack}
@@ -1726,9 +1763,9 @@ export default function HomePage() {
                         <SkipForward size={20} fill="currentColor" />
                       </button>
 
-                      {/* Link to Full Playlist */}
                       <Link 
                         to="/playlist"
+                        state={{ selectedTrackId: rawItem.id }}
                         className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition-all cursor-pointer"
                         title="Buka Playlist Lengkap"
                       >
@@ -1784,9 +1821,7 @@ export default function HomePage() {
         onEnded={handleAudioEnded}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onError={() => {
-          setIsPlaying(false);
-        }}
+        onError={handleHomeAudioError}
       />
 
       {/* Install App / Add to Home Screen Interactive Guide Modal */}

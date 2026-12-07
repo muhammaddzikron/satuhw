@@ -61,67 +61,70 @@ export default function ContactPage() {
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Kwarwil HW Jateng Jl. Singosari No.33, Wonodri, Kota Semarang, Jawa Tengah 50242')}`;
 
   return (
-    <div className="space-y-8 pb-10">
-      <div className="flex items-center gap-3 pt-4">
+    <div className="space-y-6 pb-14">
+      <div className="flex items-center gap-3.5">
         <button 
           onClick={() => navigate('/')} 
-          className="p-2 bg-white border border-gray-100 rounded-xl text-gray-400 hover:text-hw-green transition-colors"
+          className="w-10 h-10 bg-white border border-slate-200 rounded-xl flex items-center justify-center text-slate-600 hover:text-teal-700 hover:border-teal-300 transition-colors cursor-pointer shrink-0"
+          aria-label="Kembali"
         >
           <ArrowLeft size={20} />
         </button>
-        <div className="flex-1 text-center pr-10">
-          <h2 className="text-3xl font-display font-black text-gray-800">Hubungi Kami</h2>
-          <p className="text-sm text-gray-500 max-w-[200px] mx-auto">Kami siap melayani pertanyaan seputar materi & sistem HW.</p>
+        <div>
+          <h2 className="text-2xl font-display font-black text-slate-800">Hubungi Kami</h2>
+          <p className="text-xs sm:text-sm text-slate-500">Kami siap melayani pertanyaan seputar materi, pelatihan, dan sistem HW Jawa Tengah.</p>
         </div>
       </div>
 
-      <div className="space-y-4">
-        <ContactItem 
-          icon={MessageCircle} 
-          label="WhatsApp" 
-          value={kontak?.field2 || "+62 ..."} 
-          color="bg-green-500" 
-          link={waDigits ? `https://wa.me/${waDigits}` : undefined} 
-        />
-        <ContactItem 
-          icon={Phone} 
-          label="Nama Kontak" 
-          value={kontak?.field1 || "Admin HW"} 
-          color="bg-blue-400" 
-        />
-        <ContactItem 
-          icon={Globe} 
-          label="Website Resmi" 
-          value={kontak?.field3 || "www.hwjateng.com"} 
-          color="bg-blue-500" 
-          link={websiteLink || "https://hwjateng.com"} 
-        />
-      </div>
-
-      <div className="bg-hw-dark p-8 rounded-[2.5rem] text-white space-y-6 relative overflow-hidden shadow-2xl shadow-hw-dark/40">
-        <div className="relative z-10 flex flex-col items-center text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center">
-            <MapPin size={32} />
-          </div>
-          <div className="space-y-1">
-            <h4 className="text-lg font-display font-bold">Kwarwil HW Jateng</h4>
-            <p className="text-xs text-white/60 leading-relaxed px-4">
-              Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242
-            </p>
-          </div>
-          <a
-            href={mapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-block px-6 py-3 bg-white text-hw-dark font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"
-          >
-            Buka di Google Maps
-          </a>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-7 flex flex-col justify-between gap-4">
+          <ContactItem 
+            icon={MessageCircle} 
+            label="WhatsApp" 
+            value={kontak?.field2 || "+62 ..."} 
+            color="bg-emerald-600" 
+            link={waDigits ? `https://wa.me/${waDigits}` : undefined} 
+          />
+          <ContactItem 
+            icon={Phone} 
+            label="Nama Kontak" 
+            value={kontak?.field1 || "Admin HW"} 
+            color="bg-teal-600" 
+          />
+          <ContactItem 
+            icon={Globe} 
+            label="Website Resmi" 
+            value={kontak?.field3 || "www.hwjateng.com"} 
+            color="bg-sky-600" 
+            link={websiteLink || "https://hwjateng.com"} 
+          />
         </div>
-        
-        {/* Background blobs */}
-        <div className="absolute top-[-40px] right-[-40px] w-48 h-48 bg-hw-green/20 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-[-40px] left-[-40px] w-48 h-48 bg-hw-blue/20 rounded-full blur-3xl"></div>
+
+        <div className="lg:col-span-5 bg-gradient-to-br from-emerald-800 via-teal-800 to-sky-900 p-8 rounded-3xl text-white flex flex-col justify-center relative overflow-hidden shadow-xl">
+          <div className="relative z-10 flex flex-col items-center text-center space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur-md flex items-center justify-center border border-white/20">
+              <MapPin size={30} />
+            </div>
+            <div className="space-y-1.5">
+              <h4 className="text-lg font-display font-bold">Kwarwil HW Jateng</h4>
+              <p className="text-xs text-white/80 leading-relaxed max-w-xs mx-auto">
+                Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242
+              </p>
+            </div>
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-block px-6 py-3 bg-white text-teal-900 font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"
+            >
+              Buka di Google Maps
+            </a>
+          </div>
+          
+          {/* Background blobs */}
+          <div className="absolute top-[-40px] right-[-40px] w-48 h-48 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none"></div>
+          <div className="absolute bottom-[-40px] left-[-40px] w-48 h-48 bg-sky-400/20 rounded-full blur-3xl pointer-events-none"></div>
+        </div>
       </div>
     </div>
   );

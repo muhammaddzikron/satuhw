@@ -767,19 +767,29 @@ export default function KTAPage() {
       </div>
 
       {/* Hero Banner KTA */}
-      <div className="relative rounded-[2.5rem] overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 p-6 text-white shadow-xl space-y-2">
-        <div className="flex items-center gap-2">
-          <CreditCard className="text-emerald-200" size={22} />
-          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-100 bg-white/10 px-2.5 py-0.5 rounded-full border border-white/20">
-            Kwartir Wilayah HW Jateng
-          </span>
+      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 p-6 sm:p-7 text-white shadow-lg shadow-teal-600/15 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5 max-w-2xl">
+          <div className="flex items-center gap-2">
+            <CreditCard className="text-emerald-100" size={20} />
+            <span className="text-[10px] font-black uppercase tracking-widest text-white bg-white/15 px-2.5 py-0.5 rounded-full border border-white/25">
+              Kwartir Wilayah HW Jateng
+            </span>
+          </div>
+          <h1 className="text-xl sm:text-2xl font-black font-display text-white">
+            Kartu Tanda Anggota (KTA) HW Digital
+          </h1>
+          <p className="text-xs sm:text-sm text-emerald-50/90 font-medium leading-relaxed">
+            Sistem Penerbitan &amp; Registrasi KTA Resmi Pandu Hizbul Wathan Jawa Tengah. Dapatkan identitas anggota terverifikasi dan akses fitur lengkap.
+          </p>
         </div>
-        <h1 className="text-xl sm:text-2xl font-black font-display text-white">
-          Kartu Tanda Anggota (KTA) HW Digital
-        </h1>
-        <p className="text-xs text-emerald-100 font-medium leading-relaxed">
-          Sistem Penerbitan & Registrasi KTA Resmi Pandu Hizbul Wathan Jawa Tengah. Dapatkan identitas anggota terverifikasi dan akses fitur lengkap.
-        </p>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="bg-white/15 backdrop-blur-xs border border-white/20 px-4 py-2.5 rounded-2xl text-xs font-bold">
+            Digital: Rp 10.000
+          </div>
+          <div className="bg-white text-teal-800 px-4 py-2.5 rounded-2xl text-xs font-bold shadow-sm">
+            Fisik + Ongkir: Rp 50.000
+          </div>
+        </div>
       </div>
 
       {qrVerifyId && (() => {
@@ -876,124 +886,133 @@ export default function KTAPage() {
 
       {/* RENDER KTA CARD IF REGISTERED */}
       {myApplication && !showEditForm ? (
-        <div className="space-y-6">
-          {/* Dynamic Instruction/Status header */}
-          {myApplication.status === 'approved' || !!myApplication.ktaNumber ? (
-            <div className="bg-hw-green/5 border border-hw-green/10 p-4 rounded-3xl space-y-1 text-center">
-              <span className="inline-flex items-center gap-1 bg-hw-green text-white text-[10px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full mb-1">
-                <ShieldCheck size={10} fill="currentColor" /> AKTIF / TERVERIFIKASI
-              </span>
-              <h3 className="text-xs font-bold text-gray-800">KTA Digital Anda Telah Terbit!</h3>
-              <p className="text-[10px] text-gray-500 leading-normal">
-                Selamat, data keanggotaan Anda telah diverifikasi oleh Kwarwil HW Jateng. Anda kini memiliki akses penuh ke seluruh konten member area aplikasi ini.
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Status & Payment / Recommendation */}
+          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+            {myApplication.status === 'approved' || !!myApplication.ktaNumber ? (
+              <div className="bg-gradient-to-br from-emerald-50 to-sky-50/70 border border-teal-200 p-5 rounded-3xl space-y-2">
+                <span className="inline-flex items-center gap-1 bg-emerald-600 text-white text-[10px] uppercase font-black tracking-widest px-3 py-1 rounded-full">
+                  <ShieldCheck size={11} fill="currentColor" /> AKTIF / TERVERIFIKASI
+                </span>
+                <h3 className="text-sm font-bold text-slate-800 pt-1">KTA Digital Anda Telah Terbit!</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Selamat, data keanggotaan Anda telah diverifikasi oleh Kwarwil HW Jateng. Anda kini memiliki akses penuh ke seluruh konten member area aplikasi ini.
+                </p>
+              </div>
+            ) : myApplication.status === 'pending' ? (
+              <div className="space-y-4 bg-amber-50/60 border border-amber-200/70 p-5 rounded-3xl shadow-xs">
+                <div className="text-center space-y-3">
+                  <div className="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center text-amber-600 mx-auto animate-pulse">
+                    <CreditCard size={24} />
+                  </div>
+                  
+                  <div className="space-y-1">
+                    <span className="bg-amber-100 text-amber-800 text-[9px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
+                      MENUNGGU VERIFIKASI
+                    </span>
+                    <h3 className="text-xs font-black text-gray-800 pt-1">Pengajuan KTA Sedang Ditinjau</h3>
+                    <p className="text-[11px] text-gray-500 leading-relaxed font-semibold">
+                      Silahkan selesaikan pembayaran aktivasi agar admin dapat memverifikasi data Anda.
+                    </p>
+                  </div>
+                </div>
+
+                {/* PAYMENT NOTIFICATION CARD */}
+                <div className="bg-white border border-emerald-100 rounded-3xl p-4 text-left space-y-3">
+                  <div className="flex items-center gap-2 border-b border-emerald-100 pb-2">
+                    <div className="p-1 px-1.5 bg-emerald-600 text-white rounded-lg text-[8px] font-black uppercase">
+                      INFO PEMBAYARAN
+                    </div>
+                    <span className="text-[9px] font-bold text-emerald-800 font-sans">KTA HW Jawa Tengah</span>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
+                      <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Nominal Pembayaran</p>
+                      <p className="text-sm font-black text-emerald-700">
+                        {myApplication.jenisKta === 'Fisik' ? 'Rp 50.000,-' : 'Rp 10.000,-'}
+                      </p>
+                      <p className="text-[9px] text-gray-500 font-medium">
+                        Jenis KTA: <strong className="text-gray-700">{myApplication.jenisKta || 'Digital'}</strong> 
+                        {myApplication.jenisKta === 'Fisik' ? ' (Sudah termasuk ongkos kirim)' : ''}
+                      </p>
+                    </div>
+
+                    <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
+                      <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Transfer ke Rekening</p>
+                      <p className="text-[10px] font-bold text-emerald-800">BSI (Bank Syariah Indonesia)</p>
+                      <div>
+                        <CopyAccountButton accountNumber="7307427448" showNumber={true} />
+                      </div>
+                      <p className="text-[9px] text-gray-500 font-semibold uppercase">Atas Nama: Kwarwil HW Jateng</p>
+                    </div>
+
+                    <div className="text-[9.5px] text-emerald-800 leading-normal font-medium bg-emerald-50/50 p-2 rounded-xl border border-emerald-200 border-dashed">
+                      Setelah transfer, konfirmasi bukti transfer via WhatsApp ke <strong>089688754000</strong>.
+                    </div>
+                  </div>
+
+                  <a 
+                    href={`https://wa.me/6289688754000?text=${encodeURIComponent("Assalamu'alaikum Medkom HW Jateng, saya ingin konfirmasi bukti transfer pembayaran KTA HW Jateng.\n\nNama: " + myApplication.nama + "\nJenis KTA: " + (myApplication.jenisKta || "Digital") + "\nKabupaten/Kota: " + (myApplication.asalDaerah || "-"))}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center text-[10px] font-bold leading-none flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+                  >
+                    Kirim Bukti Transfer WhatsApp
+                  </a>
+                </div>
+
+                <div className="text-center">
+                  <button
+                    onClick={handleOpenEditForm}
+                    className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    <Edit size={12} /> Ubah Data Pengajuan
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 bg-rose-50/60 border border-rose-200/70 p-5 rounded-3xl shadow-xs">
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center text-rose-500 mx-auto">
+                    <ShieldAlert size={24} />
+                  </div>
+                  
+                  <div className="space-y-1">
+                    <span className="bg-rose-100 text-rose-800 text-[9px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
+                      PENGAJUAN DITOLAK
+                    </span>
+                    <h3 className="text-xs font-black text-gray-800 pt-1">Verifikasi KTA Belum Berhasil</h3>
+                    <p className="text-[11px] text-gray-500 leading-relaxed font-semibold">
+                      Maaf, permohonan Kartu Tanda Anggota Anda ditolak oleh Admin. Silahkan sesuaikan data Anda dengan menekan tombol ubah di bawah ini.
+                    </p>
+                  </div>
+                </div>
+
+                {myApplication.remark && (
+                  <div className="bg-white rounded-2xl p-3 text-[11px] font-serif text-rose-800 border border-rose-100 text-center italic">
+                    Alasan penolakan: &ldquo;{myApplication.remark}&rdquo;
+                  </div>
+                )}
+
+                <div className="text-center pt-2">
+                  <button
+                    onClick={handleOpenEditForm}
+                    className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-center text-[10px] font-bold leading-none flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <Edit size={12} /> Ubah Data &amp; Kirim Ulang
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="p-4 bg-sky-50 border border-sky-200/70 rounded-2xl flex items-start gap-2.5">
+              <Info size={16} className="text-sky-600 shrink-0 mt-0.5" />
+              <p className="text-[11px] text-sky-800 leading-relaxed flex-1 font-medium">
+                <strong>Rekomendasi Simpan:</strong> Klik tombol <strong>Save As PDF (Cetak A4 Skala 1:1)</strong> lalu pilih <em>&ldquo;Save as PDF&rdquo;</em> pada jendela cetak browser untuk hasil kartu paling presisi.
               </p>
             </div>
-          ) : myApplication.status === 'pending' ? (
-            <div className="space-y-4 max-w-[380px] mx-auto bg-amber-50/40 border border-amber-200/50 p-5 rounded-[2rem] shadow-sm">
-              <div className="text-center space-y-3">
-                <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center text-amber-500 mx-auto animate-pulse">
-                  <CreditCard size={24} />
-                </div>
-                
-                <div className="space-y-1">
-                  <span className="bg-amber-100 text-amber-800 text-[8.5px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
-                    MENUNGGU VERIFIKASI
-                  </span>
-                  <h3 className="text-xs font-black text-gray-800 pt-1">Pengajuan KTA Sedang Ditinjau</h3>
-                  <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-                    Silahkan selesaikan pembayaran aktivasi agar admin dapat memverifikasi data Anda. Anda juga dapat memperbarui data pengajuan dengan menekan tombol ubah di bawah.
-                  </p>
-                </div>
-              </div>
-
-              {/* PAYMENT NOTIFICATION CARD */}
-              <div className="bg-white border border-emerald-100 rounded-3xl p-4 text-left space-y-3">
-                <div className="flex items-center gap-2 border-b border-emerald-100 pb-2">
-                  <div className="p-1 px-1.5 bg-hw-green text-white rounded-lg text-[8px] font-black uppercase">
-                    INFO PEMBAYARAN
-                  </div>
-                  <span className="text-[9px] font-bold text-emerald-800 font-sans">KTA HW Jawa Tengah</span>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
-                    <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Nominal Pembayaran</p>
-                    <p className="text-sm font-black text-hw-green">
-                      {myApplication.jenisKta === 'Fisik' ? 'Rp 50.000,-' : 'Rp 10.000,-'}
-                    </p>
-                    <p className="text-[8.5px] text-gray-500 font-medium">
-                      Jenis KTA: <strong className="text-gray-700">{myApplication.jenisKta || 'Digital'}</strong> 
-                      {myApplication.jenisKta === 'Fisik' ? ' (Sudah termasuk ongkos kirim)' : ''}
-                    </p>
-                  </div>
-
-                  <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
-                    <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Transfer ke Rekening</p>
-                    <p className="text-[10px] font-bold text-emerald-800">BSI (Bank Syariah Indonesia)</p>
-                    <div>
-                      <CopyAccountButton accountNumber="7307427448" showNumber={true} />
-                    </div>
-                    <p className="text-[9px] text-gray-500 font-semibold uppercase">Atas Nama: Kwarwil HW Jateng</p>
-                  </div>
-
-                  <div className="text-[9px] text-emerald-800 leading-normal font-medium bg-emerald-50/50 p-2 rounded-xl border border-emerald-200 border-dashed">
-                    Setelah transfer, konfirmasi bukti transfer via WhatsApp ke <strong>089688754000</strong>.
-                  </div>
-                </div>
-
-                <a 
-                  href={`https://wa.me/6289688754000?text=${encodeURIComponent("Assalamu'alaikum Medkom HW Jateng, saya ingin konfirmasi bukti transfer pembayaran KTA HW Jateng.\n\nNama: " + myApplication.nama + "\nJenis KTA: " + (myApplication.jenisKta || "Digital") + "\nKabupaten/Kota: " + (myApplication.asalDaerah || "-"))}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center text-[10px] font-bold leading-none flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                >
-                  Kirim Bukti Transfer WhatsApp
-                </a>
-              </div>
-
-              <div className="text-center">
-                <button
-                  onClick={handleOpenEditForm}
-                  className="inline-flex items-center gap-1 text-[11px] font-black text-hw-green hover:underline cursor-pointer"
-                >
-                  <Edit size={12} /> Ubah Data Pengajuan
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3 max-w-[380px] mx-auto bg-rose-50/50 border border-rose-200/50 p-5 rounded-[2rem] shadow-sm">
-              <div className="text-center space-y-2">
-                <div className="w-12 h-12 bg-rose-50 rounded-full flex items-center justify-center text-rose-500 mx-auto">
-                  <ShieldAlert size={24} />
-                </div>
-                
-                <div className="space-y-1">
-                  <span className="bg-rose-100 text-rose-850 text-[8.5px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
-                    PENGAJUAN DITOLAK
-                  </span>
-                  <h3 className="text-xs font-black text-gray-800 pt-1">Verifikasi KTA Belum Berhasil</h3>
-                  <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-                    Maaf, permohonan Kartu Tanda Anggota Anda ditolak oleh Admin. Silahkan sesuaikan data Anda dengan menekan tombol ubah di bawah ini agar dapat mengirim ulang pengajuan.
-                  </p>
-                </div>
-              </div>
-
-              {myApplication.remark && (
-                <div className="bg-white rounded-2xl p-3 text-[10px] font-serif text-rose-800 border border-rose-100 text-center italic">
-                  Alasan penolakan: "{myApplication.remark}"
-                </div>
-              )}
-
-              <div className="text-center pt-2">
-                <button
-                  onClick={handleOpenEditForm}
-                  className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-center text-[10px] font-bold leading-none flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-                >
-                  <Edit size={12} /> Ubah Data & Kirim Ulang
-                </button>
-              </div>
-            </div>
-          )}
+          </div>
 
           {/* HIDDEN CAPTURE CONTAINER FOR PDF GENERATION */}
           {myApplication && (
@@ -1020,8 +1039,8 @@ export default function KTAPage() {
             </div>
           )}
 
-          {/* Dark Container Preview Section (Matching Admin Dashboard) */}
-          <div className="bg-stone-900 rounded-[2rem] p-5 sm:p-6 max-w-[850px] mx-auto w-full border border-white/10 shadow-2xl relative text-white space-y-6">
+          {/* Right Column: Dark Container Preview Section */}
+          <div className="lg:col-span-8 bg-stone-900 rounded-3xl p-5 sm:p-6 w-full border border-white/10 shadow-2xl relative text-white space-y-6">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
@@ -1114,108 +1133,12 @@ export default function KTAPage() {
               </button>
             </div>
           </div>
-
-          <div className="p-3 bg-blue-50 border border-blue-100/50 rounded-2xl flex items-start gap-2.5 max-w-[850px] mx-auto">
-            <Info size={14} className="text-blue-500 shrink-0 mt-0.5" />
-            <p className="text-[10px] text-blue-700 leading-normal flex-1 font-medium">
-              💡 <strong>Rekomendasi Simpan:</strong> Klik tombol <strong>Save As PDF (Cetak A4 Skala 1:1)</strong> lalu pilih opsi tujuan <em>"Save as PDF" / "Simpan sebagai PDF"</em> pada jendela cetak browser untuk hasil kartu paling tajam dan presisi tanpa kendala download.
-            </p>
-          </div>
         </div>
       ) : (
         /* RENDER APPLICATION FORM if not applied or not approved yet */
-        <div className="space-y-6">
-          {/* Status alerts/instructions if pending or rejected */}
-          {myApplication && myApplication.status === 'pending' && (
-            <div className="space-y-4 max-w-[380px] mx-auto bg-amber-50/40 border border-amber-200/50 p-5 rounded-[2rem] shadow-sm">
-              <div className="text-center space-y-3">
-                <div className="w-12 h-12 bg-amber-50 rounded-full flex items-center justify-center text-amber-500 mx-auto animate-pulse">
-                  <CreditCard size={24} />
-                </div>
-                
-                <div className="space-y-1">
-                  <span className="bg-amber-100 text-amber-800 text-[8.5px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
-                    MENUNGGU VERIFIKASI
-                  </span>
-                  <h3 className="text-xs font-black text-gray-800 pt-1">Pengajuan KTA Sedang Ditinjau</h3>
-                  <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-                    Silahkan selesaikan pembayaran aktivasi agar admin dapat memverifikasi data Anda. Anda juga dapat memperbarui data pengajuan di bawah ini.
-                  </p>
-                </div>
-              </div>
-
-              {/* PAYMENT NOTIFICATION CARD */}
-              <div className="bg-white border border-emerald-100 rounded-3xl p-4 text-left space-y-3">
-                <div className="flex items-center gap-2 border-b border-emerald-100 pb-2">
-                  <div className="p-1 px-1.5 bg-hw-green text-white rounded-lg text-[8px] font-black uppercase">
-                    INFO PEMBAYARAN
-                  </div>
-                  <span className="text-[9px] font-bold text-emerald-800 font-sans">KTA HW Jawa Tengah</span>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
-                    <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Nominal Pembayaran</p>
-                    <p className="text-sm font-black text-hw-green">
-                      {myApplication.jenisKta === 'Fisik' ? 'Rp 50.000,-' : 'Rp 10.000,-'}
-                    </p>
-                    <p className="text-[8.5px] text-gray-500 font-medium">
-                      Jenis KTA: <strong className="text-gray-700">{myApplication.jenisKta || 'Digital'}</strong> 
-                      {myApplication.jenisKta === 'Fisik' ? ' (Sudah termasuk ongkos kirim)' : ''}
-                    </p>
-                  </div>
-
-                  <div className="bg-gray-50 p-2.5 rounded-2xl border border-emerald-100/50 space-y-0.5">
-                    <p className="text-[8px] uppercase tracking-wider text-gray-400 font-bold">Transfer ke Rekening</p>
-                    <p className="text-[10px] font-bold text-emerald-800">BSI (Bank Syariah Indonesia)</p>
-                    <div>
-                      <CopyAccountButton accountNumber="7307427448" showNumber={true} />
-                    </div>
-                    <p className="text-[9px] text-gray-500 font-semibold uppercase">Atas Nama: Kwarwil HW Jateng</p>
-                  </div>
-
-                  <div className="text-[9px] text-emerald-800 leading-normal font-medium bg-emerald-50/50 p-2 rounded-xl border border-emerald-200 border-dashed">
-                    Setelah transfer, konfirmasi bukti transfer via WhatsApp ke <strong>089688754000</strong>.
-                  </div>
-                </div>
-
-                <a 
-                  href={`https://wa.me/6289688754000?text=${encodeURIComponent(`Assalamu'alaikum Medkom HW Jateng, saya ingin konfirmasi bukti transfer pembayaran KTA HW Jateng.\n\nNama: ${myApplication.nama}\nJenis KTA: ${myApplication.jenisKta || 'Digital'}\nKabupaten/Kota: ${myApplication.asalDaerah || '-'}`)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center text-[10px] font-bold leading-none flex items-center justify-center gap-1.5 shadow-sm transition-colors"
-                >
-                  Kirim Bukti Transfer WhatsApp
-                </a>
-              </div>
-            </div>
-          )}
-
-          {myApplication && myApplication.status === 'rejected' && (
-            <div className="space-y-3 max-w-[380px] mx-auto bg-rose-50/50 border border-rose-200/50 p-5 rounded-[2rem] shadow-sm">
-              <div className="text-center space-y-2">
-                <div className="w-12 h-12 bg-rose-50 rounded-full flex items-center justify-center text-rose-500 mx-auto">
-                  <ShieldAlert size={24} />
-                </div>
-                
-                <div className="space-y-1">
-                  <span className="bg-rose-100 text-rose-850 text-[8.5px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
-                    PENGAJUAN DITOLAK
-                  </span>
-                  <h3 className="text-xs font-black text-gray-800 pt-1">Verifikasi KTA Belum Berhasil</h3>
-                  <p className="text-[10px] text-gray-500 leading-relaxed font-semibold">
-                    Maaf, permohonan Kartu Tanda Anggota Anda ditolak oleh Admin. Silahkan sesuaikan kembali data Anda pada formulir di bawah ini lalu kirim ulang.
-                  </p>
-                </div>
-              </div>
-
-              {myApplication.remark && (
-                <div className="bg-white rounded-2xl p-3 text-[10px] font-serif text-rose-800 border border-rose-100 text-center italic">
-                  Alasan penolakan: "{myApplication.remark}"
-                </div>
-              )}
-            </div>
-          )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Form Column */}
+          <div className="lg:col-span-8 space-y-5">
 
           <div className="space-y-1">
             <div className="flex items-center justify-between">
@@ -1519,6 +1442,73 @@ export default function KTAPage() {
               </button>
             </div>
           </form>
+          </div>
+
+          {/* Right Info / Status Column */}
+          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+            {myApplication && myApplication.status === 'pending' && (
+              <div className="space-y-4 bg-amber-50/60 border border-amber-200/70 p-5 rounded-3xl shadow-xs">
+                <div className="text-center space-y-2">
+                  <span className="bg-amber-100 text-amber-800 text-[9px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
+                    MENUNGGU VERIFIKASI
+                  </span>
+                  <h3 className="text-xs font-black text-gray-800 pt-1">Pengajuan KTA Sedang Ditinjau</h3>
+                  <p className="text-[11px] text-gray-500 leading-relaxed font-semibold">
+                    Selesaikan pembayaran aktivasi agar admin dapat memverifikasi data Anda.
+                  </p>
+                </div>
+                <div className="bg-white border border-emerald-100 rounded-2xl p-4 text-left space-y-2.5 text-xs">
+                  <p className="font-bold text-emerald-800">BSI — Rekening Resmi</p>
+                  <CopyAccountButton accountNumber="7307427448" showNumber={true} />
+                  <p className="text-[10px] text-gray-500 font-semibold uppercase">a.n. Kwarwil HW Jateng</p>
+                  <a 
+                    href={`https://wa.me/6289688754000?text=${encodeURIComponent(`Assalamu'alaikum Medkom HW Jateng, saya ingin konfirmasi bukti transfer pembayaran KTA HW Jateng.\n\nNama: ${myApplication.nama}\nJenis KTA: ${myApplication.jenisKta || 'Digital'}\nKabupaten/Kota: ${myApplication.asalDaerah || '-'}`)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-center text-[10px] font-bold flex items-center justify-center gap-1.5"
+                  >
+                    Kirim Bukti Transfer WhatsApp
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {myApplication && myApplication.status === 'rejected' && (
+              <div className="space-y-3 bg-rose-50/60 border border-rose-200/70 p-5 rounded-3xl shadow-xs">
+                <span className="bg-rose-100 text-rose-800 text-[9px] uppercase font-black tracking-widest px-2.5 py-0.5 rounded-full">
+                  PENGAJUAN DITOLAK
+                </span>
+                <h3 className="text-xs font-black text-gray-800">Verifikasi KTA Belum Berhasil</h3>
+                <p className="text-[11px] text-gray-600 leading-relaxed">
+                  Sesuaikan kembali data Anda pada formulir lalu kirim ulang.
+                </p>
+                {myApplication.remark && (
+                  <div className="bg-white rounded-2xl p-3 text-[11px] font-serif text-rose-800 border border-rose-100 italic">
+                    Alasan penolakan: &ldquo;{myApplication.remark}&rdquo;
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center gap-2 text-teal-700 font-bold text-xs">
+                <CreditCard size={16} />
+                <span>Panduan &amp; Biaya Aktivasi KTA</span>
+              </div>
+              <div className="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-100 space-y-1.5 text-xs text-emerald-900">
+                <p>• KTA Digital: <strong>Rp 10.000,-</strong> (Aktif selamanya)</p>
+                <p>• KTA Fisik: <strong>Rp 50.000,-</strong> (Termasuk ongkir)</p>
+              </div>
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70 space-y-1 text-xs">
+                <p className="font-bold text-slate-800">Bank Syariah Indonesia (BSI)</p>
+                <CopyAccountButton accountNumber="7307427448" showNumber={true} />
+                <p className="text-[10px] text-slate-500 font-semibold uppercase">a.n. Kwarwil HW Jateng</p>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Konfirmasi bukti transfer via WhatsApp ke <strong>Medkom HW Jateng 089688754000</strong> agar KTA Anda segera aktif.
+              </p>
+            </div>
+          </div>
         </div>
       )}
 

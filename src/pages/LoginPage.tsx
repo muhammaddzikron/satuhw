@@ -233,37 +233,84 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
   };
 
   return (
-    <div className="pt-4 pb-28 flex flex-col items-center max-w-md mx-auto px-4">
-      <div className="w-full flex justify-start mb-6">
+    <div className="pt-2 pb-20">
+      <div className="flex justify-start mb-5">
         <button 
           onClick={() => navigate(-1)}
-          className="flex items-center gap-1 text-gray-400 hover:text-hw-green transition-colors text-sm font-bold cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-teal-700 hover:border-teal-300 transition-colors text-xs font-bold cursor-pointer"
         >
-          <ChevronLeft size={20} />
+          <ChevronLeft size={18} />
           Kembali
         </button>
       </div>
 
-      <motion.div 
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="w-20 h-20 bg-hw-green/10 rounded-3xl flex items-center justify-center mb-6"
-      >
-        <Lock className="text-hw-green" size={32} />
-      </motion.div>
-      
-      <div className="text-center mb-6">
-        <h2 className="text-2xl font-display font-bold text-gray-800">
-          {showForgotModal ? 'Lupa Password' : 'Login Anggota HW'}
-        </h2>
-        <p className="text-gray-500 text-sm px-4">
-          {showForgotModal 
-            ? 'Masukkan Email dan Nomor HP terdaftar untuk mengecek password Anda' 
-            : 'Masukkan Email dan Password yang telah terdaftar dalam keanggotaan untuk masuk'}
-        </p>
-      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left Branding & Benefits Panel */}
+        <div className="lg:col-span-5 bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-600 text-white p-7 sm:p-9 rounded-3xl shadow-xl shadow-teal-600/15 space-y-6 relative overflow-hidden">
+          <div className="relative z-10 space-y-5">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-white/95 p-2 flex items-center justify-center shadow-md shrink-0">
+                <img
+                  src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
+                  alt="Logo HW"
+                  className="h-full w-auto"
+                />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-100">Kwarwil Jawa Tengah</p>
+                <h1 className="text-xl font-display font-black tracking-tight">SATU HW JATENG</h1>
+              </div>
+            </div>
 
-      {!showForgotModal ? (
+            <div className="space-y-2">
+              <h2 className="text-2xl font-display font-bold leading-snug">
+                Portal Terpadu Anggota & Pelatih Hizbul Wathan
+              </h2>
+              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+                Masuk untuk mengakses KTA Digital resmi, pendaftaran & ujian pelatihan, direktori Kwarda/PTMA, serta sinkronisasi data anggota.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              {[
+                'Kartu Tanda Anggota (KTA) Digital & QR Verifikasi',
+                'Portal Pelatihan, Presensi & Piagam Kelulusan',
+                'Akses Database Kwarda & Qabilah PTMA se-Jateng'
+              ].map((item) => (
+                <div key={item} className="flex items-center gap-2.5 text-xs font-medium text-white/95 bg-white/10 px-3.5 py-2.5 rounded-xl border border-white/15">
+                  <CheckCircle2 size={15} className="text-emerald-200 shrink-0" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="absolute -top-12 -right-12 w-44 h-44 bg-white/15 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-sky-900/20 rounded-full blur-2xl pointer-events-none" />
+        </div>
+
+        {/* Right Login / Forgot Card */}
+        <div className="lg:col-span-7 flex flex-col items-center">
+          <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 flex flex-col items-center">
+            <motion.div 
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="w-16 h-16 bg-gradient-to-br from-emerald-50 to-sky-50 border border-teal-100 rounded-2xl flex items-center justify-center mb-4"
+            >
+              <Lock className="text-teal-700" size={28} />
+            </motion.div>
+            
+            <div className="text-center mb-6">
+              <h2 className="text-2xl font-display font-bold text-slate-800">
+                {showForgotModal ? 'Lupa Password' : 'Login Anggota HW'}
+              </h2>
+              <p className="text-slate-500 text-xs sm:text-sm mt-1">
+                {showForgotModal 
+                  ? 'Masukkan Email dan Nomor HP terdaftar untuk mengecek password Anda' 
+                  : 'Masukkan Email dan Password yang telah terdaftar dalam keanggotaan untuk masuk'}
+              </p>
+            </div>
+
+            {!showForgotModal ? (
         <form onSubmit={handleLogin} className="w-full space-y-4">
           {error && (
             <div className="bg-red-50 text-red-600 text-xs p-3 rounded-xl border border-red-200 mb-4 font-medium">
@@ -576,10 +623,10 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
         </div>
       )}
 
-      <div className="mt-8 mb-6 text-center flex flex-col gap-3 pt-5 border-t border-gray-100 w-full">
-        <p className="text-gray-600 text-sm font-medium">
+      <div className="mt-8 mb-2 text-center flex flex-col gap-3 pt-5 border-t border-slate-100 w-full">
+        <p className="text-slate-600 text-sm font-medium">
           Belum punya akun?{' '}
-          <Link to="/register" className="text-hw-green font-extrabold hover:underline">
+          <Link to="/register" className="text-teal-700 font-extrabold hover:underline">
             Daftar Sekarang
           </Link>
         </p>
@@ -587,11 +634,14 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           <button 
             type="button"
             onClick={() => setShowForgotModal(true)}
-            className="text-xs font-bold text-hw-green hover:text-emerald-800 hover:underline uppercase tracking-wider cursor-pointer py-1.5 px-3 bg-emerald-50/60 hover:bg-emerald-50 rounded-xl border border-emerald-100 transition-all inline-block mx-auto"
+            className="text-xs font-bold text-teal-700 hover:text-teal-900 hover:underline uppercase tracking-wider cursor-pointer py-2 px-4 bg-emerald-50/70 hover:bg-emerald-50 rounded-xl border border-teal-200/70 transition-all inline-block mx-auto"
           >
             Lupa Password / Hubungi Admin
           </button>
         )}
+      </div>
+          </div>
+        </div>
       </div>
     </div>
   );

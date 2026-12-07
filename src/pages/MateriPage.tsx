@@ -397,104 +397,116 @@ export default function MateriPage() {
   const noAccess = filter !== 'semua' && !hasAccess(filter) && !search;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button 
-            onClick={() => navigate('/')} 
-            className="flex items-center gap-1.5 px-3 py-2 bg-white border border-gray-100 rounded-2xl text-gray-700 hover:text-hw-green transition-colors shadow-sm font-bold text-xs"
-          >
-            <ArrowLeft size={18} />
-            <span>Kembali</span>
-          </button>
-          <div>
-            <h2 className="text-lg font-display font-bold text-gray-800">SATU HW JATENG</h2>
-            <p className="text-[10px] text-gray-400 font-medium uppercase tracking-wider">HIZBUL WATHAN SUPER APPS</p>
-          </div>
-        </div>
+    <div className="space-y-6 pb-10">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-3">
+        <button 
+          onClick={() => navigate('/')} 
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-700 hover:text-teal-700 hover:border-teal-300 transition-colors shadow-2xs font-bold text-xs cursor-pointer"
+        >
+          <ArrowLeft size={16} />
+          <span>Beranda</span>
+        </button>
         {!isAuthenticated ? (
-          <div className="flex items-center gap-1 bg-yellow-50 text-yellow-700 px-3 py-1 rounded-full text-[10px] font-bold border border-yellow-100">
-            <Lock size={12} /> Mode Terbatas
+          <div className="flex items-center gap-1.5 bg-amber-50 text-amber-800 px-3 py-1.5 rounded-full text-xs font-bold border border-amber-200">
+            <Lock size={13} /> Mode Terbatas
           </div>
         ) : isSuperAdmin ? (
-          <div className="flex items-center gap-1 bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full text-[10px] font-bold border border-emerald-200">
-            <Award size={12} /> Super Admin
+          <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-full text-xs font-bold border border-emerald-200">
+            <Award size={13} /> Super Admin
           </div>
         ) : null}
       </div>
 
+      {/* Horizontal Hero + Search Card */}
+      <div className="bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 text-white rounded-3xl p-5 sm:p-7 shadow-lg border border-emerald-600/30">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-7 space-y-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+              <BookOpen size={13} /> Pustaka &amp; Kurikulum HW
+            </span>
+            <h1 className="text-xl sm:text-2xl font-display font-black text-white leading-tight">
+              Materi Kepanduan Hizbul Wathan
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed max-w-2xl">
+              Modul resmi, pedoman pelatihan Jaya Melati &amp; Jaya Matahari, serta materi pembinaan anggota HW Jawa Tengah.
+            </p>
+          </div>
+          <div className="lg:col-span-5">
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+              <input 
+                type="text" 
+                placeholder={isSuperAdmin ? "Cari semua materi tersimpan (judul, isi, pemateri)..." : "Cari judul atau isi materi..."} 
+                value={search || ''}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full bg-white/95 border border-white/40 rounded-xl py-3.5 pl-11 pr-10 focus:bg-white focus:ring-2 focus:ring-sky-300/60 outline-none text-sm text-slate-900 placeholder:text-slate-400 shadow-sm"
+              />
+              {search && (
+                <button 
+                  onClick={() => setSearch('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-700 p-1 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Super Admin Scanner Status Banner */}
       {isSuperAdmin && (
-        <div className="bg-emerald-950 text-emerald-100 p-3.5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm border border-emerald-800/80 text-xs">
+        <div className="bg-emerald-950 text-emerald-100 p-4 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm border border-emerald-800/80 text-xs">
           <div className="flex items-center gap-2.5">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             <div>
               <span className="font-bold text-white">Super Admin Access Active:</span>
               <span className="ml-1 text-emerald-200">
-                Mendeteksi seluruh <strong>{materi.length}</strong> materi tersimpan (Umum, Pandu, Diklat, Sugli, Kwarda, & PTMA).
+                Mendeteksi seluruh <strong>{materi.length}</strong> materi tersimpan (Umum, Pandu, Diklat, Sugli, Kwarda, &amp; PTMA).
               </span>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setFilter('semua')}
-            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 rounded-lg text-[11px] font-bold text-white transition-colors whitespace-nowrap cursor-pointer self-end sm:self-auto"
+            className="px-3.5 py-1.5 bg-emerald-800 hover:bg-emerald-700 rounded-lg text-[11px] font-bold text-white transition-colors whitespace-nowrap cursor-pointer self-end sm:self-auto"
           >
             Semua Materi ({materi.length})
           </button>
         </div>
       )}
 
-      {/* Search & Filter */}
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-          <input 
-            type="text" 
-            placeholder={isSuperAdmin ? "Cari semua materi tersimpan (judul, isi, pemateri, qabilah)..." : "Cari materi..."} 
-            value={search || ''}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-white border border-gray-100 rounded-2xl py-4 pl-12 pr-12 focus:ring-2 focus:ring-hw-green/20 outline-none text-sm shadow-sm"
-          />
-          {search && (
-            <button 
-              onClick={() => setSearch('')}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green"
-            >
-              <X size={18} />
-            </button>
+      {/* Horizontal Filter Bar */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            {['semua', 'umum', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'].map((k) => (
+              <button
+                key={k}
+                onClick={() => setFilter(k)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  filter === k 
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
+                  : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
+                }`}
+              >
+                {ROLE_DISPLAY[k] || k}
+              </button>
+            ))}
+          </div>
+          {!noAccess && (
+            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+              {filteredMateri.length} materi ditampilkan
+            </span>
           )}
         </div>
-        
-        <div className="flex flex-wrap gap-2 pb-2">
-          {['semua', 'umum', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'].map((k) => (
-            <button
-              key={k}
-              onClick={() => setFilter(k)}
-              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                filter === k 
-                ? 'gradient-bg text-white shadow-md' 
-                : 'bg-white text-gray-500 border border-gray-100'
-              }`}
-            >
-              {ROLE_DISPLAY[k] || k}
-            </button>
-          ))}
-        </div>
-
-        {search && (
-          <div className="px-1">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
-              Hasil Pencarian: <span className="text-hw-green">{filteredMateri.length}</span> materi ditemukan
-            </p>
-          </div>
-        )}
       </div>
 
-      {/* Materi List */}
-      <div className="grid grid-cols-1 gap-4">
+      {/* Materi Horizontal Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {noAccess ? (
-          <div className="bg-white rounded-3xl p-8 sm:p-10 text-center space-y-6 shadow-sm border border-gray-100">
+          <div className="col-span-full bg-white rounded-3xl p-8 sm:p-10 text-center space-y-6 shadow-sm border border-gray-100 max-w-2xl mx-auto w-full">
             <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-2 border border-rose-100">
               <Lock size={40} />
             </div>
@@ -661,13 +673,13 @@ export default function MateriPage() {
             </motion.div>
           ))
         ) : (
-          <div className="text-center py-20 px-10 space-y-4">
-            <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto text-gray-300">
+          <div className="col-span-full text-center py-16 px-10 space-y-4 bg-white rounded-3xl border border-slate-200/80">
+            <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-300">
               <FileText size={32} />
             </div>
             <div className="space-y-1">
-              <h4 className="font-bold text-gray-800">Materi Tidak Ditemukan</h4>
-              <p className="text-xs text-gray-500">Coba gunakan kata kunci lain atau filter kategori yang berbeda.</p>
+              <h4 className="font-bold text-slate-800">Materi Tidak Ditemukan</h4>
+              <p className="text-xs text-slate-500">Coba gunakan kata kunci lain atau filter kategori yang berbeda.</p>
             </div>
           </div>
         )}
@@ -750,7 +762,7 @@ export default function MateriPage() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl p-6 max-w-lg w-full max-h-[85vh] overflow-y-auto shadow-2xl space-y-4 relative border border-gray-100"
+              className="bg-white rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl space-y-4 relative border border-gray-100"
             >
               <button 
                 onClick={() => setSelectedMateri(null)}

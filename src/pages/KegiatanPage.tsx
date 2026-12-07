@@ -96,8 +96,8 @@ export default function KegiatanPage() {
         kuota: '200 Orang',
         deskripsi: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
         description: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
-        gambarUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&q=80&w=800',
-        imageUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&q=80&w=800',
+        gambarUrl: '',
+        imageUrl: '',
         rekeningPembayaran: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         konfirmasiPembayaran: '089688754000',
         noWhatsappPanitia: '089688754000',
@@ -445,7 +445,7 @@ export default function KegiatanPage() {
   }, [activities, searchQuery, selectedCategory, user, isAdmin]);
 
   const resolveImageUrl = useCallback((url?: string | null) => {
-    if (!url || typeof url !== 'string') return 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+    if (!url || typeof url !== 'string' || url.includes('unsplash.com')) return '';
     const driveDirect = getDriveDirectLink(url);
     if (driveDirect) return driveDirect;
     return url.trim();
@@ -706,26 +706,14 @@ export default function KegiatanPage() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header Bar */}
-      <div className="flex items-center justify-between">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-3">
         <button 
           onClick={() => navigate('/')} 
-          className="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-hw-dark transition-colors bg-white px-3 py-2 rounded-xl border border-gray-100 shadow-xs cursor-pointer"
+          className="flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-teal-700 transition-colors bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-2xs cursor-pointer"
         >
           <ArrowLeft size={16} /> Beranda
         </button>
-        <div className="text-right">
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-hw-green">Agenda Resmi</span>
-          <h2 className="text-base font-black text-hw-dark font-display leading-none">Kegiatan HW Jateng</h2>
-        </div>
-      </div>
-
-      {/* Action Bar: Quick Add Activity Button */}
-      <div className="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-gray-150 shadow-xs">
-        <div className="flex items-center gap-2">
-          <Calendar className="text-hw-green" size={18} />
-          <span className="text-xs font-black text-gray-800 font-display">Agenda Terdaftar ({filteredActivities.length})</span>
-        </div>
         {isAdmin && (
           <button
             onClick={() => {
@@ -739,8 +727,11 @@ export default function KegiatanPage() {
                 kuota: 'Terbuka',
                 penyelenggara: 'Kwartir Wilayah HW Jawa Tengah',
                 gambarUrl: '',
+                youtubeUrl: '',
                 deskripsi: '',
                 status: 'Buka',
+                registrationType: 'internal',
+                externalLinks: [{ id: '1', label: 'Formulir Pendaftaran (Google Form)', url: '' }],
                 themeSongUrl: '',
                 themeSongTitle: '',
                 proposalUrl: '',
@@ -749,53 +740,75 @@ export default function KegiatanPage() {
               });
               setIsAddActivityModalOpen(true);
             }}
-            className="px-4 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-hw-green/20 flex items-center gap-1.5 cursor-pointer active:scale-95"
+            className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95"
           >
             <Plus size={16} /> Tambah Kegiatan Baru
           </button>
         )}
       </div>
 
-      {/* Search & Category Filter */}
-      <div className="space-y-3">
-        <div className="relative">
-          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input 
-            type="text" 
-            placeholder="Cari kegiatan atau lokasi..."
-            value={searchQuery || ''}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-11 pr-10 py-3 bg-white border border-gray-150 rounded-2xl text-xs font-bold focus:ring-2 focus:ring-hw-green/20 outline-none shadow-xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-          )}
+      {/* Horizontal Hero Banner */}
+      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 p-6 sm:p-7 text-white shadow-lg border border-emerald-600/30">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-7 space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/15 backdrop-blur-md rounded-full border border-white/20 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+              <Sparkles size={12} /> Kwartir Wilayah HW Jawa Tengah
+            </div>
+            <h1 className="text-xl sm:text-2xl font-black font-display leading-tight text-white">
+              Agenda &amp; Kegiatan Pandu Hizbul Wathan
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/90 leading-relaxed max-w-2xl">
+              Rapat kerja, silaturahmi, perkemahan, dan musyawarah resmi HW Jateng. Daftar kegiatan atau pantau peserta secara langsung.
+            </p>
+          </div>
+          <div className="lg:col-span-5">
+            <div className="relative">
+              <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input 
+                type="text" 
+                placeholder="Cari kegiatan atau lokasi..."
+                value={searchQuery || ''}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-11 pr-10 py-3.5 bg-white/95 border border-white/40 rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-sky-300/60 outline-none shadow-sm"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-700 transition-colors cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+      </div>
 
-        <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
+      {/* Horizontal Category Filter & Counter Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
+        <div className="flex gap-2 overflow-x-auto scrollbar-none pb-0.5">
           {categories.map(cat => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition-all cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 selectedCategory === cat 
-                  ? 'bg-hw-green text-white shadow-md shadow-hw-green/20' 
-                  : 'bg-white text-gray-500 border border-gray-100 hover:border-gray-200'
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
+                  : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
               }`}
             >
               {cat}
             </button>
           ))}
         </div>
+        <div className="flex items-center gap-2 shrink-0 text-xs font-bold text-slate-600">
+          <Calendar className="text-teal-600" size={16} />
+          <span>{filteredActivities.length} Agenda Tersedia</span>
+        </div>
       </div>
 
-      {/* Activity List */}
+      {/* Activity Horizontal Grid */}
       {isLoading ? (
         <div className="py-12 text-center text-gray-400 space-y-2">
           <Loader2 size={32} className="animate-spin mx-auto text-hw-green" />
@@ -807,28 +820,36 @@ export default function KegiatanPage() {
           <p className="text-xs font-bold text-gray-500">Belum ada kegiatan untuk kategori ini.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredActivities.map((activity) => {
             const isExt = isExternalRegistration(activity);
             const extLinks = getExternalLinks(activity);
+            const coverSrc = resolveImageUrl(activity.gambarUrl);
 
             return (
               <div
                 key={activity.id}
-                className="bg-white rounded-3xl border border-gray-150 shadow-xs overflow-hidden hover:shadow-md transition-shadow flex flex-col"
+                className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden hover:shadow-md hover:border-teal-300 transition-all flex flex-col justify-between"
               >
-                <div className="w-full h-48 sm:h-56 relative bg-gray-100 shrink-0 overflow-hidden">
-                  <img 
-                    src={resolveImageUrl(activity.gambarUrl)} 
-                    alt={activity.namaKegiatan} 
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
-                    }}
-                  />
+                <div className="w-full h-48 relative bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 shrink-0 overflow-hidden flex items-center justify-center">
+                  {coverSrc ? (
+                    <img 
+                      src={coverSrc} 
+                      alt={activity.namaKegiatan} 
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 text-white/85">
+                      <Calendar size={34} />
+                      <span className="text-[11px] font-bold uppercase tracking-wider">{activity.kategori || 'Agenda HW'}</span>
+                    </div>
+                  )}
                   <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
                     {isExt ? (
                       <span className="bg-blue-600/90 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
@@ -856,7 +877,7 @@ export default function KegiatanPage() {
 
                 <div className="p-5 flex-1 flex flex-col justify-between space-y-3.5">
                   <div className="space-y-2">
-                    <h3 className="text-sm md:text-base font-black text-hw-dark font-display leading-snug">
+                    <h3 className="text-sm md:text-base font-black text-hw-dark font-display leading-snug line-clamp-2">
                       {activity.namaKegiatan}
                     </h3>
                     <p className="text-xs text-gray-500 line-clamp-2 leading-relaxed">
@@ -889,9 +910,9 @@ export default function KegiatanPage() {
                         setSelectedActivity(activity);
                         setIsDetailModalOpen(true);
                       }}
-                      className="flex-1 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-hw-green/15 flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                      className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                     >
-                      Detail & Daftar <ChevronRight size={14} />
+                      Detail &amp; Daftar <ChevronRight size={14} />
                     </button>
                     {!isExt ? (
                       <button
@@ -899,10 +920,10 @@ export default function KegiatanPage() {
                           setSelectedActivityForParticipants(activity);
                           setIsParticipantsModalOpen(true);
                         }}
-                        className="py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                        className="py-2.5 px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
                       >
                         <Users size={14} className="text-emerald-600" />
-                        <span>Pendaftar ({participantCountMap[activity.id] || 0})</span>
+                        <span>({participantCountMap[activity.id] || 0})</span>
                       </button>
                     ) : (
                       extLinks.length > 0 && extLinks[0].url && (
@@ -910,11 +931,11 @@ export default function KegiatanPage() {
                           href={extLinks[0].url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-2.5 px-4 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                          className="py-2.5 px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
                           title="Buka Formulir Pendaftaran Eksternal"
                         >
                           <ExternalLink size={14} className="text-blue-600" />
-                          <span>Link Daftar ({extLinks.length})</span>
+                          <span>Link ({extLinks.length})</span>
                         </a>
                       )
                     )}
@@ -944,24 +965,6 @@ export default function KegiatanPage() {
         </div>
       )}
 
-      {/* Hero Banner (Paling Bawah) */}
-      <div className="relative rounded-[2rem] overflow-hidden bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 p-6 text-white shadow-xl mt-6">
-        <div className="absolute right-0 bottom-0 opacity-10 pointer-events-none transform translate-x-8 translate-y-8">
-          <Sparkles size={200} />
-        </div>
-        <div className="relative z-10 space-y-3 max-w-md">
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-md rounded-full border border-white/20 text-[10px] font-extrabold uppercase tracking-widest text-emerald-200">
-            <Sparkles size={12} /> Kwartir Wilayah HW Jawa Tengah
-          </div>
-          <h1 className="text-xl font-black font-display leading-tight">
-            Agenda & Kegiatan Pandu Hizbul Wathan
-          </h1>
-          <p className="text-xs text-emerald-100/90 leading-relaxed font-medium">
-            Ikuti berbagai kegiatan resmi HW Jateng. Dapatkan KTA Digital resmi sebagai identitas peserta!
-          </p>
-        </div>
-      </div>
-
       {/* DETAIL MODAL */}
       <AnimatePresence>
         {isDetailModalOpen && selectedActivity && (
@@ -976,20 +979,23 @@ export default function KegiatanPage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 12 }}
               transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="bg-white rounded-3xl sm:rounded-[2rem] border border-gray-100 shadow-2xl max-w-lg w-full overflow-hidden max-h-[calc(100dvh-5.5rem)] sm:max-h-[calc(100dvh-4rem)] flex flex-col my-auto"
+              className="bg-white rounded-3xl sm:rounded-[2rem] border border-gray-100 shadow-2xl max-w-2xl w-full overflow-hidden max-h-[calc(100dvh-5.5rem)] sm:max-h-[calc(100dvh-4rem)] flex flex-col my-auto"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="relative h-44 sm:h-52 bg-gray-900 shrink-0">
-                <img 
-                  src={getCorsSafeUrl(selectedActivity.gambarUrl, selectedActivity.updatedAt || selectedActivity.id) || 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800'} 
-                  alt={selectedActivity.namaKegiatan} 
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover opacity-80"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
-                  }}
-                />
+              <div className="relative h-44 sm:h-56 bg-gradient-to-br from-emerald-800 via-teal-800 to-sky-900 shrink-0">
+                {resolveImageUrl(selectedActivity.gambarUrl) && (
+                  <img 
+                    src={resolveImageUrl(selectedActivity.gambarUrl)} 
+                    alt={selectedActivity.namaKegiatan} 
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover opacity-80"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
                 <button
                   type="button"
                   onClick={() => setIsDetailModalOpen(false)}

@@ -453,12 +453,12 @@ export default function DaftarPelatihanPage() {
         animate={{ opacity: 1, scale: 1 }} 
         className="flex flex-col items-center justify-center min-h-[70vh] text-center p-4 space-y-6"
       >
-        <div className="w-20 h-20 bg-emerald-500/10 text-emerald-500 rounded-full flex items-center justify-center border border-emerald-500/20">
+        <div className="w-20 h-20 bg-emerald-500/10 text-emerald-600 rounded-full flex items-center justify-center border border-emerald-500/20">
           <CheckCircle2 size={40} />
         </div>
         
-        <div className="space-y-3 max-w-md">
-          <h2 className="text-xl font-display font-bold text-gray-800">Pendaftaran Pelatihan Berhasil!</h2>
+        <div className="space-y-3 max-w-2xl w-full">
+          <h2 className="text-2xl font-display font-bold text-slate-800">Pendaftaran Pelatihan Berhasil!</h2>
           <div className="bg-white p-5 rounded-[2rem] border border-gray-100 shadow-sm space-y-4 text-xs text-gray-600 leading-relaxed text-left">
             <p className="text-gray-700">
               Terima kasih <span className="font-bold text-hw-dark">{formData.namaLengkap}</span>, pendaftaran Anda untuk mengikuti pelatihan <span className="font-bold text-hw-green">{formData.pelatihanAkanDiikuti}</span> telah diterima oleh sistem dan sedang dalam proses verifikasi admin.
@@ -518,92 +518,113 @@ export default function DaftarPelatihanPage() {
   }
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <button 
-          onClick={() => navigate('/pelatihan')} 
-          className="p-2 bg-white border border-gray-100 rounded-xl text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-        >
-          <ArrowLeft size={18} />
-        </button>
-        <div>
-          <h2 className="text-xl font-display font-bold text-gray-800">Formulir Pendaftaran Pelatihan</h2>
-          <p className="text-gray-500 text-[11px]">Pelatihan Jaya Melati 1/2 HW Jawa Tengah</p>
+    <div className="space-y-6 pb-16">
+      {/* Horizontal Header Banner */}
+      <div className="bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 text-white p-6 rounded-3xl shadow-lg shadow-teal-600/15">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <button 
+              onClick={() => navigate('/pelatihan')} 
+              className="w-10 h-10 bg-white/15 hover:bg-white/25 border border-white/20 rounded-xl flex items-center justify-center text-white transition-colors shrink-0 cursor-pointer"
+              aria-label="Kembali"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-display font-bold text-white">Formulir Pendaftaran Pelatihan</h2>
+              <p className="text-emerald-50/90 text-xs">Pelatihan Jaya Melati &amp; Kepelatihan Resmi HW Jawa Tengah</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-bold bg-white/15 px-4 py-2 rounded-xl border border-white/20 self-start md:self-center">
+            <Calendar size={14} />
+            <span>{formData.pelatihanAkanDiikuti || 'Jaya Melati 1'}</span>
+          </div>
         </div>
       </div>
 
-      {/* AGENDA PELATIHAN DARI ADMIN */}
-      {Array.isArray(settings.trainingActivities) && settings.trainingActivities.length > 0 && (
-        <div className="bg-white p-5 rounded-[2rem] border border-gray-100 shadow-xs space-y-3">
-          <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-            <div className="flex items-center gap-2">
-              <Calendar className="text-hw-green" size={18} />
-              <h3 className="font-display font-bold text-gray-800 text-xs uppercase tracking-wider">Pilih Agenda Kegiatan Pelatihan</h3>
-            </div>
-            <span className="text-[9px] font-black bg-hw-green/10 text-hw-green px-2 py-0.5 rounded-full uppercase">
-              Resmi HW Jateng
-            </span>
-          </div>
-
-          <div className="space-y-2.5">
-            {settings.trainingActivities.map((act: any) => {
-              const isSelected = selectedActivityId === act.id || (
-                formData.lokasiPelatihan === act.lokasiPelatihan && formData.tanggalPelatihan === act.tanggalPelatihan
-              );
-
-              return (
-                <div
-                  key={act.id}
-                  onClick={() => act.status !== 'Tutup' && handleSelectActivity(act)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
-                    act.status === 'Tutup' 
-                      ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
-                      : isSelected
-                        ? 'bg-emerald-50/80 border-hw-green ring-2 ring-hw-green/20 shadow-xs'
-                        : 'bg-gray-50/70 hover:bg-gray-100/80 border-gray-150'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
-                          {act.jenisPelatihan || 'Jaya Melati'}
-                        </span>
-                        {isSelected && (
-                          <span className="text-[9px] font-bold text-hw-green flex items-center gap-1">
-                            <Check size={12} /> Terpilih
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="font-display font-bold text-gray-800 text-xs mt-1">{act.namaKegiatan}</h4>
-                    </div>
-                    <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                      act.status === 'Tutup' ? 'bg-red-100 text-red-600' : 'bg-emerald-500 text-white'
-                    }`}>
-                      {act.status === 'Tutup' ? 'Tutup' : 'Buka'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-600 font-medium mt-2 pt-2 border-t border-gray-200/50">
-                    <div className="flex items-start gap-1">
-                      <MapPin size={12} className="text-hw-green shrink-0 mt-0.5" />
-                      <span className="break-words leading-tight">{act.lokasiPelatihan || '-'}</span>
-                    </div>
-                    <div className="flex items-start gap-1">
-                      <Calendar size={12} className="text-hw-green shrink-0 mt-0.5" />
-                      <span className="break-words leading-tight">{act.tanggalPelatihan || '-'}</span>
-                    </div>
-                  </div>
+      {/* Horizontal 2-Column Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Agenda Kegiatan */}
+        <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
+          {Array.isArray(settings.trainingActivities) && settings.trainingActivities.length > 0 ? (
+            <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Calendar className="text-teal-600" size={18} />
+                  <h3 className="font-display font-bold text-slate-800 text-xs uppercase tracking-wider">Pilih Agenda Kegiatan Pelatihan</h3>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                <span className="text-[9px] font-black bg-emerald-50 text-teal-700 px-2.5 py-0.5 rounded-full uppercase">
+                  Resmi HW Jateng
+                </span>
+              </div>
 
-      {/* Main Form Card */}
-      <div className="bg-white rounded-[2rem] border border-gray-100 shadow-sm overflow-hidden">
+              <div className="space-y-2.5">
+                {settings.trainingActivities.map((act: any) => {
+                  const isSelected = selectedActivityId === act.id || (
+                    formData.lokasiPelatihan === act.lokasiPelatihan && formData.tanggalPelatihan === act.tanggalPelatihan
+                  );
+
+                  return (
+                    <div
+                      key={act.id}
+                      onClick={() => act.status !== 'Tutup' && handleSelectActivity(act)}
+                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
+                        act.status === 'Tutup' 
+                          ? 'bg-gray-50 border-gray-200 opacity-60 cursor-not-allowed'
+                          : isSelected
+                            ? 'bg-emerald-50/80 border-teal-600 ring-2 ring-teal-500/20 shadow-xs'
+                            : 'bg-slate-50/70 hover:bg-slate-100/80 border-slate-200/70'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+                              {act.jenisPelatihan || 'Jaya Melati'}
+                            </span>
+                            {isSelected && (
+                              <span className="text-[9px] font-bold text-teal-700 flex items-center gap-1">
+                                <Check size={12} /> Terpilih
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="font-display font-bold text-gray-800 text-xs mt-1">{act.namaKegiatan}</h4>
+                        </div>
+                        <span className={`text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                          act.status === 'Tutup' ? 'bg-red-100 text-red-600' : 'bg-emerald-500 text-white'
+                        }`}>
+                          {act.status === 'Tutup' ? 'Tutup' : 'Buka'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-gray-600 font-medium mt-2 pt-2 border-t border-gray-200/50">
+                        <div className="flex items-start gap-1">
+                          <MapPin size={12} className="text-teal-600 shrink-0 mt-0.5" />
+                          <span className="break-words leading-tight">{act.lokasiPelatihan || '-'}</span>
+                        </div>
+                        <div className="flex items-start gap-1">
+                          <Calendar size={12} className="text-teal-600 shrink-0 mt-0.5" />
+                          <span className="break-words leading-tight">{act.tanggalPelatihan || '-'}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
+              <h3 className="font-display font-bold text-slate-800 text-xs uppercase tracking-wider">Informasi Pelatihan</h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Lengkapi formulir pendaftaran di samping untuk mendaftar pelatihan resmi Kwartir Wilayah HW Jawa Tengah.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Right Column: Main Form Card */}
+        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
         {/* LOGGED IN MEMBER AUTO-PREFILLED CARD */}
         {(isAuthenticated && user) || selectedMember ? (
           <div className="p-6 space-y-5">
@@ -1144,6 +1165,7 @@ export default function DaftarPelatihanPage() {
             </form>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

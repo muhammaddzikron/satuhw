@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { BookOpen, MapPin, Calendar, Users, Shield, Flag, ArrowLeft } from 'lucide-react';
+import { BookOpen, MapPin, Calendar, Users, Shield, Flag, ArrowLeft, Award, Compass } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
 import LoadingPage from './LoadingPage';
@@ -21,7 +21,7 @@ Saat ini Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dipimpin ol
 Ketua: Taufiq
 Sekretaris: Muhammad Dzikron
 
-Di bawah kepemimpinan tersebut, Kwarwil HW Jawa Tengah terus mengembangkan program-program kaderisasi yang adaptif terhadap perkembangan zaman dengan tetap menjaga nilai-nilai dasar kepanduan Hizbul Wathan and ideologi Muhammadiyah.
+Di bawah kepemimpinan tersebut, Kwarwil HW Jawa Tengah terus mengembangkan program-program kaderisasi yang adaptif terhadap perkembangan zaman dengan tetap menjaga nilai-nilai dasar kepanduan Hizbul Wathan dan ideologi Muhammadiyah.
 
 Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah pembinaan generasi muda Muhammadiyah yang unggul, berkarakter, dan berdaya saing. Dengan semangat kepanduan Islami, Kwarwil HW Jawa Tengah terus bergerak dan menggerakkan kader-kader terbaik untuk menjadi pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah dalam mewujudkan masyarakat Islam yang sebenar-benarnya.`;
 
@@ -29,6 +29,7 @@ export default function AboutPage() {
   const navigate = useNavigate();
   const [content, setContent] = useState<Content | null>(null);
   const [loading, setLoading] = useState(true);
+  const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
     const fetchContent = async () => {
@@ -42,48 +43,164 @@ export default function AboutPage() {
   if (loading) return <LoadingPage />;
 
   const isOldDefault = content?.field2 && (
-    content.field2.includes('(disingkat HW)') || 
+    content.field2.includes('(disingkat HW)') ||
     !content.field2.includes('Muhammad Dzikron')
   );
   const profilText = (!content?.field2 || isOldDefault) ? DEFAULT_PROFIL : content.field2;
+  const coverUrl = content?.field1 && !content.field1.includes('unsplash.com') ? content.field1 : '';
 
   return (
-    <div className="space-y-8 pb-10">
-      <div className="flex items-center gap-3">
-        <button 
-          onClick={() => navigate('/')} 
-          className="p-2 bg-white border border-gray-100 rounded-xl text-gray-400 hover:text-hw-green transition-colors"
-        >
-          <ArrowLeft size={20} />
-        </button>
-        <h2 className="text-2xl font-display font-bold text-gray-800">Profil HW</h2>
-      </div>
-      
-      {/* Hero */}
-      <div className="relative h-64 rounded-[2.5rem] overflow-hidden shadow-xl">
-        <img 
-          src={content?.field1 || "https://images.unsplash.com/photo-1544027993-37dbfe43562a?w=800"} 
-          className="w-full h-full object-cover" 
-          alt="HW Hero" 
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-hw-dark/80 via-transparent to-transparent flex items-end p-8">
-          <div className="text-white space-y-1">
-            <h2 className="text-3xl font-display font-black leading-tight">Mengenal Hizbul Wathan</h2>
-            <p className="text-xs text-white/60 font-medium tracking-[0.2em] uppercase">Sejarah & Filosofi</p>
+    <div className="space-y-6 pb-10">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-teal-700 hover:border-teal-300 transition-colors text-xs font-bold shadow-2xs cursor-pointer"
+          >
+            <ArrowLeft size={16} />
+            <span>Beranda</span>
+          </button>
+          <div>
+            <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900">Profil Hizbul Wathan</h2>
+            <p className="text-xs text-slate-500">Sejarah, Filosofi & Kwartir Wilayah Jawa Tengah</p>
           </div>
         </div>
       </div>
- 
-      {/* Main Content */}
-      <div className="bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-6">
-        <h3 className="text-2xl font-display font-bold text-gray-800">Profil Gerakan Kepanduan</h3>
-        <div className="prose prose-sm text-gray-600 leading-relaxed space-y-4 text-justify">
-          {profilText.split('\n').map((p, i) => (
-            <p key={`p-${i}`} className="text-justify">{p}</p>
-          ))}
+
+      {/* Horizontal Hero Banner */}
+      <div className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 text-white shadow-lg border border-emerald-600/30 min-h-[210px] flex items-end">
+        {coverUrl && !coverFailed && (
+          <img
+            src={coverUrl}
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+            alt="Profil Hizbul Wathan"
+            onError={() => setCoverFailed(true)}
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/75 via-teal-900/55 to-sky-900/60" />
+        <div className="relative z-10 w-full p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
+              <Flag size={13} /> Organisasi Otonom Muhammadiyah
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-display font-black leading-tight text-white">
+              Mengenal Gerakan Kepanduan Hizbul Wathan
+            </h1>
+            <p className="text-xs sm:text-sm text-sky-100/95 leading-relaxed">
+              Pembela Tanah Air — Membina generasi berakidah kuat, berakhlak mulia, disiplin, dan siap mengabdi bagi persyarikatan, umat, dan bangsa.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-3 shrink-0">
+            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
+              <p className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">Dirintis Sejak</p>
+              <p className="text-sm sm:text-base font-black text-white mt-0.5">Tahun 1918</p>
+            </div>
+            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
+              <p className="text-[10px] uppercase tracking-wider text-sky-200 font-bold">Wilayah Aktif</p>
+              <p className="text-sm sm:text-base font-black text-white mt-0.5">35 Kwarda Jateng</p>
+            </div>
+          </div>
         </div>
       </div>
 
+      {/* Horizontal Split Main Content */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Sidebar Highlights */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="lg:col-span-4 space-y-4"
+        >
+          <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-sky-600 text-white flex items-center justify-center shrink-0">
+                <Users size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-display font-bold text-slate-900">Pimpinan Kwarwil Jateng</h3>
+                <p className="text-[11px] text-slate-500">Periode Aktif Jawa Tengah</p>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              <div className="bg-gradient-to-r from-emerald-50/80 to-teal-50/70 p-3.5 rounded-2xl border border-emerald-100">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Ketua Kwarwil HW Jateng</span>
+                <span className="text-sm font-black text-slate-900">Taufiq</span>
+              </div>
+              <div className="bg-gradient-to-r from-teal-50/80 to-sky-50/70 p-3.5 rounded-2xl border border-sky-100">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">Sekretaris Kwarwil HW Jateng</span>
+                <span className="text-sm font-black text-slate-900">Muhammad Dzikron</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+            <h3 className="text-sm font-display font-bold text-slate-900">Pilar Kepanduan Islami</h3>
+            <div className="space-y-2.5 text-xs text-slate-600">
+              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
+                <BookOpen size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-800">Landasan Utama</p>
+                  <p className="text-slate-500">Al-Qur&apos;an dan As-Sunnah dengan prinsip Islam berkemajuan.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
+                <Calendar size={16} className="text-teal-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-800">Tonggak Sejarah</p>
+                  <p className="text-slate-500">Dirintis KH Ahmad Dahlan (1918), resmi bernama Hizbul Wathan pada 30 Januari 1920.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
+                <Compass size={16} className="text-sky-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-800">Misi Kaderisasi</p>
+                  <p className="text-slate-500">Menyiapkan kader pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
+                <MapPin size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-slate-800">Sekretariat Wilayah</p>
+                  <p className="text-slate-500">Jl. Singosari No. 33, Semarang Selatan, Kota Semarang, Jawa Tengah.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Right Main Narrative */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.05 }}
+          className="lg:col-span-8 bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-5"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white flex items-center justify-center shrink-0">
+                <Shield size={20} />
+              </div>
+              <div>
+                <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">Profil Gerakan Kepanduan</h3>
+                <p className="text-xs text-slate-500">Jati Diri, Sejarah &amp; Kiprah di Jawa Tengah</p>
+              </div>
+            </div>
+            <Award size={20} className="text-teal-600 hidden sm:block" />
+          </div>
+
+          <div className="text-sm text-slate-700 leading-relaxed space-y-4">
+            {profilText
+              .split('\n')
+              .filter((p) => p.trim() !== '')
+              .map((p, i) => (
+                <p key={`p-${i}`} className={p.startsWith('Ketua:') || p.startsWith('Sekretaris:') ? 'font-bold text-teal-900 bg-teal-50/70 px-4 py-2 rounded-xl border border-teal-100' : ''}>
+                  {p}
+                </p>
+              ))}
+          </div>
+        </motion.div>
+      </div>
     </div>
   );
 }

@@ -481,134 +481,167 @@ export default function ProfilePage() {
             {message.text}
           </motion.div>
         )}
-        <div className="relative p-6 bg-white rounded-[2.5rem] shadow-sm border border-gray-100 overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-hw-green/5 rounded-full -mr-16 -mt-16"></div>
-          <div className="flex items-center gap-5">
-            <div className="relative">
-              <input 
-                type="file" 
-                ref={fileInputRef} 
-                onChange={handlePhotoChange} 
-                accept="image/*" 
-                className="hidden" 
-              />
-              <div className="w-20 h-20 rounded-2xl bg-gray-50 flex items-center justify-center border-4 border-white shadow-md overflow-hidden text-gray-300 relative group">
-                {formData.photo ? (
-                  <img src={formData.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                ) : user?.photo ? (
-                  <img src={user.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                ) : (
-                  <UserIcon size={40} />
-                )}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="absolute inset-0 bg-black/40 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                  title="Ubah Foto Profil"
-                >
-                  <Camera size={20} />
-                </button>
-              </div>
-              {!isEditing && (
-                <div className={cn(
-                  "absolute -bottom-1 -right-1 w-6 h-6 text-white rounded-lg flex items-center justify-center border-2 border-white shadow-sm",
-                  user?.isVerified ? "bg-hw-green" : "bg-rose-500"
-                )}>
-                  {user?.isVerified ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
-                </div>
-              )}
-            </div>
-            <div className="flex-1">
-              {isEditing ? (
-                <div className="space-y-1">
-                  <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none">Nama Lengkap</label>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column: Avatar & Quick Actions */}
+          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+            <div className="relative p-6 bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-emerald-500/10 to-sky-500/10 rounded-full -mr-16 -mt-16 pointer-events-none"></div>
+              <div className="flex flex-row lg:flex-col lg:text-center items-center gap-4">
+                <div className="relative shrink-0">
                   <input 
-                    type="text"
-                    value={formData.namaLengkap || ''}
-                    onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
-                    className="w-full bg-gray-50 border-none rounded-xl px-3 py-2 text-sm font-bold text-gray-800 focus:ring-2 focus:ring-hw-green transition-all"
+                    type="file" 
+                    ref={fileInputRef} 
+                    onChange={handlePhotoChange} 
+                    accept="image/*" 
+                    className="hidden" 
                   />
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {user?.roles && user.roles.length > 0 ? (
-                      user.roles.map((r: string) => (
-                        <span key={`edit-role-${r}`} className="px-2 py-0.5 rounded-md bg-hw-green/10 text-hw-green text-[9px] font-black uppercase tracking-wider">
-                          {ROLE_LABELS[r] || r}
-                        </span>
-                      ))
+                  <div className="w-20 h-20 lg:w-24 lg:h-24 rounded-2xl bg-slate-50 flex items-center justify-center border-4 border-white shadow-md overflow-hidden text-slate-300 relative group">
+                    {formData.photo ? (
+                      <img src={formData.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : user?.photo ? (
+                      <img src={user.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-hw-green/10 text-hw-green text-[9px] font-black uppercase tracking-wider">
-                        {ROLE_LABELS[user?.role || 'umum']}
-                      </span>
+                      <UserIcon size={40} />
                     )}
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="absolute inset-0 bg-black/40 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title="Ubah Foto Profil"
+                    >
+                      <Camera size={20} />
+                    </button>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <h3 className="text-lg font-bold text-gray-800 leading-tight">{user?.namaLengkap}</h3>
-                  <p className="text-xs text-gray-400 font-medium mb-2">{user?.email}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {user?.roles && user.roles.length > 0 ? (
-                      user.roles.map((r: string) => (
-                        <span key={`profile-role-${r}`} className="px-2 py-0.5 rounded-md bg-hw-green/10 text-hw-green text-[9px] font-black uppercase tracking-wider">
-                          {ROLE_LABELS[r] || r}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-hw-green/10 text-hw-green text-[9px] font-black uppercase tracking-wider">
-                        {ROLE_LABELS[user?.role || 'umum']}
-                      </span>
-                    )}
-                    {user?.isVerified ? (
-                      <span className="px-2 py-0.5 rounded-md bg-hw-green text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                        <ShieldCheck size={8} /> Terverifikasi
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-500 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 border border-rose-100">
-                        <ShieldAlert size={8} /> Belum Terverifikasi
-                      </span>
-                    )}
-
-                    {/* Activation / Payment Status Badge */}
-                    {user?.statusAktivasi === 'Aktif' || user?.statusPembayaran === 'Lunas' ? (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                        🟢 Aktif
-                      </span>
-                    ) : user?.statusPembayaran === 'Lunas' ? (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                        🟡 Menunggu Aktivasi
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                        🔴 Belum Bayar
-                      </span>
-                    )}
-                  </div>
-                  {user?.roles && user.roles.length > 1 && (
-                    <div className="mt-3">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-1">Pilih Akses Aktif</label>
-                      <select 
-                        value={activeRole || 'umum'}
-                        onChange={(e) => setActiveRole(e.target.value as any)}
-                        className="bg-white border border-gray-200 text-hw-dark rounded-xl px-2.5 py-1.5 text-xs font-bold focus:ring-2 focus:ring-hw-green outline-none"
-                      >
-                        {user.roles.map((r) => (
-                          <option key={r} value={r}>
-                            {ROLE_LABELS[r] || r}
-                          </option>
-                        ))}
-                      </select>
+                  {!isEditing && (
+                    <div className={cn(
+                      "absolute -bottom-1 -right-1 w-6 h-6 text-white rounded-lg flex items-center justify-center border-2 border-white shadow-sm",
+                      user?.isVerified ? "bg-emerald-600" : "bg-rose-500"
+                    )}>
+                      {user?.isVerified ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
                     </div>
                   )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+                </div>
+                <div className="flex-1 min-w-0 lg:w-full">
+                  {isEditing ? (
+                    <div className="space-y-1 text-left">
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Nama Lengkap</label>
+                      <input 
+                        type="text"
+                        value={formData.namaLengkap || ''}
+                        onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
+                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 transition-all"
+                      />
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {user?.roles && user.roles.length > 0 ? (
+                          user.roles.map((r: string) => (
+                            <span key={`edit-role-${r}`} className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider">
+                              {ROLE_LABELS[r] || r}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider">
+                            {ROLE_LABELS[user?.role || 'umum']}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <h3 className="text-lg font-bold text-slate-800 leading-tight truncate">{user?.namaLengkap}</h3>
+                      <p className="text-xs text-slate-400 font-medium mb-2.5 truncate">{user?.email}</p>
+                      <div className="flex flex-wrap lg:justify-center gap-1.5">
+                        {user?.roles && user.roles.length > 0 ? (
+                          user.roles.map((r: string) => (
+                            <span key={`profile-role-${r}`} className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider border border-teal-100">
+                              {ROLE_LABELS[r] || r}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider border border-teal-100">
+                            {ROLE_LABELS[user?.role || 'umum']}
+                          </span>
+                        )}
+                        {user?.isVerified ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            <ShieldCheck size={8} /> Terverifikasi
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-500 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 border border-rose-100">
+                            <ShieldAlert size={8} /> Belum Terverifikasi
+                          </span>
+                        )}
 
-      {isEditing ? (
-        /* Edit Form Body */
-        <div className="space-y-4">
+                        {user?.statusAktivasi === 'Aktif' || user?.statusPembayaran === 'Lunas' ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            Aktif
+                          </span>
+                        ) : user?.statusPembayaran === 'Lunas' ? (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            Menunggu Aktivasi
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            Belum Bayar
+                          </span>
+                        )}
+                      </div>
+                      {user?.roles && user.roles.length > 1 && (
+                        <div className="mt-3 text-left">
+                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1">Pilih Akses Aktif</label>
+                          <select 
+                            value={activeRole || 'umum'}
+                            onChange={(e) => setActiveRole(e.target.value as any)}
+                            className="w-full bg-white border border-slate-200 text-slate-800 rounded-xl px-2.5 py-2 text-xs font-bold focus:ring-2 focus:ring-teal-500 outline-none"
+                          >
+                            {user.roles.map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r] || r}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {!isEditing && (
+              <div className="grid grid-cols-1 gap-2.5">
+                <Link 
+                  to="/kwarda-ptma" 
+                  className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-teal-600/15 hover:opacity-95 transition-all text-xs"
+                >
+                  <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
+                </Link>
+                <button 
+                  onClick={() => {
+                    setIsEditing(true);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="w-full bg-sky-600 hover:bg-sky-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer text-xs"
+                >
+                  <UserIcon size={16} /> Update Data Diri Anggota
+                </button>
+                <Link to="/upgrade" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs">
+                  <Award size={16} /> Upgrade Level Keanggotaan
+                </Link>
+                <button 
+                  onClick={logout}
+                  className="w-full bg-rose-50 text-rose-600 font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 border border-rose-200 hover:bg-rose-100 transition-all cursor-pointer text-xs"
+                >
+                  <LogOut size={16} /> Keluar Aplikasi
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Edit Form or Member Details */}
+          <div className="lg:col-span-8 space-y-5">
+            {isEditing ? (
+              /* Edit Form Body */
+              <div className="space-y-4">
           <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-gray-100 space-y-4">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nama Lengkap</label>
@@ -889,38 +922,40 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* Info Sections */}
-          <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden divide-y divide-gray-50">
-            <div className="p-4 bg-gray-50/10 flex items-center justify-between">
-              <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Data Pribadi</h3>
-              <UserIcon size={14} className="text-gray-300" />
+          {/* Info Sections Side-by-Side */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden divide-y divide-slate-100">
+              <div className="p-4 bg-slate-50/50 flex items-center justify-between">
+                <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Data Pribadi</h3>
+                <UserIcon size={14} className="text-slate-300" />
+              </div>
+              <ProfileItem icon={Phone} label="WhatsApp" value={user?.noHp || ''} />
+              <ProfileItem icon={Calendar} label="Tempat, Tanggal Lahir" value={formatTempatTanggalLahir(user?.tempatLahir, user?.tanggalLahir)} />
+              <ProfileItem icon={MapPin} label="Alamat" value={user?.alamat || ''} />
+              <ProfileItem icon={ExternalLink} label="Sosial Media" value={user?.sosmed || ''} />
             </div>
-            <ProfileItem icon={Phone} label="WhatsApp" value={user?.noHp || ''} />
-            <ProfileItem icon={Calendar} label="Tempat, Tanggal Lahir" value={formatTempatTanggalLahir(user?.tempatLahir, user?.tanggalLahir)} />
-            <ProfileItem icon={MapPin} label="Alamat" value={user?.alamat || ''} />
-            <ProfileItem icon={ExternalLink} label="Sosial Media" value={user?.sosmed || ''} />
-          </div>
 
-          <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 overflow-hidden divide-y divide-gray-50">
-            <div className="p-4 bg-gray-50/10 flex items-center justify-between">
-              <h3 className="text-[10px] font-black text-gray-400 uppercase tracking-[0.2em] ml-2">Organisasi</h3>
-              <Award size={14} className="text-gray-300" />
+            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden divide-y divide-slate-100">
+              <div className="p-4 bg-slate-50/50 flex items-center justify-between">
+                <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Organisasi</h3>
+                <Award size={14} className="text-slate-300" />
+              </div>
+              <ProfileItem icon={Award} label="Pelatihan Diikuti" value={user?.pelatihan?.join(', ') || 'Belum ada'} />
+              <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
             </div>
-            <ProfileItem icon={Award} label="Pelatihan Diikuti" value={user?.pelatihan?.join(', ') || 'Belum ada'} />
-            <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
           </div>
 
           {/* KTA Status Card */}
           {!(ktaApp && ktaApp.status === 'approved') && (
-            <div className="bg-white rounded-[2rem] shadow-sm border border-gray-100 p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-gray-50 pb-3">
+            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 p-6 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <CreditCard size={18} className="text-hw-green" />
-                  <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">KTA Digital</h4>
+                  <CreditCard size={18} className="text-teal-700" />
+                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider font-display">KTA Digital</h4>
                 </div>
                 
                 {loadingKta ? (
-                  <span className="animate-pulse px-2.5 py-1 rounded-full bg-gray-50 text-gray-400 text-[10px] font-bold">Memeriksa...</span>
+                  <span className="animate-pulse px-2.5 py-1 rounded-full bg-slate-50 text-slate-400 text-[10px] font-bold">Memeriksa...</span>
                 ) : ktaApp ? (
                   ktaApp.status === 'rejected' ? (
                     <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold border border-rose-100 flex items-center gap-1 uppercase tracking-wider">
@@ -932,22 +967,22 @@ export default function ProfilePage() {
                     </span>
                   )
                 ) : (
-                  <span className="px-2.5 py-1 rounded-full bg-gray-50 text-gray-500 text-[10px] font-bold border border-gray-150 uppercase tracking-wider">
+                  <span className="px-2.5 py-1 rounded-full bg-slate-50 text-slate-500 text-[10px] font-bold border border-slate-200 uppercase tracking-wider">
                     Belum Mengajukan
                   </span>
                 )}
               </div>
 
               {ktaApp ? (
-                <div className="bg-gray-50/50 p-4 rounded-2xl border border-gray-100/50 space-y-3">
+                <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-100 space-y-3">
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <div>
-                      <p className="text-gray-400 font-bold uppercase text-[9px]">Nomor Anggota</p>
-                      <p className="font-mono font-bold text-gray-800">{ktaApp.ktaNumber || 'Belum Terbit'}</p>
+                      <p className="text-slate-400 font-bold uppercase text-[9px]">Nomor Anggota</p>
+                      <p className="font-mono font-bold text-slate-800">{ktaApp.ktaNumber || 'Belum Terbit'}</p>
                     </div>
                     <div>
-                      <p className="text-gray-400 font-bold uppercase text-[9px]">Tingkatan</p>
-                      <p className="font-bold text-gray-800">{ktaApp.tingkatan || 'Umum'}</p>
+                      <p className="text-slate-400 font-bold uppercase text-[9px]">Tingkatan</p>
+                      <p className="font-bold text-slate-800">{ktaApp.tingkatan || 'Umum'}</p>
                     </div>
                   </div>
                   
@@ -959,19 +994,19 @@ export default function ProfilePage() {
 
                   <Link 
                     to="/kta" 
-                    className="w-full flex items-center justify-center gap-2 py-3 bg-hw-green text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition-colors uppercase tracking-wider"
+                    className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-emerald-600 to-sky-600 text-white text-xs font-bold rounded-xl hover:opacity-95 transition-opacity uppercase tracking-wider"
                   >
                     <CreditCard size={14} /> Lihat Status / Formulir KTA
                   </Link>
                 </div>
               ) : (
-                <div className="text-center py-4 px-3 space-y-3 bg-gray-50/50 rounded-2xl border border-dashed border-gray-200">
-                  <p className="text-[10px] text-gray-400 font-medium leading-relaxed">
+                <div className="text-center py-4 px-3 space-y-3 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
+                  <p className="text-xs text-slate-500 font-medium leading-relaxed">
                     Anda belum mengajukan Kartu Tanda Anggota (KTA) Hizbul Wathan Digital Jawa Tengah.
                   </p>
                   <Link 
                     to="/kta" 
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-hw-green text-white text-[10px] font-bold rounded-xl hover:bg-emerald-700 transition-colors uppercase tracking-wider"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-sky-600 text-white text-xs font-bold rounded-xl hover:opacity-95 transition-opacity uppercase tracking-wider"
                   >
                     Ajukan KTA Sekarang
                   </Link>
@@ -979,36 +1014,11 @@ export default function ProfilePage() {
               )}
             </div>
           )}
-
-          {/* Account Actions */}
-          <div className="grid grid-cols-1 gap-3 pb-10">
-            <Link 
-              to="/kwarda-ptma" 
-              className="w-full bg-gradient-to-r from-emerald-600 to-teal-700 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-teal-600/20 hover:scale-[1.02] transition-all"
-            >
-              <Building2 size={18} /> Portal Kwarda & Qabilah PTMA
-            </Link>
-            <button 
-              onClick={() => {
-                setIsEditing(true);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="w-full bg-hw-blue text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-hw-blue/20 hover:scale-[1.02] transition-all cursor-pointer"
-            >
-              <UserIcon size={18} /> Update Data Diri Anggota
-            </button>
-            <Link to="/upgrade" className="w-full bg-hw-green text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-hw-green/20 hover:scale-[1.02] transition-all">
-              <Award size={18} /> Upgrade Level Keanggotaan
-            </Link>
-            <button 
-              onClick={logout}
-              className="w-full bg-rose-50 text-rose-500 font-bold py-4 rounded-2xl flex items-center justify-center gap-2 border border-rose-100 hover:bg-rose-100 transition-all"
-            >
-              <LogOut size={18} /> Keluar Aplikasi
-            </button>
-          </div>
         </>
       )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

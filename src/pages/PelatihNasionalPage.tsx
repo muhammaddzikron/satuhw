@@ -398,32 +398,34 @@ export default function PelatihNasionalPage() {
       </div>
 
       {/* Green-Blue Gradient Hero Banner */}
-      <section className="bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 text-white p-6 rounded-[2.5rem] shadow-xl shadow-teal-500/20 border border-white/20 relative overflow-hidden">
-        <div className="relative z-10 space-y-3">
-          <div className="flex items-center gap-2">
-            <div className="p-2.5 bg-white/20 backdrop-blur-md text-white rounded-2xl shadow-sm">
-              <Award size={22} />
+      <section className="bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 text-white p-6 sm:p-7 rounded-3xl shadow-lg shadow-teal-600/15 border border-white/20 relative overflow-hidden">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <div className="p-2 bg-white/20 backdrop-blur-md text-white rounded-xl shadow-sm">
+                <Award size={20} />
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2.5 py-1 rounded-full border border-white/30">
+                Kategori Pelatih
+              </span>
             </div>
-            <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 text-white px-2.5 py-1 rounded-full border border-white/30">
-              Kategori Pelatih
-            </span>
+
+            <div>
+              <h1 className="text-xl sm:text-2xl font-display font-black text-white uppercase tracking-tight leading-tight">
+                Pelatih Nasional HW Jateng
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-50 font-medium mt-1 leading-relaxed">
+                Direktori Anggota Hizbul Wathan dengan kualifikasi Kepelatihan Tingkat <span className="font-extrabold text-white underline">Jaya Matahari 1</span> & <span className="font-extrabold text-white underline">Jaya Matahari 2</span>.
+              </p>
+            </div>
           </div>
 
-          <div>
-            <h1 className="text-xl sm:text-2xl font-display font-black text-white uppercase tracking-tight leading-tight">
-              Pelatih Nasional HW Jateng
-            </h1>
-            <p className="text-xs text-emerald-100 font-medium mt-1 leading-relaxed">
-              Direktori Anggota Hizbul Wathan dengan kualifikasi Kepelatihan Tingkat <span className="font-extrabold text-white underline">Jaya Matahari 1</span> & <span className="font-extrabold text-white underline">Jaya Matahari 2</span>.
-            </p>
-          </div>
-
-          <div className="pt-1 flex items-center gap-3 flex-wrap text-xs font-bold">
-            <div className="bg-white text-teal-800 px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-sm">
+          <div className="flex items-center gap-3 flex-wrap text-xs font-bold shrink-0">
+            <div className="bg-white text-teal-800 px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm">
               <Sparkles size={14} className="text-teal-600" />
               <span>{pelatihList.length} Pelatih Terdaftar</span>
             </div>
-            <div className="bg-white/20 backdrop-blur-xs text-white px-3 py-1.5 rounded-xl border border-white/20">
+            <div className="bg-white/20 backdrop-blur-xs text-white px-3.5 py-2 rounded-xl border border-white/20">
               Jawa Tengah
             </div>
           </div>
@@ -431,7 +433,7 @@ export default function PelatihNasionalPage() {
 
         {/* Decorative background shapes */}
         <div className="absolute top-[-30px] right-[-30px] w-40 h-40 bg-white/20 rounded-full blur-2xl pointer-events-none"></div>
-        <div className="absolute bottom-[-30px] left-[-30px] w-32 h-32 bg-amber-950/10 rounded-full blur-xl pointer-events-none"></div>
+        <div className="absolute bottom-[-30px] left-[-30px] w-32 h-32 bg-sky-950/15 rounded-full blur-xl pointer-events-none"></div>
       </section>
 
       {/* Filter and Search Section */}
@@ -521,8 +523,8 @@ export default function PelatihNasionalPage() {
         </div>
 
         {loading ? (
-          <div className="space-y-3">
-            {[1, 2, 3].map(i => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map(i => (
               <div key={`skeleton-${i}`} className="p-4 bg-white rounded-3xl border border-gray-100 shadow-xs animate-pulse flex items-center gap-4">
                 <div className="w-12 h-12 bg-gray-200 rounded-2xl shrink-0" />
                 <div className="flex-1 space-y-2">
@@ -556,7 +558,7 @@ export default function PelatihNasionalPage() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredPelatih.map((m, idx) => {
               const level = getPelatihLevel(m);
               const isJM2 = level.includes('2');
