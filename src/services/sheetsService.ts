@@ -2,17 +2,9 @@ import { safeStorageSet } from '../utils/safeStorage';
 import { User, Materi, Content, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
 import { getMasterMembersList, invalidateMasterMembersCache } from './masterMembersService';
-import { updateRegisteredApplicantStatus } from './registeredApplicants';
-import {
-  getKwardaCode,
-  ensureUniqueKtaNumbers,
-  isValidKtaNumberFormat,
-  parseKtaNumber,
-  generateNextKtaForRegion
-} from '../utils/ktaUtils';
 import { toProperName, sanitizeMemberList } from '../utils/nameUtils';
 import { pickValidImageUrl, normalizeDateForInput } from '../lib/utils';
-import { DEFAULT_LOCAL_KTA_FRONT, DEFAULT_LOCAL_KTA_BACK, getSafeKtaFront, getSafeKtaBack } from '../assets/ktaTemplates';
+import { isBase64Image, uploadBase64ImageToDrive } from '../utils/imageUploadUtils';
 import {
   DEFAULT_TRAINING_TYPES,
   DEFAULT_UPGRADE_FEES,
@@ -52,15 +44,11 @@ import {
   applyMemberListOverrides,
   isActivityDeleted,
   isSameActivity,
-  isValidMemberName,
-  sessionAllocatedKtaNumbers
+  isValidMemberName
 } from '../utils/memberUtils';
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
-
-export const DEFAULT_KTA_TEMPLATE_FRONT = DEFAULT_LOCAL_KTA_FRONT;
-export const DEFAULT_KTA_TEMPLATE_BACK = DEFAULT_LOCAL_KTA_BACK;
 
 interface CacheItem<T> {
   data: T;
@@ -185,7 +173,7 @@ const EXTRA_DEFAULT_MATERI: Materi[] = [
   {
     id: 'mat-kwarda-modul-1',
     judul: 'Pedoman Standarisasi Administrasi & Keorganisasian Kwarda HW se-Jawa Tengah',
-    konten: 'Buku pedoman baku persuratan, pengarsipan berkas KTA, akreditasi qabilah, dan koordinasi program kerja Kwartir Wilayah.',
+    konten: 'Buku pedoman baku persuratan, pengarsipan berkas administrasi, akreditasi qabilah, dan koordinasi program kerja Kwartir Wilayah.',
     kategori: 'kwarda',
     tanggal: '2025-01-22T00:00:00.000Z',
     coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
@@ -247,6 +235,14 @@ export const initMockData = () => {
   if (typeof window === 'undefined') return;
   updateApiUrlFromStorage();
 
+  // Purge obsolete KTA storage caches and legacy CSV KTA members
+  try {
+    localStorage.removeItem('kta_applications');
+    localStorage.removeItem('kta_applications_initialized');
+    localStorage.removeItem('mock_kta_applications');
+    localStorage.removeItem('hw_deleted_kta_ids');
+  } catch {}
+
   try {
     const masterMembers = getMasterMembersList();
     const existingStored = localStorage.getItem('mock_members');
@@ -254,7 +250,22 @@ export const initMockData = () => {
 
     if (existingStored) {
       try {
-        currentList = JSON.parse(existingStored);
+        const parsed = JSON.parse(existingStored);
+        if (Array.isArray(parsed)) {
+          currentList = parsed
+            .filter((cm: any) => cm && !String(cm.id || '').startsWith('user-csv-') && !(cm as any).isOfficialCsv)
+            .map((cm: any) => {
+              const copy = { ...cm };
+              delete copy.ktaNumber;
+              delete copy.nomorKTA;
+              delete copy.statusKta;
+              delete copy.jenisKta;
+              delete copy.kodeProvinsi;
+              delete copy.kodeKwarda;
+              delete copy.nomorUrut;
+              return copy;
+            });
+        }
       } catch {}
     }
 
@@ -263,20 +274,17 @@ export const initMockData = () => {
         if (!mm) return;
         const mmId = mm.id ? String(mm.id) : '';
         const mmEmail = mm.email ? mm.email.toLowerCase().trim() : '';
-        const mmKta = (mm.ktaNumber || mm.nomorKTA || '').trim().toLowerCase();
         const mmPhone = mm.noHp ? String(mm.noHp).replace(/[^0-9]/g, '') : '';
 
         const exists = currentList.some(cm => {
           if (!cm) return false;
           const cmId = cm.id ? String(cm.id) : '';
           const cmEmail = cm.email ? cm.email.toLowerCase().trim() : '';
-          const cmKta = (cm.ktaNumber || cm.nomorKTA || '').trim().toLowerCase();
           const cmPhone = cm.noHp ? String(cm.noHp).replace(/[^0-9]/g, '') : '';
 
           return (
             (mmId && cmId && mmId === cmId) ||
             (mmEmail && cmEmail && mmEmail === cmEmail) ||
-            (mmKta && cmKta && mmKta === cmKta) ||
             (mmPhone && cmPhone && mmPhone.length > 6 && mmPhone === cmPhone)
           );
         });
@@ -312,11 +320,6 @@ export const initMockData = () => {
     safeStorageSet('contents_initialized', 'true');
   }
 
-  if (!localStorage.getItem('kta_applications_initialized') || !localStorage.getItem('kta_applications')) {
-    safeStorageSet('kta_applications', []);
-    safeStorageSet('kta_applications_initialized', 'true');
-  }
-
   if (!localStorage.getItem('training_applications_initialized') || !localStorage.getItem('training_applications')) {
     const initialTrainings = Array.isArray((INITIAL_SPREADSHEET_DATA as any).training)
       ? (INITIAL_SPREADSHEET_DATA as any).training
@@ -346,50 +349,6 @@ export const sheetsService = {
 
   isMockEnabled() {
     return !IS_API_VALID;
-  },
-
-  allocateKtaNumberLocal(asalDaerah?: string, qabilah?: string, requestedKta?: string): {
-    nomorKTA: string;
-    ktaNumber: string;
-    kodeProvinsi: string;
-    kodeKwarda: string;
-    nomorUrut: number;
-  } {
-    if (requestedKta && isValidKtaNumberFormat(requestedKta)) {
-      const parsed = parseKtaNumber(requestedKta);
-      if (parsed) {
-        sessionAllocatedKtaNumbers.add(requestedKta);
-        return {
-          nomorKTA: requestedKta,
-          ktaNumber: requestedKta,
-          kodeProvinsi: parsed.kodeProvinsi,
-          kodeKwarda: parsed.kodeKwarda,
-          nomorUrut: parsed.nomorUrut
-        };
-      }
-    }
-
-    const existingRecords: any[] = [];
-    try {
-      const kStored = localStorage.getItem('kta_applications');
-      if (kStored) existingRecords.push(...JSON.parse(kStored));
-    } catch {}
-    try {
-      const mStored = localStorage.getItem('mock_members');
-      if (mStored) existingRecords.push(...JSON.parse(mStored));
-    } catch {}
-    sessionAllocatedKtaNumbers.forEach(kta => existingRecords.push({ ktaNumber: kta, nomorKTA: kta }));
-
-    const nextKtaStr = generateNextKtaForRegion(asalDaerah, qabilah, existingRecords);
-    const parsedKta = parseKtaNumber(nextKtaStr);
-    sessionAllocatedKtaNumbers.add(nextKtaStr);
-    return {
-      nomorKTA: nextKtaStr,
-      ktaNumber: nextKtaStr,
-      kodeProvinsi: parsedKta?.kodeProvinsi || '11',
-      kodeKwarda: parsedKta?.kodeKwarda || getKwardaCode(asalDaerah, qabilah),
-      nomorUrut: parsedKta ? parsedKta.nomorUrut : 1
-    };
   },
 
   // --- AUTH ---
@@ -450,13 +409,13 @@ export const sheetsService = {
       return { token: 'diklat-admin-token', user: diklatUser };
     }
 
-    if ((cleanEmail === 'admin' || cleanEmail === 'admin@hw.org') && (cleanPass === 'adnimku' || cleanPass === 'admin')) {
+    if ((cleanEmail === 'admin' || cleanEmail === 'admin@hw.org') && cleanPass === 'adnimku') {
       const adminUser: User = {
         id: 'super-admin',
         email: 'admin@hw.org',
         namaLengkap: 'Super Admin HW',
         role: 'superadmin',
-        roles: ['superadmin', 'admin', 'kwarda', 'sugli', 'umum'],
+        roles: ['superadmin', 'admin', 'kwarda', 'sugli'],
         activeRole: 'superadmin',
         jenisKelamin: 'L',
         golongan: 'Pembina',
@@ -464,9 +423,9 @@ export const sheetsService = {
         pendidikan: 'S1',
         asalKwarda: 'Pusat',
         qabilah: 'Pusat',
-        alamat: 'Jakarta',
+        alamat: 'Jawa Tengah',
         noHp: '08000000000',
-        sosmed: '@hw_pusat',
+        sosmed: '@hwjateng',
         isVerified: true
       };
       return { token: 'super-admin-token', user: adminUser };
@@ -544,7 +503,7 @@ export const sheetsService = {
     const idValue = getVal(['id', 'Id', 'userId', 'userid']);
     const emailValue = getVal(['email', 'Email', 'EMAIL', 'alamatEmail', 'alamat_email', 'Alamat Email', 'E-mail']);
     const namaValue = getVal(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap', 'FullName', 'Nama Peserta']);
-    const ktaValue = getVal(['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA', 'No. KTA', 'NBM', 'KTA']);
+    const nbmValue = getVal(['nbm', 'NBM', 'noNbm']);
     const phoneValue = getVal(['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'Phone', 'telepon', 'whatsapp', 'No HP', 'No WA', 'No WhatsApp']);
     const kwardaValue = getVal(['asalKwarda', 'asalkwarda', 'kwarda', 'Kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah', 'Asal Kwarda']);
     const qabilahValue = getVal(['qabilah', 'Qabilah', 'pangkalan', 'Pangkalan', 'gudep', 'Gudep']);
@@ -590,8 +549,7 @@ export const sheetsService = {
       roles: [] as UserRole[],
       activeRole: 'umum' as UserRole,
       isVerified,
-      ktaNumber: ktaValue,
-      nomorKTA: ktaValue,
+      nbm: nbmValue,
       upgradeRequests: parseArrayField(getVal(['upgradeRequests', 'upgraderequests'])),
       photo: photoValue,
       password: data.password || ''
@@ -648,6 +606,30 @@ export const sheetsService = {
       };
     }
 
+    if ((cleanInput === 'admin' || cleanInput === 'admin@hw.org') && cleanPass === 'adnimku') {
+      return {
+        token: 'super-admin-token',
+        user: {
+          id: 'super-admin',
+          email: 'admin@hw.org',
+          namaLengkap: 'Super Admin HW',
+          role: 'superadmin',
+          roles: ['superadmin', 'admin', 'kwarda', 'sugli'],
+          activeRole: 'superadmin',
+          jenisKelamin: 'L',
+          golongan: 'Pembina',
+          pelatihan: ['Jati 3'],
+          pendidikan: 'S1',
+          asalKwarda: 'Pusat',
+          qabilah: 'Pusat',
+          alamat: 'Jawa Tengah',
+          noHp: '08000000000',
+          sosmed: '@hwjateng',
+          isVerified: true
+        }
+      };
+    }
+
     let members: any[] = [];
     try {
       const stored = localStorage.getItem('mock_members');
@@ -660,49 +642,22 @@ export const sheetsService = {
       masterList.forEach((mm: any) => {
         if (!mm) return;
         const mmEmail = mm.email ? mm.email.trim().toLowerCase() : '';
-        const mmKta = (mm.ktaNumber || mm.nomorKTA || '').trim();
         const mmId = mm.id ? String(mm.id) : '';
         const existingIdx = members.findIndex((m: any) => {
           if (!m) return false;
           const mEmail = m.email ? m.email.trim().toLowerCase() : '';
-          const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
           const mId = m.id ? String(m.id) : '';
-          return (mmEmail && mEmail === mmEmail) || (mmKta && mKta === mmKta) || (mmId && mId === mmId);
+          return (mmEmail && mEmail === mmEmail) || (mmId && mId === mmId);
         });
         if (existingIdx === -1) members.push(mm);
         else {
           const ex = members[existingIdx];
           members[existingIdx] = {
             ...mm,
-            ...ex,
-            ktaNumber: ex.ktaNumber || mm.ktaNumber || ex.nomorKTA || mm.nomorKTA,
-            nomorKTA: ex.nomorKTA || mm.nomorKTA || ex.ktaNumber || mm.ktaNumber
+            ...ex
           };
         }
       });
-    } catch {}
-
-    try {
-      const ktaStored = localStorage.getItem('kta_applications');
-      if (ktaStored) {
-        const ktas = JSON.parse(ktaStored);
-        if (Array.isArray(ktas)) {
-          ktas.forEach((k: any) => {
-            if (k.email && !members.some((m: any) => m.email?.trim().toLowerCase() === k.email.trim().toLowerCase())) {
-              members.push({
-                id: k.userId || k.id || `user-${k.email.replace(/[^a-zA-Z0-9]/g, '_')}`,
-                email: k.email.trim().toLowerCase(),
-                namaLengkap: k.nama || k.namaLengkap || 'Anggota HW',
-                role: 'umum',
-                roles: ['umum'],
-                password: '12345hw',
-                photo: k.photo || '',
-                isVerified: k.status === 'approved'
-              });
-            }
-          });
-        }
-      }
     } catch {}
 
     const found = members.find((m: any) => {
@@ -734,8 +689,8 @@ export const sheetsService = {
           : cleanPass === '12345hwhw' || cleanPass === '12345hw' || cleanPass === 'adnimku';
       } else if (isAdmin) {
         isValid = storedPass && storedPass !== 'adnimku' && storedPass !== 'admin'
-          ? cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin'
-          : cleanPass === '12345hw' || cleanPass === 'adnimku' || cleanPass === 'admin';
+          ? cleanPass === storedPass || cleanPass === 'adnimku'
+          : cleanPass === '12345hw' || cleanPass === 'adnimku';
       } else {
         isValid = storedPass && storedPass !== 'adnimku' && storedPass !== 'admin'
           ? cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email)
@@ -747,30 +702,6 @@ export const sheetsService = {
         return { token: `sheets-local-${mapped.email || mapped.id}`, user: mapped };
       }
       throw new Error('Password yang Anda masukkan salah.');
-    }
-
-    if ((cleanInput === 'admin@hw.org' || cleanInput === 'admin') && (cleanPass === 'admin' || cleanPass === 'adnimku')) {
-      return {
-        token: 'mock-token-admin',
-        user: {
-          id: '1',
-          email: 'admin@hw.org',
-          namaLengkap: 'Ramanda Admin',
-          role: 'superadmin',
-          roles: ['superadmin', 'admin', 'kwarda', 'sugli', 'umum'],
-          activeRole: 'superadmin',
-          jenisKelamin: 'L',
-          golongan: 'Pembina',
-          pelatihan: ['Jati 3'],
-          pendidikan: 'S1',
-          asalKwarda: 'Banyumas',
-          qabilah: 'Sudirman',
-          alamat: 'Purwokerto',
-          noHp: '08123456789',
-          sosmed: '@admin_hw',
-          isVerified: true
-        }
-      };
     }
 
     if (cleanPass === '12345hw') {
@@ -803,6 +734,24 @@ export const sheetsService = {
   async register(userData: any): Promise<any> {
     const cleanEmail = (userData.email || '').trim().toLowerCase();
     const cleanPass = (userData.password || '').trim() || '12345hw';
+    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Alamat email tidak valid.');
+
+    const existingMembers = await this.getMembers();
+    const isDuplicate = existingMembers.some(m => m.email && m.email.trim().toLowerCase() === cleanEmail);
+    if (isDuplicate) {
+      throw new Error(`Email "${cleanEmail}" sudah terdaftar. Silakan masuk atau gunakan email lain.`);
+    }
+
+    let finalPhoto = userData.photo || '';
+    if (isBase64Image(finalPhoto)) {
+      const uploaded = await uploadBase64ImageToDrive(finalPhoto, {
+        prefix: 'Profil',
+        folder: 'Profil',
+        nameHint: userData.namaLengkap || cleanEmail.split('@')[0]
+      });
+      finalPhoto = uploaded.url || finalPhoto;
+    }
+
     const newMember: User = {
       id: userData.id || `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`,
       email: cleanEmail,
@@ -810,134 +759,41 @@ export const sheetsService = {
       tempatLahir: userData.tempatLahir || '',
       tanggalLahir: userData.tanggalLahir || '',
       jenisKelamin: userData.jenisKelamin || 'L',
-      golongan: userData.golongan || 'Pengenal',
+      golongan: userData.golongan || 'Penghela',
       asalKwarda: userData.asalKwarda || '',
       qabilah: userData.qabilah || '',
       alamat: userData.alamat || '',
       noHp: userData.noHp || '',
       sosmed: userData.sosmed || '',
-      statusPembayaran: userData.statusPembayaran || 'Belum Bayar',
-      statusAktivasi: userData.statusAktivasi || 'Belum Aktif',
-      isVerified: false,
+      statusPembayaran: 'Lunas',
+      statusAktivasi: 'Aktif',
+      status: 'approved',
+      isVerified: true,
       role: 'umum',
       roles: ['umum'],
       activeRole: 'umum',
-      photo: userData.photo || '',
-      pelatihan: userData.pelatihan || [],
+      photo: finalPhoto,
+      pelatihan: Array.isArray(userData.pelatihan) ? userData.pelatihan : [],
       pendidikan: userData.pendidikan || ''
     };
     (newMember as any).password = cleanPass;
 
     await this.saveMember(newMember);
 
-    if (!IS_API_VALID) {
-      return { success: true, message: 'Registrasi berhasil disimpan di cache lokal.' };
-    }
-
-    try {
-      return await this.post({ action: 'register', ...userData, id: newMember.id, email: cleanEmail });
-    } catch (err: any) {
-      console.warn('Google Sheets register warning:', err);
-      return { success: true, message: 'Registrasi berhasil tersimpan.' };
-    }
-  },
-
-  async registerMemberWithAllocation(formData: any): Promise<{ user: User; ktaApp: any; ktaNumber: string }> {
-    const cleanEmail = (formData.email || '').trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Alamat email tidak valid.');
-    if (!formData.namaLengkap || formData.namaLengkap.trim().length < 3) throw new Error('Nama lengkap wajib diisi minimal 3 karakter.');
-    if (!formData.password || formData.password.length < 5) throw new Error('Password minimal terdiri dari 5 karakter.');
-    if (!formData.noHp || formData.noHp.trim().length < 8) throw new Error('Nomor WhatsApp wajib diisi.');
-
-    const existingMembers = await this.getMembers();
-    const isDuplicate = existingMembers.some(m => m.email && m.email.trim().toLowerCase() === cleanEmail);
-    if (isDuplicate) {
-      throw new Error(`Email "${cleanEmail}" sudah terdaftar sebagai anggota. Silakan login atau gunakan email lain.`);
-    }
-
-    const uid = `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    const ktaInfo = this.allocateKtaNumberLocal(formData.asalKwarda || formData.qabilah);
-    const nowIso = new Date().toISOString();
-
-    const userPayload: any = cleanData({
-      id: uid,
-      uid,
-      namaLengkap: formData.namaLengkap.trim(),
-      nama: formData.namaLengkap.trim(),
-      tempatLahir: formData.tempatLahir || '',
-      tanggalLahir: formData.tanggalLahir || '',
-      jenisKelamin: formData.jenisKelamin || 'L',
-      golongan: formData.golongan || 'Penghela',
-      pendidikan: formData.pendidikan || 'SMA/SMK',
-      asalKwarda: formData.asalKwarda || 'Semarang',
-      qabilah: formData.qabilah || '',
-      asalQabilah: formData.qabilah || '',
-      alamat: formData.alamat || '',
-      noHp: formData.noHp.trim(),
-      sosmed: formData.sosmed || '',
-      email: cleanEmail,
-      password: formData.password,
-      photo: formData.photo || '',
-      pelatihan: Array.isArray(formData.pelatihan) ? formData.pelatihan : [],
-      jenisKta: formData.jenisKta || 'Fisik',
-      statusPembayaran: 'Belum Bayar',
-      statusAktivasi: 'Belum Aktif',
-      isVerified: false,
-      status: 'pending',
-      role: 'umum',
-      roles: ['umum'],
-      activeRole: 'umum',
-      nomorKTA: ktaInfo.nomorKTA,
-      ktaNumber: ktaInfo.ktaNumber,
-      kodeProvinsi: ktaInfo.kodeProvinsi,
-      kodeKwarda: ktaInfo.kodeKwarda,
-      nomorUrut: ktaInfo.nomorUrut,
-      tanggalDaftar: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso
-    });
-
-    const ktaId = `kta-${uid}`;
-    const ktaPayload: any = cleanData({
-      id: ktaId,
-      userId: uid,
-      nama: formData.namaLengkap.trim(),
-      alamat: formData.alamat || '',
-      tingkatan: formData.golongan || 'Penghela',
-      asalDaerah: formData.asalKwarda || 'Semarang',
-      qabilah: formData.qabilah || '',
-      noWa: formData.noHp.trim(),
-      email: cleanEmail,
-      sosmed: formData.sosmed || '',
-      photo: formData.photo || '',
-      tempatLahir: formData.tempatLahir || '',
-      tanggalLahir: formData.tanggalLahir || '',
-      jenisKelamin: formData.jenisKelamin || 'L',
-      jenisKta: formData.jenisKta || 'Fisik',
-      pelatihan: Array.isArray(formData.pelatihan) ? formData.pelatihan : [],
-      statusPembayaran: 'Belum Bayar',
-      status: 'pending',
-      nomorKTA: ktaInfo.nomorKTA,
-      ktaNumber: ktaInfo.ktaNumber,
-      kodeProvinsi: ktaInfo.kodeProvinsi,
-      kodeKwarda: ktaInfo.kodeKwarda,
-      nomorUrut: ktaInfo.nomorUrut,
-      tanggalAjuan: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso
-    });
-
-    await this.saveMember(userPayload);
-    await this.saveKTAApplication(ktaPayload);
-
     if (IS_API_VALID) {
-      await Promise.allSettled([
-        this.post({ action: 'register', ...userPayload }),
-        this.post({ action: 'applyKTA', ...ktaPayload })
-      ]);
+      try {
+        await this.post({ action: 'register', ...newMember, password: cleanPass });
+      } catch (err: any) {
+        console.warn('Google Sheets register warning:', err);
+      }
     }
 
-    return { user: userPayload as User, ktaApp: ktaPayload, ktaNumber: ktaInfo.ktaNumber };
+    return {
+      success: true,
+      user: newMember,
+      token: `sheets-token-${newMember.id}`,
+      message: 'Registrasi berhasil tersimpan.'
+    };
   },
 
   async forgotPassword(email: string): Promise<any> {
@@ -1174,12 +1030,21 @@ export const sheetsService = {
     clearSheetsCache('materi');
     const rawId = materi.id ? String(materi.id) : `materi-${Date.now()}`;
     const normKat = normalizeTrainingKey(materi.kategori) || (materi.kategori || 'umum').toLowerCase().trim();
+    let coverImg = materi.coverImage || materi.coverimage || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png';
+    if (isBase64Image(coverImg)) {
+      const uploaded = await uploadBase64ImageToDrive(coverImg, {
+        prefix: 'Materi',
+        folder: 'Materi',
+        nameHint: materi.judul || rawId
+      });
+      coverImg = uploaded.url || coverImg;
+    }
     const itemData = cleanData({
       ...materi,
       id: rawId,
       kategori: normKat,
       driveUrl: materi.driveUrl || materi.driveurl || '',
-      coverImage: materi.coverImage || materi.coverimage || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+      coverImage: coverImg,
       linkExternal: materi.linkExternal || materi.linkexternal || ''
     });
 
@@ -1307,7 +1172,7 @@ export const sheetsService = {
       }
 
       const finalResult = sanitizeMemberList(
-        ensureUniqueKtaNumbers(applyMemberListOverrides(Array.from(memberMap.values()).map(m => this.mapUser(m))))
+        applyMemberListOverrides(Array.from(memberMap.values()).map(m => this.mapUser(m)))
       );
       safeStorageSet('mock_members', finalResult);
       return finalResult;
@@ -1336,11 +1201,22 @@ export const sheetsService = {
         ? `user-${userData.email.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}`
         : `user-${Date.now()}`;
 
+    let finalPhoto = userData.photo || '';
+    if (isBase64Image(finalPhoto)) {
+      const uploaded = await uploadBase64ImageToDrive(finalPhoto, {
+        prefix: 'Profil',
+        folder: 'Profil',
+        nameHint: properName || userData.namaLengkap || rawId
+      });
+      finalPhoto = uploaded.url || finalPhoto;
+    }
+
     const cleanUserData: User = {
       ...userData,
       id: rawId,
       namaLengkap: properName || userData.namaLengkap || 'Anggota HW',
       tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || ''),
+      photo: finalPhoto,
       role: primaryRole,
       roles: synced.roles,
       pelatihan: synced.pelatihan,
@@ -1359,8 +1235,6 @@ export const sheetsService = {
       if (cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')) {
         overrides[cleanUserData.email.toLowerCase().trim()] = cleanUserData;
       }
-      if (cleanUserData.ktaNumber) overrides[cleanUserData.ktaNumber.trim()] = cleanUserData;
-      if (cleanUserData.nomorKTA) overrides[cleanUserData.nomorKTA.trim()] = cleanUserData;
       safeStorageSet('member_custom_edits', overrides);
     } catch {}
 
@@ -1373,44 +1247,19 @@ export const sheetsService = {
         cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')
           ? cleanUserData.email.toLowerCase().trim()
           : '';
-      const cleanKta = cleanUserData.ktaNumber ? cleanUserData.ktaNumber.trim() : '';
 
       const idx = members.findIndex((m: any) => {
         if (!m) return false;
         const mId = m.id ? String(m.id) : '';
         const mEmail =
           m.email && !m.email.startsWith('member_') && !m.email.startsWith('user_') ? m.email.toLowerCase().trim() : '';
-        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
-        return (cleanId && mId === cleanId) || (cleanEmail && mEmail === cleanEmail) || (cleanKta && mKta === cleanKta);
+        return (cleanId && mId === cleanId) || (cleanEmail && mEmail === cleanEmail);
       });
 
       if (idx >= 0) members[idx] = { ...members[idx], ...cleanUserData };
       else members.push(cleanUserData);
 
-      safeStorageSet('mock_members', sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(members))));
-
-      // Sync linked KTA cache
-      const ktaStored = localStorage.getItem('kta_applications');
-      if (ktaStored) {
-        const ktas: any[] = JSON.parse(ktaStored);
-        if (Array.isArray(ktas)) {
-          ktas.forEach((k: any) => {
-            if ((cleanId && k.userId && String(k.userId) === cleanId) || (cleanEmail && k.email && String(k.email).toLowerCase().trim() === cleanEmail)) {
-              if (cleanUserData.namaLengkap) k.nama = cleanUserData.namaLengkap;
-              if (cleanUserData.photo) k.photo = cleanUserData.photo;
-              if (cleanUserData.noHp) k.noWa = cleanUserData.noHp;
-              if (cleanUserData.asalKwarda) k.asalDaerah = cleanUserData.asalKwarda;
-              if (cleanUserData.qabilah) k.qabilah = cleanUserData.qabilah;
-              if (cleanUserData.alamat) k.alamat = cleanUserData.alamat;
-              if (cleanUserData.tempatLahir) k.tempatLahir = cleanUserData.tempatLahir;
-              if (cleanUserData.tanggalLahir) k.tanggalLahir = cleanUserData.tanggalLahir;
-              if (cleanUserData.jenisKelamin) k.jenisKelamin = cleanUserData.jenisKelamin;
-              if (cleanUserData.ktaNumber) k.ktaNumber = cleanUserData.ktaNumber;
-            }
-          });
-          safeStorageSet('kta_applications', ktas);
-        }
-      }
+      safeStorageSet('mock_members', sanitizeMemberList(applyMemberListOverrides(members)));
     } catch (e) {
       console.warn('Error updating local mock_members in saveMember:', e);
     }
@@ -1425,7 +1274,6 @@ export const sheetsService = {
         noWa: cleanUserData.noHp,
         asalDaerah: cleanUserData.asalKwarda,
         foto: cleanUserData.photo,
-        nomorKTA: cleanUserData.ktaNumber,
         role: rolesJoin,
         roles: rolesJoin,
         hakAkses: rolesJoin,
@@ -1510,7 +1358,7 @@ export const sheetsService = {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(parsed))));
+          callback(sanitizeMemberList(applyMemberListOverrides(parsed)));
         }
       }
     } catch {}
@@ -1525,7 +1373,7 @@ export const sheetsService = {
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed)) {
-            callback(sanitizeMemberList(ensureUniqueKtaNumbers(applyMemberListOverrides(parsed))));
+            callback(sanitizeMemberList(applyMemberListOverrides(parsed)));
           }
         }
       } catch {}
@@ -1608,506 +1456,6 @@ export const sheetsService = {
       console.error('requestUpgrade error:', e);
       return { success: false, message: e.message || 'Gagal mengajukan upgrade' };
     }
-  },
-
-  // --- KTA APPLICATIONS ---
-  async getKTAApplications(forceRefresh = false): Promise<any[]> {
-    const fetcher = async () => {
-      let deletedKtaIds: string[] = [];
-      try {
-        const dStr = localStorage.getItem('hw_deleted_kta_ids');
-        if (dStr) deletedKtaIds = JSON.parse(dStr).map(String);
-      } catch {}
-
-      const appMap = new Map<string, any>();
-
-      const addKta = (k: any) => {
-        if (!k) return;
-        const name = (k.nama || k.namaLengkap || '').trim();
-        if (!isValidMemberName(name)) return;
-        const id = String(k.id || '').trim();
-        if (id && deletedKtaIds.includes(id)) return;
-        const key = id || (k.email ? `email:${String(k.email).toLowerCase().trim()}` : `name:${name.toLowerCase()}`);
-        const prev = appMap.get(key) || {};
-        appMap.set(key, { ...prev, ...k });
-      };
-
-      // 1. Local cache
-      try {
-        const stored = localStorage.getItem('kta_applications');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) parsed.forEach(addKta);
-        }
-      } catch {}
-
-      // 2. Remote Spreadsheet
-      updateApiUrlFromStorage();
-      if (IS_API_VALID) {
-        const remote = await fetchSheetsApi('getKTAApplications', {}, 10000);
-        let remoteList: any[] = [];
-        if (Array.isArray(remote)) remoteList = remote;
-        else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
-        else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
-        remoteList.forEach(addKta);
-      }
-
-      const apps = Array.from(appMap.values());
-
-      // Ensure master & local members are represented
-      let allMembers: User[] = [];
-      try {
-        const masterList = getMasterMembersList();
-        const storedMembers = localStorage.getItem('mock_members');
-        const localMembers = storedMembers ? JSON.parse(storedMembers) : [];
-        const memberMap = new Map<string, User>();
-        [...masterList, ...(Array.isArray(localMembers) ? localMembers : [])].forEach((m: any) => {
-          if (!m) return;
-          const key = (m.id || m.uid || m.email || '').toString().toLowerCase().trim();
-          if (key) memberMap.set(key, m);
-          else if (m.namaLengkap || m.nama) {
-            memberMap.set(`${(m.namaLengkap || m.nama).toLowerCase().trim()}:::${(m.asalKwarda || m.asalDaerah || '').toLowerCase().trim()}`, m);
-          }
-        });
-        allMembers = Array.from(memberMap.values());
-      } catch {}
-
-      const existingAppKeys = new Set<string>();
-      apps.forEach((a: any) => {
-        if (a.id) existingAppKeys.add(`id:${String(a.id).toLowerCase().trim()}`);
-        if (a.userId) existingAppKeys.add(`id:${String(a.userId).toLowerCase().trim()}`);
-        if (a.email && !a.email.startsWith('member_') && !a.email.startsWith('user_')) existingAppKeys.add(`email:${a.email.toLowerCase().trim()}`);
-        if (a.ktaNumber && a.ktaNumber !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.ktaNumber.trim()}`);
-        if (a.nomorKTA && a.nomorKTA !== 'KTA-HW.JT.XXXX') existingAppKeys.add(`kta:${a.nomorKTA.trim()}`);
-        const aName = (a.nama || a.namaLengkap || '').toLowerCase().trim();
-        const aRegion = (a.asalDaerah || a.qabilah || '').toLowerCase().trim();
-        if (aName && aRegion) existingAppKeys.add(`name_region:${aName}:::${aRegion}`);
-      });
-
-      allMembers.forEach((m: any) => {
-        if (!m) return;
-        const mName = (m.namaLengkap || m.nama || '').trim();
-        if (!isValidMemberName(mName) || mName.toLowerCase() === 'anggota hw') return;
-        const mId = m.id ? String(m.id).toLowerCase().trim() : '';
-        const mEmail = m.email ? String(m.email).toLowerCase().trim() : '';
-        const mKta = (m.ktaNumber || m.nomorKTA || '').trim();
-        const mRegion = (m.asalKwarda || m.asalDaerah || m.qabilah || '').toLowerCase().trim();
-
-        const isPresent =
-          (mId && existingAppKeys.has(`id:${mId}`)) ||
-          (mEmail && !mEmail.startsWith('member_') && !mEmail.startsWith('user_') && existingAppKeys.has(`email:${mEmail}`)) ||
-          (mKta && mKta !== 'KTA-HW.JT.XXXX' && existingAppKeys.has(`kta:${mKta}`)) ||
-          (mName && mRegion && existingAppKeys.has(`name_region:${mName.toLowerCase()}:::${mRegion}`));
-
-        if (!isPresent) {
-          const ktaId = m.id ? `kta-${m.id}` : `kta-user-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-          if (deletedKtaIds.includes(ktaId)) return;
-          const rawStatus = (m.status || '').toString().toLowerCase().trim();
-          const rawKtaStatus = (m.statusKta || '').toString().toLowerCase().trim();
-          const isPending = m.isVerified === false || rawStatus === 'pending' || rawStatus === 'menunggu' || rawKtaStatus === 'pending';
-          const isRejected = rawStatus === 'rejected' || rawStatus === 'ditolak' || rawKtaStatus === 'rejected';
-          const isApproved = !isPending && !isRejected && (m.isVerified === true || rawStatus === 'approved' || rawStatus === 'aktif');
-          apps.push({
-            id: ktaId,
-            userId: m.id || ktaId,
-            nama: mName,
-            namaLengkap: mName,
-            email: m.email || '',
-            noWa: m.noHp || m.noWa || '',
-            asalDaerah: m.asalKwarda || m.asalDaerah || '',
-            qabilah: m.qabilah || '',
-            tingkatan: m.golongan || m.tingkatan || 'Dewasa',
-            tempatLahir: m.tempatLahir || '',
-            tanggalLahir: m.tanggalLahir || '',
-            jenisKelamin: m.jenisKelamin || 'L',
-            alamat: m.alamat || '',
-            nbm: m.nbm || '',
-            photo: m.photo || '',
-            status: isPending ? 'pending' : isRejected ? 'rejected' : 'approved',
-            statusPembayaran: m.statusPembayaran || (isApproved ? 'Lunas' : 'Belum Bayar'),
-            statusAktivasi: m.statusAktivasi || (isApproved ? 'Aktif' : 'Belum Aktif'),
-            ktaNumber: mKta || '',
-            nomorKTA: mKta || '',
-            jenisKta: m.jenisKta || 'Digital',
-            createdAt: m.createdAt || new Date().toISOString()
-          });
-        }
-      });
-
-      const normalizedApps = apps.map((a: any) => {
-        const rawStatus = (a.status || '').toString().trim().toLowerCase();
-        let normStatus: 'pending' | 'approved' | 'rejected' = 'pending';
-        if (['approved', 'aktif', 'disetujui', 'sukses', 'terbit', 'active'].includes(rawStatus)) {
-          normStatus = 'approved';
-        } else if (['rejected', 'ditolak'].includes(rawStatus)) {
-          normStatus = 'rejected';
-        }
-        return { ...a, status: normStatus };
-      });
-
-      const finalApps = ensureUniqueKtaNumbers(normalizedApps);
-      safeStorageSet('kta_applications', finalApps);
-      return finalApps;
-    };
-
-    if (forceRefresh) {
-      clearSheetsCache('ktaApplications');
-      return fetcher();
-    }
-    return cachedFetch('ktaApplications', fetcher, 20000);
-  },
-
-  subscribeToKTAApplications(callback: (apps: any[]) => void): () => void {
-    try {
-      const cached = localStorage.getItem('kta_applications');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(ensureUniqueKtaNumbers(parsed));
-        }
-      }
-    } catch {}
-
-    this.getKTAApplications(false).then(fresh => {
-      if (fresh && fresh.length > 0) callback(fresh);
-    }).catch(() => {});
-
-    const handler = () => {
-      try {
-        const cached = localStorage.getItem('kta_applications');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed)) callback(ensureUniqueKtaNumbers(parsed));
-        }
-      } catch {}
-    };
-
-    if (typeof window !== 'undefined') window.addEventListener('kta_applications_updated', handler);
-    return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('kta_applications_updated', handler);
-    };
-  },
-
-  async saveKTAApplication(appData: any): Promise<any> {
-    clearSheetsCache('kta');
-    let ktaNum = appData.nomorKTA || appData.ktaNumber;
-    let ktaInfo: any = null;
-    if (ktaNum && isValidKtaNumberFormat(ktaNum)) {
-      const parsed = parseKtaNumber(ktaNum);
-      ktaInfo = {
-        nomorKTA: ktaNum,
-        ktaNumber: ktaNum,
-        kodeProvinsi: parsed?.kodeProvinsi || '11',
-        kodeKwarda: parsed?.kodeKwarda || getKwardaCode(appData.asalDaerah || appData.asalKwarda, appData.qabilah || appData.qabilahPtma),
-        nomorUrut: parsed?.nomorUrut || 0
-      };
-    } else {
-      ktaInfo = this.allocateKtaNumberLocal(appData.asalDaerah || appData.asalKwarda, appData.qabilah || appData.qabilahPtma, ktaNum);
-    }
-
-    const rawStatus = (appData.status || '').toString().toLowerCase().trim();
-    const normalizedStatus: 'pending' | 'approved' | 'rejected' =
-      rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui'
-        ? 'approved'
-        : rawStatus === 'rejected' || rawStatus === 'ditolak'
-        ? 'rejected'
-        : 'pending';
-
-    const newApp = cleanData({
-      ...appData,
-      id: appData.id || `kta-${Date.now()}`,
-      status: normalizedStatus,
-      tanggalAjuan: appData.tanggalAjuan || new Date().toISOString(),
-      ...(ktaInfo
-        ? {
-            nomorKTA: ktaInfo.nomorKTA,
-            ktaNumber: ktaInfo.ktaNumber,
-            kodeProvinsi: ktaInfo.kodeProvinsi,
-            kodeKwarda: ktaInfo.kodeKwarda,
-            nomorUrut: ktaInfo.nomorUrut
-          }
-        : {})
-    });
-
-    try {
-      const list = JSON.parse(localStorage.getItem('kta_applications') || '[]');
-      const arr = Array.isArray(list) ? list : [];
-      const idx = arr.findIndex((x: any) => String(x.id) === String(newApp.id));
-      if (idx >= 0) arr[idx] = { ...arr[idx], ...newApp };
-      else arr.unshift(newApp);
-      safeStorageSet('kta_applications', ensureUniqueKtaNumbers(arr));
-    } catch {}
-
-    emitEvent('kta_applications_updated');
-
-    if (IS_API_VALID) {
-      try {
-        await this.post({ action: 'saveKTAApplication', ...newApp });
-      } catch (e) {
-        console.warn('Sheets saveKTAApplication warning:', e);
-      }
-    }
-
-    return { success: true, application: newApp };
-  },
-
-  async applyKTA(ktaData: any): Promise<any> {
-    clearSheetsCache('kta');
-    const saved = await this.saveKTAApplication(ktaData);
-    if (IS_API_VALID) {
-      try {
-        await this.post({ action: 'applyKTA', ...(saved.application || ktaData) });
-      } catch (e) {
-        console.warn('Sheets applyKTA warning:', e);
-      }
-    }
-    return saved;
-  },
-
-  async resequenceAndSaveAllKTAs(): Promise<any[]> {
-    try {
-      const ktas = await this.getKTAApplications(true);
-      const resequenced = ensureUniqueKtaNumbers(ktas);
-      safeStorageSet('kta_applications', resequenced);
-
-      try {
-        const membersStored = localStorage.getItem('mock_members');
-        if (membersStored) {
-          const members = JSON.parse(membersStored);
-          let memberUpdated = false;
-          members.forEach((m: any) => {
-            const matchedKta = resequenced.find(
-              (k: any) =>
-                (k.email && m.email && String(k.email).trim().toLowerCase() === String(m.email).trim().toLowerCase()) ||
-                (k.userId && m.id && String(k.userId) === String(m.id))
-            );
-            if (matchedKta) {
-              m.ktaNumber = matchedKta.ktaNumber;
-              m.nomorKTA = matchedKta.nomorKTA;
-              memberUpdated = true;
-            }
-          });
-          if (memberUpdated) {
-            safeStorageSet('mock_members', members);
-            emitEvent('member_updated');
-          }
-        }
-      } catch {}
-
-      if (IS_API_VALID && resequenced.length > 0) {
-        for (const k of resequenced.slice(0, 100)) {
-          await this.post({ action: 'saveKTAApplication', ...k }).catch(() => {});
-        }
-      }
-
-      emitEvent('kta_applications_updated');
-      return resequenced;
-    } catch (e) {
-      console.warn('Error resequencing KTAs:', e);
-      return [];
-    }
-  },
-
-  async updateKTAStatus(
-    id: string,
-    status: 'approved' | 'rejected' | 'pending',
-    param3?: string,
-    param4?: string,
-    appData?: any
-  ): Promise<any> {
-    clearSheetsCache('kta');
-    clearSheetsCache('members');
-
-    let remark = param4;
-    let ktaNumber = param3;
-
-    if (status === 'rejected') {
-      remark = param3 || param4 || 'Pengajuan KTA ditolak';
-      ktaNumber = undefined;
-    } else if (status === 'approved') {
-      const isKtaFormat =
-        param3 &&
-        (isValidKtaNumberFormat(param3) ||
-          /^\d{2}\.\d{2}\.\d{4}$/.test(param3) ||
-          param3.startsWith('KTA-') ||
-          (typeof param3 === 'string' && param3.includes('.') && param3.split('.').length === 3));
-      if (isKtaFormat) {
-        ktaNumber = param3;
-        remark = param4;
-      } else if (param3 && !param4) {
-        remark = param3;
-        ktaNumber = undefined;
-      }
-    }
-
-    const list = await this.getKTAApplications();
-    const idx = list.findIndex((x: any) => String(x.id) === String(id));
-    let targetApp = idx >= 0 ? { ...list[idx] } : appData ? { ...appData, id } : { id };
-
-    if (status === 'approved' && (!ktaNumber || !isValidKtaNumberFormat(ktaNumber))) {
-      const existingKta = targetApp.ktaNumber || targetApp.nomorKTA;
-      if (existingKta && isValidKtaNumberFormat(existingKta)) {
-        ktaNumber = existingKta;
-      } else {
-        const allocated = this.allocateKtaNumberLocal(
-          targetApp.asalDaerah || targetApp.asalKwarda,
-          targetApp.qabilah || targetApp.qabilahPtma
-        );
-        ktaNumber = allocated.ktaNumber;
-      }
-    }
-
-    targetApp = {
-      ...targetApp,
-      status,
-      ...(remark !== undefined ? { remark } : {}),
-      ...(ktaNumber ? { ktaNumber, nomorKTA: ktaNumber } : {}),
-      verifiedAt: status === 'approved' ? new Date().toISOString() : targetApp.verifiedAt,
-      statusPembayaran: status === 'approved' ? 'Lunas' : targetApp.statusPembayaran,
-      statusAktivasi: status === 'approved' ? 'Aktif' : targetApp.statusAktivasi,
-      isVerified: status === 'approved'
-    };
-
-    if (idx >= 0) list[idx] = targetApp;
-    else list.unshift(targetApp);
-    safeStorageSet('kta_applications', ensureUniqueKtaNumbers(list));
-    emitEvent('kta_applications_updated');
-
-    // Sync member status in local cache & Sheets
-    if (targetApp.userId || targetApp.email) {
-      updateRegisteredApplicantStatus(targetApp.email || targetApp.userId, status, ktaNumber);
-      const members = await this.getMembers();
-      const matched = members.find(
-        m =>
-          (targetApp.userId && String(m.id) === String(targetApp.userId)) ||
-          (targetApp.email && m.email && m.email.toLowerCase().trim() === String(targetApp.email).toLowerCase().trim())
-      );
-      if (matched) {
-        await this.updateMember(matched.id, {
-          isVerified: status === 'approved',
-          status,
-          statusPembayaran: status === 'approved' ? 'Lunas' : matched.statusPembayaran,
-          statusAktivasi: status === 'approved' ? 'Aktif' : matched.statusAktivasi,
-          ...(ktaNumber ? { ktaNumber, nomorKTA: ktaNumber } : {})
-        });
-      }
-    }
-
-    if (IS_API_VALID) {
-      this.post({ action: 'updateKTAStatus', id, status, ktaNumber, remark }).catch(e =>
-        console.warn('Background updateKTAStatus warning:', e)
-      );
-    }
-
-    return { success: true, application: targetApp };
-  },
-
-  async bulkApproveKTA(applications: any[]): Promise<any> {
-    clearSheetsCache('kta');
-    clearSheetsCache('members');
-    let approvedCount = 0;
-    for (const app of applications || []) {
-      await this.updateKTAStatus(app.id, 'approved', app.ktaNumber || app.nomorKTA, 'Disetujui massal oleh Admin', app);
-      approvedCount++;
-    }
-    return { success: true, approvedCount };
-  },
-
-  async deleteKTAApplication(id: string): Promise<any> {
-    clearSheetsCache('kta');
-    const cleanId = String(id || '').trim();
-    try {
-      const dStr = localStorage.getItem('hw_deleted_kta_ids');
-      const deleted = dStr ? JSON.parse(dStr) : [];
-      if (!deleted.includes(cleanId)) {
-        deleted.push(cleanId);
-        safeStorageSet('hw_deleted_kta_ids', deleted);
-      }
-      const list = JSON.parse(localStorage.getItem('kta_applications') || '[]');
-      if (Array.isArray(list)) {
-        safeStorageSet('kta_applications', list.filter((x: any) => String(x.id) !== cleanId));
-      }
-    } catch {}
-    emitEvent('kta_applications_updated');
-
-    if (IS_API_VALID) {
-      try {
-        await this.post({ action: 'deleteKTAApplication', id: cleanId });
-      } catch {}
-    }
-    return { success: true };
-  },
-
-  async deletePendingKtaApplications(): Promise<{ success: boolean; deletedCount: number }> {
-    clearSheetsCache('kta');
-    const list = await this.getKTAApplications();
-    const pending = list.filter((k: any) => k.status === 'pending');
-    for (const p of pending) {
-      await this.deleteKTAApplication(p.id);
-    }
-    return { success: true, deletedCount: pending.length };
-  },
-
-  async syncApprovedKtasToMembers(): Promise<{
-    success: boolean;
-    addedCount: number;
-    updatedCount: number;
-    deletedPendingCount: number;
-    message?: string;
-    error?: string;
-  }> {
-    clearSheetsCache('kta');
-    clearSheetsCache('members');
-    const ktas = await this.getKTAApplications(true);
-    const members = await this.getMembers(true);
-    let addedCount = 0;
-    let updatedCount = 0;
-
-    for (const k of ktas) {
-      if (k.status !== 'approved') continue;
-      const m = members.find(
-        x =>
-          (k.userId && String(x.id) === String(k.userId)) ||
-          (k.email && x.email && x.email.toLowerCase().trim() === String(k.email).toLowerCase().trim())
-      );
-      if (!m) {
-        await this.saveMember({
-          id: k.userId || `user-${k.id || Date.now()}`,
-          namaLengkap: k.nama || 'Anggota HW',
-          email: k.email || '',
-          noHp: k.noWa || '',
-          asalKwarda: k.asalDaerah || 'Jawa Tengah',
-          qabilah: k.qabilah || '',
-          tingkatan: k.tingkatan || 'Dewasa',
-          golongan: k.tingkatan || 'Dewasa',
-          role: k.role || 'anggota',
-          roles: parseRolesField(k.roles, k.role || 'anggota'),
-          ktaNumber: k.ktaNumber || k.nomorKTA || '',
-          nomorKTA: k.ktaNumber || k.nomorKTA || '',
-          photo: k.photo || '',
-          isVerified: true,
-          status: 'approved',
-          statusPembayaran: 'Lunas',
-          statusAktivasi: 'Aktif'
-        });
-        addedCount++;
-      } else if (!m.isVerified || (k.ktaNumber && m.ktaNumber !== k.ktaNumber)) {
-        await this.updateMember(m.id, {
-          isVerified: true,
-          status: 'approved',
-          statusPembayaran: 'Lunas',
-          statusAktivasi: 'Aktif',
-          ktaNumber: k.ktaNumber || k.nomorKTA || m.ktaNumber,
-          nomorKTA: k.ktaNumber || k.nomorKTA || m.nomorKTA
-        });
-        updatedCount++;
-      }
-    }
-
-    if (IS_API_VALID) {
-      this.post({ action: 'syncApprovedKtasToMembers' }).catch(() => {});
-    }
-    return { success: true, addedCount, updatedCount, deletedPendingCount: 0 };
   },
 
   // --- TRAINING APPLICATIONS ---
@@ -2267,7 +1615,7 @@ export const sheetsService = {
             namaLengkap: appData.nama || m.namaLengkap,
             email: appData.email || m.email,
             noHp: appData.noWa || appData.noHp || m.noHp,
-            nbm: appData.nbm || (m as any).nbm || m.ktaNumber || '',
+            nbm: appData.nbm || (m as any).nbm || '',
             tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
             tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
             jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
@@ -2296,7 +1644,6 @@ export const sheetsService = {
             statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
             statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
             isVerified: isApprovedOrLunas,
-            statusKTA: 'Diproses',
             createdAt: new Date().toISOString()
           });
         }
@@ -3135,16 +2482,6 @@ export const sheetsService = {
       orgName: 'HW Org',
       waConfirmation: '628',
       lastBackup: '-',
-      ktaTemplateFront: DEFAULT_LOCAL_KTA_FRONT,
-      ktaTemplateBack: DEFAULT_LOCAL_KTA_BACK,
-      ktaKetuaNama: 'TAUFIQ',
-      ktaKetuaNbm: 'NBM 1015096',
-      ktaSekretarisNama: 'MUHAMMAD DZIKRON',
-      ktaSekretarisNbm: 'NBM 1029863',
-      ktaKotaPenerbit: 'Semarang',
-      ktaTandaTanganKetua: '',
-      ktaTandaTanganSekretaris: '',
-      ktaStempelImage: '',
       trainingTypes: DEFAULT_TRAINING_TYPES,
       trainingActivities: [DEFAULT_JM1_SOLO_ACTIVITY],
       trainingLocations: ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng'],
@@ -3156,18 +2493,6 @@ export const sheetsService = {
 
     const result = {
       ...parsed,
-      ktaTemplateFront: getSafeKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
-      ktaTemplateBack: getSafeKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
-      ktaFrontBg: getSafeKtaFront(parsed.ktaTemplateFront || parsed.ktaFrontBg),
-      ktaBackBg: getSafeKtaBack(parsed.ktaTemplateBack || parsed.ktaBackBg),
-      ktaKetuaNama: parsed.ktaKetuaNama || 'TAUFIQ',
-      ktaKetuaNbm: parsed.ktaKetuaNbm || 'NBM 1015096',
-      ktaSekretarisNama: parsed.ktaSekretarisNama || 'MUHAMMAD DZIKRON',
-      ktaSekretarisNbm: parsed.ktaSekretarisNbm || 'NBM 1029863',
-      ktaKotaPenerbit: parsed.ktaKotaPenerbit || 'Semarang',
-      ktaTandaTanganKetua: parsed.ktaTandaTanganKetua || '',
-      ktaTandaTanganSekretaris: parsed.ktaTandaTanganSekretaris || '',
-      ktaStempelImage: parsed.ktaStempelImage || '',
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
       trainingActivities: safeParse(parsed.trainingActivities, [DEFAULT_JM1_SOLO_ACTIVITY]),
       trainingLocations: safeParse(parsed.trainingLocations, ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng']),
@@ -3257,7 +2582,6 @@ export const sheetsService = {
 
     await Promise.allSettled([
       this.getMembers(true),
-      this.getKTAApplications(true),
       this.getTrainingApplications(true),
       this.getMateri('semua'),
       this.getContents(),
@@ -3320,14 +2644,6 @@ export const sheetsService = {
       for (const app of actApps) {
         await this.post({ action: 'registerActivity', ...app }).catch(() => {});
         uploaded++;
-      }
-
-      const ktas = JSON.parse(localStorage.getItem('kta_applications') || '[]');
-      if (Array.isArray(ktas)) {
-        for (const k of ktas.slice(0, 100)) {
-          await this.post({ action: 'saveKTAApplication', ...k }).catch(() => {});
-          uploaded++;
-        }
       }
 
       const trainings = JSON.parse(localStorage.getItem('training_applications') || '[]');
@@ -3582,10 +2898,18 @@ export const sheetsService = {
     const biayaVal = activityData.biaya || activityData.biayaPelatihan || 'Gratis';
     const catVal = activityData.kategori || activityData.category || 'Silaturahmi';
     const kuotaVal = activityData.kuota || 'Terbuka';
-    const imgVal =
+    let imgVal =
       activityData.gambarUrl ||
       activityData.imageUrl ||
       'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+    if (isBase64Image(imgVal)) {
+      const uploaded = await uploadBase64ImageToDrive(imgVal, {
+        prefix: 'Kegiatan',
+        folder: 'Kegiatan',
+        nameHint: titleVal || actId
+      });
+      imgVal = uploaded.url || imgVal;
+    }
     const youtubeUrlVal = activityData.youtubeUrl || activityData.videoUrl || activityData.youtube || activityData.linkYoutube || '';
     const songUrlVal = activityData.themeSongUrl || activityData.themeSong || '';
     const songTitleVal = activityData.themeSongTitle || activityData.themeSongName || '';

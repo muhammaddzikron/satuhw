@@ -21,7 +21,6 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
-import { ActivationModal } from '../components/ActivationModal';
 import { Materi } from '../types';
 import LoadingPage from './LoadingPage';
 import { safeJsonParse, getCorsSafeUrl } from '../lib/utils';
@@ -155,8 +154,6 @@ export default function MateriPage() {
   const [search, setSearch] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<Materi | null>(null);
   const [showLoginPromptModal, setShowLoginPromptModal] = useState<Materi | null>(null);
-  const [showActivationModal, setShowActivationModal] = useState(false);
-  const [activationFeatureName, setActivationFeatureName] = useState('Materi Premium');
   const [upgradeFees, setUpgradeFees] = useState<Record<string, string>>(UPGRADE_FEES_DEFAULT);
   const [waNumber, setWaNumber] = useState('6281234567890');
 
@@ -260,8 +257,7 @@ export default function MateriPage() {
         if (found.kategori !== 'umum' && !isAuthenticated) {
           setShowLoginPromptModal(found);
         } else if (found.kategori !== 'umum' && isAuthenticated && !isAccountActive) {
-          setActivationFeatureName(`Materi: ${found.judul}`);
-          setShowActivationModal(true);
+          navigate('/upgrade');
         } else {
           setSelectedMateri(found);
         }
@@ -328,8 +324,7 @@ export default function MateriPage() {
       }
 
       if (!isAccountActive) {
-        setActivationFeatureName(`Materi: ${item.judul}`);
-        setShowActivationModal(true);
+        navigate('/upgrade');
         return;
       }
 
@@ -632,8 +627,7 @@ export default function MateriPage() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setActivationFeatureName(`Materi: ${item.judul}`);
-                        setShowActivationModal(true);
+                        navigate('/upgrade');
                       }}
                       className="flex flex-col items-center justify-center gap-1 p-2.5 bg-rose-50 text-rose-600 rounded-2xl hover:bg-rose-100 transition-all border border-rose-200 min-w-[76px] active:scale-95 cursor-pointer"
                       title="Aktivasi Akun untuk membuka materi ini"
@@ -816,13 +810,6 @@ export default function MateriPage() {
           </div>
         )}
       </AnimatePresence>
-
-      {/* Activation Modal */}
-      <ActivationModal 
-        isOpen={showActivationModal} 
-        onClose={() => setShowActivationModal(false)} 
-        featureName={activationFeatureName} 
-      />
     </div>
   );
 }

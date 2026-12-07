@@ -713,7 +713,7 @@ export const kwardaPtmaService = {
         code: entity.code,
         name: entity.name,
         type: entity.type,
-        ktaCode: entity.ktaCode,
+        kodeWilayah: entity.kodeWilayah,
         order: entity.order,
         totalQabilah: tQabilah,
         totalAnggota: tAnggota,

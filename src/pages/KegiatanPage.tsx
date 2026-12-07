@@ -46,8 +46,9 @@ import { getDriveDirectLink, getCorsSafeUrl, cn } from '../lib/utils';
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService, clearSheetsCache } from '../services/sheetsService';
-import { KWARDA_QABILAH_JATENG } from './KTAPage';
+import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
+import { uploadImageToDrive } from '../utils/imageUploadUtils';
 
 export default function KegiatanPage() {
   const navigate = useNavigate();
@@ -1606,14 +1607,14 @@ export default function KegiatanPage() {
                     })()}
                   </div>
 
-                  {/* Question & Link KTA Registration */}
+                  {/* Question & Link Account Registration */}
                   <div className="p-4 bg-amber-50 border border-amber-200 rounded-3xl text-left space-y-2">
                     <div className="flex items-center gap-2">
                       <UserCheck size={18} className="text-amber-700" />
-                      <h4 className="text-xs font-black text-amber-900">Sudah punya akun / KTA HW Jateng?</h4>
+                      <h4 className="text-xs font-black text-amber-900">Sudah punya akun SATU HW Jateng?</h4>
                     </div>
                     <p className="text-[11px] text-amber-800 font-medium leading-relaxed">
-                      Belum punya akun atau KTA digital HW Jateng? Dapatkan KTA resmi digital untuk kemudahan akses fitur dan histori kegiatan HW.
+                      Belum punya akun SATU HW Jateng? Daftarkan akun Anda untuk kemudahan akses materi, pelatihan, dan histori kegiatan HW.
                     </p>
                     <button
                       onClick={() => {
@@ -1623,7 +1624,7 @@ export default function KegiatanPage() {
                       }}
                       className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
                     >
-                      <Sparkles size={14} /> Daftar Akun & KTA HW Jateng di Sini
+                      <Sparkles size={14} /> Daftar Akun SATU HW Jateng di Sini
                     </button>
                   </div>
 
@@ -2309,14 +2310,20 @@ export default function KegiatanPage() {
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={e => {
+                        onChange={async e => {
                           const f = e.target.files?.[0];
                           if (f) {
-                            handleDocumentFileUpload(
-                              f,
-                              base64 => setNewActivityForm(prev => ({ ...prev, gambarUrl: base64 })),
-                              err => alert(err)
-                            );
+                            try {
+                              const res = await uploadImageToDrive(f, {
+                                prefix: 'Poster',
+                                folder: 'Kegiatan',
+                                nameHint: newActivityForm.namaKegiatan || f.name,
+                                maxDim: 1200
+                              });
+                              setNewActivityForm(prev => ({ ...prev, gambarUrl: res.previewUrl || res.url }));
+                            } catch (err: any) {
+                              alert(err?.message || 'Gagal mengunggah poster.');
+                            }
                             e.target.value = '';
                           }
                         }}

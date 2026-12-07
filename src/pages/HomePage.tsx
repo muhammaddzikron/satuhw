@@ -34,7 +34,6 @@ import {
   SkipForward,
   SkipBack,
   RefreshCw,
-  CreditCard,
   Globe,
   Mail,
   LogIn,
@@ -53,12 +52,12 @@ import {
   Building2,
   FileText,
   AlertCircle,
-  Mic
+  Mic,
+  CreditCard
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
-import { CopyAccountButton } from '../components/CopyAccountButton';
 import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
@@ -66,7 +65,7 @@ import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 
-const MenuCard = React.memo(({ to, icon: Icon, label, accent = 'emerald', gradient, state, onClick }: { to?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, description?: string, state?: any, onClick?: () => void }) => {
+const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
     ? `bg-gradient-to-br ${gradient} text-white shadow-sm shadow-teal-900/10 group-hover:scale-105 group-hover:shadow-md`
     : accent === 'amber'
@@ -86,6 +85,18 @@ const MenuCard = React.memo(({ to, icon: Icon, label, accent = 'emerald', gradie
     </div>
   );
 
+  if (href) {
+    return (
+      <a
+        href={href}
+        target={target || '_blank'}
+        rel="noopener noreferrer"
+        className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
+      >
+        {cardInner}
+      </a>
+    );
+  }
   if (onClick) {
     return (
       <button
@@ -226,46 +237,6 @@ export default function HomePage() {
     } catch {}
     return 'Selamat Datang di Portal Resmi Gerakan Kepanduan Hizbul Wathan Jawa Tengah - Satu HW Jateng | Fastabiqul Khairat';
   });
-  const [myKtaApp, setMyKtaApp] = useState<any | null>(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem('kta_applications') || localStorage.getItem('hw_kta_applications') || '[]');
-      if (Array.isArray(stored) && user?.email) {
-        return stored.find((a: any) => a.email && a.email.toLowerCase().trim() === user.email.toLowerCase().trim()) || null;
-      }
-    } catch {}
-    return null;
-  });
-
-  useEffect(() => {
-    if (isAuthenticated && user) {
-      sheetsService.getKTAApplications().then((apps) => {
-        const userApp = (apps || []).find(
-          (app: any) => app.userId === user.id || (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim())
-        );
-        if (userApp) {
-          setMyKtaApp(userApp);
-        }
-      }).catch(e => console.error('Error fetching KTA app on home:', e));
-    }
-  }, [isAuthenticated, user?.id, user?.email]);
-
-  const isRegistrationApproved = Boolean(
-    user?.isVerified || 
-    user?.statusAktivasi === 'Aktif' || 
-    user?.statusPembayaran === 'Lunas'
-  );
-  const isKtaApproved = Boolean(
-    myKtaApp?.status === 'approved' || 
-    myKtaApp?.ktaNumber || 
-    (user as any)?.ktaNumber
-  );
-
-  const shouldShowActivationCard = isAuthenticated && 
-    user && 
-    user.role !== 'admin' && 
-    user.role !== 'superadmin' && 
-    !isRegistrationApproved && 
-    !isKtaApproved;
   
   // PWA Install States
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -809,6 +780,102 @@ export default function HomePage() {
     }
   };
 
+  const publishedHomeActivities = sortActivitiesNewestFirst(
+    (activitiesList || []).filter(
+      a =>
+        a.isPublished !== false &&
+        !isOnlyTrainingActivity(a) &&
+        String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' &&
+        String(a.status || 'Buka').trim().toLowerCase() !== 'selesai'
+    )
+  );
+  const hasHomeAgendaOrTraining =
+    publishedHomeActivities.length > 0 || (activeTrainings && activeTrainings.length > 0);
+
+  const renderProgramDirektoriSection = () => (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2.5">
+        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+        <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
+      </div>
+      <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowTrainingModal(true)}
+          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors text-left cursor-pointer group"
+        >
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <GraduationCap size={19} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Pelatihan HW Jateng</h4>
+            <p className="text-xs text-slate-500 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
+          </div>
+          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+        </button>
+
+        <Link
+          to="/pelatih-nasional"
+          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+        >
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Award size={19} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Direktori Pelatih Nasional</h4>
+            <p className="text-xs text-slate-500 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
+          </div>
+          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+        </Link>
+
+        <Link
+          to="/kegiatan"
+          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+        >
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Calendar size={19} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Agenda & Kegiatan</h4>
+            <p className="text-xs text-slate-500 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
+          </div>
+          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+        </Link>
+
+        {isAuthenticated && (
+          <Link
+            to="/kwarda-ptma"
+            className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+          >
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-700 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Building2 size={19} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Kwarda & Qabilah PTMA</h4>
+              <p className="text-xs text-slate-500 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
+            </div>
+            <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+          </Link>
+        )}
+      </div>
+    </section>
+  );
+
+  const renderPerangkatPanduSection = (isSideBySide: boolean) => (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2.5">
+        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+        <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
+      </div>
+      <div className={cn("grid gap-2.5", isSideBySide ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1")}>
+        <FeatureCard to="/quran" icon={Book} label="Al-Qur'an Digital (Kemenag)" />
+        <FeatureCard to="/tools?type=morse" icon={Zap} label="Penerjemah Sandi Morse" />
+        <FeatureCard to="/tools?type=semafor" icon={Share2} label="Penerjemah Semafor" />
+        <FeatureCard to="/tools?type=translate" icon={Languages} label="Penerjemah Bahasa" />
+      </div>
+    </section>
+  );
+
   return (
     <div className="space-y-8 pb-6">
       {/* Executive Greeting & Search Hero Band (Hijau Gradasi Biru) */}
@@ -989,42 +1056,59 @@ export default function HomePage() {
             </div>
 
             {/* Quick Channel Links */}
-            <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2 pt-0.5">
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
               >
                 <Smartphone size={14} className="text-emerald-200 shrink-0" />
                 <span>Simpan di HP</span>
               </button>
               <div className="flex items-center gap-1.5">
                 <a
-                  href={`https://instagram.com/${String(sosmed?.field1 || 'hw_pusat').replace('@', '')}`}
+                  href="https://www.instagram.com/hwjateng"
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="Instagram HW"
+                  aria-label="Instagram HW Jateng"
+                  title="Instagram @hwjateng"
                   className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
                 >
                   <Instagram size={16} />
                 </a>
                 <a
-                  href={(typeof sosmed?.field3 === 'string' && sosmed.field3.startsWith('http')) ? sosmed.field3 : `https://youtube.com/channel/${sosmed?.field3 || ''}`}
+                  href="https://www.tiktok.com/@hwjateng"
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="YouTube HW"
+                  aria-label="TikTok HW Jateng"
+                  title="TikTok @hwjateng"
+                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                    <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z" />
+                  </svg>
+                </a>
+                <a
+                  href="https://www.youtube.com/@hwjateng"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="YouTube HW Jateng"
+                  title="YouTube @hwjateng"
                   className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
                 >
                   <Youtube size={16} />
                 </a>
                 <a
-                  href={sosmed?.field4 || 'https://chat.whatsapp.com/'}
+                  href="https://wa.me/6289688754000"
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label="WhatsApp Komunitas HW"
+                  aria-label="WhatsApp HW Jateng"
+                  title="WhatsApp 6289688754000"
                   className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
                 >
-                  <MessageCircle size={16} />
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+                    <path d="M12.04 2C6.51 2 2.02 6.48 2.02 12c0 1.77.46 3.5 1.34 5.02L2 22l5.11-1.34A9.96 9.96 0 0 0 12.04 22C17.57 22 22.06 17.52 22.06 12S17.57 2 12.04 2Zm5.82 14.12c-.25.7-1.45 1.34-2 1.42-.51.08-1.15.11-1.86-.12-.43-.14-.99-.32-1.7-.63-2.99-1.29-4.94-4.3-5.09-4.5-.15-.2-1.22-1.62-1.22-3.1 0-1.48.77-2.2 1.05-2.5.27-.3.6-.38.8-.38.2 0 .4.01.57.01.18.01.43-.07.67.51.25.6.84 2.05.91 2.2.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.32.4-.45.54-.15.15-.31.32-.13.62.18.3.8 1.32 1.72 2.14 1.18 1.05 2.18 1.38 2.48 1.53.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.58.35.07.12.07.72-.18 1.42Z" />
+                  </svg>
                 </a>
               </div>
             </div>
@@ -1045,106 +1129,101 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Account Activation Card */}
-      {shouldShowActivationCard && (
-        <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 border border-slate-800 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
-                <Lock size={18} />
-              </div>
-              <div>
-                <h3 className="font-display font-bold text-sm sm:text-base">Aktivasi Akun Anggota</h3>
-                <p className="text-xs text-slate-400">
-                  Status: {user.statusAktivasi === 'Belum Aktif' ? 'Belum Aktif' : 'Menunggu Pembayaran'} · Biaya aktivasi & KTA Digital Rp 10.000
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-            <p className="md:col-span-6 text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Silakan transfer biaya aktivasi senilai <strong className="text-white">Rp 10.000</strong> ke rekening <strong className="text-white">Bank Syariah Indonesia (BSI)</strong> atas nama <strong className="text-white">Kwarwil HW Jateng</strong> agar admin dapat segera memverifikasi akun Anda.
-            </p>
-            <div className="md:col-span-3 bg-slate-800/80 rounded-xl p-3 border border-slate-700/80 text-center space-y-0.5">
-              <p className="text-[11px] text-slate-400">BSI · a.n. Kwarwil HW Jateng</p>
-              <CopyAccountButton accountNumber="7307427448" showNumber={true} textClassName="text-sm font-semibold text-white font-mono tabular-nums" />
-            </div>
-            <div className="md:col-span-3 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const text = encodeURIComponent(`Assalamu'alaikum Admin HW Jateng, saya telah melakukan pembayaran aktivasi akun.\n\nNama: ${user.namaLengkap}\nEmail: ${user.email}\nNo HP: ${user.noHp || '-'}\nMohon bantuannya untuk proses aktivasi akun. Terima kasih.`);
-                  window.open(`https://wa.me/6289688754000?text=${text}`, '_blank');
-                }}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2.5 px-4 rounded-xl active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <CheckCircle2 size={15} />
-                Saya Sudah Bayar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const text = encodeURIComponent(`Assalamu'alaikum Admin HW Jateng, saya ingin bertanya mengenai aktivasi akun KTA HW Jateng.\n\nNama: ${user.namaLengkap}\nEmail: ${user.email}`);
-                  window.open(`https://wa.me/6289688754000?text=${text}`, '_blank');
-                }}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs py-2.5 px-4 rounded-xl border border-slate-700 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <MessageCircle size={15} />
-                Hubungi Admin
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Menu Grid */}
+      {/* Main Services Grid (9 modules) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
             <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Layanan Utama</h3>
           </div>
-          <span className="text-xs text-slate-500 hidden sm:inline">Akses cepat modul organisasi & kepanduan</span>
+          <span className="text-xs text-slate-500">Akses cepat modul organisasi &amp; kepanduan</span>
         </div>
+
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
           <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-600 to-teal-500" />
           <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-teal-600 to-cyan-500" />
           <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-cyan-600 to-sky-500" />
           <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
           <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
-          <MenuCard to={isAuthenticated ? "/kta" : "/register"} icon={CreditCard} label="KTA Digital" gradient="from-green-600 to-teal-500" />
+          <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-emerald-600 to-teal-600" />
           <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-600 to-sky-600" />
           <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-sky-500 to-blue-600" />
           <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-teal-700 to-sky-700" />
         </div>
       </section>
 
-      {/* Member Dashboard Section */}
-      {isAuthenticated && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Dasbor Anggota</h3>
+      {/* Authenticated Dashboard Section */}
+      {isAuthenticated && (() => {
+        const isAdminAccount = Boolean(
+          user && (
+            user.role === 'superadmin' ||
+            user.role === 'admin' ||
+            user.role === 'kwarda' ||
+            user.role === 'sugli' ||
+            user.role === 'admin_diklat' ||
+            user.role === 'diklat' ||
+            (user as any)?.adminType === 'diklat'
+          )
+        );
+        if (isAdminAccount) {
+          return (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
+                    {user?.role === 'superadmin' ? 'Dasbor Super Admin' : 'Dasbor Admin'}
+                  </h3>
+                </div>
+                <Link
+                  to="/admin"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:opacity-95 text-white text-xs font-bold shadow-xs transition-all whitespace-nowrap"
+                >
+                  <Shield size={14} />
+                  <span>Buka Dasbor Admin</span>
+                  <ChevronRight size={14} />
+                </Link>
+              </div>
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-slate-800 to-sky-800" />
+                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
+                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
+                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
+                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-600 to-teal-500" />
+                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-cyan-600 to-sky-500" />
+                {user?.role === 'superadmin' && (
+                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-600 to-indigo-600" />
+                )}
+                {user?.role === 'superadmin' && (
+                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-slate-700 to-slate-900" />
+                )}
+                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+              </div>
+            </section>
+          );
+        }
+        return (
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Akses Kurikulum &amp; Portal</h3>
+              </div>
+              <span className="text-xs text-slate-500">Materi pelatihan &amp; direktori</span>
             </div>
-            <span className="text-xs text-slate-500">Kurikulum & administrasi anggota</span>
-          </div>
-          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
-            <MenuCard to="/materi" state={{ filter: 'umum' }} icon={BookOpen} label="Materi Umum" gradient="from-emerald-600 to-teal-500" />
-            <MenuCard to="/materi" state={{ filter: 'sugli' }} icon={Shield} label="Dewan Sugli" gradient="from-teal-600 to-cyan-500" />
-            <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
-            <MenuCard to="/materi" state={{ filter: 'jati1' }} icon={Award} label="Jati 1" gradient="from-cyan-600 to-sky-500" />
-            <MenuCard to="/materi" state={{ filter: 'jati2' }} icon={Award} label="Jati 2" gradient="from-sky-500 to-blue-600" />
-            <MenuCard to="/materi" state={{ filter: 'jari1' }} icon={Award} label="Jari 1" gradient="from-teal-500 to-blue-600" />
-            <MenuCard to="/upgrade" icon={Award} label="Upgrade" gradient="from-emerald-500 to-cyan-600" />
-            <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
-            {(user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'kwarda') && (
-              <MenuCard to="/admin" icon={Shield} label="Admin" gradient="from-slate-800 to-sky-800" />
-            )}
-          </div>
-        </section>
-      )}
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 sm:gap-3">
+              <MenuCard to="/materi" state={{ filter: 'umum' }} icon={BookOpen} label="Materi Umum" gradient="from-emerald-600 to-teal-500" />
+              <MenuCard to="/materi" state={{ filter: 'sugli' }} icon={Shield} label="Dewan Sugli" gradient="from-teal-600 to-cyan-500" />
+              <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
+              <MenuCard to="/materi" state={{ filter: 'jati1' }} icon={Award} label="Jati 1" gradient="from-cyan-600 to-sky-500" />
+              <MenuCard to="/materi" state={{ filter: 'jati2' }} icon={Award} label="Jati 2" gradient="from-sky-500 to-blue-600" />
+              <MenuCard to="/materi" state={{ filter: 'jari1' }} icon={Award} label="Jari 1" gradient="from-teal-500 to-blue-600" />
+              <MenuCard to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-emerald-500 to-cyan-600" />
+              <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Main 2-Column Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start">
@@ -1171,7 +1250,7 @@ export default function HomePage() {
           </section>
 
           {/* Agenda & Kegiatan Terbaru */}
-          {activitiesList && activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai').length > 0 && (
+          {publishedHomeActivities.length > 0 && (
             <section className="space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -1185,7 +1264,7 @@ export default function HomePage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {sortActivitiesNewestFirst(activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai')).slice(0, 2).map((act: any, idx: number) => {
+                {publishedHomeActivities.slice(0, 2).map((act: any, idx: number) => {
                   const title = act.namaKegiatan || act.title || `Kegiatan HW ${idx + 1}`;
                   const loc = act.lokasi || act.location || 'Jawa Tengah';
                   const date = act.tanggal || act.startDate || 'Segera';
@@ -1389,103 +1468,23 @@ export default function HomePage() {
             {renderPlaylistPreview()}
           </section>
 
-          {/* Program & Direktori HW Jateng */}
-          <section className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
-            </div>
-            <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowTrainingModal(true)}
-                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors text-left cursor-pointer group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <GraduationCap size={19} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Pelatihan HW Jateng</h4>
-                  <p className="text-xs text-slate-500 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
-              </button>
-
-              <Link
-                to={isAuthenticated ? "/kta" : "/register"}
-                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-cyan-500 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <CreditCard size={19} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">KTA Digital HW Jateng</h4>
-                  <p className="text-xs text-slate-500 truncate">Identitas resmi dan akses materi umum pandu</p>
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
-              </Link>
-
-              <Link
-                to="/pelatih-nasional"
-                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Award size={19} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Direktori Pelatih Nasional</h4>
-                  <p className="text-xs text-slate-500 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
-              </Link>
-
-              <Link
-                to="/kegiatan"
-                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <Calendar size={19} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Agenda & Kegiatan</h4>
-                  <p className="text-xs text-slate-500 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
-                </div>
-                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
-              </Link>
-
-              {isAuthenticated && (
-                <Link
-                  to="/kwarda-ptma"
-                  className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-700 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <Building2 size={19} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Kwarda & Qabilah PTMA</h4>
-                    <p className="text-xs text-slate-500 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
-                  </div>
-                  <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
-                </Link>
-              )}
-            </div>
-          </section>
-
-          {/* Tools Section */}
-          <section className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-              <FeatureCard to="/quran" icon={Book} label="Al-Qur'an Digital (Kemenag)" />
-              <FeatureCard to="/tools?type=morse" icon={Zap} label="Penerjemah Sandi Morse" />
-              <FeatureCard to="/tools?type=semafor" icon={Share2} label="Penerjemah Semafor" />
-              <FeatureCard to="/tools?type=translate" icon={Languages} label="Penerjemah Bahasa" />
-            </div>
-          </section>
+          {/* Program & Direktori + Perangkat Pandu tetap sejajar di kolom kanan saat ada Pelatihan/Kegiatan */}
+          {hasHomeAgendaOrTraining && (
+            <>
+              {renderProgramDirektoriSection()}
+              {renderPerangkatPanduSection(false)}
+            </>
+          )}
         </div>
       </div>
+
+      {/* Jika Pelatihan dan Kegiatan kosong, tampilkan Program & Direktori dan Perangkat Pandu sejajar secara responsif */}
+      {!hasHomeAgendaOrTraining && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-7 lg:gap-8 items-start">
+          {renderProgramDirektoriSection()}
+          {renderPerangkatPanduSection(true)}
+        </div>
+      )}
 
       {/* Professional Institutional Footer (Hijau Gradasi Biru Gelap) */}
       <footer className="mt-4 bg-gradient-to-br from-emerald-950 via-slate-900 to-sky-950 text-slate-300 rounded-3xl p-6 sm:p-8 lg:p-10 border border-teal-900/50 shadow-lg shadow-slate-950/10">
@@ -1504,7 +1503,7 @@ export default function HomePage() {
               </div>
             </div>
             <p className="text-xs sm:text-sm text-slate-300/85 leading-relaxed max-w-md">
-              Portal terpadu layanan administrasi KTA, kurikulum kepanduan, pelatihan kader, direktori pelatih, serta pusat media Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
+              Portal terpadu layanan kurikulum kepanduan, pelatihan kader, direktori pelatih, serta pusat media Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
             </p>
             <div className="flex items-start gap-2 text-xs text-slate-300/85">
               <MapPin size={15} className="text-teal-400 shrink-0 mt-0.5" />
@@ -1523,7 +1522,7 @@ export default function HomePage() {
               <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-white transition-colors">Direktori Pelatih</Link>
               <Link to="/gallery" className="text-slate-300/85 hover:text-white transition-colors">Galeri Video</Link>
               <Link to="/playlist" className="text-slate-300/85 hover:text-white transition-colors">Musik & Mars HW</Link>
-              <Link to={isAuthenticated ? "/kta" : "/register"} className="text-slate-300/85 hover:text-white transition-colors">Layanan KTA</Link>
+              <Link to={isAuthenticated ? "/profile" : "/register"} className="text-slate-300/85 hover:text-white transition-colors">{isAuthenticated ? 'Akun Saya' : 'Daftar Anggota'}</Link>
             </div>
           </div>
 
@@ -1981,10 +1980,10 @@ export default function HomePage() {
               {/* Body */}
               <div className="p-5 space-y-4 overflow-y-auto flex-1">
                 <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 flex items-start gap-3">
-                  <CreditCard size={18} className="text-amber-600 shrink-0 mt-0.5" />
+                  <Shield size={18} className="text-amber-600 shrink-0 mt-0.5" />
                   <div className="text-xs text-amber-900 leading-relaxed">
                     <span className="font-black block uppercase tracking-wider text-[10px] text-amber-700">Persyaratan Utama</span>
-                    Peserta wajib memiliki <strong>KTA Digital HW Jateng</strong>. Jika belum punya akun, sistem akan otomatis mengarahkan ke pembuatan KTA terlebih dahulu.
+                    Peserta wajib memiliki <strong>Akun Anggota SATU HW Jateng</strong>. Jika belum punya akun, sistem akan mengarahkan ke pendaftaran akun terlebih dahulu.
                   </div>
                 </div>
 
@@ -2080,7 +2079,7 @@ export default function HomePage() {
         )}
       </AnimatePresence>
 
-      {/* Modal Syarat KTA Otomatis */}
+      {/* Modal Syarat & Ketentuan */}
       <AnimatePresence>
         {showRequirementModal && (
           <motion.div 
@@ -2105,16 +2104,16 @@ export default function HomePage() {
                 <X size={16} />
               </button>
 
-              <div className="w-16 h-16 bg-gradient-to-br from-orange-500 to-amber-500 text-white rounded-3xl flex items-center justify-center mx-auto shadow-lg shadow-orange-500/20 border border-amber-300/30">
-                <CreditCard size={30} />
+              <div className="w-16 h-16 bg-gradient-to-br from-emerald-600 to-sky-600 text-white rounded-3xl flex items-center justify-center mx-auto shadow-lg shadow-teal-600/20 border border-emerald-300/30">
+                <UserPlus size={30} />
               </div>
 
               <div className="space-y-2">
                 <h3 className="text-lg font-black text-gray-800 font-display">
-                  Persyaratan KTA HW Digital
+                  Masuk / Daftar Akun Anggota HW
                 </h3>
                 <p className="text-xs text-gray-600 leading-relaxed font-medium">
-                  Untuk mendaftar <strong className="text-gray-900">{selectedTrainingForReg?.namaKegiatan || selectedTrainingForReg?.jenisPelatihan || 'Pelatihan HW'}</strong>, Anda wajib memiliki Kartu Tanda Anggota (KTA) Digital HW Jateng terlebih dahulu.
+                  Untuk mendaftar <strong className="text-gray-900">{selectedTrainingForReg?.namaKegiatan || selectedTrainingForReg?.jenisPelatihan || 'Pelatihan HW'}</strong>, silakan masuk atau buat akun anggota SATU HW Jateng terlebih dahulu.
                 </p>
               </div>
 
@@ -2126,7 +2125,7 @@ export default function HomePage() {
                   }}
                   className="w-full py-3.5 bg-gradient-to-r from-hw-green to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 text-white rounded-2xl text-xs font-black uppercase tracking-wider shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-all"
                 >
-                  <UserPlus size={16} /> Belum Punya Akun? Buat KTA & Akun
+                  <UserPlus size={16} /> Belum Punya Akun? Daftar Akun
                 </button>
 
                 <button

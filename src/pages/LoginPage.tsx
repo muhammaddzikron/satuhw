@@ -55,7 +55,7 @@ export default function LoginPage() {
   } | null>(null);
 
   const navigate = useNavigate();
-  const { setAuth } = useAuthStore();
+  const { setAuth, isAuthenticated, user } = useAuthStore();
 
   React.useEffect(() => {
     const fetchSettings = async () => {
@@ -118,7 +118,15 @@ export default function LoginPage() {
       const redirectUrl = (location.state as any)?.redirectTo;
       const activityState = (location.state as any)?.activity;
 
-      if (user.role === 'superadmin' || user.role === 'admin' || (user as any)?.adminType === 'diklat' || user.role === 'admin_diklat') {
+      if (
+        user.role === 'superadmin' ||
+        user.role === 'admin' ||
+        user.role === 'kwarda' ||
+        user.role === 'sugli' ||
+        user.role === 'diklat' ||
+        user.role === 'admin_diklat' ||
+        (user as any)?.adminType === 'diklat'
+      ) {
         navigate('/admin');
       } else if (redirectUrl) {
         navigate(redirectUrl, { state: { activity: activityState } });
@@ -267,13 +275,13 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                 Portal Terpadu Anggota & Pelatih Hizbul Wathan
               </h2>
               <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
-                Masuk untuk mengakses KTA Digital resmi, pendaftaran & ujian pelatihan, direktori Kwarda/PTMA, serta sinkronisasi data anggota.
+                Masuk untuk mengakses materi kepanduan, pendaftaran &amp; ujian pelatihan, direktori Kwarda/PTMA, serta sinkronisasi data anggota.
               </p>
             </div>
 
             <div className="space-y-2.5 pt-2">
               {[
-                'Kartu Tanda Anggota (KTA) Digital & QR Verifikasi',
+                'Akses Materi Kurikulum & Perangkat Kepanduan',
                 'Portal Pelatihan, Presensi & Piagam Kelulusan',
                 'Akses Database Kwarda & Qabilah PTMA se-Jateng'
               ].map((item) => (
@@ -299,14 +307,51 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
               <Lock className="text-teal-700" size={28} />
             </motion.div>
             
+            {isAuthenticated && user && (
+              <div className="w-full mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-emerald-950 truncate">
+                    Sudah masuk: {user.namaLengkap || user.email}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 capitalize">
+                    Akses: {user.role === 'superadmin' ? 'Super Admin' : user.role}
+                  </p>
+                </div>
+                <Link
+                  to={
+                    user.role === 'superadmin' ||
+                    user.role === 'admin' ||
+                    user.role === 'kwarda' ||
+                    user.role === 'sugli' ||
+                    user.role === 'diklat' ||
+                    user.role === 'admin_diklat' ||
+                    (user as any)?.adminType === 'diklat'
+                      ? '/admin'
+                      : '/'
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                >
+                  {user.role === 'superadmin' ||
+                  user.role === 'admin' ||
+                  user.role === 'kwarda' ||
+                  user.role === 'sugli' ||
+                  user.role === 'diklat' ||
+                  user.role === 'admin_diklat' ||
+                  (user as any)?.adminType === 'diklat'
+                    ? 'Buka Dasbor Admin'
+                    : 'Ke Beranda'}
+                </Link>
+              </div>
+            )}
+
             <div className="text-center mb-6">
               <h2 className="text-2xl font-display font-bold text-slate-800">
-                {showForgotModal ? 'Lupa Password' : 'Login Anggota HW'}
+                {showForgotModal ? 'Lupa Password' : 'Masuk ke Portal HW'}
               </h2>
               <p className="text-slate-500 text-xs sm:text-sm mt-1">
                 {showForgotModal 
                   ? 'Masukkan Email dan Nomor HP terdaftar untuk mengecek password Anda' 
-                  : 'Masukkan Email dan Password yang telah terdaftar dalam keanggotaan untuk masuk'}
+                  : 'Masukkan Username/Email dan Password akun Anda untuk masuk'}
               </p>
             </div>
 
@@ -319,14 +364,14 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           )}
           
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Email Terdaftar / ID Anggota</label>
+            <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Username / Email Terdaftar</label>
             <div className="relative">
               <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
               <input 
                 type="text"
                 value={email || ''}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Masukkan email atau ID anggota..."
+                placeholder="Masukkan username (admin) atau email..."
                 required
                 className="w-full bg-white border border-gray-200 rounded-2xl py-4 pl-12 pr-4 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none transition-all text-sm font-medium"
               />

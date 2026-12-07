@@ -580,9 +580,9 @@ export const isSameTrainingParticipant = (a: any, b: any): boolean => {
   // 7. Email match
   if (emailA && emailB && emailA.includes('@') && emailA === emailB) return true;
 
-  // 8. NBM / KTA number match
-  const nbmA = String(a.nbm || a.ktaNumber || a.nomorKTA || '').replace(/[^0-9]/g, '');
-  const nbmB = String(b.nbm || b.ktaNumber || b.nomorKTA || '').replace(/[^0-9]/g, '');
+  // 8. NBM number match
+  const nbmA = String(a.nbm || '').replace(/[^0-9]/g, '');
+  const nbmB = String(b.nbm || '').replace(/[^0-9]/g, '');
   if (nbmA && nbmB && nbmA.length >= 4 && nbmA === nbmB) return true;
 
   // 9. WhatsApp / Phone number match
@@ -657,7 +657,6 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     let bestEmail = '';
     let bestNoWa = '';
     let bestNbm = '';
-    let bestKta = '';
     let bestAsalDaerah = '';
     let bestTempatLahir = '';
     let bestTanggalLahir = '';
@@ -673,7 +672,6 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       if (!bestEmail && item.email && item.email.includes('@')) bestEmail = item.email;
       if (!bestNoWa && (item.noWa || item.noHp)) bestNoWa = item.noWa || item.noHp;
       if (!bestNbm && item.nbm) bestNbm = item.nbm;
-      if (!bestKta && (item.ktaNumber || item.nomorKTA)) bestKta = item.ktaNumber || item.nomorKTA;
       if (!bestAsalDaerah && item.asalDaerah) bestAsalDaerah = item.asalDaerah;
       if (!bestTempatLahir && (item.tempatLahir || (item as any)?.tempatlahir)) bestTempatLahir = item.tempatLahir || (item as any)?.tempatlahir;
       if (!bestTanggalLahir && (item.tanggalLahir || (item as any)?.tanggallahir)) bestTanggalLahir = item.tanggalLahir || (item as any)?.tanggallahir;
@@ -806,8 +804,6 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       jenisKelamin: bestJenisKelamin || base.jenisKelamin || 'L',
       qabilah: bestQabilah || base.qabilah || '',
       nbm: bestNbm || base.nbm || '',
-      ktaNumber: bestKta || base.ktaNumber || base.nomorKTA || '',
-      nomorKTA: bestKta || base.nomorKTA || base.ktaNumber || '',
       asalDaerah: bestAsalDaerah || base.asalDaerah || 'Jawa Tengah',
       nilai: bestNilai || base.nilai || '',
       remark: bestRemark || base.remark || '',

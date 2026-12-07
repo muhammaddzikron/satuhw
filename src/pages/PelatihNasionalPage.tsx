@@ -18,7 +18,7 @@ import { useNavigate } from 'react-router-dom';
 import { sheetsService } from '../services/sheetsService';
 import { User } from '../types';
 import { safeJsonParse, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
-import { KWARDA_QABILAH_JATENG } from './KTAPage';
+import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 
 export default function PelatihNasionalPage() {
   const navigate = useNavigate();
@@ -260,7 +260,7 @@ export default function PelatihNasionalPage() {
     if (!m) return '';
     let raw = m.photo || (m as any).foto || (m as any).fotoUrl || (m as any).avatar || (m as any).imageUrl || (m as any).Photo || (m as any).Foto || '';
 
-    // Check localStorage (kta_applications, mock_kta_applications, mock_members, auth user) if empty
+    // Check localStorage (mock_members, auth user) if empty
     if (!raw) {
       const mEmail = m.email ? m.email.toLowerCase().trim() : '';
       const mName = m.namaLengkap ? m.namaLengkap.toLowerCase().trim() : '';
@@ -277,19 +277,6 @@ export default function PelatihNasionalPage() {
           (mName && iName && mName === iName)
         );
       };
-
-      try {
-        const ktaStr = localStorage.getItem('kta_applications') || localStorage.getItem('mock_kta_applications');
-        if (ktaStr) {
-          const ktaList = safeJsonParse(ktaStr, []);
-          if (Array.isArray(ktaList)) {
-            const match = ktaList.find(isMatch);
-            if (match && (match.photo || match.foto)) {
-              raw = match.photo || match.foto;
-            }
-          }
-        }
-      } catch (e) {}
 
       if (!raw) {
         try {

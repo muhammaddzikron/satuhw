@@ -6,7 +6,6 @@ import {
   CheckCircle2, 
   UserCheck, 
   GraduationCap, 
-  CreditCard, 
   FileText, 
   ChevronRight, 
   Award,
@@ -32,7 +31,6 @@ interface NotificationModalProps {
   onClose: () => void;
   adminData?: {
     pendingMembers?: any[];
-    pendingKtaApps?: any[];
     pendingTrainingApps?: any[];
     membersWithUpgradeRequests?: any[];
     submittedTaskApps?: any[];
@@ -90,13 +88,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     const handleReadUpdate = () => refreshItems();
     window.addEventListener('notifications_read_updated', handleReadUpdate);
     window.addEventListener('training_applications_updated', handleReadUpdate);
-    window.addEventListener('kta_applications_updated', handleReadUpdate);
     window.addEventListener('member_updated', handleReadUpdate);
     window.addEventListener('storage', handleReadUpdate);
     return () => {
       window.removeEventListener('notifications_read_updated', handleReadUpdate);
       window.removeEventListener('training_applications_updated', handleReadUpdate);
-      window.removeEventListener('kta_applications_updated', handleReadUpdate);
       window.removeEventListener('member_updated', handleReadUpdate);
       window.removeEventListener('storage', handleReadUpdate);
     };
@@ -144,7 +140,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
     if (item.actionType && onNavigateTab) {
       if (item.actionType === 'pendaftaran' || item.actionType === 'upgrade') {
-        onNavigateTab('anggota');
+        onNavigateTab('pelatihan');
       } else {
         onNavigateTab(item.actionType);
       }
@@ -173,8 +169,6 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
   const getIcon = (type: NotificationItem['type']) => {
     switch (type) {
-      case 'kta':
-        return <CreditCard className="text-emerald-600" size={18} />;
       case 'member':
         return <UserCheck className="text-blue-600" size={18} />;
       case 'upgrade':
@@ -190,8 +184,6 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
   const getCategoryName = (type: NotificationItem['type']) => {
     switch (type) {
-      case 'kta':
-        return 'Penerbitan KTA';
       case 'member':
         return 'Pendaftaran Anggota';
       case 'upgrade':

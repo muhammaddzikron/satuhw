@@ -14,9 +14,9 @@ import {
   BookOpen, 
   LayoutDashboard, 
   GraduationCap, 
-  CreditCard, 
   Calendar,
-  Building2
+  Building2,
+  Shield
 } from 'lucide-react';
 import { useAuthStore } from './store/useAuthStore';
 import { cn } from './lib/utils';
@@ -41,7 +41,6 @@ const SosmedPage = lazy(() => import('./pages/SosmedPage'));
 const UpgradePage = lazy(() => import('./pages/UpgradePage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const PlaylistPage = lazy(() => import('./pages/PlaylistPage'));
-const KTAPage = lazy(() => import('./pages/KTAPage'));
 const DaftarPelatihanPage = lazy(() => import('./pages/DaftarPelatihanPage'));
 const PelatihanPage = lazy(() => import('./pages/PelatihanPage'));
 const KegiatanPage = lazy(() => import('./pages/KegiatanPage'));
@@ -100,30 +99,57 @@ const Header = React.memo(() => {
         </nav>
 
         {/* Zone 3: Primary Action + Notification */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <NotificationBell />
           {isAuthenticated ? (
-            <Link
-              to="/profile"
-              title="Akun Saya"
-              className={cn(
-                "flex items-center gap-2 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
-                location.pathname === '/profile'
-                  ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent"
-                  : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
+            <>
+              {user && (
+                user.role === 'superadmin' ||
+                user.role === 'admin' ||
+                user.role === 'sugli' ||
+                user.role === 'kwarda' ||
+                user.role === 'admin_diklat' ||
+                user.role === 'diklat' ||
+                (user as any).adminType === 'diklat' ||
+                user.email === 'diklat' ||
+                user.email === 'diklat@hwjateng.com'
+              ) && (
+                <Link
+                  to="/admin"
+                  title="Dasbor Admin"
+                  className={cn(
+                    "flex items-center gap-1.5 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                    location.pathname === '/admin'
+                      ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent shadow-xs"
+                      : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
+                  )}
+                >
+                  <Shield size={14} className={location.pathname === '/admin' ? "text-white" : "text-emerald-700"} />
+                  <span>Dasbor Admin</span>
+                </Link>
               )}
-            >
-              {user?.photo ? (
-                <img
-                  src={user.photo}
-                  alt={user.namaLengkap || 'Profil'}
-                  className="w-5 h-5 rounded-full object-cover border border-teal-500/40"
-                />
-              ) : (
-                <UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />
-              )}
-              <span>Akun Saya</span>
-            </Link>
+              <Link
+                to="/profile"
+                title="Akun Saya"
+                className={cn(
+                  "flex items-center gap-2 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                  location.pathname === '/profile'
+                    ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent"
+                    : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
+                )}
+              >
+                {user?.photo ? (
+                  <img
+                    src={user.photo}
+                    alt={user.namaLengkap || 'Profil'}
+                    className="w-5 h-5 rounded-full object-cover border border-teal-500/40"
+                  />
+                ) : (
+                  <UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />
+                )}
+                <span className="hidden sm:inline">Akun Saya</span>
+              </Link>
+            </>
           ) : (
             <Link
               to="/login"
@@ -226,7 +252,7 @@ const Navigation = () => {
 
     const userEmailStr = (user?.email || '').toLowerCase().trim();
     const userNameStr = (user?.namaLengkap || user?.nama || (user as any)?.name || '').toLowerCase().trim();
-    const userNbmStr = ((user as any)?.nbm || (user as any)?.noNbm || (user as any)?.ktaNumber || (user as any)?.nomorKTA || '').toLowerCase().trim();
+    const userNbmStr = ((user as any)?.nbm || (user as any)?.noNbm || '').toLowerCase().trim();
 
     return rawActsList.some((act: any) => {
       if (!act) return false;
@@ -265,7 +291,8 @@ const Navigation = () => {
     return canAccessAdmin;
   }, [user, isDiklatAdmin, canAccessAdmin]);
 
-  const isMemberView = !canAccessAdmin || activeRole === 'umum';
+  const isSuperOrAdmin = user?.role === 'superadmin' || user?.role === 'admin';
+  const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && activeRole === 'umum');
 
   return (
     <nav
@@ -313,16 +340,10 @@ const Navigation = () => {
                 active={location.pathname === '/'}
               />
               <NavigationLink
-                to="/admin?tab=anggota"
+                to="/admin"
                 icon={LayoutDashboard}
-                label="Dasbor"
-                active={location.pathname === '/admin' && (new URLSearchParams(location.search).get('tab') === 'anggota' || !new URLSearchParams(location.search).get('tab'))}
-              />
-              <NavigationLink
-                to="/admin?tab=kta"
-                icon={CreditCard}
-                label="KTA"
-                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'kta'}
+                label="Dasbor Admin"
+                active={location.pathname === '/admin' && !['kwarda-ptma', 'pelatihan', 'materi'].includes(new URLSearchParams(location.search).get('tab') || '')}
               />
               <NavigationLink
                 to="/kwarda-ptma"
@@ -365,12 +386,6 @@ const Navigation = () => {
             {isAuthenticated ? (
               /* Member/Participant view */
               <>
-                <NavigationLink
-                  to="/kta"
-                  icon={CreditCard}
-                  label="KTA"
-                  active={location.pathname === '/kta'}
-                />
                 <NavigationLink
                   to="/kwarda-ptma"
                   icon={Building2}
@@ -470,7 +485,6 @@ const AnimatedRoutes = () => {
           <Route path="/sosmed" element={<PageTransition><SosmedPage /></PageTransition>} />
           <Route path="/upgrade" element={<PageTransition><UpgradePage /></PageTransition>} />
           <Route path="/playlist" element={<PageTransition homeWidth><PlaylistPage /></PageTransition>} />
-          <Route path="/kta" element={<PageTransition><KTAPage /></PageTransition>} />
           <Route path="/daftar-pelatihan" element={<PageTransition><DaftarPelatihanPage /></PageTransition>} />
           <Route path="/pelatihan" element={<PageTransition><PelatihanPage /></PageTransition>} />
           <Route path="/kegiatan" element={<PageTransition><KegiatanPage /></PageTransition>} />
@@ -544,7 +558,7 @@ export default function App() {
 
   // Synchronization of current logged-in user profile from Spreadsheet
   useEffect(() => {
-    if (isAuthenticated && user?.id) {
+    if (isAuthenticated && user?.id && user.id !== 'super-admin' && user.role !== 'superadmin') {
       const unsub = sheetsService.subscribeToMember(user.id, (freshUser) => {
         if (freshUser) {
           const currentUser = useAuthStore.getState().user;
@@ -563,7 +577,6 @@ export default function App() {
               freshUser.statusPembayaran !== currentUser.statusPembayaran ||
               freshUser.tempatLahir !== currentUser.tempatLahir ||
               freshUser.tanggalLahir !== currentUser.tanggalLahir ||
-              freshUser.ktaNumber !== currentUser.ktaNumber ||
               JSON.stringify(freshUser.roles) !== JSON.stringify(currentUser.roles) ||
               JSON.stringify(freshUser.upgradeRequests) !== JSON.stringify(currentUser.upgradeRequests);
 

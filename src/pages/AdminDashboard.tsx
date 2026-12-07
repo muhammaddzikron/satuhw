@@ -3,8 +3,6 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { KTACard } from '../components/KTACard';
-import { printKtaAsPdf, downloadKtaPdfBlob } from '../utils/ktaPrintUtils';
 import { formatTempatTanggalLahir, cleanTempatLahir, normalizeDateForInput } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivityAppsByDate, extractYoutubeId, isExternalRegistration, getExternalLinks, sortActivitiesNewestFirst, resolveVideoMetadata } from '../utils/activityUtils';
 import { 
@@ -93,41 +91,6 @@ const formatIndonesianDate = (dateStr?: string, fallbackToCurrent: boolean = fal
 
   return cleanStr;
 };
-
-const DefaultSignatureKetua = () => (
-  <svg viewBox="0 0 100 40" className="w-16 h-8 text-blue-700 opacity-80" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M10 25c10-2 20-15 25-15s5 20 15 5c5-5 15-10 20-5c5 5-2 15 5 15c5 0 15-10 20-15" />
-    <path d="M15 18c15 0 35 12 50 12" />
-  </svg>
-);
-
-const DefaultSignatureSekretaris = () => (
-  <svg viewBox="0 0 100 40" className="w-16 h-8 text-blue-700 opacity-80" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M15 15c5 15 15 20 25 10c10-10 5-20 15-5s10 15 20 5s10-15 15-5" />
-    <path d="M10 22c15 2 30-5 45-2" />
-  </svg>
-);
-
-const DefaultStempel = ({ idSuffix }: { idSuffix: string }) => (
-  <svg viewBox="0 0 100 100" className="w-10 h-10 text-blue-600/85 font-black uppercase tracking-wider relative rotate-[-12deg]">
-    <circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    <circle cx="50" cy="50" r="41" fill="none" stroke="currentColor" strokeWidth="0.75" />
-    <g transform="translate(50,50) scale(0.65)">
-      <circle cx="0" cy="0" r="10" fill="none" stroke="currentColor" strokeWidth="1" />
-      {[...Array(12)].map((_, i) => (
-        <path key={i} d="M0 -15 L3 -25 L0 -21 L-3 -25 Z" fill="currentColor" transform={`rotate(${i * 30})`} />
-      ))}
-    </g>
-    <path id={`stamp-path-top-${idSuffix}`} d="M 12 50 A 38 38 0 1 1 88 50" fill="none" stroke="none" />
-    <path id={`stamp-path-bottom-${idSuffix}`} d="M 88 50 A 38 38 0 1 1 12 50" fill="none" stroke="none" />
-    <text className="text-[6.5px] fill-current font-bold" letterSpacing="1.2">
-      <textPath href={`#stamp-path-top-${idSuffix}`} startOffset="50%" textAnchor="middle">KWARWIL JAWA TENGAH</textPath>
-    </text>
-    <text className="text-[6.5px] fill-current font-bold" letterSpacing="1.2">
-      <textPath href={`#stamp-path-bottom-${idSuffix}`} startOffset="50%" textAnchor="middle">HIZBUL WATHAN</textPath>
-    </text>
-  </svg>
-);
 import { TRAINING_PROGRAMS, DEFAULT_JATI1_36_MATERI } from '../data/trainingData';
 
 const getNormalizedLevelKey = (str?: string): 'jati1' | 'jati2' | 'jari1' => {
@@ -195,7 +158,6 @@ import {
   MoreVertical,
   RefreshCw,
   CheckCircle,
-  XCircle,
   ArrowUpRight,
   Shield,
   Trash2,
@@ -264,12 +226,11 @@ import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { codeGsText } from '../services/codeGsText';
-import { KWARDA_QABILAH_JATENG, compareKtaNumbers, compareByKtaSequence, resequenceKtaNumbers, ensureUniqueKtaNumbers, deduplicateMembers, isMatchKwarda, getKwardaCode, resolveSingleCode, isValidKtaNumberFormat, generateNextKtaForRegion, detectKtaOrigin } from '../utils/ktaUtils';
+import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { DEFAULT_JM1_SOLO_ACTIVITY } from '../utils/trainingUtils';
-import { DEFAULT_LOCAL_KTA_FRONT, DEFAULT_LOCAL_KTA_BACK, getSafeKtaFront, getSafeKtaBack } from '../assets/ktaTemplates';
+import { uploadImageToDrive } from '../utils/imageUploadUtils';
 import { TestManagementPanel } from '../components/training/TestManagementPanel';
 import { TestSubmissionViewerModal } from '../components/training/TestSubmissionViewerModal';
-export { KWARDA_QABILAH_JATENG };
 
 const KABUPATEN_KOTA_JATENG = KWARDA_QABILAH_JATENG.map(item => item.name);
 
@@ -285,32 +246,6 @@ export const safeLower = (val: any): string => {
   }
   return String(val).toLowerCase();
 };
-
-const StatCard = ({ label, value, icon: Icon, color, subValue }: { label: string, value: string | number, icon: any, color: string, subValue?: string }) => (
-  <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm flex items-center justify-between">
-    <div className="space-y-1">
-      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{label}</p>
-      <h4 className="text-2xl font-display font-black text-gray-800">{value}</h4>
-      {subValue && <p className="text-[9px] text-gray-400 font-medium">{subValue}</p>}
-    </div>
-    <div className={`p-3 rounded-2xl ${color} text-white`}>
-      <Icon size={20} />
-    </div>
-  </div>
-);
-
-const DetailStatCard = ({ label, value, color, onClick }: { label: string, value: number, color: string, onClick?: () => void }) => (
-  <button 
-    onClick={onClick}
-    className={`p-3 rounded-2xl border border-gray-100 flex flex-col items-center justify-center transition-all hover:scale-105 active:scale-95 text-center group bg-white ${onClick ? 'cursor-pointer hover:shadow-lg' : ''}`}
-  >
-    <div className={`w-8 h-8 rounded-xl ${color} flex items-center justify-center text-white mb-2 shadow-sm group-hover:rotate-12 transition-transform`}>
-      <Users size={16} />
-    </div>
-    <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-tight">{label}</span>
-    <span className="text-sm font-black text-gray-800">{value}</span>
-  </button>
-);
 
 const ROLE_LABELS: Record<string, string> = {
   superadmin: 'Super Admin',
@@ -358,90 +293,60 @@ const truncateText = (text: string, maxLen: number): string => {
 const isValidName = (name?: string): boolean => {
   if (!name) return false;
   const trimmed = name.trim().toLowerCase();
-  return trimmed !== '' && trimmed !== 'tanpa nama' && trimmed !== '-' && trimmed !== 'null' && trimmed !== 'undefined' && trimmed !== 'kta-hw.jt.xxxx';
+  return trimmed !== '' && trimmed !== 'tanpa nama' && trimmed !== '-' && trimmed !== 'null' && trimmed !== 'undefined';
 };
 
 export default function AdminDashboard() {
   const { user, isAuthenticated } = useAuthStore();
   const memberPhotoInputRef = React.useRef<HTMLInputElement>(null);
 
-  const handleMemberPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleMemberPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        alert('Ukuran foto maksimal 10MB');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          
-          const maxDim = 350;
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-          
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
-            setFormData(prev => ({ ...prev, photo: compressedBase64 }));
-          } else {
-            const base64String = event.target?.result as string;
-            setFormData(prev => ({ ...prev, photo: base64String }));
-          }
-        };
-        img.src = event.target?.result as string;
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Ukuran foto maksimal 10MB');
+      return;
+    }
+    try {
+      setBackgroundProcessingText('Mengunggah pas foto anggota ke Google Drive...');
+      const uploaded = await uploadImageToDrive(file, {
+        prefix: 'Profil',
+        folder: 'Profil',
+        nameHint: formData.namaLengkap || 'Anggota',
+        maxDim: 480
+      });
+      const finalUrl = uploaded.previewUrl || uploaded.url;
+      setFormData(prev => ({ ...prev, photo: finalUrl }));
+      showToast('success', uploaded.isDriveUrl ? 'Foto anggota berhasil diunggah ke Google Drive!' : 'Foto anggota siap disimpan.');
+    } catch (err: any) {
+      showToast('error', 'Gagal mengunggah foto: ' + (err?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
+      e.target.value = '';
     }
   };
 
-  const ktaPhotoInputRef = React.useRef<HTMLInputElement>(null);
-
-  const handleKtaPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        alert('Ukuran foto maksimal 10MB');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          
-          const maxDim = 350;
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-          
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
-            setEditingKtaApp(prev => prev ? ({ ...prev, photo: compressedBase64 }) : null);
-          } else {
-            const base64String = event.target?.result as string;
-            setEditingKtaApp(prev => prev ? ({ ...prev, photo: base64String }) : null);
-          }
-        };
-        img.src = event.target?.result as string;
-      };
-      reader.readAsDataURL(file);
+  const handleAdminDriveImageUpload = async (
+    file: File | undefined,
+    opts: { prefix: string; folder: string; nameHint?: string; maxDim?: number },
+    onSuccess: (url: string) => void
+  ) => {
+    if (!file) return;
+    try {
+      setBackgroundProcessingText(`Mengunggah ${opts.prefix} ke Google Drive...`);
+      const uploaded = await uploadImageToDrive(file, {
+        prefix: opts.prefix,
+        folder: opts.folder,
+        nameHint: opts.nameHint || opts.prefix,
+        maxDim: opts.maxDim || 1000
+      });
+      const finalUrl = uploaded.previewUrl || uploaded.url;
+      onSuccess(finalUrl);
+      showToast('success', uploaded.isDriveUrl ? `Gambar ${opts.prefix} berhasil diunggah ke Google Drive!` : `Gambar ${opts.prefix} berhasil diproses.`);
+    } catch (err: any) {
+      showToast('error', `Gagal mengunggah gambar ${opts.prefix}: ` + (err?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
@@ -455,16 +360,6 @@ export default function AdminDashboard() {
     waConfirmation: '628',
     gSheetApiUrl: typeof window !== 'undefined' ? (localStorage.getItem('VITE_GSHEET_API_URL') || import.meta.env.VITE_GSHEET_API_URL || '') : '',
     lastBackup: '-',
-    ktaTemplateFront: DEFAULT_LOCAL_KTA_FRONT,
-    ktaTemplateBack: DEFAULT_LOCAL_KTA_BACK,
-    ktaKetuaNama: 'TAUFIQ',
-    ktaKetuaNbm: 'NBM 1015096',
-    ktaSekretarisNama: 'MUHAMMAD DZIKRON',
-    ktaSekretarisNbm: 'NBM 1029863',
-    ktaKotaPenerbit: 'Semarang',
-    ktaTandaTanganKetua: '',
-    ktaTandaTanganSekretaris: '',
-    ktaStempelImage: '',
     trainingTypes: ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'] as string[],
     trainingActivities: [] as any[],
     trainingLocations: [] as string[],
@@ -517,7 +412,7 @@ export default function AdminDashboard() {
 
   const userEmailStr = safeLower(user?.email).trim();
   const userNameStr = safeLower(user?.namaLengkap || user?.nama || (user as any)?.name).trim();
-  const userNbmStr = safeLower((user as any)?.nbm || (user as any)?.noNbm || (user as any)?.ktaNumber || (user as any)?.nomorKTA).trim();
+  const userNbmStr = safeLower((user as any)?.nbm || (user as any)?.noNbm).trim();
 
   const isAssignedTrainerInAnyActivity = (Array.isArray(rawActsList) ? rawActsList : []).some((act: any) => {
     if (!act) return false;
@@ -557,14 +452,12 @@ export default function AdminDashboard() {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'akun') return 'akun';
     if (isDiklatAdmin || isPelatihOnly) return 'pelatihan';
-    if (tabParam === 'pendaftaran' || tabParam === 'upgrade') return 'anggota';
     if (tabParam === 'tugas') return 'pelatihan';
-    if (['anggota', 'materi', 'konten', 'admin', 'pengaturan', 'kta', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
+    if (['materi', 'konten', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
       return tabParam!;
     }
-    return 'anggota';
+    return 'pelatihan';
   });
-  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '');
 
   const setActiveTab = (tab: string) => {
     setActiveTabState(tab);
@@ -574,7 +467,6 @@ export default function AdminDashboard() {
   useEffect(() => {
     const tab = searchParams.get('tab');
     const search = searchParams.get('search');
-    const subtab = searchParams.get('subtab');
 
     if (isPelatihOnly && activeTab !== 'pelatihan' && activeTab !== 'akun') {
       setActiveTabState('pelatihan');
@@ -587,40 +479,17 @@ export default function AdminDashboard() {
 
     if (!tab) return;
 
-    if (tab === 'pendaftaran') {
-      setActiveTabState('anggota');
-      setSelectedFilters(['Pending Verifikasi']);
-      if (search) setSearchQuery(search);
-    } else if (tab === 'upgrade') {
-      setActiveTabState('anggota');
-      setSelectedFilters(['Kenaikan Tingkat']);
-      setIsUpgradeModalOpen(true);
-      if (search) setSearchQuery(search);
-    } else if (tab === 'kta') {
-      setActiveTabState('kta');
-      if (subtab && (subtab === 'summary' || subtab === 'stats' || subtab === 'kwarda' || subtab === 'template')) {
-        setActiveKtaSubTab(subtab);
-      }
-      if (search) {
-        setAntreanSearch(search);
-        setKtaSearchQuery(search);
-      }
-    } else if (tab === 'pelatihan') {
+    if (tab === 'pelatihan' || tab === 'tugas') {
       setActiveTabState('pelatihan');
       if (search) setTrainingSearchQuery(search);
-    } else if (tab === 'tugas') {
-      setActiveTabState('pelatihan');
-      if (search) setTrainingSearchQuery(search);
-    } else if (['anggota', 'materi', 'konten', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
+    } else if (['materi', 'konten', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
       if (activeTab !== tab) {
         setActiveTabState(tab);
       }
-      if (search) setSearchQuery(search);
     } else {
-      setActiveTabState('anggota');
+      setActiveTabState('pelatihan');
     }
   }, [searchParams, isDiklatAdmin, isPelatihOnly, activeTab]);
-  const [selectedFilters, setSelectedFilters] = useState<string[]>(['Semua']);
   const [loading, setLoading] = useState(false);
   const [backgroundProcessingText, setBackgroundProcessingText] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
@@ -641,9 +510,6 @@ export default function AdminDashboard() {
   const [members, setMembers] = useState<any[]>([]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
-  const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
-  const [notifActiveTab, setNotifActiveTab] = useState<'pendaftaran' | 'upgrade' | 'kta' | 'pelatihan' | 'tugas'>('pendaftaran');
   const [editingMember, setEditingMember] = useState<any>(null);
   const [formData, setFormData] = useState({
     namaLengkap: '',
@@ -666,9 +532,7 @@ export default function AdminDashboard() {
     photo: '',
     tempatLahir: '',
     tanggalLahir: '',
-    statusKta: 'approved',
-    ktaNumber: '',
-    jenisKta: 'Reguler'
+    nbm: ''
   });
 
   const [materiList, setMateriList] = useState<Materi[]>([]);
@@ -872,316 +736,10 @@ export default function AdminDashboard() {
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState({ type: '', text: '' });
   
-  const ktaFrontBg = getSafeKtaFront(settings.ktaTemplateFront);
-  const ktaBackBg = getSafeKtaBack(settings.ktaTemplateBack);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [showAppsScriptGuide, setShowAppsScriptGuide] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
-
-  // KTA Management States & Normalization
-  const normalizeKtaApp = useCallback((k: any) => {
-    if (!k) return k;
-    const rawStatus = (k.status || '').toString().trim().toLowerCase();
-    let normStatus: 'pending' | 'approved' | 'rejected' = 'pending';
-    if (rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || rawStatus === 'sukses' || rawStatus === 'terbit' || rawStatus === 'active') {
-      normStatus = 'approved';
-    } else if (rawStatus === 'rejected' || rawStatus === 'ditolak') {
-      normStatus = 'rejected';
-    } else {
-      normStatus = 'pending';
-    }
-    return { ...k, status: normStatus };
-  }, []);
-
-  const [ktaAppsRaw, setKtaAppsRaw] = useState<any[]>([]);
-  const ktaApps = ktaAppsRaw;
-  const setKtaApps = useCallback((data: any | ((prev: any[]) => any[])) => {
-    if (typeof data === 'function') {
-      setKtaAppsRaw(prev => (data(prev) || []).map(normalizeKtaApp));
-    } else {
-      setKtaAppsRaw((data || []).map(normalizeKtaApp));
-    }
-  }, [normalizeKtaApp]);
-  const [ktaSearchQuery, setKtaSearchQuery] = useState('');
-  const [ktaFilterStatus, setKtaFilterStatus] = useState('Semua');
-  const [ktaFilterKwarda, setKtaFilterKwarda] = useState('Semua');
-  const [ktaSortBy, setKtaSortBy] = useState<'kwarda' | 'ktaNumber' | 'nama' | 'tanggal' | 'status'>('kwarda');
-  const [selectedKwardaModal, setSelectedKwardaModal] = useState<string | null>(null);
-  const [kwardaModalSearch, setKwardaModalSearch] = useState('');
-  const [rejectId, setRejectId] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
-  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
-  const [activeKtaSubTab, setActiveKtaSubTab] = useState<'summary' | 'stats' | 'kwarda' | 'template'>('summary');
-  const [editingKtaApp, setEditingKtaApp] = useState<any | null>(null);
-  const [isEditKtaModalOpen, setIsEditKtaModalOpen] = useState(false);
-  const [editModalSide, setEditModalSide] = useState<'front' | 'back'>('front');
-  const [isResequencingKta, setIsResequencingKta] = useState(false);
-  const [previewFlipped, setPreviewFlipped] = useState(false);
-  const [isViewKtaModalOpen, setIsViewKtaModalOpen] = useState(false);
-  const [viewingKtaApp, setViewingKtaApp] = useState<any | null>(null);
-  const [flippedAdmin, setFlippedAdmin] = useState(false);
-  const [isGeneratingPdfAdmin, setIsGeneratingPdfAdmin] = useState(false);
-
-  // Antrean Verifikasi KTA Filtering & Pagination States
-  const [antreanSearch, setAntreanSearch] = useState('');
-  const [antreanFilterKwarda, setAntreanFilterKwarda] = useState('Semua');
-  const [antreanPage, setAntreanPage] = useState(1);
-  const [antreanPageSize, setAntreanPageSize] = useState(10);
-  const [isSyncingMemberQueue, setIsSyncingMemberQueue] = useState(false);
-  const [isApprovingAllKta, setIsApprovingAllKta] = useState(false);
-
-  const handleDeleteKtaApp = async (id: string, name: string) => {
-    if (window.confirm(`Apakah Anda yakin ingin menghapus pengajuan KTA untuk ${name}? Tindakan ini tidak dapat dibatalkan.`)) {
-      try {
-        setBackgroundProcessingText(`Menghapus pengajuan KTA untuk ${name}...`);
-        setKtaApps(prev => prev.filter(k => String(k.id) !== String(id)));
-        const res = await sheetsService.deleteKTAApplication(id);
-        if (res.success || !res.error) {
-          showToast('success', `Berhasil menghapus pengajuan KTA untuk ${name}.`);
-        } else {
-          showToast('error', 'Gagal menghapus pengajuan: ' + (res.message || 'Error'));
-        }
-        await fetchData();
-      } catch (e: any) {
-        console.error(e);
-        showToast('error', 'Gagal menghapus pengajuan: ' + (e.message || 'Error'));
-      } finally {
-        setBackgroundProcessingText(null);
-      }
-    }
-  };
-
-  // Dynamic aggregations for Kwarda & Qabilah
-  const kwardaStats = React.useMemo(() => {
-    const counts: { [key: string]: { approved: number; pending: number; total: number } } = {};
-    
-    // Pre-populate with all 35 Kwardas from KWARDA_QABILAH_JATENG (code '01' to '35')
-    KWARDA_QABILAH_JATENG.slice(0, 35).forEach(item => {
-      counts[item.name] = { approved: 0, pending: 0, total: 0 };
-    });
-
-    ktaApps.forEach(app => {
-      const matchedKwarda = KWARDA_QABILAH_JATENG.slice(0, 35).find(k => isMatchKwarda(app, k.name));
-      if (matchedKwarda && counts[matchedKwarda.name]) {
-        if (app.status === 'approved') counts[matchedKwarda.name].approved++;
-        else if (app.status === 'pending') counts[matchedKwarda.name].pending++;
-        counts[matchedKwarda.name].total++;
-      }
-    });
-    return Object.entries(counts)
-      .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => {
-        const itemA = KWARDA_QABILAH_JATENG.find(item => item.name === a.name);
-        const itemB = KWARDA_QABILAH_JATENG.find(item => item.name === b.name);
-        const codeA = itemA ? parseInt(itemA.code, 10) : 999;
-        const codeB = itemB ? parseInt(itemB.code, 10) : 999;
-        return codeA - codeB;
-      });
-  }, [ktaApps]);
-
-  const qabilahStats = React.useMemo(() => {
-    const counts: { [key: string]: { approved: number; pending: number; total: number } } = {};
-    
-    // Pre-populate with all PTMA Qabilahs (code '36' onwards)
-    KWARDA_QABILAH_JATENG.slice(35).forEach(item => {
-      counts[item.name] = { approved: 0, pending: 0, total: 0 };
-    });
-
-    ktaApps.forEach(app => {
-      const matchedQabilah = KWARDA_QABILAH_JATENG.slice(35).find(q => isMatchKwarda(app, q.name));
-      if (matchedQabilah && counts[matchedQabilah.name]) {
-        if (app.status === 'approved') counts[matchedQabilah.name].approved++;
-        else if (app.status === 'pending') counts[matchedQabilah.name].pending++;
-        counts[matchedQabilah.name].total++;
-      }
-    });
-    return Object.entries(counts)
-      .map(([name, data]) => ({ name, ...data }))
-      .sort((a, b) => {
-        const itemA = KWARDA_QABILAH_JATENG.find(item => item.name === a.name);
-        const itemB = KWARDA_QABILAH_JATENG.find(item => item.name === b.name);
-        const codeA = itemA ? parseInt(itemA.code, 10) : 999;
-        const codeB = itemB ? parseInt(itemB.code, 10) : 999;
-        return codeA - codeB;
-      });
-  }, [ktaApps]);
-
-  // Filtered and Sorted KTA Applications
-  const filteredKtaApps = React.useMemo(() => {
-    const appsWithNumbers = ensureUniqueKtaNumbers([...(ktaApps || [])]);
-    return appsWithNumbers
-      .filter(app => {
-        const query = safeLower(ktaSearchQuery).trim();
-        const matchSearch = !query ||
-          safeLower(app?.nama).includes(query) ||
-          safeLower(app?.namaLengkap).includes(query) ||
-          safeLower(app?.email).includes(query) ||
-          safeLower(app?.asalDaerah).includes(query) ||
-          safeLower(app?.asalKwarda).includes(query) ||
-          safeLower(app?.qabilah).includes(query) ||
-          safeLower(app?.ktaNumber).includes(query) ||
-          safeLower(app?.nomorKTA).includes(query);
-
-        const matchStatus = ktaFilterStatus === 'Semua' || safeLower(app?.status).trim() === safeLower(ktaFilterStatus).trim();
-        const matchKwarda = isMatchKwarda(app, ktaFilterKwarda);
-
-        return matchSearch && matchStatus && matchKwarda;
-      })
-      .sort((a, b) => {
-        if (ktaSortBy === 'kwarda') {
-          return compareKtaNumbers(a, b);
-        } else if (ktaSortBy === 'ktaNumber') {
-          return compareByKtaSequence(a, b);
-        } else if (ktaSortBy === 'nama') {
-          return (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '');
-        } else if (ktaSortBy === 'tanggal') {
-          const dateA = new Date(a.tanggalAjuan || a.createdAt || 0).getTime();
-          const dateB = new Date(b.tanggalAjuan || b.createdAt || 0).getTime();
-          return dateB - dateA;
-        } else if (ktaSortBy === 'status') {
-          return (a.status || '').localeCompare(b.status || '');
-        }
-        return 0;
-      });
-  }, [ktaApps, ktaSearchQuery, ktaFilterStatus, ktaFilterKwarda, ktaSortBy]);
-
-  // Unified, Comprehensive Antrean Verifikasi KTA Queue
-  // Merges explicit pending KTA applications with all registered members who need KTA verification
-  const allPendingKtaQueue = React.useMemo(() => {
-    const queueMap = new Map<string, any>();
-
-    // 1. All pending applications from ktaApps
-    (ktaApps || []).forEach(k => {
-      if (!k || !isValidName(k.nama || k.namaLengkap)) return;
-      const s = (k.status || '').toString().trim().toLowerCase();
-      if (s === 'pending' || s === 'menunggu' || s === 'diproses' || s === 'belum verifikasi' || s === '') {
-        // Check if this application belongs to an already verified member in members state
-        const matchedMember = (members || []).find(m => {
-          const mEmail = (m.email || '').toLowerCase().trim();
-          const kEmail = (k.email || '').toLowerCase().trim();
-          const mId = m.id ? String(m.id).toLowerCase() : '';
-          const kUserId = k.userId ? String(k.userId).toLowerCase() : '';
-          const kId = k.id ? String(k.id).toLowerCase() : '';
-          return (mEmail && kEmail && mEmail === kEmail) || (mId && (mId === kUserId || mId === kId));
-        });
-
-        // If member is already verified and not pending, skip legacy record
-        if (matchedMember && matchedMember.isVerified === true && matchedMember.status !== 'pending' && (matchedMember as any).statusKta !== 'pending') {
-          return;
-        }
-
-        const detected = detectKtaOrigin(k, matchedMember);
-        const key = (k.email || k.id || k.userId || k.nama).toString().toLowerCase().trim();
-        queueMap.set(key, {
-          ...k,
-          asalDaerah: detected.name,
-          asalKwarda: detected.name,
-          qabilah: k.qabilah || matchedMember?.qabilah || detected.qabilah,
-          originType: detected.type,
-          isPtma: detected.isPtma,
-          kwardaCode: detected.code,
-          sourceType: k.sourceType || 'Pengajuan KTA',
-          status: 'pending'
-        });
-      }
-    });
-
-    // 2. Scan all members in members state: any member who registered and awaits KTA verification / activation
-    (members || []).forEach(m => {
-      if (!m || !isValidName(m.namaLengkap || (m as any).nama)) return;
-      if (m.role === 'superadmin' || m.role === 'admin') return;
-
-      const s = (m.status || '').toString().trim().toLowerCase();
-      const ktaStatus = (m.statusKta || '').toString().trim().toLowerCase();
-      const mKta = (m.ktaNumber || m.nomorKTA || '').toString().trim();
-
-      // Only genuine unverified registrants, members with pending status, or members without an official KTA are in the queue
-      const isPending = m.isVerified === false || s === 'pending' || s === 'menunggu' || s === 'belum verifikasi' || ktaStatus === 'pending' || !isValidKtaNumberFormat(mKta);
-
-      if (isPending) {
-        // Check if member already has an approved KTA application in ktaApps
-        const hasApprovedKta = (ktaApps || []).some(k => {
-          const kStatus = (k.status || '').toLowerCase().trim();
-          if (kStatus !== 'approved' && kStatus !== 'aktif' && kStatus !== 'terbit') return false;
-          const kId = k.id ? String(k.id).toLowerCase() : '';
-          const kUserId = k.userId ? String(k.userId).toLowerCase() : '';
-          const mId = m.id ? String(m.id).toLowerCase() : '';
-          const kEmail = k.email ? k.email.toLowerCase().trim() : '';
-          const mEmail = m.email ? m.email.toLowerCase().trim() : '';
-          return (mId && (mId === kId || mId === kUserId)) || (mEmail && kEmail && mEmail === kEmail);
-        });
-
-        if (!hasApprovedKta) {
-          const detected = detectKtaOrigin(m);
-          const key = (m.email || m.id || m.uid || m.namaLengkap).toString().toLowerCase().trim();
-          if (!queueMap.has(key)) {
-            queueMap.set(key, {
-              id: `kta-member-${m.id || Date.now()}`,
-              userId: m.id || m.uid,
-              nama: m.namaLengkap || (m as any).nama,
-              namaLengkap: m.namaLengkap || (m as any).nama,
-              email: m.email || '',
-              noWa: m.noHp || (m as any).noWa || '',
-              asalDaerah: detected.name,
-              asalKwarda: detected.name,
-              qabilah: m.qabilah || detected.qabilah,
-              originType: detected.type,
-              isPtma: detected.isPtma,
-              kwardaCode: detected.code,
-              tingkatan: m.golongan || (m as any).tingkatan || 'Dewasa',
-              tempatLahir: m.tempatLahir || '',
-              tanggalLahir: m.tanggalLahir || '',
-              jenisKelamin: m.jenisKelamin || 'L',
-              alamat: m.alamat || '',
-              nbm: (m as any).nbm || '',
-              photo: m.photo || '',
-              status: 'pending',
-              statusPembayaran: m.statusPembayaran || 'Belum Bayar',
-              statusAktivasi: 'Belum Aktif',
-              ktaNumber: mKta || '',
-              nomorKTA: mKta || '',
-              jenisKta: (m as any).jenisKta || 'Digital',
-              tanggalAjuan: m.createdAt || m.tanggalDaftar || (m as any).tanggal || new Date().toISOString(),
-              sourceType: 'Pendaftaran Anggota'
-            });
-          }
-        }
-      }
-    });
-
-    // Sort by submission date (newest first)
-    return Array.from(queueMap.values()).sort((a, b) => {
-      const dateA = new Date(a.tanggalAjuan || a.createdAt || 0).getTime();
-      const dateB = new Date(b.tanggalAjuan || b.createdAt || 0).getTime();
-      return dateB - dateA;
-    });
-  }, [ktaApps, members]);
-
-  // Filtered & Paginated Antrean KTA
-  const filteredAntreanKta = React.useMemo(() => {
-    return allPendingKtaQueue.filter(app => {
-      const q = safeLower(antreanSearch).trim();
-      const matchSearch = !q ||
-        safeLower(app?.nama || app?.namaLengkap).includes(q) ||
-        safeLower(app?.email).includes(q) ||
-        safeLower(app?.noWa).includes(q) ||
-        safeLower(app?.asalDaerah).includes(q) ||
-        safeLower(app?.asalKwarda).includes(q) ||
-        safeLower(app?.qabilah).includes(q);
-
-      const matchKwarda = isMatchKwarda(app, antreanFilterKwarda);
-      return matchSearch && matchKwarda;
-    });
-  }, [allPendingKtaQueue, antreanSearch, antreanFilterKwarda]);
-
-  const totalAntreanPages = Math.max(1, Math.ceil(filteredAntreanKta.length / (antreanPageSize || 10)));
-
-  const paginatedAntreanKta = React.useMemo(() => {
-    if (antreanPageSize <= 0) return filteredAntreanKta;
-    const start = (antreanPage - 1) * antreanPageSize;
-    return filteredAntreanKta.slice(start, start + antreanPageSize);
-  }, [filteredAntreanKta, antreanPage, antreanPageSize]);
 
   // Training Management States & Deduplication
   const [trainingAppsRaw, setTrainingAppsRaw] = useState<any[]>([]);
@@ -1548,36 +1106,28 @@ export default function AdminDashboard() {
       return;
     }
 
-    // Auto-detect from ktaApps if member profile missing details
-    const matchingKta = ktaApps.find(k => 
-      (member && k.userId && String(k.userId) === String(member.id)) ||
-      (member && k.email && member.email && String(k.email).toLowerCase().trim() === String(member.email).toLowerCase().trim()) ||
-      (member && k.noWa && member.noHp && String(k.noWa).replace(/[^0-9]/g, '') === String(member.noHp).replace(/[^0-9]/g, '')) ||
-      (member && k.nama && member.namaLengkap && String(k.nama).toLowerCase().trim() === String(member.namaLengkap).toLowerCase().trim())
-    );
-
-    const finalNbm = addParticipantForm.nbm || member?.nbm || (member as any)?.noNbm || matchingKta?.nbm || matchingKta?.ktaNumber || matchingKta?.nomorKTA || member?.ktaNumber || member?.nomorKTA || '';
-    const finalTempatLahir = addParticipantForm.tempatLahir || member?.tempatLahir || matchingKta?.tempatLahir || '';
-    const finalTanggalLahir = addParticipantForm.tanggalLahir || member?.tanggalLahir || matchingKta?.tanggalLahir || '';
-    const finalJkRaw = addParticipantForm.jenisKelamin || member?.jenisKelamin || matchingKta?.jenisKelamin || 'L';
+    const finalNbm = addParticipantForm.nbm || member?.nbm || (member as any)?.noNbm || '';
+    const finalTempatLahir = addParticipantForm.tempatLahir || member?.tempatLahir || '';
+    const finalTanggalLahir = addParticipantForm.tanggalLahir || member?.tanggalLahir || '';
+    const finalJkRaw = addParticipantForm.jenisKelamin || member?.jenisKelamin || 'L';
     const finalJenisKelamin = (finalJkRaw === 'Perempuan' || finalJkRaw === 'P') ? 'P' : 'L';
-    const finalPhoto = addParticipantForm.photo || member?.photo || matchingKta?.photo || '';
-    const finalAsalDaerah = addParticipantForm.asalDaerah || member?.asalKwarda || matchingKta?.asalDaerah || '';
-    const finalQabilah = addParticipantForm.qabilah || member?.qabilah || matchingKta?.qabilah || '';
-    const finalNoWa = addParticipantForm.noWa || member?.noHp || matchingKta?.noWa || '';
-    const finalEmail = addParticipantForm.email || member?.email || matchingKta?.email || '';
+    const finalPhoto = addParticipantForm.photo || member?.photo || '';
+    const finalAsalDaerah = addParticipantForm.asalDaerah || member?.asalKwarda || '';
+    const finalQabilah = addParticipantForm.qabilah || member?.qabilah || '';
+    const finalNoWa = addParticipantForm.noWa || member?.noHp || '';
+    const finalEmail = addParticipantForm.email || member?.email || '';
 
     try {
       setIsSubmittingAddParticipant(true);
       
       const payload = {
         id: `training-${Date.now()}`,
-        userId: member?.id || matchingKta?.userId || `user-manual-${Date.now()}`,
+        userId: member?.id || `user-manual-${Date.now()}`,
         nama: nama,
         nbm: finalNbm,
         noWa: finalNoWa,
         email: finalEmail,
-        sosmed: member?.sosmed || matchingKta?.sosmed || '',
+        sosmed: member?.sosmed || '',
         golonganAnggota: addParticipantForm.golonganAnggota || member?.golongan || 'Pengenal',
         tingkatan: addParticipantForm.golonganAnggota || member?.golongan || 'Pengenal',
         pelatihGolongan: addParticipantForm.pelatihGolongan || addParticipantPelatihGolongan,
@@ -1591,7 +1141,7 @@ export default function AdminDashboard() {
         tanggalLahir: finalTanggalLahir,
         jenisKelamin: finalJenisKelamin,
         qabilah: finalQabilah,
-        pendidikan: addParticipantForm.pendidikan || member?.pendidikan || matchingKta?.pendidikan || '',
+        pendidikan: addParticipantForm.pendidikan || member?.pendidikan || '',
         photo: finalPhoto,
         status: addParticipantForm.status || 'approved',
         statusPembayaran: addParticipantForm.statusPembayaran || 'Lunas',
@@ -1652,7 +1202,6 @@ export default function AdminDashboard() {
               statusPembayaran: payload.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
               statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
               isVerified: isApprovedOrLunas,
-              statusKTA: 'Diproses',
               createdAt: new Date().toISOString()
             };
             return [newM, ...prev];
@@ -1708,661 +1257,6 @@ export default function AdminDashboard() {
       alert(err.message || 'Gagal mendaftarkan peserta.');
     } finally {
       setIsSubmittingAddParticipant(false);
-    }
-  };
-
-  const handleApproveKTA = async (appId: string) => {
-    try {
-      const nowIso = new Date().toISOString();
-      const targetApp = (allPendingKtaQueue && allPendingKtaQueue.find(k => String(k.id) === String(appId) || (k.userId && String(k.userId) === String(appId))))
-        || ktaApps.find(k => String(k.id) === String(appId) || (k.userId && String(k.userId) === String(appId)));
-      const rawKta = (targetApp?.nomorKTA || targetApp?.ktaNumber || '').trim();
-      const fallbackKtaNum = isValidKtaNumberFormat(rawKta)
-        ? rawKta
-        : generateNextKtaForRegion(targetApp?.asalDaerah || targetApp?.asalKwarda, targetApp?.qabilah, [...(ktaApps || []), ...(members || [])]);
-
-      // 1. Optimistic instant local state update (0ms delay)
-      setKtaApps(prev => {
-        const found = prev.some(k => String(k.id) === String(appId) || (k.userId && String(k.userId) === String(appId)));
-        if (found) {
-          return prev.map(k => {
-            if (String(k.id) === String(appId) || (k.userId && String(k.userId) === String(appId))) {
-              return {
-                ...k,
-                status: 'approved',
-                verifiedAt: nowIso,
-                nomorKTA: k.nomorKTA || k.ktaNumber || fallbackKtaNum,
-                ktaNumber: k.ktaNumber || k.nomorKTA || fallbackKtaNum
-              };
-            }
-            return k;
-          });
-        } else if (targetApp) {
-          return [
-            {
-              ...targetApp,
-              status: 'approved',
-              verifiedAt: nowIso,
-              nomorKTA: targetApp.nomorKTA || targetApp.ktaNumber || fallbackKtaNum,
-              ktaNumber: targetApp.ktaNumber || targetApp.nomorKTA || fallbackKtaNum
-            },
-            ...prev
-          ];
-        }
-        return prev;
-      });
-
-      if (targetApp) {
-        setMembers(prev => prev.map(m => {
-          if ((targetApp.userId && String(m.id) === String(targetApp.userId)) ||
-              (targetApp.email && m.email && m.email.trim().toLowerCase() === targetApp.email.trim().toLowerCase()) ||
-              (targetApp.nama && (m.namaLengkap === targetApp.nama || m.nama === targetApp.nama))) {
-            return {
-              ...m,
-              isVerified: true,
-              status: 'approved',
-              statusKta: 'approved',
-              statusAktivasi: 'Aktif',
-              ktaNumber: m.ktaNumber || targetApp.ktaNumber || fallbackKtaNum,
-              nomorKTA: m.nomorKTA || targetApp.nomorKTA || fallbackKtaNum,
-              verifiedAt: nowIso
-            };
-          }
-          return m;
-        }));
-      }
-
-      showToast('success', `Pengajuan KTA ${targetApp?.nama || 'Anggota'} berhasil disetujui!`);
-
-      // 2. Perform backend synchronization non-blockingly in background
-      (async () => {
-        await sheetsService.updateKTAStatus(appId, 'approved', fallbackKtaNum, undefined, targetApp);
-        const [ktaData, membersData] = await Promise.all([
-          sheetsService.getKTAApplications(),
-          sheetsService.getMembers()
-        ]);
-        if (ktaData?.length) setKtaApps(ktaData);
-        if (membersData?.length) setMembers(membersData);
-      })().catch(err => console.warn('Background KTA approve sync warning:', err));
-
-    } catch (e: any) {
-      console.error(e);
-      showToast('error', 'Gagal menyetujui KTA: ' + (e.message || 'Cek koneksi'));
-    }
-  };
-
-  const handleApproveAllKTA = async () => {
-    const pendingCount = allPendingKtaQueue.length;
-    if (pendingCount === 0) {
-      showToast('info', 'Tidak ada antrean pendaftar KTA yang menunggu verifikasi.');
-      return;
-    }
-
-    setIsApprovingAllKta(true);
-    setBackgroundProcessingText(`Memproses persetujuan massal ${pendingCount} KTA...`);
-
-    try {
-      const nowIso = new Date().toISOString();
-      const res = await sheetsService.bulkApproveKTA(allPendingKtaQueue);
-
-      if (res && res.success) {
-        const approvedResults = res.results || [];
-
-        // 1. Optimistic instant state update for KTA applications
-        let nextKtas: any[] = [];
-        setKtaApps(prev => {
-          const prevMap = new Map<string, any>();
-          prev.forEach(k => prevMap.set(String(k.id), k));
-          approvedResults.forEach((k: any) => prevMap.set(String(k.id), k));
-          nextKtas = Array.from(prevMap.values());
-          return nextKtas;
-        });
-
-        // 2. Optimistic instant state update for Members
-        let nextMembers: any[] = [];
-        setMembers(prev => {
-          const memberMap = new Map<string, any>();
-          prev.forEach(m => memberMap.set(String(m.id || m.uid), m));
-
-          approvedResults.forEach((k: any) => {
-            const key = String(k.userId || k.id);
-            const ex = memberMap.get(key);
-            if (ex) {
-              memberMap.set(key, {
-                ...ex,
-                isVerified: true,
-                status: 'approved',
-                statusKta: 'approved',
-                statusAktivasi: 'Aktif',
-                statusPembayaran: 'Lunas',
-                asalDaerah: k.asalDaerah || ex.asalDaerah || 'Kabupaten Pemalang',
-                asalKwarda: k.asalKwarda || ex.asalKwarda || 'Kabupaten Pemalang',
-                kwarda: k.asalKwarda || ex.kwarda || 'Kabupaten Pemalang',
-                qabilah: k.qabilah || ex.qabilah || 'Qabilah Pemalang',
-                nomorKTA: k.nomorKTA,
-                ktaNumber: k.ktaNumber,
-                verifiedAt: k.verifiedAt || nowIso
-              });
-            } else {
-              const emailNorm = (k.email || '').toLowerCase().trim();
-              if (emailNorm) {
-                for (const [mid, mv] of memberMap.entries()) {
-                  if (mv.email && mv.email.toLowerCase().trim() === emailNorm) {
-                    memberMap.set(mid, {
-                      ...mv,
-                      isVerified: true,
-                      status: 'approved',
-                      statusKta: 'approved',
-                      statusAktivasi: 'Aktif',
-                      statusPembayaran: 'Lunas',
-                      asalDaerah: k.asalDaerah || mv.asalDaerah || 'Kabupaten Pemalang',
-                      asalKwarda: k.asalKwarda || mv.asalKwarda || 'Kabupaten Pemalang',
-                      kwarda: k.asalKwarda || mv.kwarda || 'Kabupaten Pemalang',
-                      qabilah: k.qabilah || mv.qabilah || 'Qabilah Pemalang',
-                      nomorKTA: k.nomorKTA,
-                      ktaNumber: k.ktaNumber,
-                      verifiedAt: k.verifiedAt || nowIso
-                    });
-                    break;
-                  }
-                }
-              }
-            }
-          });
-
-          nextMembers = Array.from(memberMap.values());
-          return nextMembers;
-        });
-
-        // 3. Save overrides to local storage and invalidate module cache
-        try {
-          const editsRaw = localStorage.getItem('member_custom_edits');
-          const edits = editsRaw ? JSON.parse(editsRaw) : {};
-          approvedResults.forEach((k: any) => {
-            const uId = String(k.userId || k.id);
-            const uEmail = (k.email || '').toLowerCase().trim();
-            const uName = (k.nama || k.namaLengkap || '').toLowerCase().trim();
-            const payload = {
-              isVerified: true,
-              status: 'approved',
-              statusKta: 'approved',
-              statusAktivasi: 'Aktif',
-              statusPembayaran: 'Lunas',
-              asalDaerah: k.asalDaerah || 'Kabupaten Pemalang',
-              asalKwarda: k.asalKwarda || 'Kabupaten Pemalang',
-              kwarda: k.asalKwarda || 'Kabupaten Pemalang',
-              qabilah: k.qabilah || 'Qabilah Pemalang',
-              nomorKTA: k.nomorKTA,
-              ktaNumber: k.ktaNumber,
-              verifiedAt: k.verifiedAt || nowIso
-            };
-            if (uId) edits[uId] = { ...(edits[uId] || {}), ...payload };
-            if (uEmail) edits[uEmail] = { ...(edits[uEmail] || {}), ...payload };
-            if (uName) edits[uName] = { ...(edits[uName] || {}), ...payload };
-          });
-          safeStorageSet('member_custom_edits', edits);
-          safeStorageSet('kta_applications', nextKtas);
-          safeStorageSet('mock_members', nextMembers);
-        } catch (e) {}
-
-        invalidateMasterMembersCache();
-
-        showToast('success', `Berhasil menyetujui ${res.approvedCount || pendingCount} pengajuan KTA! Semua pendaftar kini resmi aktif.`);
-
-        // Synchronize and refresh in background
-        await sheetsService.getKTAApplications(true).then(refreshedKtas => {
-          if (refreshedKtas && refreshedKtas.length > 0) setKtaApps(refreshedKtas);
-        }).catch(() => {});
-        await sheetsService.getMembers().then(refreshedMembers => {
-          if (refreshedMembers && refreshedMembers.length > 0) setMembers(refreshedMembers);
-        }).catch(() => {});
-      } else {
-        throw new Error(res?.message || 'Gagal memproses persetujuan massal');
-      }
-    } catch (err: any) {
-      console.error('Approve all KTA error:', err);
-      showToast('error', `Gagal memproses persetujuan massal: ${err.message || 'Error'}`);
-    } finally {
-      setIsApprovingAllKta(false);
-      setBackgroundProcessingText('');
-    }
-  };
-
-  const handleSyncAllMemberRegistrationsToKta = async () => {
-    try {
-      setIsSyncingMemberQueue(true);
-      setBackgroundProcessingText('Menyinkronkan data pendaftar anggota ke Antrean KTA...');
-
-      const existingKtas = [...ktaApps];
-      const existingMap = new Map<string, any>();
-      existingKtas.forEach(k => {
-        const key = (k.email || k.id || k.userId || k.nama).toString().toLowerCase().trim();
-        existingMap.set(key, k);
-      });
-
-      let addedCount = 0;
-      allPendingKtaQueue.forEach(pendingItem => {
-        const key = (pendingItem.email || pendingItem.id || pendingItem.userId || pendingItem.nama).toString().toLowerCase().trim();
-        if (!existingMap.has(key)) {
-          existingMap.set(key, pendingItem);
-          addedCount++;
-        }
-      });
-
-      const updatedKtas = ensureUniqueKtaNumbers(Array.from(existingMap.values()));
-      safeStorageSet('kta_applications', updatedKtas);
-      setKtaApps(updatedKtas);
-
-      showToast('success', `Sinkronisasi berhasil! ${allPendingKtaQueue.length} pendaftar KTA kini ada di Antrean Verifikasi.`);
-    } catch (e: any) {
-      showToast('error', 'Gagal menyinkronkan: ' + (e.message || 'Terjadi kesalahan'));
-    } finally {
-      setIsSyncingMemberQueue(false);
-      setBackgroundProcessingText(null);
-    }
-  };
-
-  const handleOpenRejectKTA = (appId: string) => {
-    setRejectId(appId);
-    setRejectReason('');
-    setIsRejectModalOpen(true);
-  };
-
-  const handleRejectKTA = async () => {
-    if (!rejectId) return;
-    try {
-      const curId = rejectId;
-      const curReason = rejectReason;
-
-      // 1. Optimistic update
-      setKtaApps(prev => {
-        const exists = prev.some(k => String(k.id) === String(curId) || (k.userId && String(k.userId) === String(curId)));
-        if (exists) {
-          return prev.map(k => (String(k.id) === String(curId) || (k.userId && String(k.userId) === String(curId))) ? { ...k, status: 'rejected', remark: curReason } : k);
-        }
-        const targetApp = allPendingKtaQueue.find(k => String(k.id) === String(curId) || (k.userId && String(k.userId) === String(curId)));
-        if (targetApp) {
-          return [{ ...targetApp, status: 'rejected', remark: curReason }, ...prev];
-        }
-        return prev;
-      });
-
-      setMembers(prev => prev.map(m => {
-        if (String(m.id) === String(curId) || String(m.uid) === String(curId) || `kta-member-${m.id}` === String(curId)) {
-          return { ...m, status: 'rejected', statusKta: 'rejected' };
-        }
-        return m;
-      }));
-      setIsRejectModalOpen(false);
-      setRejectId(null);
-      setRejectReason('');
-      showToast('success', 'Pengajuan KTA berhasil ditolak.');
-
-      // 2. Background sync
-      (async () => {
-        await sheetsService.updateKTAStatus(curId, 'rejected', curReason);
-        const [ktaData, membersData] = await Promise.all([
-          sheetsService.getKTAApplications(),
-          sheetsService.getMembers()
-        ]);
-        if (ktaData?.length) setKtaApps(ktaData);
-        if (membersData?.length) setMembers(membersData);
-      })().catch(err => console.warn('Background KTA reject sync warning:', err));
-
-    } catch (e: any) {
-      console.error(e);
-      alert('Gagal menolak KTA: ' + (e.message || 'Cek koneksi'));
-    }
-  };
-
-  const handleSaveEditKTA = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingKtaApp) return;
-    try {
-      const rawRoles = parseRolesField(editingKtaApp.roles, editingKtaApp.role || editingKtaApp.tingkatan);
-      const rawPelatihan = editingKtaApp.pelatihan || [];
-      const synced = syncRolesAndPelatihan(rawRoles, rawPelatihan, editingKtaApp.role, true);
-
-      const appToSave = {
-        ...editingKtaApp,
-        role: synced.primaryRole,
-        roles: synced.roles,
-        pelatihan: synced.pelatihan,
-        nama: (editingKtaApp.nama || editingKtaApp.namaLengkap || '').trim(),
-        namaLengkap: (editingKtaApp.nama || editingKtaApp.namaLengkap || '').trim(),
-        ktaNumber: (editingKtaApp.ktaNumber || editingKtaApp.nomorKTA || '').trim(),
-        nomorKTA: (editingKtaApp.ktaNumber || editingKtaApp.nomorKTA || '').trim(),
-        tempatLahir: (editingKtaApp.tempatLahir || '').trim(),
-        tanggalLahir: (editingKtaApp.tanggalLahir || '').trim(),
-        asalDaerah: (editingKtaApp.asalDaerah || editingKtaApp.asalKwarda || '').trim(),
-        asalKwarda: (editingKtaApp.asalDaerah || editingKtaApp.asalKwarda || '').trim(),
-        qabilah: (editingKtaApp.qabilah || '').trim(),
-        tingkatan: editingKtaApp.tingkatan || editingKtaApp.golongan || 'Pandu Pengenal',
-        golongan: editingKtaApp.tingkatan || editingKtaApp.golongan || 'Pandu Pengenal',
-        alamat: (editingKtaApp.alamat || '').trim(),
-        jenisKta: editingKtaApp.jenisKta || 'Digital',
-        jenisKelamin: editingKtaApp.jenisKelamin || 'Laki-laki',
-        noWa: (editingKtaApp.noWa || editingKtaApp.noHp || '').trim(),
-        noHp: (editingKtaApp.noWa || editingKtaApp.noHp || '').trim(),
-        email: (editingKtaApp.email || '').trim(),
-        status: editingKtaApp.status || 'approved',
-        photo: editingKtaApp.photo || editingKtaApp.foto || '',
-        foto: editingKtaApp.photo || editingKtaApp.foto || '',
-        nbm: (editingKtaApp.nbm || '').trim(),
-        remark: (editingKtaApp.remark || editingKtaApp.rejectionReason || '').trim(),
-        rejectionReason: (editingKtaApp.remark || editingKtaApp.rejectionReason || '').trim(),
-        updatedAt: new Date().toISOString()
-      };
-
-      // 1. Optimistic update
-      setKtaApps(prev => prev.map(k => String(k.id) === String(appToSave.id) ? appToSave : k));
-      setIsEditKtaModalOpen(false);
-      setEditingKtaApp(null);
-      showToast('success', `Data KTA untuk ${appToSave.nama} berhasil diperbarui!`);
-
-      // 2. Background save & sync
-      (async () => {
-        setBackgroundProcessingText('Menyimpan revisi data KTA di latar belakang...');
-        try {
-          await sheetsService.saveKTAApplication(appToSave).catch(err => console.error("Sync sheets KTA error:", err));
-
-          if (appToSave.email || appToSave.userId || appToSave.ktaNumber) {
-            const matchingMember = members.find(m => 
-              (appToSave.userId && m.id === appToSave.userId) || 
-              (m.email && appToSave.email && m.email.toLowerCase().trim() === appToSave.email.toLowerCase().trim()) ||
-              (appToSave.ktaNumber && (m.ktaNumber === appToSave.ktaNumber || m.nomorKTA === appToSave.ktaNumber))
-            );
-            if (matchingMember) {
-              const updatedMember = {
-                ...matchingMember,
-                namaLengkap: appToSave.nama,
-                nama: appToSave.nama,
-                tempatLahir: appToSave.tempatLahir,
-                tanggalLahir: appToSave.tanggalLahir,
-                asalKwarda: appToSave.asalDaerah,
-                qabilah: appToSave.qabilah,
-                tingkatan: appToSave.tingkatan,
-                golongan: appToSave.tingkatan,
-                alamat: appToSave.alamat,
-                jenisKelamin: appToSave.jenisKelamin,
-                ktaNumber: appToSave.ktaNumber,
-                nomorKTA: appToSave.ktaNumber,
-                noHp: appToSave.noWa,
-                noWa: appToSave.noWa,
-                role: synced.primaryRole,
-                roles: synced.roles,
-                activeRole: synced.primaryRole,
-                pelatihan: synced.pelatihan,
-                isVerified: appToSave.status === 'approved',
-                statusAktivasi: appToSave.status === 'approved' ? 'Aktif' : (matchingMember.statusAktivasi || 'Belum Aktif'),
-                statusPembayaran: appToSave.status === 'approved' ? 'Lunas' : (matchingMember.statusPembayaran || 'Belum Bayar'),
-                ...(appToSave.photo ? { photo: appToSave.photo, foto: appToSave.photo } : {})
-              };
-
-              // Persist locally in member_custom_edits
-              try {
-                const stored = localStorage.getItem('member_custom_edits') || '{}';
-                const parsed = JSON.parse(stored);
-                const idStr = String(updatedMember.id || '').trim();
-                const idClean = idStr.replace(/^user-/, '');
-                if (idStr) parsed[idStr] = updatedMember;
-                if (idClean) parsed[idClean] = updatedMember;
-                if (idClean) parsed[`user-${idClean}`] = updatedMember;
-                if (updatedMember.email) parsed[updatedMember.email.toLowerCase().trim()] = updatedMember;
-                if (updatedMember.ktaNumber) parsed[updatedMember.ktaNumber.trim()] = updatedMember;
-                if (updatedMember.nomorKTA) parsed[updatedMember.nomorKTA.trim()] = updatedMember;
-                localStorage.setItem('member_custom_edits', JSON.stringify(parsed));
-              } catch (e) {}
-
-              try {
-                const storedMock = localStorage.getItem('mock_members');
-                if (storedMock) {
-                  let list = JSON.parse(storedMock);
-                  if (Array.isArray(list)) {
-                    const idx = list.findIndex((mem: any) => mem.id === updatedMember.id || (mem.email && updatedMember.email && mem.email.toLowerCase().trim() === updatedMember.email.toLowerCase().trim()));
-                    if (idx >= 0) {
-                      list[idx] = { ...list[idx], ...updatedMember };
-                    } else {
-                      list.unshift(updatedMember);
-                    }
-                    localStorage.setItem('mock_members', JSON.stringify(list));
-                  }
-                }
-              } catch (e) {}
-
-              // Update state optimistically
-              setMembers(prev => prev.map(m => (m.id === updatedMember.id || (m.email && updatedMember.email && m.email.toLowerCase().trim() === updatedMember.email.toLowerCase().trim())) ? updatedMember : m));
-
-              if (user && (user.id === updatedMember.id || (user.email && updatedMember.email && user.email.toLowerCase().trim() === updatedMember.email.toLowerCase().trim()))) {
-                useAuthStore.getState().updateUser(updatedMember as Partial<User>);
-              }
-
-              await sheetsService.saveMember(updatedMember).catch(err => console.error("Sync member error:", err));
-            }
-          }
-          const [ktaData, membersData] = await Promise.all([
-            sheetsService.getKTAApplications(),
-            sheetsService.getMembers()
-          ]);
-          if (ktaData?.length) setKtaApps(ktaData);
-          if (membersData?.length) setMembers(membersData);
-        } finally {
-          setBackgroundProcessingText(null);
-        }
-      })().catch(err => console.warn('Background edit KTA sync warning:', err));
-
-    } catch (err: any) {
-      console.error(err);
-      showToast('error', 'Gagal memperbarui data KTA: ' + (err.message || 'Cek koneksi'));
-    }
-  };
-
-  const handleResequenceKTAs = async (specificKwardaName?: string) => {
-    const confirmMsg = specificKwardaName
-      ? `Apakah Anda yakin ingin merapikan dan menggeser urutan nomor KTA untuk ${specificKwardaName}?\n\nSemua nomor urut anggota akan dibuat berurutan rapat tanpa loncat (11.XX.0001, 11.XX.0002, ...) dan data dobel akan dibersihkan.`
-      : "Apakah Anda yakin ingin merapikan dan menggeser urutan nomor KTA di seluruh Kwarda dan Qabilah PTMA?\n\nProses ini akan menggeser nomor urut KTA di tiap Kwarda/Qabilah sehingga semua nomor urut anggota lengkap berurutan dari yang terkecil (11.XX.0001, 11.XX.0002, 11.XX.0003...) tanpa ada nomor yang loncat dan tanpa data dobel.";
-
-    if (!window.confirm(confirmMsg)) {
-      return;
-    }
-
-    try {
-      setIsResequencingKta(true);
-      setBackgroundProcessingText(specificKwardaName ? `Merapikan nomor KTA ${specificKwardaName}...` : "Merapikan nomor KTA seluruh Kwarda & Qabilah...");
-
-      // 1. Deduplicate and resequence KTA applications
-      const resequencedKtas = ensureUniqueKtaNumbers([...ktaApps]);
-      
-      // Update members so their ktaNumber matches the newly resequenced KTA numbers
-      const updatedMembers = members.map(m => {
-        const matched = resequencedKtas.find(k => 
-          (k.email && m.email && k.email.toLowerCase().trim() === m.email.toLowerCase().trim()) ||
-          (k.userId && m.id && String(k.userId) === String(m.id)) ||
-          (k.id && m.id && String(k.id) === String(m.id))
-        );
-        if (matched) {
-          return {
-            ...m,
-            ktaNumber: matched.ktaNumber,
-            nomorKTA: matched.nomorKTA,
-            isVerified: matched.isVerified ?? m.isVerified,
-            statusAktivasi: matched.statusAktivasi ?? m.statusAktivasi
-          };
-        }
-        return m;
-      });
-      const resequencedMembers = ensureUniqueKtaNumbers(updatedMembers);
-
-      setKtaApps(resequencedKtas);
-      setMembers(resequencedMembers);
-
-      safeStorageSet('kta_applications', resequencedKtas);
-      safeStorageSet('mock_members', resequencedMembers);
-
-      // 2. Sync to Google Spreadsheet in background
-      const synced = await sheetsService.resequenceAndSaveAllKTAs();
-      if (synced && synced.length > 0) {
-        setKtaApps(synced);
-      }
-
-      showToast('success', specificKwardaName 
-        ? `Berhasil merapikan nomor KTA untuk ${specificKwardaName}!` 
-        : "Berhasil merapikan dan menggeser nomor KTA seluruh Kwarda & Qabilah! Nomor urut kini rapat berurutan.");
-    } catch (err: any) {
-      console.error("Gagal merapikan nomor KTA:", err);
-      showToast('error', "Gagal merapikan nomor KTA: " + (err?.message || "Terjadi kesalahan"));
-    } finally {
-      setIsResequencingKta(false);
-      setBackgroundProcessingText(null);
-    }
-  };
-
-  const handleSaveAsPdfAdmin = async () => {
-    if (!viewingKtaApp || isGeneratingPdfAdmin) return;
-    try {
-      setIsGeneratingPdfAdmin(true);
-      await printKtaAsPdf({
-        application: viewingKtaApp,
-        settings
-      });
-    } catch (err: any) {
-      console.error('Error in Save As PDF Admin:', err);
-      handleDownloadPdfDirectAdmin();
-    } finally {
-      setIsGeneratingPdfAdmin(false);
-    }
-  };
-
-  const handleDownloadPdfDirectAdmin = async () => {
-    if (!viewingKtaApp || isGeneratingPdfAdmin) return;
-    setIsGeneratingPdfAdmin(true);
-    try {
-      await downloadKtaPdfBlob({
-        application: viewingKtaApp,
-        settings
-      });
-    } catch (err: any) {
-      console.error('Error downloading KTA PDF:', err);
-      alert('Gagal mengunduh KTA PDF: ' + (err?.message || 'Silakan coba tombol Save As PDF.'));
-    } finally {
-      setIsGeneratingPdfAdmin(false);
-    }
-  };
-
-  const handleRejectMember = async (m: any) => {
-    if (!window.confirm(`Apakah Anda yakin ingin menolak & menghapus pendaftaran anggota ${m.namaLengkap || 'ini'}?`)) return;
-    try {
-      // 1. Optimistic instant local removal
-      setMembers(prev => prev.filter(mem => mem.id !== m.id));
-      alert(`Pendaftaran ${m.namaLengkap || 'Anggota'} telah ditolak & dihapus dari antrean.`);
-
-      // 2. Background delete & refresh
-      (async () => {
-        await sheetsService.deleteMember(m.id);
-        const refreshed = await sheetsService.getMembers();
-        if (refreshed?.length) setMembers(refreshed);
-      })().catch(err => console.warn('Background delete member warning:', err));
-    } catch (err: any) {
-      console.error(err);
-      alert('Gagal menolak pendaftaran: ' + (err.message || 'Error'));
-    }
-  };
-
-  const handleApproveUpgrade = async (m: any, roleToApprove: string) => {
-    try {
-      let currentRoles: string[] = [];
-      if (Array.isArray(m.roles)) {
-        currentRoles = [...m.roles];
-      } else if (m.role) {
-        if (typeof m.role === 'string' && m.role.startsWith('[')) {
-          try { currentRoles = JSON.parse(m.role); } catch { currentRoles = [m.role]; }
-        } else {
-          currentRoles = String(m.role).split(',').map((s: string) => s.trim()).filter(Boolean);
-        }
-      }
-      if (!currentRoles.includes(roleToApprove)) {
-        currentRoles.push(roleToApprove);
-      }
-      const synced = syncRolesAndPelatihan(currentRoles, m.pelatihan || [], roleToApprove, true);
-      const remainingRequests = (Array.isArray(m.upgradeRequests) ? m.upgradeRequests : []).filter((r: string) => r !== roleToApprove);
-      const updatedMember = {
-        ...m,
-        role: synced.primaryRole,
-        roles: synced.roles,
-        pelatihan: synced.pelatihan,
-        upgradeRequests: remainingRequests
-      };
-
-      // 1. Instantly store in persistent custom edits and mock members
-      try {
-        const stored = localStorage.getItem('member_custom_edits') || '{}';
-        const parsed = JSON.parse(stored);
-        const idStr = String(updatedMember.id || '').trim();
-        const idClean = idStr.replace(/^user-/, '');
-        if (idStr) parsed[idStr] = updatedMember;
-        if (idClean) parsed[idClean] = updatedMember;
-        if (idClean) parsed[`user-${idClean}`] = updatedMember;
-        if (updatedMember.email) parsed[updatedMember.email.toLowerCase().trim()] = updatedMember;
-        if (updatedMember.ktaNumber) parsed[updatedMember.ktaNumber.trim()] = updatedMember;
-        if (updatedMember.nomorKTA) parsed[updatedMember.nomorKTA.trim()] = updatedMember;
-        localStorage.setItem('member_custom_edits', JSON.stringify(parsed));
-      } catch (e) {}
-
-      try {
-        const storedMock = localStorage.getItem('mock_members');
-        if (storedMock) {
-          let list = JSON.parse(storedMock);
-          if (Array.isArray(list)) {
-            const idx = list.findIndex((mem: any) => mem.id === updatedMember.id || (mem.email && updatedMember.email && mem.email.toLowerCase().trim() === updatedMember.email.toLowerCase().trim()));
-            if (idx >= 0) {
-              list[idx] = { ...list[idx], ...updatedMember };
-            } else {
-              list.unshift(updatedMember);
-            }
-            localStorage.setItem('mock_members', JSON.stringify(list));
-          }
-        }
-      } catch (e) {}
-
-      // 2. Instantly update local members state
-      setMembers(prev => prev.map(mem => mem.id === m.id ? updatedMember : mem));
-      alert(`Permohonan upgrade ${ROLE_LABELS[roleToApprove] || roleToApprove} untuk ${m.namaLengkap || 'Anggota'} berhasil disetujui!`);
-
-      // 3. Background save & refresh
-      (async () => {
-        await sheetsService.saveMember(updatedMember);
-        const refreshed = await sheetsService.getMembers();
-        if (refreshed?.length) setMembers(refreshed);
-      })().catch(err => console.warn('Background approve upgrade sync warning:', err));
-
-    } catch (err: any) {
-      console.error(err);
-      alert('Gagal menyetujui upgrade: ' + (err.message || 'Error'));
-    }
-  };
-
-  const handleRejectUpgrade = async (m: any, roleToReject: string) => {
-    try {
-      const remainingRequests = (Array.isArray(m.upgradeRequests) ? m.upgradeRequests : []).filter((r: string) => r !== roleToReject);
-      const updatedMember = {
-        ...m,
-        upgradeRequests: remainingRequests
-      };
-
-      // 1. Instantly update local members state
-      setMembers(prev => prev.map(mem => mem.id === m.id ? updatedMember : mem));
-      alert(`Permohonan upgrade ${ROLE_LABELS[roleToReject] || roleToReject} untuk ${m.namaLengkap || 'Anggota'} ditolak.`);
-
-      // 2. Background save
-      (async () => {
-        await sheetsService.saveMember(updatedMember);
-        const refreshed = await sheetsService.getMembers();
-        if (refreshed?.length) setMembers(refreshed);
-      })().catch(err => console.warn('Background reject upgrade sync warning:', err));
-
-    } catch (err: any) {
-      console.error(err);
-      alert('Gagal menolak upgrade: ' + (err.message || 'Error'));
     }
   };
 
@@ -2491,7 +1385,7 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteTrainingParticipant = async (appId: string, participantName?: string) => {
-    const confirmMsg = `Hapus pendaftaran peserta pelatihan ${participantName ? `"${participantName}"` : 'ini'}?\n\nCatatan: Data pelatihan ini akan dihapus dari daftar pelatihan, namun data anggota (KTA) tetap aman.`;
+    const confirmMsg = `Hapus pendaftaran peserta pelatihan ${participantName ? `"${participantName}"` : 'ini'}?\n\nCatatan: Data pelatihan ini akan dihapus dari daftar pelatihan, namun data anggota tetap aman.`;
     if (!window.confirm(confirmMsg)) return;
 
     try {
@@ -2890,7 +1784,7 @@ export default function AdminDashboard() {
         deskripsi: 'Pelatihan Kepemimpinan & Penguatan Kompetensi Pembina Pandu Hizbul Wathan Jawa Tengah',
         pelatih: [],
         asistenPelatih: [],
-        persyaratan: '1. Anggota aktif Hizbul Wathan (memiliki KTA Digital HW Jateng)\n2. Membawa Surat Tugas dari Kwarda / Qabilah\n3. Membayar biaya pendaftaran & konfirmasi bukti bayar',
+        persyaratan: '1. Anggota aktif Hizbul Wathan HW Jateng\n2. Membawa Surat Tugas dari Kwarda / Qabilah\n3. Membayar biaya pendaftaran & konfirmasi bukti bayar',
         biayaPelatihan: 'Rp 50.000',
         rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: '089688754000',
@@ -3504,14 +2398,12 @@ export default function AdminDashboard() {
       const name = m.namaLengkap || m.nama || '';
       const email = m.email || '';
       const phone = m.noHp || m.nowa || '';
-      const kta = m.ktaNumber || '';
-      return isValidName(name) || email !== '' || phone !== '' || kta !== '';
+      return isValidName(name) || email !== '' || phone !== '';
     };
 
     // 1. Instant cache pre-fill to render UI immediately without blank/spinner delay
     try {
       const cachedMembers = localStorage.getItem('mock_members');
-      const cachedKtas = localStorage.getItem('kta_applications');
       const cachedTrainings = localStorage.getItem('training_applications');
       const cachedMateri = localStorage.getItem('materi');
       const cachedContents = localStorage.getItem('contents');
@@ -3519,7 +2411,6 @@ export default function AdminDashboard() {
       const cachedActRegs = localStorage.getItem('activity_applications');
 
       if (cachedMembers) { setMembers(safeJsonParse(cachedMembers, []).filter(isValidMember)); }
-      if (cachedKtas) { setKtaApps(safeJsonParse(cachedKtas, []).filter((k: any) => isValidName(k?.nama || k?.namaLengkap))); }
       if (cachedTrainings) { setTrainingApps(safeJsonParse(cachedTrainings, []).filter((t: any) => isValidTrainingApp(t))); }
       if (cachedMateri) { setMateriList(safeJsonParse(cachedMateri, [])); }
       if (cachedContents) { setContents(safeJsonParse(cachedContents, [])); }
@@ -3538,10 +2429,6 @@ export default function AdminDashboard() {
         setMembers(members.filter(isValidMember));
       }
     }).catch(e => console.warn('getMembers error:', e));
-
-    sheetsService.getKTAApplications().then(ktas => {
-      if (ktas) setKtaApps((ktas || []).filter(k => isValidName(k?.nama || k?.namaLengkap)));
-    }).catch(e => console.warn('getKTAApplications error:', e));
 
     sheetsService.getTrainingApplications().then(trainings => {
       if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
@@ -3649,24 +2536,12 @@ export default function AdminDashboard() {
       }
     });
 
-    const unsubKtaApps = sheetsService.subscribeToKTAApplications((ktas: any[]) => {
-      if (Array.isArray(ktas) && ktas.length > 0) {
-        setKtaApps(ktas.filter(k => isValidName(k?.nama || k?.namaLengkap)));
-      }
-    });
-
     const handleTrainingUpdated = () => {
       sheetsService.getTrainingApplications().then(trainings => {
         if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
       }).catch(e => console.warn('getTrainingApplications on event error:', e));
     };
-    const handleKtaUpdated = () => {
-      sheetsService.getKTAApplications().then(ktas => {
-        if (ktas) setKtaApps((ktas || []).filter(k => isValidName(k?.nama || k?.namaLengkap)));
-      }).catch(e => console.warn('getKTAApplications on event error:', e));
-    };
     window.addEventListener('training_applications_updated', handleTrainingUpdated);
-    window.addEventListener('kta_applications_updated', handleKtaUpdated);
 
     const unsubContents = sheetsService.subscribeToContents((freshContents: Content[]) => {
       if (Array.isArray(freshContents)) {
@@ -3684,13 +2559,11 @@ export default function AdminDashboard() {
 
     return () => {
       window.removeEventListener('training_applications_updated', handleTrainingUpdated);
-      window.removeEventListener('kta_applications_updated', handleKtaUpdated);
       unsubMembers();
       unsubCategories();
       unsubActivities();
       unsubApps();
       unsubTrainingApps();
-      unsubKtaApps();
       unsubContents();
     };
   }, []);
@@ -4254,44 +3127,37 @@ export default function AdminDashboard() {
   const handleOpenModal = (member?: any, defaultRole: string = 'umum') => {
     if (member) {
       setEditingMember(member);
-      
-      const matchingKta = ktaApps.find((app: any) => 
-        (member.id && app.userId === member.id) || 
-        (app.email && member.email && String(app.email).toLowerCase().trim() === String(member.email).toLowerCase().trim())
-      );
 
       const rawRoles = parseRolesField(member.roles, member.role);
       const pelatihanArr = Array.isArray(member.pelatihan) ? member.pelatihan : (typeof member.pelatihan === 'string' ? member.pelatihan.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
       const synced = syncRolesAndPelatihan(rawRoles, pelatihanArr, member.role);
 
-      const rawTanggal = member.tanggalLahir || (member as any)?.tanggallahir || matchingKta?.tanggalLahir || (matchingKta as any)?.tanggallahir || '';
+      const rawTanggal = member.tanggalLahir || (member as any)?.tanggallahir || '';
       const normTanggal = normalizeDateForInput(rawTanggal);
-      const resolvedKtaNum = (matchingKta?.ktaNumber || matchingKta?.nomorKTA || member.nomorKTA || member.ktaNumber || member.nbm || (member as any)?.noNbm || '').trim();
+      const resolvedNbm = (member.nbm || (member as any)?.noNbm || '').trim();
 
       setFormData({
-        email: member.email || matchingKta?.email || '',
-        namaLengkap: member.namaLengkap || member.nama || matchingKta?.nama || '',
+        email: member.email || '',
+        namaLengkap: member.namaLengkap || member.nama || '',
         role: member.role || synced.primaryRole,
         roles: synced.roles,
-        jenisKelamin: member.jenisKelamin || matchingKta?.jenisKelamin || 'L',
-        golongan: member.golongan || matchingKta?.tingkatan || 'Penghela',
+        jenisKelamin: member.jenisKelamin || 'L',
+        golongan: member.golongan || 'Penghela',
         golonganPelatih: (member as any)?.golonganPelatih || (['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].includes(member?.golongan || '') ? member.golongan : 'Penghela'),
         pelatihan: synced.pelatihan,
         pendidikan: member.pendidikan || 'SMA/SMK/MA',
-        asalKwarda: member.asalKwarda || matchingKta?.asalDaerah || '',
-        qabilah: member.qabilah || matchingKta?.qabilah || '',
-        alamat: member.alamat || matchingKta?.alamat || '',
-        noHp: member.noHp || matchingKta?.noWa || '',
-        sosmed: member.sosmed || matchingKta?.sosmed || '',
+        asalKwarda: member.asalKwarda || '',
+        qabilah: member.qabilah || '',
+        alamat: member.alamat || '',
+        noHp: member.noHp || '',
+        sosmed: member.sosmed || '',
         password: '', // Always empty when opening for security, only update if typed
-        isVerified: member.isVerified !== undefined ? member.isVerified : (matchingKta?.status === 'approved'),
+        isVerified: member.isVerified !== undefined ? member.isVerified : true,
         upgradeRequests: Array.isArray(member.upgradeRequests) ? member.upgradeRequests : [],
-        photo: member.photo || member.foto || matchingKta?.photo || '',
-        tempatLahir: member.tempatLahir || (member as any)?.tempatlahir || matchingKta?.tempatLahir || '',
+        photo: member.photo || member.foto || '',
+        tempatLahir: member.tempatLahir || (member as any)?.tempatlahir || '',
         tanggalLahir: normTanggal,
-        statusKta: matchingKta?.status || (member.isVerified ? 'approved' : 'pending'),
-        ktaNumber: resolvedKtaNum,
-        jenisKta: matchingKta?.jenisKta || 'Reguler'
+        nbm: resolvedNbm
       });
     } else {
       const syncedNew = syncRolesAndPelatihan([defaultRole], []);
@@ -4317,9 +3183,7 @@ export default function AdminDashboard() {
         photo: '',
         tempatLahir: '',
         tanggalLahir: '',
-        statusKta: 'approved',
-        ktaNumber: '',
-        jenisKta: 'Reguler'
+        nbm: ''
       });
     }
     setIsModalOpen(true);
@@ -4332,16 +3196,14 @@ export default function AdminDashboard() {
       const memberId = editingMember?.id || Date.now().toString();
       const primaryRole = formData.role || synced.primaryRole;
       const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || editingMember?.tanggalLahir || '');
-      const cleanKtaNumber = (formData.ktaNumber || editingMember?.nomorKTA || editingMember?.ktaNumber || editingMember?.nbm || '').trim();
+      const cleanNbm = (formData.nbm || editingMember?.nbm || '').trim();
 
       const payload = editingMember 
         ? { 
             ...editingMember, 
             ...formData,
             id: memberId,
-            nomorKTA: cleanKtaNumber || editingMember?.nomorKTA || editingMember?.ktaNumber || '',
-            ktaNumber: cleanKtaNumber || editingMember?.ktaNumber || editingMember?.nomorKTA || '',
-            nbm: cleanKtaNumber || editingMember?.nbm || '',
+            nbm: cleanNbm || editingMember?.nbm || '',
             role: primaryRole,
             roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
             pelatihan: synced.pelatihan,
@@ -4373,9 +3235,7 @@ export default function AdminDashboard() {
         : { 
             ...formData, 
             id: memberId,
-            nomorKTA: cleanKtaNumber,
-            ktaNumber: cleanKtaNumber,
-            nbm: cleanKtaNumber,
+            nbm: cleanNbm,
             role: primaryRole,
             roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
             pelatihan: synced.pelatihan,
@@ -4426,8 +3286,6 @@ export default function AdminDashboard() {
         if (idClean) parsed[idClean] = payload;
         if (idClean) parsed[`user-${idClean}`] = payload;
         if (payload.email) parsed[payload.email.toLowerCase().trim()] = payload;
-        if (payload.ktaNumber) parsed[payload.ktaNumber] = payload;
-        if (payload.nomorKTA) parsed[payload.nomorKTA] = payload;
         localStorage.setItem('member_custom_edits', JSON.stringify(parsed));
       } catch (e) {}
 
@@ -4464,57 +3322,15 @@ export default function AdminDashboard() {
       }
 
       setIsModalOpen(false);
-      showToast('success', editingMember ? 'Data anggota berhasil diperbarui!' : 'Anggota baru berhasil ditambahkan!');
+      showToast('success', editingMember ? 'Data staff admin berhasil diperbarui!' : 'Staff admin baru berhasil ditambahkan!');
 
       // Background save & sync
       (async () => {
-        setBackgroundProcessingText('Menyimpan data anggota...');
+        setBackgroundProcessingText('Menyimpan data staff admin...');
         try {
-          // Centralized KTA application update/create
-          const matchingKta = ktaApps.find(app => 
-            (payload.id && app.userId === payload.id) || 
-            (app.email && payload.email && String(app.email).toLowerCase().trim() === String(payload.email).toLowerCase().trim())
-          );
-
-          const ktaPayload = {
-            ...(matchingKta || {}),
-            id: matchingKta?.id || `kta-${Date.now()}`,
-            userId: payload.id,
-            nama: payload.namaLengkap,
-            email: payload.email,
-            noWa: payload.noHp || formData.noHp || '',
-            asalDaerah: payload.asalKwarda || formData.asalKwarda || '',
-            qabilah: payload.qabilah || formData.qabilah || '',
-            alamat: payload.alamat || formData.alamat || '',
-            tempatLahir: payload.tempatLahir || formData.tempatLahir || '',
-            tanggalLahir: cleanTanggalLahir || payload.tanggalLahir || '',
-            jenisKelamin: payload.jenisKelamin || formData.jenisKelamin || 'L',
-            tingkatan: payload.golongan || formData.golongan || 'Penghela',
-            photo: payload.photo || formData.photo || '',
-            jenisKta: formData.jenisKta || matchingKta?.jenisKta || 'Reguler',
-            status: formData.statusKta || matchingKta?.status || (payload.isVerified ? 'approved' : 'pending'),
-            ktaNumber: cleanKtaNumber || formData.ktaNumber || matchingKta?.ktaNumber || payload.ktaNumber || '',
-            nomorKTA: cleanKtaNumber || formData.ktaNumber || matchingKta?.nomorKTA || payload.nomorKTA || '',
-            nbm: cleanKtaNumber || formData.ktaNumber || matchingKta?.nbm || payload.nbm || '',
-            verifiedAt: matchingKta?.verifiedAt || (payload.isVerified ? new Date().toLocaleDateString('id-ID') : ''),
-            role: primaryRole,
-            roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
-            pelatihan: synced.pelatihan
-          };
-
-          setKtaApps(prev => prev.map(k => (k.id === ktaPayload.id || (k.email && ktaPayload.email && k.email.toLowerCase().trim() === ktaPayload.email.toLowerCase().trim())) ? { ...k, ...ktaPayload } : k));
-
-          await Promise.all([
-            sheetsService.saveMember(payload).catch(e => console.warn("Sheets saveMember warning:", e)),
-            sheetsService.saveKTAApplication(ktaPayload).catch(e => console.warn("Sheets KTA sync warning:", e))
-          ]);
-
-          const [data, ktaData] = await Promise.all([
-            sheetsService.getMembers(),
-            sheetsService.getKTAApplications()
-          ]);
+          await sheetsService.saveMember(payload).catch(e => console.warn("Sheets saveMember warning:", e));
+          const data = await sheetsService.getMembers();
           if (data) setMembers(data);
-          if (ktaData) setKtaApps(ktaData);
         } finally {
           setBackgroundProcessingText(null);
         }
@@ -4522,18 +3338,18 @@ export default function AdminDashboard() {
 
     } catch (error: any) {
       console.error('Save member error:', error);
-      showToast('error', 'Gagal menyimpan anggota: ' + (error.message || 'Error tidak diketahui'));
+      showToast('error', 'Gagal menyimpan staff admin: ' + (error.message || 'Error tidak diketahui'));
     }
   };
 
   const handleDeleteMember = async (id: string) => {
-    if (confirm('Yakin ingin menghapus anggota ini?')) {
+    if (confirm('Yakin ingin menghapus staff admin ini?')) {
       try {
         setMembers(prev => prev.filter(m => m.id !== id));
-        showToast('success', 'Anggota berhasil dihapus!');
+        showToast('success', 'Staff admin berhasil dihapus!');
 
         (async () => {
-          setBackgroundProcessingText('Menghapus anggota...');
+          setBackgroundProcessingText('Menghapus staff admin...');
           try {
             await sheetsService.deleteMember(id);
             const data = await sheetsService.getMembers();
@@ -4544,76 +3360,8 @@ export default function AdminDashboard() {
         })().catch(err => console.warn('Background delete member warning:', err));
 
       } catch (error: any) {
-        showToast('error', 'Gagal menghapus anggota: ' + (error?.message || 'Error'));
+        showToast('error', 'Gagal menghapus staff admin: ' + (error?.message || 'Error'));
       }
-    }
-  };
-
-  const handleChangeVerify = async (id: string) => {
-    const member = members.find(m => m.id === id);
-    if (!member) return;
-    
-    try {
-      const newVerified = !member.isVerified;
-      const updated = { 
-        ...member, 
-        isVerified: newVerified,
-        statusAktivasi: newVerified ? 'Aktif' : (member.statusAktivasi || 'Belum Aktif'),
-        statusPembayaran: newVerified ? 'Lunas' : (member.statusPembayaran || 'Belum Bayar')
-      };
-
-      // 1. Instantly update local members state
-      setMembers(prev => prev.map(m => m.id === id ? updated : m));
-      showToast('success', `Status verifikasi ${member.namaLengkap || 'Anggota'} diubah menjadi: ${updated.isVerified ? 'TERVERIFIKASI' : 'PENDING'}`);
-
-      // 2. Background save
-      (async () => {
-        setBackgroundProcessingText('Memperbarui status verifikasi...');
-        try {
-          await sheetsService.saveMember(updated);
-          const data = await sheetsService.getMembers();
-          if (data?.length) setMembers(data);
-        } finally {
-          setBackgroundProcessingText(null);
-        }
-      })().catch(err => console.warn('Background verify sync warning:', err));
-
-    } catch (error: any) {
-      console.error(error);
-      showToast('error', 'Gagal mengubah status verifikasi: ' + (error.message || 'Error tidak diketahui'));
-    }
-  };
-
-  const handleToggleActivation = async (id: string) => {
-    const member = members.find(m => m.id === id);
-    if (!member) return;
-    
-    try {
-      const isCurrentlyActive = member.statusAktivasi === 'Aktif' || member.statusPembayaran === 'Lunas';
-      const newStatusAktivasi = isCurrentlyActive ? 'Belum Aktif' : 'Aktif';
-      const newStatusPembayaran = isCurrentlyActive ? 'Belum Bayar' : 'Lunas';
-
-      const updated = { 
-        ...member, 
-        statusAktivasi: newStatusAktivasi,
-        statusPembayaran: newStatusPembayaran,
-        isVerified: !isCurrentlyActive ? true : member.isVerified
-      };
-
-      // 1. Instantly update local members state
-      setMembers(prev => prev.map(m => m.id === id ? updated : m));
-      alert(`Status aktivasi ${member.namaLengkap || 'Anggota'} berhasil diperbarui menjadi: ${newStatusAktivasi.toUpperCase()}`);
-
-      // 2. Background save
-      (async () => {
-        await sheetsService.saveMember(updated);
-        const data = await sheetsService.getMembers();
-        if (data?.length) setMembers(data);
-      })().catch(err => console.warn('Background toggle activation sync warning:', err));
-
-    } catch (error: any) {
-      console.error(error);
-      alert('Gagal mengubah status aktivasi: ' + (error.message || 'Error tidak diketahui'));
     }
   };
 
@@ -4691,31 +3439,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleKtaImageUpload = (e: React.ChangeEvent<HTMLInputElement>, fieldName: string) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert("Ukuran file tidak boleh melebihi 2MB");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setSettings((prev: any) => ({
-          ...prev,
-          [fieldName]: reader.result as string
-        }));
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const handleResetKtaField = (fieldName: string) => {
-    setSettings((prev: any) => ({
-      ...prev,
-      [fieldName]: ''
-    }));
-  };
-
   const handleBackupNow = async () => {
     if (!confirm('Yakin ingin membackup data sekarang?')) return;
     try {
@@ -4731,133 +3454,6 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const exportToCSV = () => {
-    const headers = ['No', 'Nama Lengkap', 'Nomor WA', 'Kwarda', 'Golongan'];
-    const csvData = filteredMembers.map((m, idx) => [
-      idx + 1,
-      m.namaLengkap,
-      m.noHp,
-      m.asalKwarda,
-      m.golongan
-    ]);
-    
-    let csvContent = "data:text/csv;charset=utf-8,\ufeff" 
-      + headers.join(",") + "\n"
-      + csvData.map(e => e.map(cell => `"${cell}"`).join(",")).join("\n");
-      
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    const filterName = selectedFilters.join('_').replace(/\s+/g, '');
-    link.setAttribute("download", `Data_HW_${filterName}_${new Date().toLocaleDateString()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const exportToPDF = () => {
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Lengkap', 'Nomor WA', 'Kwarda', 'Golongan']];
-    const data = filteredMembers.map((m, idx) => [
-      idx + 1,
-      m.namaLengkap,
-      m.noHp,
-      m.asalKwarda,
-      m.golongan
-    ]);
-
-    doc.setFontSize(16);
-    doc.text('Data Anggota Gerakan Kepanduan HW', 14, 15);
-    doc.setFontSize(10);
-    doc.text(`Filter: ${selectedFilters.join(', ')}`, 14, 22);
-    doc.text(`Dicetak pada: ${new Date().toLocaleString('id-ID')}`, 14, 27);
-
-    autoTable(doc, {
-      head: headers,
-      body: data,
-      startY: 35,
-      theme: 'grid',
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: '#1a413d' }
-    });
-
-    const filterName = selectedFilters.join('_').replace(/\s+/g, '');
-    doc.save(`Data_HW_${filterName}.pdf`);
-  };
-
-  const exportKTAToExcel = () => {
-    const targetApps = filteredKtaApps;
-
-    const headers = ['No', 'Nomor KTA', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Tingkatan', 'Asal Kwarda', 'Qabilah', 'Alamat', 'Jenis KTA', 'Status', 'Tanggal Ajuan'];
-    const data = targetApps.map((k, idx) => [
-      idx + 1,
-      k.ktaNumber || '-',
-      k.nama || '-',
-      k.email || '-',
-      k.noWa ? `'${k.noWa}` : '-',
-      k.tempatLahir || '-',
-      k.tanggalLahir || '-',
-      k.jenisKelamin || '-',
-      k.tingkatan || '-',
-      k.asalDaerah || '-',
-      k.qabilah || '-',
-      k.alamat || '-',
-      k.jenisKta || 'Digital',
-      k.status === 'pending' ? 'Menunggu' : k.status === 'approved' ? 'Disetujui' : 'Ditolak',
-      k.tanggalAjuan ? new Date(k.tanggalAjuan).toLocaleDateString('id-ID') : '-'
-    ]);
-    
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-      
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    const dateStr = new Date().toISOString().split('T')[0];
-    const kwardaSuffix = ktaFilterKwarda !== 'Semua' ? `_${ktaFilterKwarda.replace(/\s+/g, '')}` : '';
-    const statusSuffix = ktaFilterStatus !== 'Semua' ? `_${ktaFilterStatus}` : '';
-    link.setAttribute("download", `Data_KTA_HW_Jateng${kwardaSuffix}${statusSuffix}_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const exportKTAToPDF = () => {
-    const targetApps = filteredKtaApps;
-
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'Nomor KTA', 'Nama Lengkap', 'Tingkatan', 'Kwarda / Qabilah', 'Status']];
-    const data = targetApps.map((k, idx) => [
-      idx + 1,
-      k.ktaNumber || '-',
-      k.nama || '-',
-      k.tingkatan || '-',
-      `${k.asalDaerah || '-'}${k.qabilah ? ` (${k.qabilah})` : ''}`,
-      k.status === 'pending' ? 'Menunggu' : k.status === 'approved' ? 'Disetujui' : 'Ditolak'
-    ]);
-
-    doc.setFontSize(14);
-    doc.text('Laporan Data Pendaftar KTA HW Jawa Tengah', 14, 15);
-    doc.setFontSize(9);
-    doc.text(`Kwartir Wilayah Hizbul Wathan Jawa Tengah - Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 21);
-    doc.text(`Total Filter: ${targetApps.length} Pengajuan (Kwarda: ${ktaFilterKwarda}, Status: ${ktaFilterStatus === 'Semua' ? 'Semua Status' : ktaFilterStatus})`, 14, 26);
-
-    autoTable(doc, {
-      head: headers,
-      body: data,
-      startY: 32,
-      theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: '#1a413d', textColor: '#ffffff', fontStyle: 'bold' }
-    });
-
-    const dateStr = new Date().toISOString().split('T')[0];
-    doc.save(`Laporan_KTA_HW_Jateng_${dateStr}.pdf`);
   };
 
   const exportActivityParticipantsToExcel = () => {
@@ -5064,23 +3660,18 @@ export default function AdminDashboard() {
   const exportTrainingParticipantsToExcel = () => {
     const list = filteredTrainingAppsList;
 
-    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'Nomor KTA', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
+    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'NBM', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
     const data = list.map((app, idx) => {
       const matchMember = members.find(m => 
         (m.id && app.userId && String(m.id) === String(app.userId)) ||
         (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()) ||
         (m.namaLengkap && app.nama && String(m.namaLengkap).toLowerCase().trim() === String(app.nama).toLowerCase().trim())
       );
-      const matchKta = ktaApps.find(k => 
-        (k.userId && app.userId && String(k.userId) === String(app.userId)) ||
-        (k.email && app.email && String(k.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()) ||
-        (k.nama && app.nama && String(k.nama).toLowerCase().trim() === String(app.nama).toLowerCase().trim())
-      );
 
-      const dispTempat = app.tempatLahir || matchMember?.tempatLahir || matchKta?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '-';
-      const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || matchKta?.tanggalLahir || '-';
-      const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nomorKTA || matchMember?.nbm || matchKta?.ktaNumber || matchKta?.nomorKTA || matchKta?.nbm || '-';
-      const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || matchKta?.jenisKelamin || 'L';
+      const dispTempat = app.tempatLahir || matchMember?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '-';
+      const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || '-';
+      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || 'L';
       const dispJk = (dispJkRaw === 'P' || dispJkRaw === 'Perempuan') ? 'Perempuan' : 'Laki-Laki';
 
       return [
@@ -5092,8 +3683,8 @@ export default function AdminDashboard() {
         dispTempat,
         dispTanggal,
         dispJk,
-        app.asalDaerah || matchMember?.asalKwarda || matchKta?.asalDaerah || '-',
-        app.qabilah || matchMember?.qabilah || matchKta?.qabilah || '-',
+        app.asalDaerah || matchMember?.asalKwarda || '-',
+        app.qabilah || matchMember?.qabilah || '-',
         app.pelatihanAkanDiikuti || 'Jaya Melati 1',
         app.pelatihGolongan || '-',
         app.status === 'pending' ? 'Menunggu' : app.status === 'approved' ? 'Disetujui' : 'Ditolak',
@@ -5123,10 +3714,10 @@ export default function AdminDashboard() {
     const list = filteredTrainingAppsList;
 
     const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'No. KTA / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
+    const headers = [['No', 'Nama Peserta', 'NBM / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
     const data = list.map((app, idx) => {
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nbm || '-';
+      const dispNbm = app.nbm || matchMember?.nbm || '-';
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
@@ -5170,7 +3761,7 @@ export default function AdminDashboard() {
     }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
-    const headers = ['No', 'Nama Peserta', 'Nomor KTA / NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
+    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
 
     const data = enrolled.map((app, idx) => {
       let attObj: Record<string, any> = {};
@@ -5195,7 +3786,7 @@ export default function AdminDashboard() {
       });
 
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nbm || '-';
+      const dispNbm = app.nbm || matchMember?.nbm || '-';
 
       return [
         idx + 1,
@@ -5290,11 +3881,11 @@ export default function AdminDashboard() {
       return isApprovedParticipant(app);
     }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
 
-    const headers = ['No', 'Nama Peserta', 'Nomor KTA / NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Nilai / Predikat', 'Kehadiran (%)', 'Tugas (%)', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
+    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Nilai / Predikat', 'Kehadiran (%)', 'Tugas (%)', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nbm || '-';
+      const dispNbm = app.nbm || matchMember?.nbm || '-';
       const progName = app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan';
 
       return [
@@ -5382,10 +3973,10 @@ export default function AdminDashboard() {
       return isApprovedParticipant(app) && isGrad;
     });
 
-    const headers = ['No', 'No. Seri Piagam', 'Nama Peserta', 'Nomor KTA / NBM', 'Program Pelatihan', 'Predikat Nilai', 'Asal Daerah', 'Qabilah', 'Status Validasi', 'Tanggal Terbit', 'URL Verifikasi'];
+    const headers = ['No', 'No. Seri Piagam', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Predikat Nilai', 'Asal Daerah', 'Qabilah', 'Status Validasi', 'Tanggal Terbit', 'URL Verifikasi'];
     const data = graduates.map((app, idx) => {
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nbm || '-';
+      const dispNbm = app.nbm || matchMember?.nbm || '-';
       const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${app.id.slice(0, 4).toUpperCase()}`;
       const verifyUrl = `${window.location.origin}/pelatihan?verify=${app.id}`;
       const progName = app.trainingTitle || app.program || app.tingkat || 'Pelatihan HW';
@@ -5464,174 +4055,11 @@ export default function AdminDashboard() {
     doc.save(`Laporan_Piagam_Tervalidasi_${dateStr}.pdf`);
   };
 
-  const getMemberRegionalCodeIndex = (m: any): number => {
-    const kwardaStr = (m.asalKwarda || '').trim().toLowerCase();
-    const qabilahStr = (m.qabilah || '').trim().toLowerCase();
-
-    for (let i = 0; i < 35; i++) {
-      const item = KWARDA_QABILAH_JATENG[i];
-      const itemName = item.name.toLowerCase();
-      const cleanItemName = itemName.replace('kabupaten ', '').replace('kota ', '');
-
-      if (kwardaStr) {
-        if (
-          kwardaStr === itemName ||
-          kwardaStr === cleanItemName ||
-          itemName.includes(kwardaStr) ||
-          kwardaStr.includes(cleanItemName)
-        ) {
-          return parseInt(item.code, 10);
-        }
-      }
-    }
-
-    for (let i = 35; i < KWARDA_QABILAH_JATENG.length; i++) {
-      const item = KWARDA_QABILAH_JATENG[i];
-      const itemName = item.name.toLowerCase();
-      const matchParen = item.name.match(/\(([^)]+)\)/);
-      const acronym = matchParen ? matchParen[1].toLowerCase() : '';
-
-      const checkStr = (val: string) => {
-        if (!val) return false;
-        return (
-          val === itemName ||
-          itemName.includes(val) ||
-          val.includes(itemName) ||
-          (acronym && val.includes(acronym)) ||
-          (acronym && acronym.includes(val))
-        );
-      };
-
-      if (checkStr(qabilahStr) || checkStr(kwardaStr)) {
-        return parseInt(item.code, 10);
-      }
-    }
-
-    return 999;
-  };
-
-  const deduplicatedMemberList = React.useMemo(() => {
-    return deduplicateMembers(members || []);
-  }, [members]);
-
-  const filteredMembers = React.useMemo(() => {
-    return deduplicatedMemberList
-      .filter(m => {
-        const q = safeLower(searchQuery).trim();
-        const matchesSearch = !q || (
-          safeLower(m.namaLengkap).includes(q) ||
-          safeLower(m.asalKwarda).includes(q) ||
-          safeLower(m.email).includes(q)
-        );
-        
-        const isInternal = m.role === 'superadmin' || m.role === 'admin';
-        if (isInternal) return false;
-
-        if (selectedFilters.includes('Semua') || selectedFilters.length === 0) return matchesSearch;
-        
-        return matchesSearch && selectedFilters.some(filter => {
-          if (filter === 'Pending Verifikasi') return !m.isVerified || safeLower(m.status) === 'pending' || safeLower(m.status) === 'menunggu';
-          if (filter === 'Laki-laki') return m.jenisKelamin === 'L';
-          if (filter === 'Perempuan') return m.jenisKelamin === 'P';
-          if (filter === 'Athfal') return (m.golongan === 'Athfal' || m.golongan === 'Tunas Athfal');
-          if (filter === 'Pengenal') return m.golongan === 'Pengenal';
-          if (filter === 'Penghela') return m.golongan === 'Penghela';
-          if (filter === 'Penuntun') return m.golongan === 'Penuntun';
-
-          const normRoles = parseRolesField(m.roles, m.role);
-          const pList = Array.isArray(m.pelatihan) ? m.pelatihan.map((p: any) => String(p).toLowerCase()) : [];
-
-          if (filter === 'Dewan Sugli') return normRoles.includes('sugli') || normRoles.includes('sugli_daerah') || normRoles.includes('sugli_wilayah') || (m.role || '').includes('sugli');
-          if (filter === 'Kwarda') return normRoles.includes('kwarda') || normRoles.includes('admin_kwarda') || (m.role || '').includes('kwarda');
-
-          if (filter === 'Jaya Melati 1') {
-            return normRoles.includes('jati1') || pList.some(p => p.includes('jati 1') || p.includes('melati 1') || p.includes('jati1'));
-          }
-          if (filter === 'Jaya Melati 2') {
-            return normRoles.includes('jati2') || pList.some(p => p.includes('jati 2') || p.includes('melati 2') || p.includes('jati2'));
-          }
-          if (filter === 'Jaya Matahari 1') {
-            return normRoles.includes('jari1') || pList.some(p => p.includes('jari 1') || p.includes('matahari 1') || p.includes('jari1'));
-          }
-          return false;
-        });
-      })
-      .sort((a, b) => {
-        const codeA = getMemberRegionalCodeIndex(a);
-        const codeB = getMemberRegionalCodeIndex(b);
-
-        if (codeA !== codeB) {
-          return codeA - codeB;
-        }
-
-        const nameA = (a.namaLengkap || '').trim();
-        const nameB = (b.namaLengkap || '').trim();
-        return nameA.localeCompare(nameB, 'id', { sensitivity: 'base' });
-      });
-  }, [deduplicatedMemberList, searchQuery, selectedFilters]);
-
-  const stats = React.useMemo(() => {
-    return {
-      total: deduplicatedMemberList.filter(m => m.role !== 'superadmin' && m.role !== 'admin').length,
-      laki: deduplicatedMemberList.filter(m => m.jenisKelamin === 'L' && m.role !== 'superadmin' && m.role !== 'admin').length,
-      perempuan: deduplicatedMemberList.filter(m => m.jenisKelamin === 'P' && m.role !== 'superadmin' && m.role !== 'admin').length,
-      verified: deduplicatedMemberList.filter(m => m.isVerified && m.role !== 'superadmin' && m.role !== 'admin').length,
-      athfal: deduplicatedMemberList.filter(m => (m.golongan === 'Athfal' || m.golongan === 'Tunas Athfal') && m.role !== 'superadmin' && m.role !== 'admin').length,
-      pengenal: deduplicatedMemberList.filter(m => m.golongan === 'Pengenal' && m.role !== 'superadmin' && m.role !== 'admin').length,
-      penghela: deduplicatedMemberList.filter(m => m.golongan === 'Penghela' && m.role !== 'superadmin' && m.role !== 'admin').length,
-      penuntun: deduplicatedMemberList.filter(m => m.golongan === 'Penuntun' && m.role !== 'superadmin' && m.role !== 'admin').length,
-      sugli: deduplicatedMemberList.filter(m => {
-        if (m.role === 'superadmin' || m.role === 'admin') return false;
-        const normRoles = parseRolesField(m.roles, m.role);
-        return normRoles.includes('sugli') || normRoles.includes('sugli_daerah') || normRoles.includes('sugli_wilayah') || (m.role || '').includes('sugli');
-      }).length,
-      kwarda: deduplicatedMemberList.filter(m => {
-        if (m.role === 'superadmin' || m.role === 'admin') return false;
-        const normRoles = parseRolesField(m.roles, m.role);
-        return normRoles.includes('kwarda') || normRoles.includes('admin_kwarda') || (m.role || '').includes('kwarda');
-      }).length,
-      jm1: deduplicatedMemberList.filter(m => {
-        if (m.role === 'superadmin' || m.role === 'admin') return false;
-        const normRoles = parseRolesField(m.roles, m.role);
-        const pList = Array.isArray(m.pelatihan) ? m.pelatihan.map((x: any) => String(x).toLowerCase()) : [];
-        return normRoles.includes('jati1') || pList.some(x => x.includes('jati 1') || x.includes('melati 1') || x.includes('jati1'));
-      }).length,
-      jm2: deduplicatedMemberList.filter(m => {
-        if (m.role === 'superadmin' || m.role === 'admin') return false;
-        const normRoles = parseRolesField(m.roles, m.role);
-        const pList = Array.isArray(m.pelatihan) ? m.pelatihan.map((x: any) => String(x).toLowerCase()) : [];
-        return normRoles.includes('jati2') || pList.some(x => x.includes('jati 2') || x.includes('melati 2') || x.includes('jati2'));
-      }).length,
-      jm3: deduplicatedMemberList.filter(m => {
-        if (m.role === 'superadmin' || m.role === 'admin') return false;
-        const normRoles = parseRolesField(m.roles, m.role);
-        const pList = Array.isArray(m.pelatihan) ? m.pelatihan.map((x: any) => String(x).toLowerCase()) : [];
-        return normRoles.includes('jari1') || pList.some(x => x.includes('jari 1') || x.includes('matahari 1') || x.includes('jari1'));
-      }).length
-    };
-  }, [deduplicatedMemberList]);
-
-  // High-performance Pagination States
-  const [memberPage, setMemberPage] = useState(1);
-  const [memberPageSize, setMemberPageSize] = useState(25);
-
-  const [ktaPage, setKtaPage] = useState(1);
-  const [ktaPageSize, setKtaPageSize] = useState(25);
-
   const [trainingPage, setTrainingPage] = useState(1);
   const [trainingPageSize, setTrainingPageSize] = useState(100);
 
   const [activityPage, setActivityPage] = useState(1);
   const [activityPageSize, setActivityPageSize] = useState(25);
-
-  // Auto reset page numbers when search / filter criteria change
-  useEffect(() => {
-    setMemberPage(1);
-  }, [searchQuery, selectedFilters]);
-
-  useEffect(() => {
-    setKtaPage(1);
-  }, [ktaSearchQuery, ktaFilterStatus, ktaFilterKwarda, ktaSortBy]);
 
   useEffect(() => {
     setTrainingPage(1);
@@ -5640,21 +4068,6 @@ export default function AdminDashboard() {
   useEffect(() => {
     setActivityPage(1);
   }, [selectedActivityForParticipants]);
-
-  // Paginated Slices & Totals
-  const paginatedMembers = useMemo(() => {
-    const start = (memberPage - 1) * memberPageSize;
-    return filteredMembers.slice(start, start + memberPageSize);
-  }, [filteredMembers, memberPage, memberPageSize]);
-
-  const totalMemberPages = Math.max(1, Math.ceil(filteredMembers.length / memberPageSize));
-
-  const paginatedKtaApps = useMemo(() => {
-    const start = (ktaPage - 1) * ktaPageSize;
-    return filteredKtaApps.slice(start, start + ktaPageSize);
-  }, [filteredKtaApps, ktaPage, ktaPageSize]);
-
-  const totalKtaPages = Math.max(1, Math.ceil(filteredKtaApps.length / ktaPageSize));
 
   // High-performance Memoized Lookup Maps for O(1) row queries
   const memberLookupMap = useMemo(() => {
@@ -5666,16 +4079,6 @@ export default function AdminDashboard() {
     }
     return map;
   }, [members]);
-
-  const ktaLookupMap = useMemo(() => {
-    const map = new Map<string, any>();
-    for (const k of ktaApps) {
-      if (k.userId) map.set(String(k.userId), k);
-      if (k.email) map.set(String(k.email).toLowerCase().trim(), k);
-      if (k.nama) map.set(String(k.nama).toLowerCase().trim(), k);
-    }
-    return map;
-  }, [ktaApps]);
 
   const filteredTrainingAppsList = useMemo(() => {
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
@@ -5756,14 +4159,6 @@ export default function AdminDashboard() {
 
   const totalActivityPages = Math.max(1, Math.ceil(displayedActivityApplications.length / activityPageSize));
 
-  const membersWithUpgradeRequests = members.filter(m => isValidName(m.namaLengkap || (m as any).nama) && Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0);
-  const pendingMembers = members.filter(m => {
-    if (!isValidName(m.namaLengkap || (m as any).nama)) return false;
-    if (m.role === 'superadmin' || m.role === 'admin') return false;
-    const s = (m.status || '').toString().trim().toLowerCase();
-    return !m.isVerified || s === 'pending' || s === 'menunggu' || s === 'belum verifikasi';
-  });
-  const pendingKtaApps = allPendingKtaQueue;
   const readNotificationIds = useMemo(() => {
     return new Set(getReadNotificationIds(user?.email || user?.id));
   }, [user?.email, user?.id]);
@@ -5805,8 +4200,6 @@ export default function AdminDashboard() {
     });
     return hasUngraded;
   });
-
-  const totalNotifications = (isDiklatAdmin ? 0 : (membersWithUpgradeRequests.length + pendingMembers.length + pendingKtaApps.length)) + pendingTrainingApps.length + submittedTaskApps.length;
 
   // When admin views Pelatihan tab, automatically mark admin training notifications as read
   useEffect(() => {
@@ -5890,8 +4283,6 @@ export default function AdminDashboard() {
         <div className="w-full pb-3 sticky top-0 bg-gray-50/95 backdrop-blur-xs z-10 -mx-4 px-4 pt-2 border-b border-gray-200/60">
           <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 max-w-7xl mx-auto overflow-x-auto scrollbar-none py-1 px-1 touch-pan-x justify-start xl:justify-center">
             {[
-              (!isDiklatAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: pendingMembers.length + membersWithUpgradeRequests.length, activeClass: 'bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400', hoverClass: 'hover:border-emerald-300 hover:text-emerald-600' },
-              (!isDiklatAdmin) && { id: 'kta', label: 'KTA', icon: CreditCard, badge: pendingKtaApps.length, activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-700 text-white shadow-md shadow-emerald-600/25 ring-2 ring-emerald-500', hoverClass: 'hover:border-emerald-300 hover:text-emerald-600' },
               { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
               (!isDiklatAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
               { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
@@ -5934,320 +4325,6 @@ export default function AdminDashboard() {
           exit={{ opacity: 0, y: -10 }}
           className="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm overflow-hidden min-h-[400px]"
         >
-          {/* ANGGOTA TAB */}
-          {(activeTab === 'anggota' || activeTab === 'pendaftaran' || activeTab === 'upgrade' || !['materi', 'konten', 'admin', 'pengaturan', 'kta', 'pelatihan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(activeTab)) && (
-            <div className="flex flex-col h-full">
-              {/* Stats & Demographic Section specifically for Anggota Tab */}
-              <div className="p-6 border-b border-gray-100 bg-gray-50/50 space-y-5">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-                  <StatCard label="Total Anggota" value={stats.total} icon={Users} color="bg-gradient-to-r from-emerald-500 to-blue-600" subValue={`${stats.laki} L / ${stats.perempuan} P`} />
-                  <StatCard label="Terverifikasi" value={stats.verified} icon={CheckCircle} color="bg-hw-green" subValue={`${Math.round((stats.verified/(stats.total || 1))*100)}% dari total`} />
-                  <div onClick={() => setActiveTab('kwarda-ptma')} className="cursor-pointer active:scale-98 transition-transform"><StatCard label="Kwarda / PTMA" value={58} icon={Building2} color="bg-gradient-to-r from-teal-600 to-indigo-700" subValue="35 Kwarda + 23 PTMA" /></div>
-                  <StatCard label="Total Materi" value={materiList.length} icon={BookOpen} color="bg-hw-dark" subValue="Aktif di aplikasi" />
-                  <StatCard label="Admin Aktif" value={members.filter(m => m.role === 'admin' || m.role === 'superadmin').length} icon={Shield} color="bg-orange-500" subValue="Super & Petugas" />
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-xs font-black text-gray-400 uppercase tracking-widest">Detail Demografi & Pelatihan</h3>
-                    <span className="text-[10px] font-bold text-hw-dark/50">Klik kartu untuk menyaring data</span>
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                    <DetailStatCard label="Laki-Laki" value={stats.laki} color="bg-blue-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Laki-laki']); }} />
-                    <DetailStatCard label="Perempuan" value={stats.perempuan} color="bg-pink-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Perempuan']); }} />
-                    <DetailStatCard label="Athfal" value={stats.athfal} color="bg-yellow-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Athfal']); }} />
-                    <DetailStatCard label="Pengenal" value={stats.pengenal} color="bg-green-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Pengenal']); }} />
-                    <DetailStatCard label="Penghela" value={stats.penghela} color="bg-red-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Penghela']); }} />
-                    <DetailStatCard label="Penuntun" value={stats.penuntun} color="bg-purple-500" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Penuntun']); }} />
-                    <DetailStatCard label="Dewan Sugli" value={stats.sugli} color="bg-hw-dark" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Dewan Sugli']); }} />
-                    <DetailStatCard label="Kwarda" value={stats.kwarda} color="bg-orange-600" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Kwarda']); }} />
-                    <DetailStatCard label="Jaya Melati 1" value={stats.jm1} color="bg-hw-green" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Jaya Melati 1']); }} />
-                    <DetailStatCard label="Jaya Melati 2" value={stats.jm2} color="bg-hw-blue" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Jaya Melati 2']); }} />
-                    <DetailStatCard label="Jaya Matahari 1" value={stats.jm3} color="bg-yellow-600" onClick={() => { setActiveTab('anggota'); setSelectedFilters(['Jaya Matahari 1']); }} />
-                  </div>
-                </div>
-              </div>
-              <div className="p-6 border-b border-gray-50 bg-gray-50/30 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
-                    <div className="relative">
-                      <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                      <input 
-                        type="text" 
-                        placeholder="Cari nama, email, atau kwarda..." 
-                        value={searchQuery || ''}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full bg-white border border-gray-100 focus:ring-4 focus:ring-hw-green/10 focus:border-hw-green rounded-2xl py-3 pl-12 pr-10 text-xs font-semibold shadow-sm outline-none" 
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setSearchQuery('')}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                        >
-                          <X size={16} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 px-1">
-                      <div className="flex items-center gap-1.5 py-1 px-2.5 bg-hw-green/10 text-hw-green rounded-full">
-                        <Users size={10} />
-                        <span className="text-[9px] font-black uppercase tracking-widest">Terpilih: {filteredMembers.length} Anggota</span>
-                      </div>
-                      {selectedFilters.length > 0 && !selectedFilters.includes('Semua') && (
-                        <button 
-                          onClick={() => setSelectedFilters(['Semua'])}
-                          className="text-[9px] font-black text-rose-500 uppercase hover:underline"
-                        >
-                          Reset Filter
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button 
-                      onClick={async () => {
-                        try {
-                          setLoading(true);
-                          const res = await sheetsService.syncApprovedKtasToMembers();
-                          if (res.success || !res.error) {
-                            let msg = `Berhasil menyinkronkan data anggota & KTA! ${res.addedCount || 0} akun baru dibuat, ${res.updatedCount || 0} akun diperbarui.`;
-                            if (res.deletedPendingCount && res.deletedPendingCount > 0) {
-                              msg += ` ${res.deletedPendingCount} data pengajuan KTA terpending telah dibersihkan.`;
-                            }
-                            alert(msg);
-                          } else {
-                            throw new Error(res.message || 'Gagal sinkronisasi');
-                          }
-                          await fetchData();
-                        } catch (err: any) {
-                          alert('Gagal menyinkronkan data: ' + (err.message || 'Error'));
-                        } finally {
-                          setLoading(false);
-                        }
-                      }}
-                      className="px-3.5 py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer shadow-sm"
-                      title="Sinkronkan otomatis semua data pendaftar KTA dengan daftar anggota"
-                    >
-                      <RefreshCw size={14} /> Sinkronkan Data
-                    </button>
-                    <button 
-                      onClick={exportToCSV}
-                      className="px-4 py-2 bg-white border border-gray-100 text-gray-600 rounded-xl flex items-center gap-2 text-[10px] font-bold hover:bg-gray-50 transition-all"
-                    >
-                      <Download size={14} /> Excel
-                    </button>
-                    <button 
-                      onClick={exportToPDF}
-                      className="px-4 py-2 bg-white border border-gray-100 text-gray-600 rounded-xl flex items-center gap-2 text-[10px] font-bold hover:bg-gray-50 transition-all"
-                    >
-                      <Database size={14} /> PDF
-                    </button>
-                    <button 
-                      onClick={() => handleOpenModal()}
-                      className="px-5 py-3 bg-hw-green text-white rounded-2xl shadow-lg shadow-hw-green/20 flex items-center gap-2 text-xs font-bold hover:scale-105 active:scale-95 transition-all"
-                    >
-                      <Plus size={16} /> Tambah Anggota
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 pb-2">
-                  {['Semua', 'Pending Verifikasi', 'Laki-laki', 'Perempuan', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewan Sugli', 'Kwarda', 'Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1'].map((f) => {
-                    const isSelected = selectedFilters.includes(f);
-                    return (
-                      <button
-                        key={f}
-                        onClick={() => {
-                          if (f === 'Semua') {
-                            setSelectedFilters(['Semua']);
-                          } else {
-                            const newFilters = selectedFilters.includes('Semua') 
-                              ? [f] 
-                              : isSelected 
-                                ? selectedFilters.filter(item => item !== f)
-                                : [...selectedFilters, f];
-                            setSelectedFilters(newFilters.length === 0 ? ['Semua'] : newFilters);
-                          }
-                        }}
-                        className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap ${
-                          isSelected 
-                          ? 'bg-hw-dark text-white shadow-lg shadow-hw-dark/20' 
-                          : 'bg-white text-gray-400 border border-gray-100 hover:border-gray-200'
-                        }`}
-                      >
-                        {f}
-                        {isSelected && f !== 'Semua' && <X size={10} className="inline ml-1 mb-0.5" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              
-              <div className="overflow-x-auto scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent">
-                <table className="w-full text-left min-w-[1000px]">
-                  <thead>
-                    <tr className="bg-gray-50/80">
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">Nama & Asal</th>
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">Golongan</th>
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">Password</th>
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">Role</th>
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50">Status</th>
-                      <th className="p-5 text-[10px] font-black text-gray-400 uppercase tracking-widest border-b border-gray-50 text-center">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {paginatedMembers.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="p-12 text-center text-gray-400 font-bold uppercase tracking-wider text-xs">
-                          Tidak ada data anggota yang sesuai dengan filter
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedMembers.map((row, i) => {
-                        const itemIndex = (memberPage - 1) * memberPageSize + i;
-                        return (
-                          <tr key={`member-${row.id}-${itemIndex}`} className="hover:bg-gray-50/50 transition-colors">
-                            <td className="p-5">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 font-bold text-xs">
-                                  {row.namaLengkap.charAt(0)}
-                                </div>
-                                <div className="flex flex-col">
-                                  <span className="text-sm font-bold text-gray-800">
-                                    <span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{itemIndex + 1}.</span>
-                                    {row.namaLengkap}
-                                  </span>
-                                  <span className="text-[10px] text-gray-400 font-medium">{row.asalKwarda}, {row.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
-                                  {(() => {
-                                    const reqs = Array.isArray(row.upgradeRequests) 
-                                      ? row.upgradeRequests 
-                                      : (typeof row.upgradeRequests === 'string' && row.upgradeRequests) 
-                                      ? [row.upgradeRequests] 
-                                      : [];
-                                    return reqs.length > 0 ? (
-                                      <span className="flex items-center gap-1 mt-1 text-[8px] font-black text-rose-500 uppercase tracking-tighter bg-rose-50 px-1.5 py-0.5 rounded-md border border-rose-100 w-fit">
-                                        <ArrowUpRight size={8} /> Permohonan: {reqs.join(', ')}
-                                      </span>
-                                    ) : null;
-                                  })()}
-                                </div>
-                              </div>
-                            </td>
-                            <td className="p-5">
-                              <span className="text-xs font-bold text-gray-600">{row.golongan}</span>
-                            </td>
-                            <td className="p-5">
-                              <span className="text-xs font-mono font-medium text-hw-blue/70">{row.password || '•••••'}</span>
-                            </td>
-                            <td className="p-5">
-                              <div className="flex flex-wrap gap-1">
-                                {parseRolesField(row.roles, row.role).map((r: string, idx: number) => (
-                                  <span key={`${row.id}-role-${r}-${idx}`} className={`px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-wider ${
-                                    r === 'superadmin' || r === 'admin' ? 'bg-red-100 text-red-600' :
-                                    r === 'sugli' ? 'bg-orange-100 text-orange-600' :
-                                    r === 'kwarda' ? 'bg-blue-100 text-blue-600' :
-                                    typeof r === 'string' && r.startsWith('ja') ? 'bg-hw-green/10 text-hw-green' :
-                                    'bg-gray-100 text-gray-600'
-                                  }`}>
-                                    {ROLE_LABELS[r] || r}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="p-5">
-                              {row.isVerified ? (
-                                <button 
-                                  onClick={() => handleChangeVerify(row.id)}
-                                  className="flex items-center gap-1.5 text-hw-green hover:opacity-70 transition-opacity"
-                                >
-                                  <CheckCircle size={14} />
-                                  <span className="text-[10px] font-black uppercase tracking-wider">Terverifikasi</span>
-                                </button>
-                              ) : (
-                                <button 
-                                  onClick={() => handleChangeVerify(row.id)}
-                                  className="flex items-center gap-1.5 text-orange-500 hover:opacity-70 transition-opacity"
-                                >
-                                  <XCircle size={14} />
-                                  <span className="text-[10px] font-black uppercase tracking-wider">Pending</span>
-                                </button>
-                              )}
-                            </td>
-                            <td className="p-5 text-center">
-                              <div className="flex items-center justify-center gap-2">
-                                {(user?.role === 'superadmin' || (row.role !== 'admin' && row.role !== 'superadmin')) && (
-                                  <>
-                                    <button 
-                                      onClick={() => handleOpenModal(row)}
-                                      className="p-2 text-gray-400 hover:text-hw-green hover:bg-hw-green/5 rounded-xl transition-all"
-                                    >
-                                      <Edit2 size={16} />
-                                    </button>
-                                    <button 
-                                      onClick={() => handleDeleteMember(row.id)}
-                                      className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all"
-                                    >
-                                      <Trash2 size={16} />
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              
-              <div className="p-6 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-gray-500 bg-gray-50/40">
-                <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                  <span>
-                    Menampilkan <strong className="text-gray-800 font-bold">{filteredMembers.length > 0 ? (memberPage - 1) * memberPageSize + 1 : 0}</strong> - <strong className="text-gray-800 font-bold">{Math.min(memberPage * memberPageSize, filteredMembers.length)}</strong> dari <strong className="text-gray-800 font-bold">{filteredMembers.length}</strong> anggota (Total: {members.length})
-                  </span>
-                  <div className="flex items-center gap-1.5 ml-2">
-                    <span className="text-[11px] text-gray-400">Per hal:</span>
-                    <select
-                      value={memberPageSize || 10}
-                      onChange={(e) => {
-                        setMemberPageSize(Number(e.target.value));
-                        setMemberPage(1);
-                      }}
-                      className="bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-700 outline-none"
-                    >
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    disabled={memberPage <= 1}
-                    onClick={() => setMemberPage(prev => Math.max(1, prev - 1))}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    Prev
-                  </button>
-                  <span className="text-xs font-bold text-gray-600 px-2">
-                    Halaman <strong>{memberPage}</strong> dari <strong>{totalMemberPages}</strong>
-                  </span>
-                  <button
-                    disabled={memberPage >= totalMemberPages}
-                    onClick={() => setMemberPage(prev => Math.min(totalMemberPages, prev + 1))}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* MATERI TAB */}
           {activeTab === 'materi' && (
             <div className="flex flex-col h-full">
@@ -7004,7 +5081,7 @@ export default function AdminDashboard() {
                               newFees[idx] = { ...fee, note: e.target.value };
                               setSettings({ ...settings, upgradeFees: newFees });
                             }}
-                            placeholder="Contoh: Lampirkan KTA / Konfirmasi Bayar"
+                            placeholder="Contoh: Konfirmasi Bayar / Lampirkan SK"
                             className="w-full bg-gray-50 border-gray-100 focus:ring-hw-green/20 rounded-xl px-3 py-2 text-[10px] font-medium text-gray-600" 
                           />
                         </div>
@@ -7062,14 +5139,14 @@ export default function AdminDashboard() {
                       <div>
                         <h5 className="text-base font-black tracking-wide text-white">Migrasi & Salin Semua Data ke Google Spreadsheet</h5>
                         <p className="text-xs text-emerald-250 font-medium mt-0.5 leading-relaxed">
-                          Seluruh data Anggota, KTA, Pelatihan, Kegiatan, Materi, Playlist, dan Konten disimpan langsung ke Google Spreadsheet melalui Google Apps Script.
+                          Seluruh data Anggota, Pelatihan, Kegiatan, Materi, Playlist, dan Konten disimpan langsung ke Google Spreadsheet melalui Google Apps Script.
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={async () => {
-                        if (!confirm('Kirim dan sinkronkan seluruh data (Anggota, KTA, Pelatihan, Kegiatan, Materi, Pengaturan) ke Google Spreadsheet sekarang?')) return;
+                        if (!confirm('Kirim dan sinkronkan seluruh data (Anggota, Pelatihan, Kegiatan, Materi, Pengaturan) ke Google Spreadsheet sekarang?')) return;
                         try {
                           setIsSyncing(true);
                           const res = await sheetsService.uploadAllToSpreadsheet();
@@ -7245,1426 +5322,6 @@ export default function AdminDashboard() {
                   {isSavingSettings ? 'Menyimpan...' : 'Simpan Semua Perubahan'}
                 </button>
               </div>
-            </div>
-          )}
-          {/* KTA TAB */}
-          {activeTab === 'kta' && (
-            <div className="flex flex-col h-full">
-              {/* Header with Sub-Tabs */}
-              <div className="p-6 border-b border-gray-50 bg-gray-50/30 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider">Pengelolaan KTA HW Jateng</h3>
-                    <p className="text-xs text-gray-400 font-medium">Verifikasi pendaftaran, penerbitan Kartu Tanda Anggota, dan statistik KTA</p>
-                  </div>
-                  <button
-                    onClick={handleResequenceKTAs}
-                    disabled={isResequencingKta}
-                    className="px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
-                    title="Merapikan dan menggeser nomor urut KTA yang kosong di tiap Kwarda/Qabilah agar urutan lengkap dari yang terkecil"
-                  >
-                    <RefreshCw size={15} className={isResequencingKta ? "animate-spin" : ""} />
-                    <span>{isResequencingKta ? "Merapikan Nomor..." : "Rapikan & Geser Urutan KTA"}</span>
-                  </button>
-                </div>
-
-                {/* Sub-tabs switcher */}
-                <div className="flex border-b border-gray-150 gap-2 overflow-x-auto pt-2">
-                  <button 
-                    onClick={() => setActiveKtaSubTab('summary')}
-                    className={`px-4 py-2.5 text-xs font-black border-b-2 transition-all whitespace-nowrap uppercase tracking-wider ${
-                      activeKtaSubTab === 'summary'
-                      ? 'border-hw-green text-hw-green'
-                      : 'border-transparent text-gray-400 hover:text-gray-700'
-                    }`}
-                  >
-                    1. Ringkasan & Aksi Cepat
-                  </button>
-                  <button 
-                    onClick={() => setActiveKtaSubTab('kwarda')}
-                    className={`px-4 py-2.5 text-xs font-black border-b-2 transition-all whitespace-nowrap uppercase tracking-wider ${
-                      activeKtaSubTab === 'kwarda'
-                      ? 'border-hw-green text-hw-green'
-                      : 'border-transparent text-gray-400 hover:text-gray-700'
-                    }`}
-                  >
-                    2. Daftar Kwarda & Qabilah
-                  </button>
-                  <button 
-                    onClick={() => setActiveKtaSubTab('template')}
-                    className={`px-4 py-2.5 text-xs font-black border-b-2 transition-all whitespace-nowrap uppercase tracking-wider ${
-                      activeKtaSubTab === 'template'
-                      ? 'border-hw-green text-hw-green'
-                      : 'border-transparent text-gray-400 hover:text-gray-700'
-                    }`}
-                  >
-                    3. Template KTA
-                  </button>
-                </div>
-              </div>
-
-              {/* Sub-tab content 0: Ringkasan & Aksi Cepat */}
-              {activeKtaSubTab === 'summary' && (
-                <div className="p-6 space-y-6">
-                  {/* Grid metrics requested: pending KTA, total verified members, and official active KTA */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {/* Metric 1: Pending KTA Applications */}
-                    <div className="bg-amber-50/60 p-5 rounded-3xl border border-amber-100 flex flex-col justify-between shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-amber-600 uppercase tracking-widest font-mono">Antrean Verifikasi KTA</span>
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-amber-200 text-amber-800">Menunggu</span>
-                      </div>
-                      <div className="flex items-baseline gap-2 mt-4">
-                        <span className="text-4xl font-black text-amber-700 font-display">
-                          {allPendingKtaQueue.length}
-                        </span>
-                        <span className="text-[11px] text-amber-650 font-semibold font-sans">pendaftar aktif</span>
-                      </div>
-                      <p className="text-[10px] text-amber-600 mt-2 font-medium">Memerlukan peninjauan dan penomoran resmi sebelum diterbitkan.</p>
-                    </div>
-
-                    {/* Metric 2: Total Verified Members */}
-                    <div className="bg-emerald-50/60 p-5 rounded-3xl border border-emerald-100 flex flex-col justify-between shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-widest font-mono">Total Anggota Terverifikasi</span>
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-200 text-emerald-800">Aktif</span>
-                      </div>
-                      <div className="flex items-baseline gap-2 mt-4">
-                        <span className="text-4xl font-black text-emerald-700 font-display">
-                          {members.filter(m => m.isVerified).length}
-                        </span>
-                        <span className="text-[11px] text-emerald-650 font-semibold font-sans">anggota terdaftar</span>
-                      </div>
-                      <p className="text-[10px] text-emerald-600 mt-2 font-medium">Anggota yang telah terverifikasi dalam database sistem.</p>
-                    </div>
-
-                    {/* Metric 3: KTA Resmi Diterbitkan */}
-                    <div className="bg-indigo-50/60 p-5 rounded-3xl border border-indigo-100 flex flex-col justify-between shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest font-mono">KTA Resmi Diterbitkan</span>
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-indigo-200 text-indigo-800">Terbit</span>
-                      </div>
-                      <div className="flex items-baseline gap-2 mt-4">
-                        <span className="text-4xl font-black text-indigo-700 font-display">
-                          {ktaApps.filter(k => k.status === 'approved').length}
-                        </span>
-                        <span className="text-[11px] text-indigo-650 font-semibold font-sans">kartu aktif</span>
-                      </div>
-                      <div className="flex items-center gap-4 text-[10px] font-extrabold text-indigo-700 mt-2.5 pt-2 border-t border-indigo-100/50">
-                        <div className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-                          <span>Digital: {ktaApps.filter(k => k.status === 'approved' && (k.jenisKta === 'Digital' || !k.jenisKta)).length}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-violet-500"></span>
-                          <span>Fisik: {ktaApps.filter(k => k.status === 'approved' && k.jenisKta === 'Fisik').length}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Beautiful & Compact KTA Statistics */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                    {/* Left: Tingkatan HW Penyebaran */}
-                    <div className="lg:col-span-8 bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
-                      <div className="flex items-center gap-2 pb-1.5 border-b border-gray-50">
-                        <Award size={14} className="text-hw-green" />
-                        <h4 className="text-[10px] font-black text-gray-800 uppercase tracking-wider font-display">Distribusi Tingkatan HW</h4>
-                      </div>
-                      <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2.5">
-                        {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa'].map((tingkatan) => {
-                          const count = ktaApps.filter(k => k.tingkatan === tingkatan).length;
-                          const approved = ktaApps.filter(k => k.tingkatan === tingkatan && k.status === 'approved').length;
-                          const pending = ktaApps.filter(k => k.tingkatan === tingkatan && k.status === 'pending').length;
-                          const maxCount = Math.max(...['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa'].map(t => ktaApps.filter(k => k.tingkatan === t).length), 1);
-                          return (
-                            <div key={tingkatan} className="space-y-1">
-                              <div className="flex justify-between items-center text-[10px]">
-                                <span className="text-gray-700 font-extrabold truncate max-w-[85px]">{tingkatan}</span>
-                                <span className="text-gray-400 font-mono font-bold text-[9px]">{count} total <span className="text-green-600 font-extrabold">({approved} ✔)</span></span>
-                              </div>
-                              <div className="w-full bg-gray-50 h-1.5 rounded-full overflow-hidden flex border border-gray-100">
-                                <div 
-                                  style={{ width: `${(approved / maxCount) * 100}%` }} 
-                                  className="bg-hw-green h-full rounded-l-full"
-                                />
-                                <div 
-                                  style={{ width: `${(pending / maxCount) * 100}%` }} 
-                                  className="bg-yellow-400 h-full rounded-r-full"
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Right: Ringkasan Status KTA */}
-                    <div className="lg:col-span-4 bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center gap-2 pb-1.5 border-b border-gray-50">
-                          <Users size={14} className="text-hw-green" />
-                          <h4 className="text-[10px] font-black text-gray-800 uppercase tracking-wider font-display">Ringkasan Status KTA</h4>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 pt-2.5">
-                          <div className="bg-gray-50/50 p-2.5 rounded-2xl border border-gray-100 text-center">
-                            <div className="text-[9px] text-gray-400 font-bold uppercase tracking-wider leading-none mb-1">Total Masuk</div>
-                            <div className="text-base font-black text-gray-800 font-display">{ktaApps.length}</div>
-                          </div>
-                          <div className="bg-amber-50/30 p-2.5 rounded-2xl border border-amber-100/60 text-center">
-                            <div className="text-[9px] text-amber-600 font-bold uppercase tracking-wider leading-none mb-1">Menunggu</div>
-                            <div className="text-base font-black text-amber-700 font-display">{allPendingKtaQueue.length}</div>
-                          </div>
-                          <div className="bg-emerald-50/30 p-2.5 rounded-2xl border border-emerald-100/60 text-center">
-                            <div className="text-[9px] text-emerald-600 font-bold uppercase tracking-wider leading-none mb-1">Disetujui</div>
-                            <div className="text-base font-black text-emerald-700 font-display">{ktaApps.filter(k => k.status === 'approved').length}</div>
-                          </div>
-                          <div className="bg-rose-50/30 p-2.5 rounded-2xl border border-rose-100/60 text-center">
-                            <div className="text-[9px] text-rose-600 font-bold uppercase tracking-wider leading-none mb-1">Ditolak</div>
-                            <div className="text-base font-black text-rose-700 font-display">{ktaApps.filter(k => k.status === 'rejected').length}</div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Antrean Verifikasi KTA - Full Queue Table with Search, Filter & Pagination */}
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-                    <div className="p-5 border-b border-gray-50 bg-gray-50/20 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-amber-100/70 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
-                          <Printer size={18} />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">Antrean Verifikasi KTA</h4>
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
-                              {allPendingKtaQueue.length} Pendaftar Menunggu
-                            </span>
-                          </div>
-                          <p className="text-[10px] text-gray-400 font-medium mt-0.5">
-                            Daftar anggota pendaftar dan pemohon KTA yang siap ditinjau dan diterbitkan nomor KTA resminya.
-                          </p>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center gap-2 flex-wrap self-stretch lg:self-auto justify-end">
-                        <button
-                          type="button"
-                          onClick={handleApproveAllKTA}
-                          disabled={isApprovingAllKta || allPendingKtaQueue.length === 0}
-                          className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[10px] sm:text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-sm hover:shadow-md active:scale-95 disabled:opacity-50"
-                          title="Setujui dan aktifkan seluruh anggota di antrean KTA sekaligus"
-                        >
-                          <CheckCircle2 size={13} className={isApprovingAllKta ? 'animate-spin' : ''} />
-                          <span>{isApprovingAllKta ? 'Memproses...' : `Approve All (${allPendingKtaQueue.length})`}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleSyncAllMemberRegistrationsToKta}
-                          disabled={isSyncingMemberQueue}
-                          className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 disabled:opacity-50"
-                          title="Sinkronkan pendaftar anggota ke daftar antrean KTA"
-                        >
-                          <RefreshCw size={12} className={isSyncingMemberQueue ? 'animate-spin' : ''} />
-                          <span>Sinkronkan Pendaftar</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (window.confirm('Apakah Anda yakin ingin membersihkan antrean KTA dari data kosong/tidak valid?')) {
-                              try {
-                                setLoading(true);
-                                const validKtas = ktaApps.filter(k => k && (k.nama || k.namaLengkap) && k.tingkatan);
-                                safeStorageSet('kta_applications', validKtas);
-                                setKtaApps(validKtas);
-                                alert('Berhasil membersihkan data kosong dari antrean!');
-                                await fetchData();
-                              } catch (e: any) {
-                                alert('Gagal membersihkan data: ' + e.message);
-                              } finally {
-                                setLoading(false);
-                              }
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer shrink-0"
-                        >
-                          Bersihkan Kosong
-                        </button>
-                        <button
-                          onClick={async () => {
-                            const pendingCount = allPendingKtaQueue.length;
-                            if (pendingCount === 0) {
-                              alert('Tidak ada data pengajuan KTA yang terpending.');
-                              return;
-                            }
-                            if (window.confirm(`Apakah Anda yakin ingin menghapus antrean pengajuan KTA terpending?`)) {
-                              try {
-                                setLoading(true);
-                                const res = await sheetsService.deletePendingKtaApplications();
-                                alert(`Berhasil menghapus ${res.deletedCount || pendingCount} data pengajuan KTA terpending.`);
-                                await fetchData();
-                              } catch (e: any) {
-                                alert('Gagal menghapus data terpending: ' + (e.message || 'Error'));
-                              } finally {
-                                setLoading(false);
-                              }
-                            }
-                          }}
-                          className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer shrink-0"
-                        >
-                          Hapus Terpending
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Toolbar: Search, Kwarda Filter, Page Size */}
-                    <div className="p-3.5 bg-gray-50/40 border-b border-gray-100 flex flex-col md:flex-row items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 w-full md:w-auto flex-1">
-                        <div className="relative flex-1 max-w-sm">
-                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                          <input
-                            type="text"
-                            placeholder="Cari nama, email, WA, qabilah..."
-                            value={antreanSearch}
-                            onChange={e => {
-                              setAntreanSearch(e.target.value);
-                              setAntreanPage(1);
-                            }}
-                            className="w-full pl-8 pr-3 py-1.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 placeholder-gray-400 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/30 transition-all"
-                          />
-                          {antreanSearch && (
-                            <button
-                              onClick={() => {
-                                setAntreanSearch('');
-                                setAntreanPage(1);
-                              }}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs"
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-
-                        <select
-                          value={antreanFilterKwarda}
-                          onChange={e => {
-                            setAntreanFilterKwarda(e.target.value);
-                            setAntreanPage(1);
-                          }}
-                          className="py-1.5 px-2.5 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-700 focus:outline-none focus:border-amber-500 cursor-pointer max-w-[180px] truncate"
-                        >
-                          <option value="Semua">Semua Kwarda & Qabilah</option>
-                          <optgroup label="1. Kwarda (Kabupaten / Kota)">
-                            {KWARDA_QABILAH_JATENG.slice(0, 35).map(k => (
-                              <option key={k.code} value={k.name}>
-                                {parseInt(k.code, 10)}. {k.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="2. Qabilah PTMA">
-                            {KWARDA_QABILAH_JATENG.slice(35).map(q => (
-                              <option key={q.code} value={q.name}>
-                                {parseInt(q.code, 10)}. {q.name}
-                              </option>
-                            ))}
-                          </optgroup>
-                        </select>
-                      </div>
-
-                      <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end text-xs text-gray-500">
-                        <span className="text-[11px] font-medium text-gray-500">
-                          Menampilkan <strong className="text-gray-800">{paginatedAntreanKta.length}</strong> dari <strong className="text-gray-800">{filteredAntreanKta.length}</strong> pendaftar
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] text-gray-400 uppercase font-black">Baris:</span>
-                          <select
-                            value={antreanPageSize}
-                            onChange={e => {
-                              setAntreanPageSize(Number(e.target.value));
-                              setAntreanPage(1);
-                            }}
-                            className="py-1 px-2 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-700 cursor-pointer"
-                          >
-                            <option value={10}>10</option>
-                            <option value={25}>25</option>
-                            <option value={50}>50</option>
-                            <option value={0}>Semua</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-[750px]">
-                        <thead>
-                          <tr className="bg-gray-50/60 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                            <th className="p-3.5 pl-5 w-14">Foto</th>
-                            <th className="p-3.5">Anggota</th>
-                            <th className="p-3.5">Kwarda / Qabilah</th>
-                            <th className="p-3.5">Tingkatan</th>
-                            <th className="p-3.5 w-32">Status</th>
-                            <th className="p-3.5 pr-5 text-center w-56">Aksi Cepat</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-750">
-                          {allPendingKtaQueue.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="p-12 text-center text-gray-400 font-bold uppercase tracking-wider bg-gray-50/5">
-                                🎉 Tidak ada antrean KTA tertunda! Semua pendaftaran telah diverifikasi.
-                              </td>
-                            </tr>
-                          ) : filteredAntreanKta.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="p-10 text-center text-gray-400 font-medium bg-gray-50/5">
-                                Tidak ada pendaftar KTA yang cocok dengan filter atau kata kunci pencarian.
-                              </td>
-                            </tr>
-                          ) : (
-                            paginatedAntreanKta.map((app, idx) => {
-                              const rowNumber = antreanPageSize > 0 ? (antreanPage - 1) * antreanPageSize + idx + 1 : idx + 1;
-                              return (
-                                <tr key={app.id || app.userId || idx} className="hover:bg-amber-50/20 transition-all">
-                                  <td className="p-3.5 pl-5">
-                                    <div className="w-9 h-11 bg-gray-50 rounded-lg overflow-hidden border border-gray-200 shadow-2xs shrink-0">
-                                      {app.photo ? (
-                                        <img src={app.photo} alt="Foto KTA" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                      ) : (
-                                        <div className="w-full h-full flex items-center justify-center text-gray-300">
-                                          <UserIcon size={16} />
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-                                  <td className="p-3.5">
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="font-extrabold text-sm text-gray-800">
-                                        <span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{rowNumber}.</span>
-                                        {app.nama || app.namaLengkap}
-                                      </span>
-                                      {app.sourceType && (
-                                        <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider ${app.sourceType === 'Pendaftaran Anggota' ? 'bg-indigo-50 text-indigo-700 border border-indigo-100' : 'bg-blue-50 text-blue-700 border border-blue-100'}`}>
-                                          {app.sourceType}
-                                        </span>
-                                      )}
-                                      {app.jenisKta && (
-                                        <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-gray-100 text-gray-600 border border-gray-200">
-                                          {app.jenisKta}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="text-[10px] text-gray-400 leading-tight mt-0.5">
-                                      {app.email || '-'} • {app.noWa || app.noHp || '-'}
-                                    </div>
-                                  </td>
-                                  <td className="p-3.5">
-                                    {(() => {
-                                      const detected = detectKtaOrigin(app);
-                                      return (
-                                        <div className="space-y-1">
-                                          <div className="flex items-center gap-1.5 flex-wrap">
-                                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider border ${detected.isPtma ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                                              {detected.isPtma ? 'Qabilah PTMA' : 'Kwarda'} #{detected.code}
-                                            </span>
-                                            <span className="font-bold text-gray-800 text-xs leading-tight">
-                                              {detected.name}
-                                            </span>
-                                          </div>
-                                          <div className="text-[10px] text-gray-500 font-medium flex items-center gap-1 flex-wrap">
-                                            <span className="text-gray-400 font-normal">Pangkalan:</span>
-                                            <span className="font-semibold text-gray-700">{app.qabilah || detected.qabilah}</span>
-                                          </div>
-                                        </div>
-                                      );
-                                    })()}
-                                  </td>
-                                  <td className="p-3.5">
-                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-100">
-                                      {app.tingkatan || 'Dewasa'}
-                                    </span>
-                                  </td>
-                                  <td className="p-3.5">
-                                    <span className="inline-flex items-center gap-1 bg-yellow-50 text-yellow-700 px-2 py-0.5 rounded-full text-[9px] font-black border border-yellow-100 uppercase tracking-widest">
-                                      Pending
-                                    </span>
-                                  </td>
-                                  <td className="p-3.5 text-center pr-5">
-                                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                                      <button
-                                        onClick={() => {
-                                          setViewingKtaApp(app);
-                                          setIsViewKtaModalOpen(true);
-                                          setFlippedAdmin(false);
-                                        }}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all shadow-2xs cursor-pointer active:scale-95"
-                                        title="Preview KTA"
-                                      >
-                                        <Eye size={12} />
-                                        <span>Preview</span>
-                                      </button>
-                                      <button
-                                        onClick={() => handleApproveKTA(app.id)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-hw-green text-white hover:bg-emerald-700 rounded-lg font-black text-[10px] uppercase tracking-wider transition-all shadow-2xs cursor-pointer active:scale-95"
-                                        title="Setujui KTA"
-                                      >
-                                        <CheckCircle2 size={12} />
-                                        <span>Approve</span>
-                                      </button>
-                                      <button
-                                        onClick={() => handleOpenRejectKTA(app.id)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-200/80 hover:bg-rose-100 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all shadow-2xs cursor-pointer active:scale-95"
-                                        title="Tolak KTA"
-                                      >
-                                        <XCircle size={12} />
-                                        <span>Tolak</span>
-                                      </button>
-                                      <button
-                                        onClick={() => handleDeleteKtaApp(app.id, app.nama || 'Data Tidak Valid')}
-                                        className="inline-flex items-center justify-center p-1.5 bg-rose-50 text-rose-600 border border-rose-200/80 hover:bg-rose-100 rounded-lg transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
-                                        title="Hapus KTA"
-                                      >
-                                        <Trash2 size={13} />
-                                      </button>
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Pagination Footer */}
-                    {antreanPageSize > 0 && totalAntreanPages > 1 && (
-                      <div className="p-3.5 bg-gray-50/30 border-t border-gray-100 flex items-center justify-between text-xs">
-                        <div className="text-[11px] text-gray-500 font-medium">
-                          Halaman <strong>{antreanPage}</strong> dari <strong>{totalAntreanPages}</strong> ({filteredAntreanKta.length} total)
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => setAntreanPage(prev => Math.max(1, prev - 1))}
-                            disabled={antreanPage <= 1}
-                            className="px-2.5 py-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 transition-all"
-                          >
-                            <ChevronLeft size={13} />
-                            <span>Sebelumnya</span>
-                          </button>
-                          <span className="px-2 font-black text-gray-700 text-xs">
-                            {antreanPage} / {totalAntreanPages}
-                          </span>
-                          <button
-                            onClick={() => setAntreanPage(prev => Math.min(totalAntreanPages, prev + 1))}
-                            disabled={antreanPage >= totalAntreanPages}
-                            className="px-2.5 py-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 transition-all"
-                          >
-                            <span>Selanjutnya</span>
-                            <ChevronRight size={13} />
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Manajemen KTA HW Card */}
-                  <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-                    <div className="p-5 border-b border-gray-50 bg-gray-50/20 flex flex-col sm:flex-row items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <Users className="text-hw-green" size={18} />
-                        <div>
-                          <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">Manajemen KTA HW</h4>
-                          <p className="text-[10px] text-gray-400 font-medium">Kelola, saring, verifikasi, atau edit semua pengajuan KTA HW Jawa Tengah.</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={exportKTAToExcel}
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-xl font-black text-[11px] transition-all shadow-sm cursor-pointer active:scale-95"
-                          title="Export Data KTA Terfilter ke format Excel / CSV"
-                        >
-                          <FileSpreadsheet size={14} />
-                          Export Excel KTA
-                        </button>
-                        <button
-                          onClick={exportKTAToPDF}
-                          className="flex items-center gap-1.5 px-3.5 py-2 bg-rose-600 text-white hover:bg-rose-700 rounded-xl font-black text-[11px] transition-all shadow-sm cursor-pointer active:scale-95"
-                          title="Export Laporan Data KTA Terfilter ke format PDF"
-                        >
-                          <FileText size={14} />
-                          Export PDF KTA
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Search & Filter inside card */}
-                    <div className="p-5 border-b border-gray-50 bg-gray-50/5 space-y-3">
-                      <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-                        {/* Search Input */}
-                        <div className="relative flex-1">
-                          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                          <input 
-                            type="text" 
-                            placeholder="Cari nama, email, Kwarda, no. KTA, qabilah..." 
-                            value={ktaSearchQuery || ''}
-                            onChange={(e) => setKtaSearchQuery(e.target.value)}
-                            className="w-full bg-white border border-gray-150 rounded-xl py-2.5 pl-11 pr-10 focus:ring-2 focus:ring-hw-green/20 outline-none text-xs font-semibold shadow-2xs"
-                          />
-                          {ktaSearchQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setKtaSearchQuery('')}
-                              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                            >
-                              <X size={16} />
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Dropdowns for Kwarda Filter & Sorting */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          {/* Filter Kwarda Dropdown */}
-                          <div className="flex items-center gap-1.5 bg-white border border-gray-150 rounded-xl px-3 py-2 shadow-2xs text-xs">
-                            <MapPin size={14} className="text-hw-green shrink-0" />
-                            <span className="font-bold text-gray-400 whitespace-nowrap text-[10px] uppercase tracking-wider">Kwarda:</span>
-                            <select
-                              value={ktaFilterKwarda || 'Semua'}
-                              onChange={(e) => setKtaFilterKwarda(e.target.value)}
-                              className="bg-transparent font-extrabold text-gray-800 outline-none text-xs cursor-pointer max-w-[190px] truncate"
-                            >
-                              <option value="Semua">Semua Kwarda & Qabilah ({ktaApps.length})</option>
-                              <optgroup label="1. Kwarda (Kabupaten / Kota)">
-                                {KWARDA_QABILAH_JATENG.slice(0, 35).map(k => {
-                                  const count = ktaApps.filter(a => isMatchKwarda(a, k.name)).length;
-                                  return (
-                                    <option key={k.code} value={k.name}>
-                                      {parseInt(k.code, 10)}. {k.name} ({count} Anggota)
-                                    </option>
-                                  );
-                                })}
-                              </optgroup>
-                              <optgroup label="2. Qabilah PTMA">
-                                {KWARDA_QABILAH_JATENG.slice(35).map(q => {
-                                  const count = ktaApps.filter(a => isMatchKwarda(a, q.name)).length;
-                                  return (
-                                    <option key={q.code} value={q.name}>
-                                      {parseInt(q.code, 10)}. {q.name} ({count} Anggota)
-                                    </option>
-                                  );
-                                })}
-                              </optgroup>
-                            </select>
-                            {ktaFilterKwarda !== 'Semua' && (
-                              <button
-                                onClick={() => setKtaFilterKwarda('Semua')}
-                                className="text-gray-400 hover:text-rose-500 transition-colors p-0.5"
-                                title="Reset Filter Kwarda"
-                              >
-                                <X size={13} />
-                              </button>
-                            )}
-                          </div>
-
-                          {/* Sort By Dropdown */}
-                          <div className="flex items-center gap-1.5 bg-white border border-gray-150 rounded-xl px-3 py-2 shadow-2xs text-xs">
-                            <ArrowUpDown size={14} className="text-hw-green shrink-0" />
-                            <span className="font-bold text-gray-400 whitespace-nowrap text-[10px] uppercase tracking-wider">Urutan:</span>
-                            <select
-                              value={ktaSortBy || 'kwarda'}
-                              onChange={(e) => setKtaSortBy(e.target.value as any)}
-                              className="bg-transparent font-extrabold text-gray-800 outline-none text-xs cursor-pointer"
-                            >
-                              <option value="kwarda">Urut Kwarda (A-Z) & No. KTA</option>
-                              <option value="ktaNumber">Urut Penomoran KTA (Kode/Seq)</option>
-                              <option value="nama">Urut Nama Anggota (A-Z)</option>
-                              <option value="tanggal">Urut Tanggal Ajuan (Terbaru)</option>
-                              <option value="status">Urut Status Verifikasi</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        {/* Filter Status Buttons */}
-                        <div className="flex gap-1 overflow-x-auto shrink-0">
-                          {['Semua', 'pending', 'approved', 'rejected'].map((st) => (
-                            <button
-                              key={st}
-                              onClick={() => setKtaFilterStatus(st)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize whitespace-nowrap transition-all border ${
-                                ktaFilterStatus === st 
-                                ? 'bg-hw-dark text-white border-hw-dark shadow-xs' 
-                                : 'bg-white text-gray-500 border-gray-100 hover:border-gray-200 shadow-2xs'
-                              }`}
-                            >
-                              {st === 'pending' ? 'Menunggu' : st === 'approved' ? 'Disetujui' : st === 'rejected' ? 'Ditolak' : 'Semua Status'}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Active Filter & KTA Sequence Info Bar */}
-                      {(ktaFilterKwarda !== 'Semua' || ktaFilterStatus !== 'Semua' || ktaSearchQuery || ktaSortBy !== 'kwarda') && (
-                        <div className="p-3 bg-emerald-50/90 border border-emerald-150 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-extrabold text-[10px] uppercase tracking-wider">
-                              Ringkasan Filter KTA
-                            </span>
-                            <span className="font-extrabold text-emerald-950">
-                              {ktaFilterKwarda !== 'Semua' ? `Kwarda: ${ktaFilterKwarda}` : 'Semua Kwarda'}
-                            </span>
-                            <span className="text-emerald-700 font-semibold">• Total: <strong>{filteredKtaApps.length}</strong> anggota</span>
-                            <span className="text-emerald-700 font-semibold">• KTA Aktif (Resmi): <strong>{filteredKtaApps.filter(a => a.status === 'approved').length}</strong></span>
-                            {(() => {
-                              const approvedKtas = filteredKtaApps.filter(a => a.status === 'approved' && a.ktaNumber).map(a => a.ktaNumber).sort((a,b) => a.localeCompare(b, undefined, { numeric: true }));
-                              if (approvedKtas.length > 0) {
-                                return (
-                                  <span className="text-emerald-800 font-bold font-mono bg-white/80 px-2 py-0.5 rounded border border-emerald-200 text-[10px]">
-                                    KTA: {approvedKtas[0]} {approvedKtas.length > 1 ? `s/d ${approvedKtas[approvedKtas.length - 1]}` : ''}
-                                  </span>
-                                );
-                              }
-                              return null;
-                            })()}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setKtaFilterKwarda('Semua');
-                              setKtaFilterStatus('Semua');
-                              setKtaSearchQuery('');
-                              setKtaSortBy('kwarda');
-                            }}
-                            className="px-2.5 py-1 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg font-black text-[10px] uppercase transition-all cursor-pointer shrink-0"
-                          >
-                            Reset Filter
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Application List Table */}
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-[850px]">
-                        <thead>
-                          <tr className="bg-gray-50/50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                            <th className="p-3.5 pl-5 w-14">Foto</th>
-                            <th className="p-3.5 min-w-[180px]">Nama & Kontak</th>
-                            <th className="p-3.5 min-w-[130px]">Tingkatan & Jenis</th>
-                            <th className="p-3.5 min-w-[160px]">Asal Kwarda / Qabilah</th>
-                            <th className="p-3.5 min-w-[150px] w-[170px]">Status / No. KTA</th>
-                            <th className="p-3.5 pr-5 text-center min-w-[220px] whitespace-nowrap">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-750">
-                          {paginatedKtaApps.length === 0 ? (
-                            <tr>
-                              <td colSpan={7} className="p-12 text-center text-gray-400 font-bold uppercase tracking-wider">
-                                Belum ada pengajuan KTA yang sesuai kriteria filter
-                              </td>
-                            </tr>
-                          ) : (
-                            paginatedKtaApps.map((app, idx) => {
-                              const itemIndex = (ktaPage - 1) * ktaPageSize + idx;
-                              return (
-                              <tr key={app.id} className="hover:bg-gray-50/30 transition-all">
-                                <td className="p-3.5 pl-5">
-                                  <div className="w-10 h-12 bg-gray-50 rounded-lg overflow-hidden border border-gray-200 shadow-2xs">
-                                    {app.photo ? (
-                                      <img src={app.photo} alt="Foto KTA" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                    ) : (
-                                      <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                        <UserIcon size={20} className="text-gray-400" />
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="p-3.5">
-                                  <div className="font-extrabold text-sm text-gray-800"><span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{itemIndex + 1}.</span>{app.nama}</div>
-                                  <div className="text-[10px] text-gray-400 lowercase">{app.email}</div>
-                                  <div className="text-[10px] text-hw-green font-mono">{app.noWa}</div>
-                                </td>
-                                <td className="p-3.5 space-y-1">
-                                  <div>
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-100">
-                                      {app.tingkatan}
-                                    </span>
-                                  </div>
-                                  <span className="inline-block text-[10px] text-gray-450 font-bold">
-                                    KTA: <strong className="text-hw-green uppercase">{app.jenisKta || 'Digital'}</strong>
-                                  </span>
-                                </td>
-                                <td className="p-3.5">
-                                  {(() => {
-                                    const detected = detectKtaOrigin(app);
-                                    return (
-                                      <div className="space-y-1">
-                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                          <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider border ${detected.isPtma ? 'bg-purple-50 text-purple-700 border-purple-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                                            {detected.isPtma ? 'PTMA' : 'KWARDA'} #{detected.code}
-                                          </span>
-                                          <span className="font-bold text-gray-800 text-xs truncate max-w-[180px]" title={detected.name}>
-                                            {detected.name}
-                                          </span>
-                                        </div>
-                                        <div className="text-[10px] text-gray-400 font-medium truncate max-w-[180px]" title={app.qabilah || detected.qabilah}>
-                                          Pangkalan: <span className="text-gray-600 font-semibold">{app.qabilah || detected.qabilah}</span>
-                                        </div>
-                                      </div>
-                                    );
-                                  })()}
-                                </td>
-                                <td className="p-3.5">
-                                  {app.status === 'pending' || safeLower(app.status) === 'pending' || safeLower(app.status) === 'menunggu' ? (
-                                    <span className="inline-flex items-center gap-1 bg-yellow-50 text-yellow-700 px-2.5 py-1 rounded-full text-[10px] font-black border border-yellow-150 uppercase tracking-widest animate-pulse">
-                                      Belum Verifikasi
-                                    </span>
-                                  ) : app.status === 'approved' || safeLower(app.status) === 'approved' || safeLower(app.status) === 'disetujui' ? (
-                                    <div className="space-y-1">
-                                      <span className="inline-flex items-center gap-1 bg-green-50 text-green-700 px-2.5 py-0.5 rounded-full text-[10px] font-black border border-green-150 uppercase tracking-widest">
-                                        Resmi Aktif
-                                      </span>
-                                      <div className="font-mono text-[9px] font-black text-gray-500 tracking-wider">
-                                        {app.ktaNumber}
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className="space-y-1">
-                                      <span className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 px-2.5 py-0.5 rounded-full text-[10px] font-black border border-rose-150 uppercase tracking-widest">
-                                        Ditolak
-                                      </span>
-                                      {app.remark && (
-                                        <div className="text-[10px] text-rose-600 font-medium max-w-[150px] truncate italic" title={app.remark}>
-                                          "{app.remark}"
-                                        </div>
-                                      )}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="p-3.5 pr-5 text-center whitespace-nowrap">
-                                  <div className="flex items-center justify-center gap-1.5 flex-nowrap whitespace-nowrap">
-                                    {(app.status === 'pending' || safeLower(app.status) === 'pending' || safeLower(app.status) === 'menunggu') && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleApproveKTA(app.id)}
-                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-hw-green hover:bg-emerald-700 text-white rounded-lg font-black text-[10px] uppercase tracking-wider transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
-                                          title="Setujui KTA"
-                                        >
-                                          <CheckCircle2 size={12} />
-                                          <span>Setujui</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenRejectKTA(app.id)}
-                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/80 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all cursor-pointer active:scale-95 shrink-0"
-                                          title="Tolak KTA"
-                                        >
-                                          <XCircle size={12} />
-                                          <span>Tolak</span>
-                                        </button>
-                                      </>
-                                    )}
-
-                                    {/* 1. Preview */}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setViewingKtaApp(app);
-                                        setIsViewKtaModalOpen(true);
-                                        setFlippedAdmin(false);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all cursor-pointer active:scale-95 shadow-2xs shrink-0"
-                                      title="Preview KTA"
-                                    >
-                                      <Eye size={12} />
-                                      <span>Preview</span>
-                                    </button>
-
-                                    {/* 2. Edit */}
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const matchingMember = members.find(m => 
-                                          (app.userId && m.id === app.userId) || 
-                                          (m.email && app.email && m.email.toLowerCase().trim() === app.email.toLowerCase().trim()) ||
-                                          (app.ktaNumber && (m.ktaNumber === app.ktaNumber || m.nomorKTA === app.ktaNumber))
-                                        );
-                                        const rawRoles = parseRolesField(app.roles || matchingMember?.roles, app.role || matchingMember?.role || app.tingkatan);
-                                        const rawPelatihan = app.pelatihan || matchingMember?.pelatihan || [];
-                                        const synced = syncRolesAndPelatihan(rawRoles, rawPelatihan, app.role || matchingMember?.role);
-
-                                        setEditingKtaApp({
-                                          ...app,
-                                          nama: app.nama || app.namaLengkap || '',
-                                          namaLengkap: app.nama || app.namaLengkap || '',
-                                          ktaNumber: app.ktaNumber || app.nomorKTA || '',
-                                          tempatLahir: app.tempatLahir || '',
-                                          tanggalLahir: normalizeDateForInput(app.tanggalLahir || (app as any).tanggallahir || ''),
-                                          asalDaerah: app.asalDaerah || app.asalKwarda || '',
-                                          qabilah: app.qabilah || '',
-                                          tingkatan: app.tingkatan || app.golongan || 'Pandu Pengenal',
-                                          alamat: app.alamat || '',
-                                          jenisKta: app.jenisKta || 'Digital',
-                                          jenisKelamin: app.jenisKelamin || 'Laki-laki',
-                                          noWa: app.noWa || app.noHp || '',
-                                          email: app.email || '',
-                                          status: app.status || 'approved',
-                                          photo: app.photo || app.foto || '',
-                                          nbm: app.nbm || '',
-                                          remark: app.remark || app.rejectionReason || '',
-                                          role: matchingMember?.role || app.role || synced.primaryRole,
-                                          roles: synced.roles,
-                                          pelatihan: synced.pelatihan
-                                        });
-                                        setEditModalSide('front');
-                                        setIsEditKtaModalOpen(true);
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-lg font-bold text-[10px] uppercase tracking-wider transition-all cursor-pointer active:scale-95 shadow-2xs shrink-0"
-                                      title="Edit & Revisi Data KTA Anggota"
-                                    >
-                                      <Pencil size={11} />
-                                      <span>Edit</span>
-                                    </button>
-
-                                    {/* 3. Delete */}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteKtaApp(app.id, app.nama || 'Pengajuan KTA')}
-                                      className="inline-flex items-center justify-center p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/80 rounded-lg transition-all cursor-pointer active:scale-95 shrink-0"
-                                      title="Hapus KTA"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* KTA Table Pagination Footer */}
-                    <div className="p-4 sm:p-5 border-t border-gray-150 flex flex-col sm:flex-row items-center justify-between gap-3 text-gray-500 bg-gray-50/50">
-                      <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                        <span>
-                          Menampilkan <strong className="text-gray-800 font-bold">{filteredKtaApps.length > 0 ? (ktaPage - 1) * ktaPageSize + 1 : 0}</strong> - <strong className="text-gray-800 font-bold">{Math.min(ktaPage * ktaPageSize, filteredKtaApps.length)}</strong> dari <strong className="text-gray-800 font-bold">{filteredKtaApps.length}</strong> pengajuan KTA (Total: {ktaApps.length})
-                        </span>
-                        <div className="flex items-center gap-1.5 ml-2">
-                          <span className="text-[11px] text-gray-400">Per hal:</span>
-                          <select
-                            value={ktaPageSize || 10}
-                            onChange={(e) => {
-                              setKtaPageSize(Number(e.target.value));
-                              setKtaPage(1);
-                            }}
-                            className="bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold text-gray-700 outline-none"
-                          >
-                            <option value={10}>10</option>
-                            <option value={25}>25</option>
-                            <option value={50}>50</option>
-                            <option value={100}>100</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          disabled={ktaPage <= 1}
-                          onClick={() => setKtaPage(prev => Math.max(1, prev - 1))}
-                          className="px-3 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          Prev
-                        </button>
-                        <span className="text-xs font-bold text-gray-600 px-2">
-                          Halaman <strong>{ktaPage}</strong> dari <strong>{totalKtaPages}</strong>
-                        </span>
-                        <button
-                          disabled={ktaPage >= totalKtaPages}
-                          onClick={() => setKtaPage(prev => Math.min(totalKtaPages, prev + 1))}
-                          className="px-3 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          Next
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-
-              {/* Sub-tab content 2: Daftar Kwarda & Qabilah PTMA */}
-              {activeKtaSubTab === 'kwarda' && (
-                <div className="p-6 space-y-6">
-                  {/* Local Search inside Kwarda/Qabilah tab */}
-                  <div className="relative">
-                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                    <input 
-                      type="text" 
-                      placeholder="Cari berdasarkan nama Kwarda atau Qabilah..." 
-                      value={ktaSearchQuery || ''}
-                      onChange={(e) => setKtaSearchQuery(e.target.value)}
-                      className="w-full bg-white border border-gray-150 rounded-xl py-3 pl-11 pr-10 focus:ring-2 focus:ring-hw-green/20 outline-none text-xs font-semibold"
-                    />
-                    {ktaSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setKtaSearchQuery('')}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                      >
-                        <X size={16} />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col gap-6">
-                    {/* Top Panel: Daftar Kwarda */}
-                    <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col">
-                      <div className="p-4 border-b border-gray-50 bg-gray-50/20 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <MapPin size={15} className="text-hw-green" />
-                          <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">Daftar Kwarda (Kabupaten/Kota)</h4>
-                        </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-hw-green/10 text-hw-green text-[10px] font-black">
-                          {kwardaStats.length} Kwarda
-                        </span>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-gray-50 border-b border-gray-100 text-[9px] font-black uppercase text-gray-400 tracking-wider">
-                              <th className="p-3 pl-5">Nama Kwarda</th>
-                              <th className="p-3 text-center">Approved</th>
-                              <th className="p-3 text-center">Pending</th>
-                              <th className="p-3 text-center">Total</th>
-                              <th className="p-3 text-center">Rentang No. KTA</th>
-                              <th className="p-3 pr-5 text-center">Aksi / Verifikasi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                            {kwardaStats.filter(item => item.name.toLowerCase().includes(ktaSearchQuery.toLowerCase())).length === 0 ? (
-                              <tr>
-                                <td colSpan={6} className="p-8 text-center text-gray-400 font-bold uppercase text-[10px]">
-                                  Kwarda tidak ditemukan
-                                </td>
-                              </tr>
-                            ) : (
-                              kwardaStats.filter(item => item.name.toLowerCase().includes(ktaSearchQuery.toLowerCase())).map((item) => {
-                                const foundItem = KWARDA_QABILAH_JATENG.find(x => x.name === item.name);
-                                const codeNum = foundItem ? parseInt(foundItem.code, 10) : '';
-                                
-                                const kwardaMembers = ktaApps.filter(a => isMatchKwarda(a, item.name));
-                                const approvedKtas = kwardaMembers
-                                  .filter(a => a.status === 'approved' && a.ktaNumber)
-                                  .sort((a,b) => compareKtaNumbers(a, b))
-                                  .map(a => a.ktaNumber);
-
-                                return (
-                                  <tr key={item.name} className="hover:bg-gray-50/40 transition-colors">
-                                    <td className="p-3 pl-5 font-extrabold text-gray-800">
-                                      {codeNum ? `${codeNum}. ` : ''}{item.name}
-                                    </td>
-                                    <td className="p-3 text-center">
-                                      <span className="px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-100 font-mono text-[10px]">
-                                        {item.approved}
-                                      </span>
-                                    </td>
-                                    <td className="p-3 text-center">
-                                      <span className="px-2 py-0.5 rounded bg-yellow-50 text-yellow-700 border border-yellow-100 font-mono text-[10px]">
-                                        {item.pending}
-                                      </span>
-                                    </td>
-                                    <td className="p-3 text-center font-black text-gray-800 font-mono">{item.total}</td>
-                                    <td className="p-3 text-center font-mono text-[10px]">
-                                      {approvedKtas.length > 0 ? (
-                                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-150 font-bold">
-                                          {approvedKtas[0]} {approvedKtas.length > 1 ? `s/d ${approvedKtas[approvedKtas.length - 1]}` : ''}
-                                        </span>
-                                      ) : (
-                                        <span className="text-gray-300 italic text-[10px]">- Belum ada KTA -</span>
-                                      )}
-                                    </td>
-                                    <td className="p-3 pr-5 text-center">
-                                      <div className="flex items-center justify-center gap-1.5">
-                                        <button
-                                          onClick={() => {
-                                            setKtaFilterKwarda(item.name);
-                                            setActiveKtaSubTab('summary');
-                                          }}
-                                          className="px-2.5 py-1 bg-hw-dark hover:bg-black text-white rounded-lg text-[10px] font-extrabold transition-all shadow-2xs cursor-pointer active:scale-95"
-                                          title={`Filter tabel utama untuk ${item.name}`}
-                                        >
-                                          Filter
-                                        </button>
-                                        <button
-                                          onClick={() => setSelectedKwardaModal(item.name)}
-                                          className="px-2.5 py-1 bg-hw-green/10 hover:bg-hw-green text-hw-green hover:text-white rounded-lg text-[10px] font-extrabold transition-all border border-hw-green/20 cursor-pointer active:scale-95"
-                                          title={`Lihat daftar anggota ${item.name}`}
-                                        >
-                                          Detail ({item.total})
-                                        </button>
-                                        <button
-                                          onClick={() => handleResequenceKTAs(item.name)}
-                                          disabled={isResequencingKta}
-                                          className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-extrabold transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-                                          title={`Rapikan dan urutkan nomor KTA tanpa celah untuk ${item.name}`}
-                                        >
-                                          Rapikan
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    {/* Bottom Panel: Daftar Asal Qabilah PTMA */}
-                    <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden flex flex-col">
-                      <div className="p-4 border-b border-gray-50 bg-gray-50/20 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Users size={15} className="text-hw-green" />
-                          <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">Daftar Asal Qabilah PTMA</h4>
-                        </div>
-                        <span className="px-2.5 py-0.5 rounded-full bg-hw-green/10 text-hw-green text-[10px] font-black">
-                          {qabilahStats.length} Qabilah
-                        </span>
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead>
-                            <tr className="bg-gray-50 border-b border-gray-100 text-[9px] font-black uppercase text-gray-400 tracking-wider">
-                              <th className="p-3 pl-5">Nama Qabilah/Pangkalan</th>
-                              <th className="p-3 text-center whitespace-nowrap">Approved</th>
-                              <th className="p-3 text-center whitespace-nowrap">Pending</th>
-                              <th className="p-3 text-center whitespace-nowrap">Total</th>
-                              <th className="p-3 text-center whitespace-nowrap">Rentang No. KTA</th>
-                              <th className="p-3 pr-5 text-center whitespace-nowrap">Aksi / Verifikasi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                            {qabilahStats.filter(item => item.name.toLowerCase().includes(ktaSearchQuery.toLowerCase())).length === 0 ? (
-                              <tr>
-                                <td colSpan={6} className="p-8 text-center text-gray-400 font-bold uppercase text-[10px]">
-                                  Qabilah tidak ditemukan
-                                </td>
-                              </tr>
-                            ) : (
-                              qabilahStats.filter(item => item.name.toLowerCase().includes(ktaSearchQuery.toLowerCase())).map((item) => {
-                                const foundItem = KWARDA_QABILAH_JATENG.find(x => x.name === item.name);
-                                const codeNum = foundItem ? parseInt(foundItem.code, 10) : '';
-
-                                const qabilahMembers = ktaApps.filter(a => isMatchKwarda(a, item.name));
-                                const approvedKtas = qabilahMembers
-                                  .filter(a => a.status === 'approved' && a.ktaNumber)
-                                  .sort((a,b) => compareKtaNumbers(a, b))
-                                  .map(a => a.ktaNumber);
-
-                                return (
-                                  <tr key={item.name} className="hover:bg-gray-50/40 transition-colors">
-                                    <td className="p-3 pl-5 font-extrabold text-gray-800">
-                                      {codeNum ? `${codeNum}. ` : ''}{item.name}
-                                    </td>
-                                    <td className="p-3 text-center whitespace-nowrap">
-                                      <span className="px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-100 font-mono text-[10px]">
-                                        {item.approved}
-                                      </span>
-                                    </td>
-                                    <td className="p-3 text-center whitespace-nowrap">
-                                      <span className="px-2 py-0.5 rounded bg-yellow-50 text-yellow-700 border border-yellow-100 font-mono text-[10px]">
-                                        {item.pending}
-                                      </span>
-                                    </td>
-                                    <td className="p-3 text-center font-black text-gray-800 font-mono whitespace-nowrap">{item.total}</td>
-                                    <td className="p-3 text-center font-mono text-[10px] whitespace-nowrap">
-                                      {approvedKtas.length > 0 ? (
-                                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-150 font-bold">
-                                          {approvedKtas[0]} {approvedKtas.length > 1 ? `s/d ${approvedKtas[approvedKtas.length - 1]}` : ''}
-                                        </span>
-                                      ) : (
-                                        <span className="text-gray-300 italic text-[10px]">- Belum ada KTA -</span>
-                                      )}
-                                    </td>
-                                    <td className="p-3 pr-5 text-center whitespace-nowrap">
-                                      <div className="flex items-center justify-center gap-1.5">
-                                        <button
-                                          onClick={() => {
-                                            setKtaFilterKwarda(item.name);
-                                            setActiveKtaSubTab('summary');
-                                          }}
-                                          className="px-2.5 py-1 bg-hw-dark hover:bg-black text-white rounded-lg text-[10px] font-extrabold transition-all shadow-2xs cursor-pointer active:scale-95"
-                                          title={`Filter tabel utama untuk ${item.name}`}
-                                        >
-                                          Filter
-                                        </button>
-                                        <button
-                                          onClick={() => setSelectedKwardaModal(item.name)}
-                                          className="px-2.5 py-1 bg-hw-green/10 hover:bg-hw-green text-hw-green hover:text-white rounded-lg text-[10px] font-extrabold transition-all border border-hw-green/20 cursor-pointer active:scale-95"
-                                          title={`Lihat daftar anggota ${item.name}`}
-                                        >
-                                          Detail ({item.total})
-                                        </button>
-                                        <button
-                                          onClick={() => handleResequenceKTAs(item.name)}
-                                          disabled={isResequencingKta}
-                                          className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[10px] font-extrabold transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-                                          title={`Rapikan dan urutkan nomor KTA tanpa celah untuk ${item.name}`}
-                                        >
-                                          Rapikan
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-
-
-              {/* Sub-tab content 4: Template KTA */}
-              {activeKtaSubTab === 'template' && (
-                <div className="p-6 space-y-6 flex-1 overflow-y-auto">
-                  {/* Top Header & Save Bar */}
-                  <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <ImageIcon size={18} className="text-hw-green" />
-                        <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider font-display">
-                          PENGELOLAAN TEMPLATE KTA HW JATENG
-                        </h3>
-                      </div>
-                      <p className="text-xs text-gray-500 font-medium">
-                        Atur gambar latar belakang (background) Kartu Tanda Anggota untuk Tampilan Depan dan Tampilan Belakang secara terpisah.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm('Yakin ingin mereset kedua template ke Master Template Default HW Jateng?')) {
-                            setSettings((prev: any) => ({
-                              ...prev,
-                              ktaTemplateFront: DEFAULT_LOCAL_KTA_FRONT,
-                              ktaTemplateBack: DEFAULT_LOCAL_KTA_BACK
-                            }));
-                          }
-                        }}
-                        className="px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl font-bold text-xs uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5"
-                      >
-                        <RotateCcw size={14} />
-                        <span>Reset Master Default</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateSettings()}
-                        disabled={isSavingSettings}
-                        className="px-5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-2xl font-black text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md shadow-emerald-800/15 flex items-center gap-2 disabled:opacity-50"
-                      >
-                        {isSavingSettings ? (
-                          <>
-                            <Loader2 size={15} className="animate-spin" />
-                            <span>Menyimpan...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Save size={15} />
-                            <span>Simpan Perubahan</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Two Separate Cards Side-by-Side: Depan & Belakang */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    {/* 1. TAMPILAN DEPAN (FRONT TEMPLATE) */}
-                    <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-4 flex flex-col justify-between">
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                          <div className="flex items-center gap-2">
-                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                            <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                              1. Tampilan Depan (Front View)
-                            </h4>
-                          </div>
-                          <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-100 text-[10px] font-black uppercase rounded-full">
-                            Template Depan
-                          </span>
-                        </div>
-
-                        {/* Live Preview Front */}
-                        <div className="flex justify-center py-3 bg-stone-900 rounded-2xl p-4 border border-stone-800 shadow-inner">
-                          <div className="w-full max-w-[340px] aspect-[856/540]">
-                            <KTACard 
-                              application={{
-                                ktaNumber: '11.02.0027',
-                                nama: 'CATUR TEDDY PAMUNGKAS',
-                                tempatLahir: 'Banyumas',
-                                tanggalLahir: '2012-09-17',
-                                asalDaerah: 'Kabupaten Banyumas',
-                                tingkatan: 'Pandu Pengenal',
-                                alamat: 'Tambaksari Kidul RT 07 RW 03, Kembaran, Banyumas',
-                                verifiedAt: '2026-07-13'
-                              }} 
-                              settings={settings} 
-                              side="front" 
-                              idSuffix="admin-template-front"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Upload & Controls Front */}
-                        <div className="space-y-3 pt-2">
-                          <label className="block text-[11px] font-extrabold text-gray-700 uppercase tracking-wider">
-                            Upload Gambar Template Depan
-                          </label>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <label className="flex-1 px-4 py-2.5 bg-gray-50 border border-dashed border-gray-300 hover:border-hw-green hover:bg-emerald-50/40 rounded-2xl cursor-pointer transition-all flex items-center justify-center gap-2 text-xs font-bold text-gray-600">
-                              <Upload size={15} className="text-hw-green" />
-                              <span>Pilih File Gambar Depan</span>
-                              <input 
-                                type="file" 
-                                accept="image/*" 
-                                onChange={(e) => handleKtaImageUpload(e, 'ktaTemplateFront')} 
-                                className="hidden" 
-                              />
-                            </label>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSettings((prev: any) => ({
-                                  ...prev,
-                                  ktaTemplateFront: DEFAULT_LOCAL_KTA_FRONT
-                                }));
-                              }}
-                              className="px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl text-[10px] font-bold uppercase transition-all shrink-0 cursor-pointer"
-                              title="Gunakan Master Template Depan Default"
-                            >
-                              Default Depan
-                            </button>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                              URL Gambar / Base64 (Depan)
-                            </label>
-                            <input
-                              type="text"
-                              value={settings.ktaTemplateFront || ''}
-                              onChange={(e) => setSettings({ ...settings, ktaTemplateFront: e.target.value })}
-                              placeholder="https://... atau data:image/..."
-                              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono text-gray-700 outline-none focus:ring-2 focus:ring-hw-green/20"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 2. TAMPILAN BELAKANG (BACK TEMPLATE) */}
-                    <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-4 flex flex-col justify-between">
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                          <div className="flex items-center gap-2">
-                            <span className="w-2.5 h-2.5 rounded-full bg-purple-500 animate-pulse"></span>
-                            <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                              2. Tampilan Belakang (Back View)
-                            </h4>
-                          </div>
-                          <span className="px-2.5 py-0.5 bg-purple-50 text-purple-700 border border-purple-100 text-[10px] font-black uppercase rounded-full">
-                            Template Belakang
-                          </span>
-                        </div>
-
-                        {/* Live Preview Back */}
-                        <div className="flex justify-center py-3 bg-stone-900 rounded-2xl p-4 border border-stone-800 shadow-inner">
-                          <div className="w-full max-w-[340px] aspect-[856/540]">
-                            <KTACard 
-                              application={{
-                                ktaNumber: '11.02.0027',
-                                nama: 'CATUR TEDDY PAMUNGKAS'
-                              }} 
-                              settings={settings} 
-                              side="back" 
-                              idSuffix="admin-template-back"
-                            />
-                          </div>
-                        </div>
-
-                        {/* Upload & Controls Back */}
-                        <div className="space-y-3 pt-2">
-                          <label className="block text-[11px] font-extrabold text-gray-700 uppercase tracking-wider">
-                            Upload Gambar Template Belakang
-                          </label>
-                          <div className="flex flex-col sm:flex-row gap-2">
-                            <label className="flex-1 px-4 py-2.5 bg-gray-50 border border-dashed border-gray-300 hover:border-purple-500 hover:bg-purple-50/40 rounded-2xl cursor-pointer transition-all flex items-center justify-center gap-2 text-xs font-bold text-gray-600">
-                              <Upload size={15} className="text-purple-600" />
-                              <span>Pilih File Gambar Belakang</span>
-                              <input 
-                                type="file" 
-                                accept="image/*" 
-                                onChange={(e) => handleKtaImageUpload(e, 'ktaTemplateBack')} 
-                                className="hidden" 
-                              />
-                            </label>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSettings((prev: any) => ({
-                                  ...prev,
-                                  ktaTemplateBack: DEFAULT_LOCAL_KTA_BACK
-                                }));
-                              }}
-                              className="px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl text-[10px] font-bold uppercase transition-all shrink-0 cursor-pointer"
-                              title="Gunakan Master Template Belakang Default"
-                            >
-                              Default Belakang
-                            </button>
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                              URL Gambar / Base64 (Belakang)
-                            </label>
-                            <input
-                              type="text"
-                              value={settings.ktaTemplateBack || ''}
-                              onChange={(e) => setSettings({ ...settings, ktaTemplateBack: e.target.value })}
-                              placeholder="https://... atau data:image/..."
-                              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-mono text-gray-700 outline-none focus:ring-2 focus:ring-purple-500/20"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Guidance Box */}
-                  <div className="bg-amber-50/70 border border-amber-200/80 p-4 rounded-3xl text-xs text-amber-900 font-semibold leading-relaxed flex items-start gap-3">
-                    <Info size={18} className="text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-extrabold uppercase tracking-wider text-[11px] text-amber-800 mb-0.5">
-                        💡 Panduan Dimensi & Format Template KTA:
-                      </p>
-                      <p className="text-[11px] leading-relaxed">
-                        Master Template KTA berpedoman langsung pada gambar <strong>Tampilan Depan</strong> (<code>https://hwjateng.com/wp-content/uploads/2026/07/depan.png</code>) dan <strong>Tampilan Belakang</strong> (<code>https://hwjateng.com/wp-content/uploads/2026/07/Belakang.jpg</code>). Ukuran ideal kartu adalah <strong>1050 x 660 piksel</strong> (rasio standar 856:540). Setelah mengunggah template baru, pastikan untuk menekan tombol <strong>Simpan Perubahan</strong> agar tersimpan ke sistem.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           )}
           {/* KELOLA PELATIHAN TAB */}
@@ -8997,14 +5654,13 @@ export default function AdminDashboard() {
                               const userIdKey = app.userId ? String(app.userId) : '';
 
                               const matchMember = userIdKey ? memberLookupMap.get(userIdKey) : (emailKey ? memberLookupMap.get(emailKey) : (nameKey ? memberLookupMap.get(nameKey) : null));
-                              const matchKta = userIdKey ? ktaLookupMap.get(userIdKey) : (emailKey ? ktaLookupMap.get(emailKey) : (nameKey ? ktaLookupMap.get(nameKey) : null));
 
-                              const dispTempat = app.tempatLahir || matchMember?.tempatLahir || matchKta?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '';
-                              const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || matchKta?.tanggalLahir || '';
-                              const dispNbm = app.nbm || app.ktaNumber || app.nomorKTA || matchMember?.ktaNumber || matchMember?.nomorKTA || matchMember?.nbm || matchKta?.ktaNumber || matchKta?.nomorKTA || matchKta?.nbm || '-';
-                              const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || matchKta?.jenisKelamin || 'L';
+                              const dispTempat = app.tempatLahir || matchMember?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '';
+                              const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || '';
+                              const dispNbm = app.nbm || matchMember?.nbm || '-';
+                              const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || 'L';
                               const dispJk = (dispJkRaw === 'P' || dispJkRaw === 'Perempuan') ? 'Perempuan' : 'Laki-Laki';
-                              const dispPhoto = app.photo || matchMember?.photo || matchKta?.photo || '';
+                              const dispPhoto = app.photo || matchMember?.photo || '';
 
                               return (
                                 <tr key={app.id} className="hover:bg-gray-50/50 transition-colors">
@@ -9720,7 +6376,7 @@ export default function AdminDashboard() {
                           const q = safeLower(tugasSearchQuery).trim();
                           const n = safeLower(app.nama || app.namaLengkap);
                           const em = safeLower(app.email);
-                          const nbm = safeLower(app.nbm || app.ktaNumber || app.nomorKTA);
+                          const nbm = safeLower(app.nbm);
                           const reg = safeLower(app.asalDaerah);
                           const qab = safeLower(app.qabilah);
                           if (!n.includes(q) && !em.includes(q) && !nbm.includes(q) && !reg.includes(q) && !qab.includes(q)) {
@@ -9944,9 +6600,9 @@ export default function AdminDashboard() {
                                             <div className="text-[9px] text-gray-400 uppercase tracking-tight">
                                               {app.qabilah ? `${app.qabilah} • ` : ''}{app.asalDaerah || 'Jawa Tengah'}
                                             </div>
-                                            {(app.nbm || app.ktaNumber || app.nomorKTA) && (
+                                            {app.nbm && (
                                               <div className="text-[8.5px] text-emerald-700 font-mono font-bold mt-0.5">
-                                                NBM: {app.nbm || app.ktaNumber || app.nomorKTA}
+                                                NBM: {app.nbm}
                                               </div>
                                             )}
                                           </div>
@@ -10188,7 +6844,7 @@ export default function AdminDashboard() {
                         }
 
                         if (q) {
-                          const nbm = safeLower(app.nbm || app.ktaNumber || app.nomorKTA);
+                          const nbm = safeLower(app.nbm);
                           const asal = safeLower(app.asalDaerah);
                           const qab = safeLower(app.qabilah);
                           if (!safeLower(name).includes(q) && !safeLower(email).includes(q) && !nbm.includes(q) && !asal.includes(q) && !qab.includes(q)) {
@@ -11315,7 +7971,7 @@ export default function AdminDashboard() {
                       Profil & Akun Saya
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Kelola biodata diri, foto, identitas KTA, dan kredensial akun ({user?.namaLengkap || user?.email || 'Pengguna'})
+                      Kelola biodata diri, foto, keanggotaan, dan kredensial akun ({user?.namaLengkap || user?.email || 'Pengguna'})
                     </p>
                   </div>
                 </div>
@@ -11479,7 +8135,7 @@ export default function AdminDashboard() {
                       .filter((m: any) => {
                         const q = safeLower(addParticipantSearchQuery).trim();
                         const name = safeLower(m.namaLengkap || m.nama);
-                        const nbm = safeLower(m.nomorKTA || m.ktaNumber || m.nbm);
+                        const nbm = safeLower(m.nbm);
                         return !q || name.includes(q) || nbm.includes(q);
                       })
                       .slice(0, 15)
@@ -11491,7 +8147,7 @@ export default function AdminDashboard() {
                             setAddParticipantForm(prev => ({
                               ...prev,
                               nama: m.namaLengkap || m.nama || '',
-                              nbm: m.nomorKTA || m.ktaNumber || m.nbm || '',
+                              nbm: m.nbm || '',
                               email: m.email || '',
                               noWa: m.noHp || m.noWa || '',
                               tempatLahir: m.tempatLahir || '',
@@ -11505,7 +8161,7 @@ export default function AdminDashboard() {
                         >
                           <div>
                             <div className="font-bold">{m.namaLengkap || m.nama}</div>
-                            <div className="text-[10px] text-gray-400">{m.nomorKTA || m.nbm || m.email}</div>
+                            <div className="text-[10px] text-gray-400">{m.nbm || m.email}</div>
                           </div>
                           {addParticipantSelectedMemberId === m.id && <Check size={14} className="text-emerald-700" />}
                         </div>
@@ -11526,7 +8182,7 @@ export default function AdminDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">NBM / Nomor KTA</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">NBM</label>
                   <input
                     type="text"
                     value={addParticipantForm.nbm}
@@ -11822,672 +8478,13 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* 7. KTA REJECT MODAL */}
-      {isRejectModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
-            <h3 className="text-base font-black text-rose-700 flex items-center gap-2">
-              <AlertCircle size={18} />
-              Tolak Pengajuan KTA
-            </h3>
-            <div>
-              <label className="text-xs font-bold text-gray-700 block mb-1">Alasan Penolakan</label>
-              <textarea
-                rows={3}
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="Masukkan alasan penolakan..."
-                className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium"
-              />
-            </div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-              <button
-                onClick={() => setIsRejectModalOpen(false)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                onClick={handleRejectKTA}
-                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-black uppercase cursor-pointer"
-              >
-                Tolak KTA
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 8. EDIT & REVISI KTA MODAL */}
-      {isEditKtaModalOpen && editingKtaApp && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl border border-gray-100 flex flex-col max-h-[92vh] my-auto space-y-4">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3 shrink-0">
-              <div className="min-w-0 pr-2">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200/80 rounded-full text-[10px] font-black uppercase tracking-wider mb-1">
-                  <Pencil size={11} />
-                  <span>Revisi Data KTA Anggota</span>
-                </div>
-                <h3 className="text-base sm:text-lg font-black text-gray-900 truncate">
-                  Edit & Revisi Data KTA: {editingKtaApp.nama || editingKtaApp.namaLengkap || 'Anggota'}
-                </h3>
-                <p className="text-xs text-gray-500 font-medium">
-                  Perbaiki kesalahan penulisan identitas, nomor KTA, tingkatan, atau pas foto anggota agar sesuai pada kartu KTA.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditKtaModalOpen(false)}
-                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
-                aria-label="Tutup"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Hidden Photo Input */}
-            <input
-              type="file"
-              ref={ktaPhotoInputRef}
-              onChange={handleKtaPhotoChange}
-              accept="image/*"
-              className="hidden"
-            />
-
-            {/* Modal Body - 2 Columns (Form on left, Live Card Preview on right) */}
-            <div className="overflow-y-auto pr-1 grid grid-cols-1 lg:grid-cols-12 gap-5 max-h-[65vh] scrollbar-thin">
-              {/* Left Column: Form Sections (7 cols) */}
-              <form id="edit-kta-form" onSubmit={handleSaveEditKTA} className="lg:col-span-7 space-y-4">
-                {/* SEKSI 1: Nomor KTA & Status */}
-                <div className="bg-gray-50/70 p-3.5 rounded-2xl border border-gray-200/70 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-800 uppercase tracking-wider">
-                    <CreditCard size={14} className="text-hw-green" />
-                    <span>1. Informasi Kartu & Status KTA</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                        Nomor KTA <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={editingKtaApp.ktaNumber || editingKtaApp.nomorKTA || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, ktaNumber: e.target.value, nomorKTA: e.target.value }))}
-                        placeholder="Contoh: 11.02.0027"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Status KTA</label>
-                      <select
-                        value={editingKtaApp.status || 'approved'}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, status: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none cursor-pointer"
-                      >
-                        <option value="approved">Resmi Aktif (Disetujui)</option>
-                        <option value="pending">Menunggu Verifikasi</option>
-                        <option value="rejected">Ditolak / Perlu Revisi</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Jenis KTA</label>
-                      <select
-                        value={editingKtaApp.jenisKta || 'Digital'}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, jenisKta: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none cursor-pointer"
-                      >
-                        <option value="Digital">Digital (Elektronik)</option>
-                        <option value="Fisik">Fisik (Cetak)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">NBM (Nomor Baku Muhammadiyah)</label>
-                      <input
-                        type="text"
-                        value={editingKtaApp.nbm || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, nbm: e.target.value }))}
-                        placeholder="Nomor NBM jika ada"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-mono font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEKSI 2: Identitas Anggota */}
-                <div className="bg-gray-50/70 p-3.5 rounded-2xl border border-gray-200/70 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-800 uppercase tracking-wider">
-                    <UserIcon size={14} className="text-hw-green" />
-                    <span>2. Data Identitas Pribadi</span>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                      Nama Lengkap <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={editingKtaApp.nama || editingKtaApp.namaLengkap || ''}
-                      onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, nama: e.target.value, namaLengkap: e.target.value }))}
-                      placeholder="Nama lengkap anggota sesuai identitas"
-                      className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none uppercase"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Tempat Lahir</label>
-                      <input
-                        type="text"
-                        value={editingKtaApp.tempatLahir || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, tempatLahir: e.target.value }))}
-                        placeholder="Contoh: Semarang"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Tanggal Lahir</label>
-                      <input
-                        type="date"
-                        value={normalizeDateForInput(editingKtaApp.tanggalLahir || '')}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, tanggalLahir: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Jenis Kelamin</label>
-                      <select
-                        value={editingKtaApp.jenisKelamin || 'Laki-laki'}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, jenisKelamin: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none cursor-pointer"
-                      >
-                        <option value="Laki-laki">Laki-laki</option>
-                        <option value="Perempuan">Perempuan</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEKSI 3: Asal Wilayah & Kepanduan */}
-                <div className="bg-gray-50/70 p-3.5 rounded-2xl border border-gray-200/70 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-800 uppercase tracking-wider">
-                    <MapPin size={14} className="text-hw-green" />
-                    <span>3. Struktur Wilayah & Tingkatan HW</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                        Asal Kwarda / Qabilah PTMA <span className="text-rose-500">*</span>
-                      </label>
-                      <select
-                        value={editingKtaApp.asalDaerah || editingKtaApp.asalKwarda || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, asalDaerah: e.target.value, asalKwarda: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none cursor-pointer"
-                      >
-                        <option value="">-- Pilih Kwarda / Qabilah --</option>
-                        <optgroup label="1. Kwarda (Kabupaten / Kota)">
-                          {KWARDA_QABILAH_JATENG.slice(0, 35).map(k => (
-                            <option key={k.code} value={k.name}>
-                              {parseInt(k.code, 10)}. {k.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="2. Qabilah PTMA">
-                          {KWARDA_QABILAH_JATENG.slice(35).map(q => (
-                            <option key={q.code} value={q.name}>
-                              {parseInt(q.code, 10)}. {q.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Tingkatan Pandu</label>
-                      <select
-                        value={editingKtaApp.tingkatan || editingKtaApp.golongan || 'Pandu Pengenal'}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, tingkatan: e.target.value, golongan: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none cursor-pointer"
-                      >
-                        <option value="Pandu Athfal">Pandu Athfal</option>
-                        <option value="Pandu Pengenal">Pandu Pengenal</option>
-                        <option value="Pandu Penghela">Pandu Penghela</option>
-                        <option value="Pandu Penuntun">Pandu Penuntun</option>
-                        <option value="Pembina">Pembina</option>
-                        <option value="Anggota Dewasa">Anggota Dewasa</option>
-                        <option value="Pelatih">Pelatih</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                      Qabilah / Pangkalan / Satuan
-                    </label>
-                    <input
-                      type="text"
-                      value={editingKtaApp.qabilah || ''}
-                      onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, qabilah: e.target.value }))}
-                      placeholder="Contoh: SMP Muhammadiyah 1 / Kafilah Penuntun UMS"
-                      className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* SEKSI 4: Alamat & Kontak */}
-                <div className="bg-gray-50/70 p-3.5 rounded-2xl border border-gray-200/70 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-800 uppercase tracking-wider">
-                    <Phone size={14} className="text-hw-green" />
-                    <span>4. Alamat & Informasi Kontak</span>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-700 block mb-1">Alamat Lengkap (Tertera di Kartu)</label>
-                    <textarea
-                      rows={2}
-                      value={editingKtaApp.alamat || ''}
-                      onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, alamat: e.target.value }))}
-                      placeholder="Alamat domisili/tempat tinggal anggota"
-                      className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">No. WhatsApp / HP</label>
-                      <input
-                        type="text"
-                        value={editingKtaApp.noWa || editingKtaApp.noHp || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, noWa: e.target.value, noHp: e.target.value }))}
-                        placeholder="Contoh: 08123456789"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-mono font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">Email Terdaftar</label>
-                      <input
-                        type="email"
-                        value={editingKtaApp.email || ''}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, email: e.target.value }))}
-                        placeholder="email@contoh.com"
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEKSI 5: Pas Foto KTA */}
-                <div className="bg-gray-50/70 p-3.5 rounded-2xl border border-gray-200/70 space-y-3">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-gray-800 uppercase tracking-wider">
-                    <Camera size={14} className="text-hw-green" />
-                    <span>5. Pas Foto Anggota (KTA)</span>
-                  </div>
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                    <div className="w-16 h-20 bg-gray-100 rounded-xl border border-gray-300 overflow-hidden shrink-0 shadow-2xs flex items-center justify-center">
-                      {editingKtaApp.photo || editingKtaApp.foto ? (
-                        <img
-                          src={editingKtaApp.photo || editingKtaApp.foto}
-                          alt="Pas Foto KTA"
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <UserIcon size={24} className="text-gray-400" />
-                      )}
-                    </div>
-                    <div className="space-y-2 flex-1 w-full">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => ktaPhotoInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-2xs"
-                        >
-                          <Upload size={13} />
-                          <span>Unggah / Ganti Foto</span>
-                        </button>
-                        {(editingKtaApp.photo || editingKtaApp.foto) && (
-                          <button
-                            type="button"
-                            onClick={() => setEditingKtaApp((p: any) => ({ ...p, photo: '', foto: '' }))}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-95"
-                          >
-                            <Trash2 size={12} />
-                            <span>Hapus Foto</span>
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-gray-400">
-                        Gunakan pas foto berseragam Hizbul Wathan dengan rasio 3:4 atau 4:6 (Maks. 10MB, dikompres otomatis).
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEKSI 6: Role & Hak Akses (Akses Materi & Pelatihan Saling Sinkron) */}
-                <div className="bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900 uppercase tracking-wider">
-                      <Shield size={14} className="text-emerald-700" />
-                      <span>Role & Hak Akses Materi (Saling Sinkron)</span>
-                    </div>
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 px-2 py-0.5 rounded-md border border-emerald-200">
-                      Otomatis Sinkron
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                        Role Utama (Tampilan & Akses Utama)
-                      </label>
-                      <select
-                        value={editingKtaApp.role || 'umum'}
-                        onChange={(e) => {
-                          const newPrimaryRole = e.target.value;
-                          const currentRoles = Array.isArray(editingKtaApp.roles) ? editingKtaApp.roles : [editingKtaApp.role || 'umum'];
-                          const updatedRoles = Array.from(new Set([...currentRoles, newPrimaryRole]));
-                          const synced = syncRolesAndPelatihan(updatedRoles, editingKtaApp.pelatihan || [], newPrimaryRole, true);
-                          setEditingKtaApp((p: any) => ({
-                            ...p,
-                            role: synced.primaryRole,
-                            roles: synced.roles,
-                            pelatihan: synced.pelatihan
-                          }));
-                        }}
-                        className="w-full p-2 bg-white border border-emerald-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
-                      >
-                        {ROLE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-1">
-                        Golongan / Tingkatan HW
-                      </label>
-                      <select
-                        value={editingKtaApp.tingkatan || editingKtaApp.golongan || 'Pandu Pengenal'}
-                        onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, tingkatan: e.target.value, golongan: e.target.value }))}
-                        className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
-                      >
-                        <option value="Pandu Athfal">Pandu Athfal</option>
-                        <option value="Pandu Pengenal">Pandu Pengenal</option>
-                        <option value="Pandu Penghela">Pandu Penghela</option>
-                        <option value="Pandu Penuntun">Pandu Penuntun</option>
-                        <option value="Pelatih">Pelatih</option>
-                        <option value="Pembina">Pembina</option>
-                        <option value="Dewasa">Dewasa / Pimpinan</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-bold text-gray-700 block mb-1.5">
-                      Pilihan Hak Akses & Kualifikasi (Multi-Role):
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ROLE_OPTIONS.map((opt) => {
-                        const isChecked = Array.isArray(editingKtaApp.roles)
-                          ? editingKtaApp.roles.includes(opt.value)
-                          : editingKtaApp.role === opt.value;
-                        return (
-                          <button
-                            type="button"
-                            key={opt.value}
-                            onClick={() => {
-                              const currentRoles = Array.isArray(editingKtaApp.roles) ? [...editingKtaApp.roles] : [editingKtaApp.role || 'umum'];
-                              let nextRoles: string[];
-                              if (isChecked) {
-                                nextRoles = currentRoles.filter(r => r !== opt.value);
-                                if (nextRoles.length === 0) nextRoles = ['umum'];
-                              } else {
-                                nextRoles = Array.from(new Set([...currentRoles, opt.value]));
-                              }
-                              const synced = syncRolesAndPelatihan(nextRoles, editingKtaApp.pelatihan || [], editingKtaApp.role, true);
-                              setEditingKtaApp((p: any) => ({
-                                ...p,
-                                role: synced.primaryRole,
-                                roles: synced.roles,
-                                pelatihan: synced.pelatihan
-                              }));
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
-                              isChecked
-                                ? 'bg-emerald-700 text-white border-emerald-800 shadow-2xs'
-                                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                            }`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full ${isChecked ? 'bg-amber-300' : 'bg-gray-300'}`} />
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Info Akses Materi yang Terbuka */}
-                  <div className="bg-white/90 p-2.5 rounded-xl border border-emerald-100 text-[10px] text-gray-600">
-                    <span className="font-bold text-emerald-900 block mb-1">Materi & Fitur yang Dapat Diakses Anggota:</span>
-                    <div className="flex flex-wrap gap-1">
-                      {['umum', ...(Array.isArray(editingKtaApp.roles) ? editingKtaApp.roles : [editingKtaApp.role || 'umum'])].filter((v, i, a) => a.indexOf(v) === i).map(r => (
-                        <span key={r} className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider text-[9px]">
-                          {ROLE_LABELS[r] || r}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEKSI 7: Catatan Revisi / Keterangan Penolakan */}
-                {editingKtaApp.status === 'rejected' && (
-                  <div className="bg-rose-50/70 p-3.5 rounded-2xl border border-rose-200/80 space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-black text-rose-700 uppercase tracking-wider">
-                      <AlertCircle size={14} />
-                      <span>Alasan Penolakan / Catatan Revisi</span>
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={editingKtaApp.remark || editingKtaApp.rejectionReason || ''}
-                      onChange={(e) => setEditingKtaApp((p: any) => ({ ...p, remark: e.target.value, rejectionReason: e.target.value }))}
-                      placeholder="Masukkan catatan perbaikan yang perlu diperbaiki anggota..."
-                      className="w-full p-2 bg-white border border-rose-200 rounded-xl text-xs font-medium text-gray-800 focus:ring-2 focus:ring-rose-200 focus:border-rose-400 outline-none"
-                    />
-                  </div>
-                )}
-              </form>
-
-              {/* Right Column: Live Real-time Card Preview (5 cols) */}
-              <div className="lg:col-span-5 bg-stone-900 rounded-2xl p-4 flex flex-col items-center justify-between gap-4 border border-stone-800 shadow-inner">
-                <div className="w-full flex items-center justify-between border-b border-stone-800 pb-2">
-                  <div className="flex items-center gap-1.5 text-xs font-black text-emerald-400 uppercase tracking-wider">
-                    <Sparkles size={13} />
-                    <span>Live Pratinjau KTA</span>
-                  </div>
-                  <div className="flex items-center gap-1 bg-stone-800 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => setEditModalSide('front')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                        editModalSide === 'front'
-                          ? 'bg-emerald-600 text-white shadow-2xs'
-                          : 'text-stone-400 hover:text-white'
-                      }`}
-                    >
-                      Depan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditModalSide('back')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                        editModalSide === 'back'
-                          ? 'bg-emerald-600 text-white shadow-2xs'
-                          : 'text-stone-400 hover:text-white'
-                      }`}
-                    >
-                      Belakang
-                    </button>
-                  </div>
-                </div>
-
-                {/* Card Container */}
-                <div className="w-full flex items-center justify-center py-2 overflow-hidden">
-                  <div className="scale-[0.8] sm:scale-[0.85] origin-center shadow-2xl rounded-2xl overflow-hidden">
-                    <KTACard
-                      side={editModalSide}
-                      application={editingKtaApp}
-                      settings={settings}
-                    />
-                  </div>
-                </div>
-
-                <div className="w-full bg-stone-800/80 p-2.5 rounded-xl border border-stone-700/50 text-center">
-                  <p className="text-[10px] text-stone-400 font-medium">
-                    Pratinjau kartu KTA otomatis diperbarui seketika mengikuti data yang Anda ketik pada formulir.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-between pt-3 border-t border-gray-100 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsEditKtaModalOpen(false)}
-                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase transition-all cursor-pointer active:scale-95"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                form="edit-kta-form"
-                className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-hw-green hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md cursor-pointer active:scale-95"
-              >
-                <Save size={14} />
-                <span>Simpan Revisi KTA</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 9. VIEW KTA MODAL */}
-      {isViewKtaModalOpen && viewingKtaApp && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-6 shadow-2xl border border-gray-100 flex flex-col max-h-[92vh] my-auto space-y-4">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-gray-100 pb-3 shrink-0">
-              <div className="min-w-0 pr-2">
-                <h3 className="text-sm sm:text-base font-black text-gray-900 truncate font-display">
-                  Kartu Tanda Anggota (KTA)
-                </h3>
-                <p className="text-xs text-gray-500 font-bold truncate">
-                  {viewingKtaApp.nama || viewingKtaApp.namaLengkap || 'Anggota'} • <span className="font-mono text-emerald-700 font-black">{viewingKtaApp.ktaNumber || viewingKtaApp.nomorKTA || 'KTA'}</span>
-                </p>
-              </div>
-              <button 
-                onClick={() => setIsViewKtaModalOpen(false)} 
-                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
-                aria-label="Tutup"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Stacked Cards Preview: Front on top, Back underneath */}
-            <div className="overflow-y-auto pr-1 space-y-4 max-h-[60vh] scrollbar-thin">
-              <div className="bg-stone-900 rounded-2xl p-4 sm:p-5 flex flex-col items-center gap-5 border border-stone-800 shadow-inner">
-                {/* 1. TAMPILAN DEPAN (FRONT) */}
-                <div className="w-full flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-1.5 self-start px-2 py-0.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full text-[9px] font-black uppercase tracking-wider">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-                    <span>Tampilan Depan (Front)</span>
-                  </div>
-                  <div className="w-full flex justify-center overflow-x-auto py-1">
-                    <KTACard
-                      id="kta-front-card-admin-view"
-                      application={viewingKtaApp}
-                      settings={settings}
-                      side="front"
-                      idSuffix="admin-modal-front"
-                    />
-                  </div>
-                </div>
-
-                {/* Divider Line */}
-                <div className="w-full border-t border-white/10 my-1"></div>
-
-                {/* 2. TAMPILAN BELAKANG (BACK) */}
-                <div className="w-full flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-1.5 self-start px-2 py-0.5 bg-purple-500/20 text-purple-400 border border-purple-500/30 rounded-full text-[9px] font-black uppercase tracking-wider">
-                    <span className="w-1.5 h-1.5 rounded-full bg-purple-400"></span>
-                    <span>Tampilan Belakang (Back)</span>
-                  </div>
-                  <div className="w-full flex justify-center overflow-x-auto py-1">
-                    <KTACard
-                      id="kta-back-card-admin-view"
-                      application={viewingKtaApp}
-                      settings={settings}
-                      side="back"
-                      idSuffix="admin-modal-back"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Actions & Download PDF */}
-            <div className="border-t border-gray-100 pt-3 flex flex-col sm:flex-row items-center justify-between gap-2.5 shrink-0">
-              <p className="text-[10px] text-gray-500 font-semibold text-center sm:text-left leading-tight">
-                💡 Skala cetak <strong>1:1 (85.6mm × 53.98mm)</strong> standar kartu ID-1 di kertas A4.
-              </p>
-              
-              <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap sm:flex-nowrap justify-end">
-                <button
-                  type="button"
-                  onClick={() => setIsViewKtaModalOpen(false)}
-                  className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer text-center"
-                >
-                  Tutup
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadPdfDirectAdmin}
-                  disabled={isGeneratingPdfAdmin}
-                  className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
-                  title="Unduh file PDF langsung"
-                >
-                  <Download size={14} />
-                  <span>Unduh File</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveAsPdfAdmin}
-                  disabled={isGeneratingPdfAdmin}
-                  className="px-5 py-2.5 bg-hw-green hover:bg-emerald-600 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-emerald-700/20 hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  {isGeneratingPdfAdmin ? (
-                    <>
-                      <RefreshCw size={14} className="animate-spin" />
-                      <span>Memproses PDF...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Printer size={14} />
-                      <span>Save As PDF (Cetak A4)</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 10. MEMBER MODAL (Add/Edit Anggota) */}
+      {/* 10. STAFF ADMIN MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-base font-black text-gray-900">
-                {editingMember ? 'Edit Data Anggota' : 'Tambah Anggota Baru'}
+                {editingMember ? 'Edit Data Staff Admin' : 'Tambah Staff Admin Baru'}
               </h3>
               <button onClick={() => setIsModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
                 <X size={18} />
@@ -12495,6 +8492,43 @@ export default function AdminDashboard() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto pr-1">
+              <div className="col-span-1 sm:col-span-2 flex items-center gap-3 p-3 bg-gray-50 rounded-2xl border border-gray-200">
+                <div className="w-14 h-16 rounded-xl bg-white border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
+                  {formData.photo ? (
+                    <img src={getCorsSafeUrl(formData.photo)} alt="Foto Staff" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    <UserIcon size={22} className="text-gray-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <label className="text-xs font-bold text-gray-700 block">Foto Profil Staff (Google Drive)</label>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <input
+                      ref={memberPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleMemberPhotoChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => memberPhotoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[11px] font-bold transition-all cursor-pointer"
+                    >
+                      <Upload size={12} /> Unggah ke Google Drive
+                    </button>
+                    {formData.photo && (
+                      <button
+                        type="button"
+                        onClick={() => setFormData(f => ({ ...f, photo: '' }))}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-600 border border-rose-200 rounded-xl text-[11px] font-bold cursor-pointer"
+                      >
+                        <Trash2 size={12} /> Hapus
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">Nama Lengkap</label>
                 <input
@@ -12505,7 +8539,7 @@ export default function AdminDashboard() {
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Email</label>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Email / Username</label>
                 <input
                   type="email"
                   value={formData.email}
@@ -12514,11 +8548,12 @@ export default function AdminDashboard() {
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA / NBM</label>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Password {editingMember ? '(Kosongkan jika tetap)' : ''}</label>
                 <input
-                  type="text"
-                  value={formData.ktaNumber}
-                  onChange={(e) => setFormData(f => ({ ...f, ktaNumber: e.target.value }))}
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) => setFormData(f => ({ ...f, password: e.target.value }))}
+                  placeholder={editingMember ? 'Biarkan kosong jika tidak ubah' : 'Masukkan password...'}
                   className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
                 />
               </div>
@@ -12764,20 +8799,38 @@ export default function AdminDashboard() {
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">URL Cover / Thumbnail (Opsional)</label>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Cover / Thumbnail Materi (Otomatis ke Google Drive)</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={materiFormData.coverImage}
                     onChange={(e) => setMateriFormData(f => ({ ...f, coverImage: e.target.value }))}
-                    placeholder="https://..."
+                    placeholder="https://... atau unggah langsung ke Google Drive"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:border-hw-green"
                   />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer shrink-0">
+                    <Upload size={13} /> Upload
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        handleAdminDriveImageUpload(
+                          file,
+                          { prefix: 'Materi', folder: 'Materi', nameHint: materiFormData.judul || 'Cover', maxDim: 900 },
+                          (url) => setMateriFormData(f => ({ ...f, coverImage: url }))
+                        );
+                      }}
+                    />
+                  </label>
                   {materiFormData.coverImage && (
                     <img 
-                      src={materiFormData.coverImage} 
+                      src={getCorsSafeUrl(materiFormData.coverImage)} 
                       alt="Preview" 
                       className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0" 
+                      referrerPolicy="no-referrer"
                       onError={(e) => { (e.target as any).style.display = 'none'; }}
                     />
                   )}
@@ -13092,14 +9145,42 @@ export default function AdminDashboard() {
 
               {/* Poster / Gambar URL */}
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Link Gambar / Poster Kegiatan</label>
-                <input
-                  type="text"
-                  value={kegiatanFormData.gambarUrl}
-                  onChange={(e) => setKegiatanFormData(f => ({ ...f, gambarUrl: e.target.value }))}
-                  placeholder="https://images.unsplash.com/... atau tautan gambar"
-                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
-                />
+                <label className="text-xs font-bold text-gray-700 block mb-1">Gambar / Poster Kegiatan (Otomatis ke Google Drive)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={kegiatanFormData.gambarUrl}
+                    onChange={(e) => setKegiatanFormData(f => ({ ...f, gambarUrl: e.target.value }))}
+                    placeholder="https://... atau unggah langsung ke Google Drive"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
+                  />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer shrink-0">
+                    <Upload size={13} /> Upload
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        handleAdminDriveImageUpload(
+                          file,
+                          { prefix: 'Kegiatan', folder: 'Kegiatan', nameHint: kegiatanFormData.namaKegiatan || 'Poster', maxDim: 1080 },
+                          (url) => setKegiatanFormData(f => ({ ...f, gambarUrl: url }))
+                        );
+                      }}
+                    />
+                  </label>
+                  {kegiatanFormData.gambarUrl && (
+                    <img
+                      src={getCorsSafeUrl(kegiatanFormData.gambarUrl)}
+                      alt="Poster"
+                      className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { (e.target as any).style.display = 'none'; }}
+                    />
+                  )}
+                </div>
               </div>
 
               {/* Penyelenggara & Kontak Panitia & Rekening */}
@@ -13388,8 +9469,8 @@ export default function AdminDashboard() {
                           if (!q) return true;
                           const name = (m.namaLengkap || m.nama || '').toLowerCase();
                           const kwarda = (m.asalKwarda || '').toLowerCase();
-                          const kta = (m.nomorKta || m.ktaNumber || '').toLowerCase();
-                          return name.includes(q) || kwarda.includes(q) || kta.includes(q);
+                          const nbmVal = (m.nbm || '').toLowerCase();
+                          return name.includes(q) || kwarda.includes(q) || nbmVal.includes(q);
                         });
 
                         const currentList = Array.isArray(pelatihanForm.pelatih) 
@@ -13573,8 +9654,8 @@ export default function AdminDashboard() {
                           if (!q) return true;
                           const name = (m.namaLengkap || m.nama || '').toLowerCase();
                           const kwarda = (m.asalKwarda || '').toLowerCase();
-                          const kta = (m.nomorKta || m.ktaNumber || '').toLowerCase();
-                          return name.includes(q) || kwarda.includes(q) || kta.includes(q);
+                          const nbmVal = (m.nbm || '').toLowerCase();
+                          return name.includes(q) || kwarda.includes(q) || nbmVal.includes(q);
                         });
 
                         const currentList = Array.isArray(pelatihanForm.asistenPelatih) 
@@ -13752,7 +9833,7 @@ export default function AdminDashboard() {
                   rows={3}
                   value={pelatihanForm.persyaratan}
                   onChange={(e) => setPelatihanForm(f => ({ ...f, persyaratan: e.target.value }))}
-                  placeholder="1. Memiliki KTA HW Digital aktif&#10;2. Surat Rekomendasi/Tugas Kwarda atau Qabilah&#10;3. Berpakaian seragam resmi Hizbul Wathan lengkap"
+                  placeholder="1. Anggota aktif Hizbul Wathan terdaftar&#10;2. Surat Rekomendasi/Tugas Kwarda atau Qabilah&#10;3. Berpakaian seragam resmi Hizbul Wathan lengkap"
                   className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
                 />
               </div>
@@ -13773,14 +9854,42 @@ export default function AdminDashboard() {
 
               {/* Banner Poster Resmi */}
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Link Banner / Poster Resmi Pelatihan</label>
-                <input
-                  type="url"
-                  value={pelatihanForm.gambarUrl}
-                  onChange={(e) => setPelatihanForm(f => ({ ...f, gambarUrl: e.target.value }))}
-                  placeholder="https://... URL gambar poster resmi"
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
-                />
+                <label className="text-xs font-bold text-gray-700 block mb-1">Banner / Poster Resmi Pelatihan (Otomatis ke Google Drive)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={pelatihanForm.gambarUrl}
+                    onChange={(e) => setPelatihanForm(f => ({ ...f, gambarUrl: e.target.value }))}
+                    placeholder="https://... atau unggah langsung ke Google Drive"
+                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
+                  />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer shrink-0">
+                    <Upload size={13} /> Upload
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        handleAdminDriveImageUpload(
+                          file,
+                          { prefix: 'Pelatihan', folder: 'Pelatihan', nameHint: pelatihanForm.namaPelatihan || 'Poster', maxDim: 1080 },
+                          (url) => setPelatihanForm(f => ({ ...f, gambarUrl: url }))
+                        );
+                      }}
+                    />
+                  </label>
+                  {pelatihanForm.gambarUrl && (
+                    <img
+                      src={getCorsSafeUrl(pelatihanForm.gambarUrl)}
+                      alt="Poster Pelatihan"
+                      className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { (e.target as any).style.display = 'none'; }}
+                    />
+                  )}
+                </div>
               </div>
             </div>
 

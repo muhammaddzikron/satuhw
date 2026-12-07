@@ -7,7 +7,6 @@ import {
   Calendar, 
   Search, 
   Filter, 
-  CreditCard, 
   ChevronRight, 
   CheckCircle2, 
   AlertTriangle, 
@@ -99,7 +98,7 @@ export default function KwardaPtmaPage() {
     }
   };
 
-  // Filtered monitoring table (strictly preserving natural KTA sequence)
+  // Filtered monitoring table (strictly preserving natural region sequence)
   const filteredItems = useMemo(() => {
     return summaryData.items.filter(item => {
       // 1. Filter by entity type
@@ -110,7 +109,7 @@ export default function KwardaPtmaPage() {
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         const matchName = item.name.toLowerCase().includes(q);
-        const matchCode = item.code.includes(q) || item.ktaCode.toLowerCase().includes(q);
+        const matchCode = item.code.includes(q) || item.kodeWilayah.toLowerCase().includes(q);
         const matchType = item.type.toLowerCase().includes(q);
         return matchName || matchCode || matchType;
       }
@@ -182,14 +181,14 @@ export default function KwardaPtmaPage() {
               Super Admin Monitoring
             </span>
             <span className="px-3 py-1 bg-white/10 text-white/90 text-xs font-bold rounded-full border border-white/10">
-              Master Data KTA Jawa Tengah
+              Master Data Wilayah Jawa Tengah
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-display font-black text-white tracking-tight">
             Kwarda / Qabilah PTMA
           </h1>
           <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-2xl">
-            Pusat monitoring dan pengelolaan struktur organisasi Kwarda (Kabupaten/Kota) dan Qabilah PTMA (Perguruan Tinggi) se-Jawa Tengah terintegrasi KTA.
+            Pusat monitoring dan pengelolaan struktur organisasi Kwarda (Kabupaten/Kota) dan Qabilah PTMA (Perguruan Tinggi) se-Jawa Tengah terintegrasi SATU HW Jateng.
           </p>
         </div>
 
@@ -293,7 +292,7 @@ export default function KwardaPtmaPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama kabupaten/kota, kampus, kode KTA..."
+            placeholder="Cari nama kabupaten/kota, kampus, kode wilayah..."
             className="w-full pl-9 pr-4 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:border-emerald-500 focus:outline-none transition-all"
           />
           {searchQuery && (
@@ -317,7 +316,7 @@ export default function KwardaPtmaPage() {
                 <th className="py-3.5 px-4 text-center w-12">No</th>
                 <th className="py-3.5 px-4">Nama Entitas</th>
                 <th className="py-3.5 px-3 text-center">Jenis</th>
-                <th className="py-3.5 px-3 text-center">Kode KTA</th>
+                <th className="py-3.5 px-3 text-center">Kode Wilayah</th>
                 <th className="py-3.5 px-3 text-center">Total Qabilah</th>
                 <th className="py-3.5 px-3 text-center">Total Anggota</th>
                 <th className="py-3.5 px-3 text-center">Pengurus</th>
@@ -366,7 +365,7 @@ export default function KwardaPtmaPage() {
                     </td>
                     <td className="py-3.5 px-3 text-center">
                       <span className="font-mono text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
-                        {item.ktaCode}
+                        {item.kodeWilayah}
                       </span>
                     </td>
                     <td className="py-3.5 px-3 text-center font-bold text-gray-700">

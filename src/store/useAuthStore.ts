@@ -24,15 +24,18 @@ export const useAuthStore = create<AuthState>()(
         user, 
         token, 
         isAuthenticated: true, 
-        activeRole: user.activeRole || user.role 
+        activeRole: user.role === 'superadmin' ? 'superadmin' : (user.activeRole || user.role)
       }),
       logout: () => set({ user: null, token: null, isAuthenticated: false, activeRole: null }),
       updateUser: (updatedUser) => 
         set((state) => {
           const newUser = state.user ? { ...state.user, ...updatedUser } : null;
+          const resolvedActiveRole = newUser?.role === 'superadmin'
+            ? (updatedUser.activeRole && updatedUser.activeRole !== 'umum' ? updatedUser.activeRole : 'superadmin')
+            : (updatedUser.activeRole || state.activeRole || newUser?.role || null);
           return { 
             user: newUser,
-            activeRole: updatedUser.activeRole || state.activeRole || newUser?.role || null
+            activeRole: resolvedActiveRole
           };
         }),
       setActiveRole: (role) => set((state) => ({

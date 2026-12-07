@@ -87,10 +87,6 @@ function doGet(e) {
     return handleGetSettings();
   }
 
-  if (action == 'getKTAApplications') {
-    return handleGetKTAApplications();
-  }
-
   if (action == 'getTrainingApplications') {
     return handleGetTrainingApplications();
   }
@@ -179,28 +175,8 @@ function doPost(e) {
       return handleSyncDatabase();
     }
 
-    if (action == 'syncApprovedKtasToMembers') {
-      return handleSyncApprovedKtasToMembers();
-    }
-
     if (action == 'backupNow') {
       return handleBackupNow();
-    }
-
-    if (action == 'applyKTA') {
-      return handleApplyKTA(data);
-    }
-
-    if (action == 'updateKTAStatus') {
-      return handleUpdateKTAStatus(data.id, data.status, data.ktaNumber, data.remark);
-    }
-
-    if (action == 'deleteKTAApplication') {
-      return handleDeleteKTAApplication(data.id);
-    }
-
-    if (action == 'saveKTAApplication') {
-      return handleSaveKTAApplication(data);
     }
 
     if (action == 'applyTraining') {
@@ -283,6 +259,10 @@ function doPost(e) {
       return handleSaveKwardaPtmaBatch(data.type, data.items);
     }
 
+    if (action == 'uploadImage' || action == 'uploadPhoto') {
+      return handleUploadImage(data);
+    }
+
     if (action == 'deleteKwardaPtmaItem') {
       return handleDeleteKwardaPtmaItem(data.type, data.id);
     }
@@ -314,7 +294,6 @@ function getSheet(name) {
     'activities': ['activities', 'kegiatan', 'datakegiatan', 'daftarkegiatan', 'agenda', 'program', 'events', 'event'],
     'activityapplications': ['activityapplications', 'activity_applications', 'pendaftarkegiatan', 'pendaftarankegiatan', 'pesertakegiatan', 'peserta', 'pendaftar', 'formresponses1', 'responformulir1', 'pendaftarkegiatan1'],
     'trainingapplications': ['trainingapplications', 'training_applications', 'pendaftarpelatihan', 'pendaftaranpelatihan', 'pesertapelatihan', 'daftarpelatihan', 'pelatihanpeserta'],
-    'ktaapplications': ['ktaapplications', 'kta_applications', 'pengajuankta', 'permohonankta', 'kta', 'datakta'],
     'materi': ['materi', 'materials', 'datamateri', 'modul'],
     'contents': ['contents', 'konten', 'datakonten'],
     'playlist': ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'],
@@ -345,8 +324,6 @@ function getSheet(name) {
     sheet.appendRow(['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'lirik', 'audioUrl']);
   } else if (name == 'Playlist') {
     sheet.appendRow(['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
-  } else if (name == 'KTA_Applications') {
-    sheet.appendRow(['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'ktaNumber', 'remark', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'jenisKta', 'alamat']);
   } else if (name == 'Training_Applications') {
     sheet.appendRow(['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota']);
   } else if (name == 'Activity_Applications') {
@@ -400,7 +377,6 @@ function handleSyncDatabase() {
   ensureHeaders('Materi', ['id', 'judul', 'konten', 'kategori', 'tanggal', 'coverImage', 'driveUrl']);
   ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'lirik', 'audioUrl']);
   ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
-  ensureHeaders('KTA_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'ktaNumber', 'remark', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'jenisKta', 'alamat']);
   ensureHeaders('Training_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota', 'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt']);
   ensureHeaders('Activity_Applications', ['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
@@ -580,6 +556,15 @@ function handleRegister(data) {
     else if (hLower === 'upgraderequests') {
       rowData[i] = '[]';
     }
+    else if (hLower === 'tempatlahir') {
+      rowData[i] = data.tempatLahir || "";
+    }
+    else if (hLower === 'tanggallahir') {
+      rowData[i] = data.tanggalLahir || "";
+    }
+    else if (hLower === 'photo' || hLower === 'foto') {
+      rowData[i] = ensureDriveUrlIfBase64(data.photo || data.foto || "", "Profile", data.namaLengkap || data.email || "user", "Profil");
+    }
   });
   
   sheet.appendRow(rowData);
@@ -621,7 +606,7 @@ function handleGetMembers() {
   var userSheet = getSheet('Users');
   var users = getRowsAsObjects(userSheet);
   
-  // Track existing members by ID, Email, KTA, and Name to prevent duplicate entries
+  // Track existing members by ID, Email, and Name to prevent duplicate entries
   var existingMap = {};
   var memberList = [];
 
@@ -648,11 +633,9 @@ function handleGetMembers() {
     var email = cleanKey(getRobustValue(u, ['email', 'Email', 'alamatEmail', 'alamat_email', 'E-mail']));
     var nama = (getRobustValue(u, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Full Name', 'Nama Lengkap']) || '').toString().trim();
     var id = (getRobustValue(u, ['id', 'Id', 'userId', 'userid', 'User ID']) || '').toString().trim();
-    var kta = (getRobustValue(u, ['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA', 'KTA']) || '').toString().trim();
 
     if (id) existingMap['id:' + id] = true;
     if (email) existingMap['email:' + email] = true;
-    if (kta) existingMap['kta:' + kta] = true;
     if (nama) existingMap['name:' + cleanKey(nama)] = true;
 
     var rawRoles = getRobustValue(u, ['roles', 'Roles', 'role', 'Role', 'hakAkses', 'Hak Akses']);
@@ -695,10 +678,9 @@ function handleGetMembers() {
       role: primaryRole,
       roles: parsedRoles,
       activeRole: getRobustValue(u, ['activeRole', 'activerole', 'role']) || primaryRole,
-      isVerified: getRobustValue(u, ['isVerified', 'isverified', 'verified', 'Verified']) === true || getRobustValue(u, ['isVerified', 'isverified']) === 'true' || getRobustValue(u, ['isVerified', 'isverified']) === 1 || Boolean(kta),
-      statusAktivasi: getRobustValue(u, ['statusAktivasi', 'statusaktivasi', 'Status Aktivasi']) || (kta ? 'Aktif' : 'Aktif'),
+      isVerified: getRobustValue(u, ['isVerified', 'isverified', 'verified', 'Verified']) === true || getRobustValue(u, ['isVerified', 'isverified']) === 'true' || getRobustValue(u, ['isVerified', 'isverified']) === 1,
+      statusAktivasi: getRobustValue(u, ['statusAktivasi', 'statusaktivasi', 'Status Aktivasi']) || 'Aktif',
       statusPembayaran: getRobustValue(u, ['statusPembayaran', 'statuspembayaran', 'Status Pembayaran']) || 'Lunas',
-      ktaNumber: kta,
       photo: getRobustValue(u, ['photo', 'foto', 'photoUrl', 'image', 'Foto', 'Photo', 'Pas Foto', 'Link Foto']) || ''
     };
     memberList.push(cleanUser);
@@ -720,7 +702,6 @@ function handleGetMembers() {
       shLower.indexOf('form response') !== -1 ||
       shLower.indexOf('peserta') !== -1 ||
       shLower.indexOf('pendaftaran') !== -1 ||
-      shLower === 'kta_applications' ||
       shLower === 'training_applications'
     );
 
@@ -735,21 +716,18 @@ function handleGetMembers() {
         if (!rNama || rNama === '-' || rNama.toLowerCase() === 'tanpa nama' || rNama.toLowerCase() === 'nama lengkap' || rNama.indexOf('@') !== -1) return;
 
         var rEmail = cleanKey(getRobustValue(row, ['email', 'Email', 'alamatEmail', 'alamat_email', 'E-mail']));
-        var rKta = (getRobustValue(row, ['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA', 'KTA']) || '').toString().trim();
         var rPhone = (getRobustValue(row, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'telepon', 'whatsapp', 'No HP', 'No WA']) || '').toString().trim();
         var rId = (getRobustValue(row, ['id', 'Id', 'userId', 'userid', 'User ID']) || '').toString().trim();
 
         var isAlreadyPresent = (
           (rId && existingMap['id:' + rId]) ||
           (rEmail && existingMap['email:' + rEmail]) ||
-          (rKta && existingMap['kta:' + rKta]) ||
           (rNama && existingMap['name:' + cleanKey(rNama)])
         );
 
         if (!isAlreadyPresent) {
           if (rId) existingMap['id:' + rId] = true;
           if (rEmail) existingMap['email:' + rEmail] = true;
-          if (rKta) existingMap['kta:' + rKta] = true;
           if (rNama) existingMap['name:' + cleanKey(rNama)] = true;
 
           var synthId = rId || (rEmail ? 'user-' + rEmail.replace(/[^a-zA-Z0-9]/g, '_') : 'user-sheet-' + shName.replace(/[^a-zA-Z0-9]/g, '') + '-' + (rIdx + 1));
@@ -772,10 +750,9 @@ function handleGetMembers() {
             role: 'umum',
             roles: ['umum'],
             activeRole: 'umum',
-            isVerified: Boolean(rKta) || getRobustValue(row, ['isVerified', 'isverified', 'status']) === 'approved',
+            isVerified: getRobustValue(row, ['isVerified', 'isverified', 'status']) === 'approved',
             statusAktivasi: 'Aktif',
             statusPembayaran: 'Lunas',
-            ktaNumber: rKta,
             photo: getRobustValue(row, ['photo', 'foto', 'photoUrl', 'image', 'Foto', 'Photo', 'Pas Foto', 'Link Foto']) || ''
           };
           memberList.push(cleanUser);
@@ -798,7 +775,6 @@ function handleSaveMember(data) {
   var dataEmail = (getRobustValue(data, ['email', 'Email', 'alamatEmail', 'alamat_email']) || '').toString().trim().toLowerCase();
   var dataName = (getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap']) || '').toString().trim().toLowerCase();
   var dataPhone = (getRobustValue(data, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'telepon', 'No HP', 'No WA']) || '').toString().replace(/[^0-9]/g, '');
-  var dataKta = (getRobustValue(data, ['ktaNumber', 'ktanumber', 'noKta', 'nokta', 'nomorKTA', 'nbm', 'Nomor KTA', 'No KTA']) || '').toString().trim().toLowerCase();
   var finalProfilePhoto = "";
   
   var rowIndex = -1;
@@ -823,21 +799,14 @@ function handleSaveMember(data) {
       return uEmail !== '' && uEmail === dataEmail;
     });
   }
-  // 3. Match by KTA
-  if (rowIndex === -1 && dataKta !== '') {
-    rowIndex = users.findIndex(function(u) {
-      var uKta = (u.ktaNumber || u.ktanumber || u.noKta || u.nokta || u.nomorKTA || u.nbm || '').toString().trim().toLowerCase();
-      return uKta !== '' && uKta === dataKta;
-    });
-  }
-  // 4. Match by Phone
+  // 3. Match by Phone
   if (rowIndex === -1 && dataPhone && dataPhone.length > 6) {
     rowIndex = users.findIndex(function(u) {
       var uPhone = (u.noHp || u.nohp || u.noWa || u.nowa || u.phone || u.telepon || '').toString().replace(/[^0-9]/g, '');
       return uPhone !== '' && uPhone === dataPhone;
     });
   }
-  // 5. Match by Name
+  // 4. Match by Name
   if (rowIndex === -1 && dataName && dataName.length > 3 && dataName !== 'anggota hw' && dataName !== 'tanpa nama') {
     rowIndex = users.findIndex(function(u) {
       var uName = (u.namaLengkap || u.namalengkap || u.nama || u.Nama || u.nama_lengkap || '').toString().trim().toLowerCase();
@@ -927,27 +896,14 @@ function handleSaveMember(data) {
       var ur = getRobustValue(data, ['upgradeRequests', 'upgraderequests']) || (existing ? (existing.upgradeRequests || existing.upgraderequests) : []);
       rowData[i] = typeof ur === 'string' ? ur : JSON.stringify(ur);
     }
-    else if (hClean === 'ktanumber' || hClean === 'nomorkta' || hClean === 'nokta' || hClean === 'nbm' || hClean === 'kta') {
-      rowData[i] = getRobustValue(data, ['ktaNumber', 'ktanumber', 'nomorKTA', 'noKta', 'nbm', 'Nomor KTA', 'No KTA']) || (existing ? (existing.ktaNumber || existing.nomorKTA || existing.noKta || existing.nbm) : "");
-    }
-    else if (hClean === 'statuskta') {
-      rowData[i] = getRobustValue(data, ['statusKta', 'statuskta']) || (existing ? existing.statusKta : "");
-    }
     else if (hClean === 'photo' || hClean === 'foto' || hClean === 'image' || hClean === 'photourl') {
       var profilePhoto = getRobustValue(data, ['photo', 'Photo', 'foto', 'Foto', 'photoUrl']) || (existing ? (existing.photo || existing.Photo || existing.foto || existing.Foto) : "");
-      if (typeof profilePhoto === 'string' && profilePhoto.indexOf('data:') === 0 && profilePhoto.indexOf(';base64,') > -1) {
-        try {
-          var mimeType = profilePhoto.split(';base64,')[0].split(':')[1];
-          var extension = '.png';
-          if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') extension = '.jpg';
-          else if (mimeType === 'image/gif') extension = '.gif';
-          var timestamp = new Date().getTime().toString();
-          var fileName = "Profile_" + (getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama']) || "user").toString().replace(/[^a-zA-Z0-9]/g, '_') + "_" + timestamp + extension;
-          profilePhoto = uploadBase64ToDrive(profilePhoto, fileName);
-        } catch (err) {
-          // fallback
-        }
-      }
+      profilePhoto = ensureDriveUrlIfBase64(
+        profilePhoto,
+        "Profile",
+        getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama']) || "user",
+        "Profil"
+      );
       rowData[i] = profilePhoto;
       finalProfilePhoto = profilePhoto;
     }
@@ -957,60 +913,6 @@ function handleSaveMember(data) {
     sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
   } else {
     sheet.appendRow(rowData);
-  }
-  
-  // Automatically update photo & details in KTA_Applications if exists
-  try {
-    var ktaSheet = getSheet('KTA_Applications');
-    if (ktaSheet) {
-      var ktaHeaders = ktaSheet.getRange(1, 1, 1, Math.max(1, ktaSheet.getLastColumn())).getValues()[0].map(function(h) { 
-        return h ? h.toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '') : ""; 
-      });
-      var photoColIndex = ktaHeaders.indexOf('photo') > -1 ? ktaHeaders.indexOf('photo') : ktaHeaders.indexOf('foto');
-      var namaColIndex = ktaHeaders.indexOf('nama') > -1 ? ktaHeaders.indexOf('nama') : ktaHeaders.indexOf('namalengkap');
-      var waColIndex = ktaHeaders.indexOf('nowa') > -1 ? ktaHeaders.indexOf('nowa') : ktaHeaders.indexOf('nohp');
-      var daerahColIndex = ktaHeaders.indexOf('asaldaerah') > -1 ? ktaHeaders.indexOf('asaldaerah') : ktaHeaders.indexOf('asalkwarda');
-      var qabilahColIndex = ktaHeaders.indexOf('qabilah');
-      var alamatColIndex = ktaHeaders.indexOf('alamat');
-      var ktaApps = getRowsAsObjects(ktaSheet);
-      
-      ktaApps.forEach(function(app, idx) {
-        var appUserId = (app.userid || app.userId || app.UserId || '').toString().trim();
-        var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
-        
-        var match = false;
-        if (dataId !== '' && appUserId !== '' && appUserId === dataId) match = true;
-        if (!match && dataEmail !== '' && appEmail === dataEmail) match = true;
-        
-        if (match) {
-          if (finalProfilePhoto && photoColIndex > -1) {
-            ktaSheet.getRange(idx + 2, photoColIndex + 1).setValue(finalProfilePhoto);
-          }
-          if (dataName && namaColIndex > -1) {
-            var rawNama = getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama', 'Nama']);
-            if (rawNama) ktaSheet.getRange(idx + 2, namaColIndex + 1).setValue(rawNama);
-          }
-          if (dataPhone && waColIndex > -1) {
-            var rawWa = getRobustValue(data, ['noHp', 'nohp', 'noWa', 'nowa', 'phone']);
-            if (rawWa) ktaSheet.getRange(idx + 2, waColIndex + 1).setValue(rawWa);
-          }
-          if (daerahColIndex > -1) {
-            var rawDaerah = getRobustValue(data, ['asalKwarda', 'asalkwarda', 'kwarda', 'asalDaerah']);
-            if (rawDaerah) ktaSheet.getRange(idx + 2, daerahColIndex + 1).setValue(rawDaerah);
-          }
-          if (qabilahColIndex > -1) {
-            var rawQab = getRobustValue(data, ['qabilah', 'Qabilah']);
-            if (rawQab) ktaSheet.getRange(idx + 2, qabilahColIndex + 1).setValue(rawQab);
-          }
-          if (alamatColIndex > -1) {
-            var rawAlamat = getRobustValue(data, ['alamat', 'Alamat']);
-            if (rawAlamat) ktaSheet.getRange(idx + 2, alamatColIndex + 1).setValue(rawAlamat);
-          }
-        }
-      });
-    }
-  } catch (e) {
-    // ignore
   }
   
   return responseOk({ success: true, message: "Member saved successfully" });
@@ -1091,6 +993,13 @@ function handleSaveMateri(data) {
   var materiList = getRowsAsObjects(sheet);
   var rowIndex = materiList.findIndex(function(m) { return m.id && m.id.toString() === (data.id ? data.id.toString() : ''); });
   
+  var resolvedCoverImage = ensureDriveUrlIfBase64(
+    data.coverImage || data.coverimage || "",
+    "Materi",
+    data.judul || "materi",
+    "Materi"
+  );
+
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
     if (header === 'id') rowData[i] = data.id || new Date().getTime().toString();
@@ -1098,7 +1007,7 @@ function handleSaveMateri(data) {
     else if (header === 'konten') rowData[i] = data.konten || "";
     else if (header === 'kategori') rowData[i] = data.kategori || "";
     else if (header === 'tanggal') rowData[i] = data.tanggal || new Date().toISOString();
-    else if (header === 'coverimage') rowData[i] = data.coverImage || data.coverimage || "";
+    else if (header === 'coverimage') rowData[i] = resolvedCoverImage;
     else if (header === 'driveurl') rowData[i] = data.driveUrl || data.driveurl || "";
   });
 
@@ -1108,7 +1017,7 @@ function handleSaveMateri(data) {
     sheet.appendRow(rowData);
   }
   
-  return responseOk({ success: true });
+  return responseOk({ success: true, coverImage: resolvedCoverImage });
 }
 
 function handleDeleteMateri(id) {
@@ -1346,21 +1255,30 @@ function handleSaveContent(data) {
     return false;
   });
   
+  var contentHint = data.field2 || data.judul || data.title || data.section || "konten";
+  var contentFolder = "Konten";
+  var resolvedField1 = ensureDriveUrlIfBase64(data.field1 || data.audioUrl || data.audiourl || "", "Konten", contentHint, contentFolder);
+  var resolvedField2 = ensureDriveUrlIfBase64(data.field2 || data.judul || data.title || "", "Konten", contentHint, contentFolder);
+  var resolvedField3 = ensureDriveUrlIfBase64(data.field3 || data.pencipta || data.creator || "", "Konten", contentHint, contentFolder);
+  var resolvedField4 = ensureDriveUrlIfBase64(data.field4 || "", "Konten", contentHint, contentFolder);
+  var resolvedField5 = ensureDriveUrlIfBase64(data.field5 || data.lyrics || data.lirik || "", "Konten", contentHint, contentFolder);
+  var resolvedField6 = ensureDriveUrlIfBase64(data.field6 || "", "Konten", contentHint, contentFolder);
+
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
     if (header === 'id') rowData[i] = targetId;
     else if (header === 'section') rowData[i] = data.section || "";
     else if (header === 'type') rowData[i] = data.type || "";
-    else if (header === 'field1') rowData[i] = data.field1 || data.audioUrl || data.audiourl || "";
-    else if (header === 'field2') rowData[i] = data.field2 || data.judul || data.title || "";
-    else if (header === 'field3') rowData[i] = data.field3 || data.pencipta || data.creator || "";
-    else if (header === 'field4') rowData[i] = data.field4 || "";
-    else if (header === 'field5') rowData[i] = data.field5 || data.lyrics || data.lirik || "";
-    else if (header === 'field6') rowData[i] = data.field6 || "";
-    else if (header === 'judul' || header === 'title') rowData[i] = data.field2 || data.judul || data.title || "";
-    else if (header === 'pencipta' || header === 'creator') rowData[i] = data.field3 || data.pencipta || data.creator || "";
-    else if (header === 'lirik' || header === 'lyrics') rowData[i] = data.field5 || data.lyrics || data.lirik || "";
-    else if (header === 'audiourl' || header === 'audio_url') rowData[i] = data.field1 || data.audioUrl || data.audiourl || "";
+    else if (header === 'field1') rowData[i] = resolvedField1;
+    else if (header === 'field2') rowData[i] = resolvedField2;
+    else if (header === 'field3') rowData[i] = resolvedField3;
+    else if (header === 'field4') rowData[i] = resolvedField4;
+    else if (header === 'field5') rowData[i] = resolvedField5;
+    else if (header === 'field6') rowData[i] = resolvedField6;
+    else if (header === 'judul' || header === 'title') rowData[i] = resolvedField2;
+    else if (header === 'pencipta' || header === 'creator') rowData[i] = resolvedField3;
+    else if (header === 'lirik' || header === 'lyrics') rowData[i] = resolvedField5;
+    else if (header === 'audiourl' || header === 'audio_url') rowData[i] = resolvedField1;
   });
   
   if (rowIndex > -1) {
@@ -1424,33 +1342,52 @@ function handleGetSettings() {
   return responseOk(settings);
 }
 
-function uploadBase64ToDrive(base64Data, fileName) {
+function getOrCreateDriveSubfolder(subFolderName) {
   var folderId = '1uEEaot_deNU6nGhixxSNl6-axw-sLMPQ';
-  var folder;
+  var rootFolder;
   try {
-    folder = DriveApp.getFolderById(folderId);
+    rootFolder = DriveApp.getFolderById(folderId);
   } catch (e) {
     try {
-      var folders = DriveApp.getFoldersByName("HW_KTA_Photos");
+      var folders = DriveApp.getFoldersByName("HW_Jateng_Media");
       if (folders.hasNext()) {
-        folder = folders.next();
+        rootFolder = folders.next();
       } else {
-        folder = DriveApp.createFolder("HW_KTA_Photos");
+        rootFolder = DriveApp.createFolder("HW_Jateng_Media");
       }
     } catch (err) {
-      folder = DriveApp.getRootFolder();
+      rootFolder = DriveApp.getRootFolder();
     }
   }
+
+  if (subFolderName) {
+    var cleanSub = subFolderName.toString().replace(/[^a-zA-Z0-9_-]/g, '_').trim();
+    if (cleanSub) {
+      try {
+        var subFolders = rootFolder.getFoldersByName(cleanSub);
+        if (subFolders.hasNext()) {
+          return subFolders.next();
+        }
+        return rootFolder.createFolder(cleanSub);
+      } catch (subErr) {
+        return rootFolder;
+      }
+    }
+  }
+  return rootFolder;
+}
+
+function uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName) {
+  var folder = getOrCreateDriveSubfolder(subFolderName);
   try {
-    // Parse base64
     var parts = base64Data.split(';base64,');
     if (parts.length < 2) {
       throw new Error("Format base64 tidak valid");
     }
-    var contentType = parts[0].split(':')[1];
+    var contentType = parts[0].split(':')[1] || 'image/jpeg';
     var rawBase64 = parts[1];
     var decoded = Utilities.base64Decode(rawBase64);
-    var blob = Utilities.newBlob(decoded, contentType, fileName);
+    var blob = Utilities.newBlob(decoded, contentType, fileName || ('HW_' + new Date().getTime() + '.jpg'));
     
     var file = folder.createFile(blob);
     try {
@@ -1460,10 +1397,105 @@ function uploadBase64ToDrive(base64Data, fileName) {
     }
     
     var fileId = file.getId();
-    // Google Drive direct view link
-    return "https://drive.google.com/uc?export=view&id=" + fileId;
+    return {
+      fileId: fileId,
+      url: "https://drive.google.com/uc?export=view&id=" + fileId,
+      previewUrl: "https://lh3.googleusercontent.com/d/" + fileId,
+      fileName: file.getName()
+    };
   } catch (err) {
     throw new Error("Gagal mengunggah berkas " + fileName + " ke Google Drive: " + err.toString());
+  }
+}
+
+function uploadBase64ToDrive(base64Data, fileName, subFolderName) {
+  return uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName).url;
+}
+
+function isBase64DataUrl(val) {
+  return typeof val === 'string' && val.indexOf('data:') === 0 && val.indexOf(';base64,') > -1;
+}
+
+function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName) {
+  if (!isBase64DataUrl(val)) return val;
+  try {
+    var mimeType = val.split(';base64,')[0].split(':')[1] || 'image/jpeg';
+    var extension = '.jpg';
+    if (mimeType === 'image/png') extension = '.png';
+    else if (mimeType === 'image/gif') extension = '.gif';
+    else if (mimeType === 'image/webp') extension = '.webp';
+    else if (mimeType === 'image/svg+xml') extension = '.svg';
+
+    var cleanPrefix = (prefix || 'HW').toString().replace(/[^a-zA-Z0-9_-]/g, '_');
+    var cleanHint = (nameHint || 'file').toString().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+    var timestamp = new Date().getTime().toString();
+    var fileName = cleanPrefix + "_" + cleanHint + "_" + timestamp + extension;
+    return uploadBase64ToDrive(val, fileName, subFolderName || cleanPrefix);
+  } catch (err) {
+    return val;
+  }
+}
+
+function handleUploadImage(data) {
+  var base64Data = data.imageData || data.base64 || data.dataUrl || "";
+  if (!isBase64DataUrl(base64Data)) {
+    return responseError("Data gambar base64 tidak valid untuk diunggah ke Google Drive.");
+  }
+
+  var mimeType = base64Data.split(';base64,')[0].split(':')[1] || data.mimeType || 'image/jpeg';
+  var extension = '.jpg';
+  if (mimeType === 'image/png') extension = '.png';
+  else if (mimeType === 'image/gif') extension = '.gif';
+  else if (mimeType === 'image/webp') extension = '.webp';
+  else if (mimeType === 'image/svg+xml') extension = '.svg';
+
+  var rawFileName = (data.fileName || ('HW_Upload_' + new Date().getTime() + extension)).toString().trim();
+  if (rawFileName.indexOf('.') === -1) {
+    rawFileName = rawFileName + extension;
+  }
+
+  var meta = uploadBase64ToDriveWithMeta(base64Data, rawFileName, data.folder || '');
+  return responseOk({
+    success: true,
+    url: meta.url,
+    previewUrl: meta.previewUrl,
+    fileId: meta.fileId,
+    fileName: meta.fileName
+  });
+}
+
+function sanitizeJsonImagesToDrive(rawVal, keyHint) {
+  if (typeof rawVal !== 'string') return rawVal;
+  var trimmed = rawVal.trim();
+  if (!trimmed || (trimmed.charAt(0) !== '[' && trimmed.charAt(0) !== '{')) return rawVal;
+  try {
+    var parsed = JSON.parse(trimmed);
+    var imageKeys = ['gambarUrl', 'imageUrl', 'posterUrl', 'coverImage', 'gambar', 'photo', 'foto', 'bannerUrl'];
+    var changed = false;
+
+    function walk(node, hint) {
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) {
+          walk(node[i], (node[i] && (node[i].title || node[i].namaKegiatan || node[i].name)) || hint);
+        }
+      } else if (node && typeof node === 'object') {
+        for (var k in node) {
+          if (!node.hasOwnProperty(k)) continue;
+          var v = node[k];
+          if (typeof v === 'string' && isBase64DataUrl(v) && (imageKeys.indexOf(k) > -1 || k.toLowerCase().indexOf('gambar') > -1 || k.toLowerCase().indexOf('image') > -1 || k.toLowerCase().indexOf('foto') > -1 || k.toLowerCase().indexOf('photo') > -1)) {
+            node[k] = ensureDriveUrlIfBase64(v, keyHint || 'Settings', hint || k, 'Pengaturan');
+            changed = true;
+          } else if (v && typeof v === 'object') {
+            walk(v, hint);
+          }
+        }
+      }
+    }
+
+    walk(parsed, keyHint || 'Settings');
+    return changed ? JSON.stringify(parsed) : rawVal;
+  } catch (e) {
+    return rawVal;
   }
 }
 
@@ -1472,25 +1504,20 @@ function handleSaveSettings(settings) {
   var rows = sheet.getDataRange().getValues();
   var updatedSettings = {};
   
-  var friendlyNames = {
-    'ktaTemplateFront': 'template_depan_kta',
-    'ktaTemplateBack': 'template_belakang_kta',
-    'ktaTandaTanganKetua': 'tanda_tangan_ketua',
-    'ktaTandaTanganSekretaris': 'tanda_tangan_sekretaris',
-    'ktaStempelImage': 'stempel_resmi_kwarwil'
-  };
+  var friendlyNames = {};
   
   for (var key in settings) {
     var value = settings[key];
     
     // Check if value is a base64 image
-    if (typeof value === 'string' && value.indexOf('data:') === 0 && value.indexOf(';base64,') > -1) {
+    if (isBase64DataUrl(value)) {
       try {
         var baseName = friendlyNames[key] || ('upload_' + key);
         var mimeType = value.split(';base64,')[0].split(':')[1];
         var extension = '.png';
         if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') extension = '.jpg';
         else if (mimeType === 'image/gif') extension = '.gif';
+        else if (mimeType === 'image/webp') extension = '.webp';
         else if (mimeType === 'image/svg+xml') extension = '.svg';
         
         var timezone = "GMT+7";
@@ -1501,13 +1528,16 @@ function handleSaveSettings(settings) {
         
         var timestamp = Utilities.formatDate(new Date(), timezone, "yyyyMMdd-HHmmss");
         var fileName = baseName + "_" + timestamp + extension;
+        var subFolder = 'Pengaturan';
         
         // Upload to Drive folder and get shareable direct link
-        var driveUrl = uploadBase64ToDrive(value, fileName);
+        var driveUrl = uploadBase64ToDrive(value, fileName, subFolder);
         value = driveUrl; // Replace base64 string with Drive URL
       } catch (err) {
         return responseError("Gagal mengunggah " + key + " ke Google Drive: " + err.toString());
       }
+    } else if (typeof value === 'string') {
+      value = sanitizeJsonImagesToDrive(value, key);
     }
     
     updatedSettings[key] = value;
@@ -1561,461 +1591,6 @@ function responseOk(data) {
 function responseError(msg) {
   return ContentService.createTextOutput(JSON.stringify({ error: msg, success: false }))
     .setMimeType(ContentService.MimeType.JSON);
-}
-
-// KTA HANDLERS
-function handleGetKTAApplications() {
-  var apps = getRowsAsObjects(getSheet('KTA_Applications'));
-  
-  // Normalisasikan keys agar serasi dengan ekspektasi frontend React (CamelCase & lowercase)
-  var normalizedApps = apps.map(function(app) {
-    var cleanApp = {};
-    for (var key in app) {
-      var lowerKey = key.toLowerCase().replace(/[\s_-]/g, '');
-      var clientKey = key;
-      if (lowerKey === 'id') clientKey = 'id';
-      else if (lowerKey === 'userid') clientKey = 'userId';
-      else if (lowerKey === 'nama' || lowerKey === 'namalengkap') clientKey = 'nama';
-      else if (lowerKey === 'nowa' || lowerKey === 'nohp' || lowerKey === 'nohandphone' || lowerKey === 'notelp') clientKey = 'noWa';
-      else if (lowerKey === 'email') clientKey = 'email';
-      else if (lowerKey === 'sosmed' || lowerKey === 'instagram' || lowerKey === 'socialmedia') clientKey = 'sosmed';
-      else if (lowerKey === 'photo' || lowerKey === 'foto') clientKey = 'photo';
-      else if (lowerKey === 'tingkatan') clientKey = 'tingkatan';
-      else if (lowerKey === 'asaldaerah' || lowerKey === 'asalkwarda') clientKey = 'asalDaerah';
-      else if (lowerKey === 'status') clientKey = 'status';
-      else if (lowerKey === 'tanggalajuan') clientKey = 'tanggalAjuan';
-      else if (lowerKey === 'ktanumber') clientKey = 'ktaNumber';
-      else if (lowerKey === 'remark') clientKey = 'remark';
-      else if (lowerKey === 'tempatlahir') clientKey = 'tempatLahir';
-      else if (lowerKey === 'tanggallahir') clientKey = 'tanggalLahir';
-      else if (lowerKey === 'jeniskelamin') clientKey = 'jenisKelamin';
-      else if (lowerKey === 'qabilah') clientKey = 'qabilah';
-      else if (lowerKey === 'jeniskta') clientKey = 'jenisKta';
-      else if (lowerKey === 'verifiedat') clientKey = 'verifiedAt';
-      else if (lowerKey === 'alamat') clientKey = 'alamat';
-      
-      cleanApp[clientKey] = app[key];
-    }
-    
-    // Normalisasi status
-    var finalStatus = (cleanApp.status || "").toString().trim().toLowerCase();
-    if (!finalStatus) {
-      if (cleanApp.ktaNumber) {
-        cleanApp.status = "approved";
-      } else {
-        cleanApp.status = "pending";
-      }
-    } else {
-      if (finalStatus === 'approved' || finalStatus === 'aktif' || finalStatus === 'disetujui' || finalStatus === 'sukses' || finalStatus === 'terbit' || finalStatus === 'selesai' || finalStatus === 'active') {
-        cleanApp.status = 'approved';
-      } else if (finalStatus === 'rejected' || finalStatus === 'ditolak') {
-        cleanApp.status = 'rejected';
-      } else {
-        cleanApp.status = 'pending';
-      }
-    }
-    return cleanApp;
-  });
-
-  return responseOk(normalizedApps);
-}
-
-function handleApplyKTA(data) {
-  var sheet = getSheet('KTA_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
-  });
-  
-  var apps = getRowsAsObjects(sheet);
-  
-  // Cari berdasarkan ID pengajuan jika ada, atau duplikasi berdasarkan userId / email aktif (status non-rejected)
-  var rowIndex = apps.findIndex(function(app) {
-    var appId = (app.id || app.Id || '').toString().trim().toLowerCase();
-    var dataId = (data.id || '').toString().trim().toLowerCase();
-    if (dataId && appId === dataId && !dataId.startsWith('kta-sync-')) {
-      return true;
-    }
-    
-    var appStatus = (app.status || app.Status || '').toString().toLowerCase();
-    if (appStatus === 'rejected') return false;
-    
-    var appUserId = (app.userid || app.userId || app.UserId || '').toString().trim();
-    var dataUserId = (data.userId || '').toString().trim();
-    var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
-    var dataEmail = (data.email || '').toString().trim().toLowerCase();
-    
-    return (dataUserId && appUserId === dataUserId) || (dataEmail && appEmail === dataEmail);
-  });
-  
-  var existing = rowIndex > -1 ? apps[rowIndex] : null;
-  var id = existing ? (existing.id || existing.Id) : 'kta-' + new Date().getTime().toString() + Math.floor(Math.random() * 100);
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    if (header === 'id') rowData[i] = id;
-    else if (header === 'userid') rowData[i] = data.userId || "";
-    else if (header === 'nama') rowData[i] = data.nama || "";
-    else if (header === 'nowa') rowData[i] = data.noWa || "";
-    else if (header === 'email') rowData[i] = data.email || "";
-    else if (header === 'sosmed') rowData[i] = data.sosmed || "";
-    else if (header === 'photo') {
-      var ktaPhoto = data.photo || "";
-      if (typeof ktaPhoto === 'string' && ktaPhoto.indexOf('data:') === 0 && ktaPhoto.indexOf(';base64,') > -1) {
-        try {
-          var mimeType = ktaPhoto.split(';base64,')[0].split(':')[1];
-          var extension = '.png';
-          if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') extension = '.jpg';
-          else if (mimeType === 'image/gif') extension = '.gif';
-          var timestamp = new Date().getTime().toString();
-          var fileName = "KTA_" + (data.nama || "anggota").toString().replace(/[^a-zA-Z0-9]/g, '_') + "_" + timestamp + extension;
-          ktaPhoto = uploadBase64ToDrive(ktaPhoto, fileName);
-        } catch (err) {
-          // fallback
-        }
-      }
-      rowData[i] = ktaPhoto;
-    }
-    else if (header === 'tingkatan') rowData[i] = data.tingkatan || "";
-    else if (header === 'asaldaerah') rowData[i] = data.asalDaerah || "";
-    else if (header === 'status') {
-      var currentStatus = existing ? (existing.status || existing.Status || "pending") : "pending";
-      if (currentStatus.toString().toLowerCase() === 'rejected') {
-        currentStatus = 'pending';
-      }
-      rowData[i] = currentStatus;
-    }
-    else if (header === 'tanggalajuan') rowData[i] = existing ? (existing.tanggalajuan || existing.tanggalAjuan || existing.TanggalAjuan || new Date().toISOString()) : new Date().toISOString();
-    else if (header === 'ktanumber') rowData[i] = existing ? (existing.ktanumber || existing.ktaNumber || "") : "";
-    else if (header === 'remark') rowData[i] = existing ? (existing.remark || existing.Remark || "") : "";
-    else if (header === 'tempatlahir') rowData[i] = data.tempatLahir || "";
-    else if (header === 'tanggallahir') rowData[i] = data.tanggalLahir || "";
-    else if (header === 'jeniskelamin') rowData[i] = data.jenisKelamin || "";
-    else if (header === 'qabilah') rowData[i] = data.qabilah || "";
-    else if (header === 'jeniskta') rowData[i] = data.jenisKta || "Digital";
-    else if (header === 'alamat') rowData[i] = data.alamat || "";
-  });
-  
-  if (rowIndex > -1) {
-    sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  } else {
-    sheet.appendRow(rowData);
-  }
-  
-  // Automatically update photo in Users sheet if set
-  var finalKtaPhoto = rowData[headers.indexOf('photo')];
-  if (finalKtaPhoto) {
-    try {
-      var membersSheet = getSheet('Users');
-      if (membersSheet) {
-        var membersHeaders = membersSheet.getRange(1, 1, 1, membersSheet.getLastColumn()).getValues()[0].map(function(h) { 
-          return h ? h.toString().trim().toLowerCase() : ""; 
-        });
-        var memberPhotoColIndex = membersHeaders.indexOf('photo');
-        if (memberPhotoColIndex === -1) {
-          memberPhotoColIndex = membersHeaders.indexOf('foto');
-        }
-        if (memberPhotoColIndex > -1) {
-          var members = getRowsAsObjects(membersSheet);
-          var mIndex = members.findIndex(function(m) {
-            var mId = (m.id || m.Id || '').toString().trim();
-            var mEmail = (m.email || m.Email || '').toString().trim().toLowerCase();
-            
-            var match = false;
-            if (data.userId && mId !== '' && mId === data.userId.toString().trim()) {
-              match = true;
-            }
-            if (!match && data.email && mEmail === data.email.toString().trim().toLowerCase()) {
-              match = true;
-            }
-            return match;
-          });
-          
-          if (mIndex > -1) {
-            membersSheet.getRange(mIndex + 2, memberPhotoColIndex + 1).setValue(finalKtaPhoto);
-          }
-        }
-      }
-    } catch (e) {
-      // ignore
-    }
-  }
-  
-  // Kembalikan objek data yang teraplikasi kemari
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'ktanumber') clientKey = 'ktaNumber';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'jeniskta') clientKey = 'jenisKta';
-    else if (header === 'alamat') clientKey = 'alamat';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
-}
-
-function handleUpdateKTAStatus(id, status, ktaNumber, remark) {
-  var sheet = getSheet('KTA_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
-  });
-  
-  var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    var appId = (app.id || app.Id || '').toString();
-    return appId === id.toString() && appId !== ''; 
-  });
-  
-  if (rowIndex === -1) {
-    return responseError("KTA Application not found");
-  }
-  
-  var app = apps[rowIndex];
-  app.status = status;
-  if (status === 'approved') {
-    if (!ktaNumber) {
-      var selectedUnit = app.asaldaerah || app.asalDaerah || app.AsalDaerah || '';
-      var unitCode = '02'; // default Banyumas
-      for (var k = 0; k < KWARDA_QABILAH_JATENG.length; k++) {
-        if (KWARDA_QABILAH_JATENG[k].name === selectedUnit) {
-          unitCode = KWARDA_QABILAH_JATENG[k].code;
-          break;
-        }
-      }
-      
-      var maxSeq = 0;
-      for (var a = 0; a < apps.length; a++) {
-        var otherApp = apps[a];
-        var otherStatus = (otherApp.status || '').toString().toLowerCase();
-        var otherKtaNum = (otherApp.ktanumber || otherApp.ktaNumber || '').toString();
-        if (otherStatus === 'approved' && otherKtaNum) {
-          var parts = otherKtaNum.split('.');
-          if (parts.length === 3 && parts[0] === '11' && parts[1] === unitCode) {
-            var seqVal = parseInt(parts[2], 10);
-            if (!isNaN(seqVal) && seqVal > maxSeq) {
-              maxSeq = seqVal;
-            }
-          }
-        }
-      }
-      var nextSeq = maxSeq + 1;
-      var seqStr = nextSeq.toString();
-      while (seqStr.length < 4) {
-        seqStr = '0' + seqStr;
-      }
-      app.ktanumber = '11.' + unitCode + '.' + seqStr;
-    } else {
-      app.ktanumber = ktaNumber;
-    }
-  }
-  if (remark) {
-    app.remark = remark;
-  }
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    // Normalisasi properti yang tersimpan di memori objek ke penulisan lowercase header
-    var val = app[header];
-    if (val === undefined) {
-      if (header === 'userid') val = app.userId || app.UserId;
-      else if (header === 'nowa') val = app.noWa || app.NoWa;
-      else if (header === 'asaldaerah') val = app.asalDaerah || app.AsalDaerah;
-      else if (header === 'tanggalajuan') val = app.tanggalAjuan || app.TanggalAjuan;
-      else if (header === 'ktanumber') val = app.ktaNumber || app.KtaNumber;
-      else if (header === 'tempatlahir') val = app.tempatLahir || app.TempatLahir;
-      else if (header === 'tanggallahir') val = app.tanggalLahir || app.TanggalLahir;
-      else if (header === 'jeniskelamin') val = app.jenisKelamin || app.JenisKelamin;
-      else if (header === 'jeniskta') val = app.jenisKta || app.JenisKta;
-    }
-    rowData[i] = val !== undefined ? val : "";
-  });
-  
-  sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  
-  // Otomatis ubah status isVerified di Users jika KTA ini disetujui (Approved)
-  if (status === 'approved') {
-    var userId = app.userid || app.userId || app.UserId;
-    var email = app.email || app.Email;
-    if (userId || email) {
-      var userSheet = getSheet('Users');
-      var userHeaders = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { 
-        return h ? h.toString().trim().toLowerCase() : ""; 
-      });
-      var users = getRowsAsObjects(userSheet);
-      var userRowIndex = users.findIndex(function(u) {
-        var uId = (u.id || u.Id || '').toString();
-        var uEmail = (u.email || u.Email || '').toString().trim().toLowerCase();
-        return (userId && uId === userId.toString()) || (email && uEmail === email.trim().toLowerCase());
-      });
-      
-      if (userRowIndex > -1) {
-        var isVerifiedCol = userHeaders.indexOf('isverified') + 1;
-        if (isVerifiedCol > 0) {
-          userSheet.getRange(userRowIndex + 2, isVerifiedCol).setValue(true);
-        }
-        
-        // Update user profile fields with approved KTA details
-        var userRowRange = userSheet.getRange(userRowIndex + 2, 1, 1, userHeaders.length);
-        var userRowValues = userRowRange.getValues()[0];
-        
-        var namaLengkapCol = userHeaders.indexOf('namalengkap');
-        var noHpCol = userHeaders.indexOf('nohp');
-        var jenisKelaminCol = userHeaders.indexOf('jeniskelamin');
-        var qabilahCol = userHeaders.indexOf('qabilah');
-        var alamatCol = userHeaders.indexOf('alamat');
-        var asalKwardaCol = userHeaders.indexOf('asalkwarda');
-        
-        var appName = app.nama || app.namaLengkap || app.Nama || app.NamaLengkap || '';
-        var appNoWa = app.nowa || app.noWa || app.NoWa || '';
-        var appJk = app.jeniskelamin || app.jenisKelamin || app.JenisKelamin || '';
-        var appQabilah = app.qabilah || app.Qabilah || '';
-        var appAlamat = app.alamat || app.Alamat || '';
-        var appAsalDaerah = app.asaldaerah || app.asalDaerah || app.AsalDaerah || '';
-        
-        if (namaLengkapCol > -1 && appName) {
-          userRowValues[namaLengkapCol] = appName;
-        }
-        if (noHpCol > -1 && appNoWa) {
-          userRowValues[noHpCol] = appNoWa;
-        }
-        if (jenisKelaminCol > -1 && appJk) {
-          var userJk = 'L';
-          if (appJk === 'Perempuan' || appJk === 'P') {
-            userJk = 'P';
-          } else if (appJk === 'Laki-laki' || appJk === 'L') {
-            userJk = 'L';
-          }
-          userRowValues[jenisKelaminCol] = userJk;
-        }
-        if (qabilahCol > -1 && appQabilah) {
-          userRowValues[qabilahCol] = appQabilah;
-        }
-        if (alamatCol > -1 && appAlamat) {
-          userRowValues[alamatCol] = appAlamat;
-        }
-        if (asalKwardaCol > -1 && appAsalDaerah) {
-          userRowValues[asalKwardaCol] = appAsalDaerah;
-        }
-        
-        userRowRange.setValues([userRowValues]);
-      }
-    }
-  }
-  
-  // Format balik ke CamelCase untuk respons client
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'ktanumber') clientKey = 'ktaNumber';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'jeniskta') clientKey = 'jenisKta';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
-}
-
-function handleSaveKTAApplication(data) {
-  var sheet = getSheet('KTA_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
-  });
-  
-  var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) {
-    var appId = (app.id || app.Id || '').toString();
-    return appId === data.id.toString() && appId !== '';
-  });
-  
-  if (rowIndex === -1) {
-    return responseError("KTA Application not found with ID: " + data.id);
-  }
-  
-  var existing = apps[rowIndex];
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    var val = undefined;
-    if (header === 'id') val = data.id;
-    else if (header === 'userid') val = data.userId !== undefined ? data.userId : (existing.userid || existing.userId || "");
-    else if (header === 'nama') val = data.nama !== undefined ? data.nama : (existing.nama || "");
-    else if (header === 'nowa') val = data.noWa !== undefined ? data.noWa : (existing.nowa || existing.noWa || "");
-    else if (header === 'email') val = data.email !== undefined ? data.email : (existing.email || "");
-    else if (header === 'sosmed') val = data.sosmed !== undefined ? data.sosmed : (existing.sosmed || "");
-    else if (header === 'photo') val = data.photo !== undefined ? data.photo : (existing.photo || "");
-    else if (header === 'tingkatan') val = data.tingkatan !== undefined ? data.tingkatan : (existing.tingkatan || "");
-    else if (header === 'asaldaerah') val = data.asalDaerah !== undefined ? data.asalDaerah : (existing.asaldaerah || existing.asalDaerah || "");
-    else if (header === 'status') val = data.status !== undefined ? data.status : (existing.status || "pending");
-    else if (header === 'tanggalajuan') val = data.tanggalAjuan !== undefined ? data.tanggalAjuan : (existing.tanggalajuan || existing.tanggalAjuan || new Date().toISOString());
-    else if (header === 'ktanumber') val = data.ktaNumber !== undefined ? data.ktaNumber : (existing.ktanumber || existing.ktaNumber || "");
-    else if (header === 'remark') val = data.remark !== undefined ? data.remark : (existing.remark || "");
-    else if (header === 'tempatlahir') val = data.tempatLahir !== undefined ? data.tempatLahir : (existing.tempatlahir || existing.tempatLahir || "");
-    else if (header === 'tanggallahir') val = data.tanggalLahir !== undefined ? data.tanggalLahir : (existing.tanggallahir || existing.tanggalLahir || "");
-    else if (header === 'jeniskelamin') val = data.jenisKelamin !== undefined ? data.jenisKelamin : (existing.jeniskelamin || existing.jenisKelamin || "");
-    else if (header === 'qabilah') val = data.qabilah !== undefined ? data.qabilah : (existing.qabilah || "");
-    else if (header === 'jeniskta') val = data.jenisKta !== undefined ? data.jenisKta : (existing.jeniskta || existing.jenisKta || "Digital");
-    else if (header === 'alamat') val = data.alamat !== undefined ? data.alamat : (existing.alamat || "");
-    
-    rowData[i] = val !== undefined ? val : "";
-  });
-  
-  sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  
-  if (data.status === 'approved') {
-    var userId = data.userId || existing.userid || existing.userId;
-    var email = data.email || existing.email;
-    if (userId || email) {
-      var userSheet = getSheet('Users');
-      var userHeaders = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { 
-        return h ? h.toString().trim().toLowerCase() : ""; 
-      });
-      var users = getRowsAsObjects(userSheet);
-      var userRowIndex = users.findIndex(function(u) {
-        var uId = (u.id || u.Id || '').toString();
-        var uEmail = (u.email || u.Email || '').toString().trim().toLowerCase();
-        return (userId && uId === userId.toString()) || (email && uEmail === email.trim().toLowerCase());
-      });
-      
-      if (userRowIndex > -1) {
-        var isVerifiedCol = userHeaders.indexOf('isverified') + 1;
-        if (isVerifiedCol > 0) {
-          userSheet.getRange(userRowIndex + 2, isVerifiedCol).setValue(true);
-        }
-      }
-    }
-  }
-  
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'ktanumber') clientKey = 'ktaNumber';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'jeniskta') clientKey = 'jenisKta';
-    else if (header === 'alamat') clientKey = 'alamat';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
 }
 
 // TRAINING HANDLERS
@@ -2162,7 +1737,9 @@ function handleApplyTraining(data) {
     else if (header === 'nowa') rowData[i] = data.noWa || "";
     else if (header === 'email') rowData[i] = data.email || "";
     else if (header === 'sosmed') rowData[i] = data.sosmed || "";
-    else if (header === 'photo') rowData[i] = data.photo || "";
+    else if (header === 'photo' || header === 'foto') {
+      rowData[i] = ensureDriveUrlIfBase64(data.photo || data.foto || "", "Pelatihan", data.nama || "peserta", "Pelatihan");
+    }
     else if (header === 'tingkatan') rowData[i] = data.tingkatan || "";
     else if (header === 'asaldaerah') rowData[i] = data.asalDaerah || "";
     else if (header === 'status') rowData[i] = existing ? (existing.status || existing.Status || "pending") : "pending";
@@ -2534,175 +2111,6 @@ function handleUpdateTrainingSchedule(id, lokasiPelatihan, tanggalPelatihan) {
   return responseOk({ success: true, application: clientApp });
 }
 
-function handleSyncApprovedKtasToMembers() {
-  var userSheet = getSheet('Users');
-  var usersRange = userSheet.getDataRange();
-  var usersData = usersRange.getValues();
-  var userHeaders = usersData[0].map(function(h) { return h ? h.toString().trim().toLowerCase() : ""; });
-  
-  var ktaSheet = getSheet('KTA_Applications');
-  var ktas = getRowsAsObjects(ktaSheet);
-  
-  var ktaHeaders = ktaSheet.getRange(1, 1, 1, ktaSheet.getLastColumn()).getValues()[0].map(function(h) {
-    return h ? h.toString().trim().toLowerCase() : "";
-  });
-  var ktaStatusColIdx = ktaHeaders.indexOf('status');
-  
-  var idColIdx = userHeaders.indexOf('id');
-  var emailColIdx = userHeaders.indexOf('email');
-  var nameColIdx = userHeaders.indexOf('namalengkap');
-  var genderColIdx = userHeaders.indexOf('jeniskelamin');
-  var kwardaColIdx = userHeaders.indexOf('asalkwarda');
-  var qabilahColIdx = userHeaders.indexOf('qabilah');
-  var noHpColIdx = userHeaders.indexOf('nohp');
-  var isVerifiedColIdx = userHeaders.indexOf('isverified');
-  var roleColIdx = userHeaders.indexOf('role');
-  var photoColIdx = userHeaders.indexOf('photo');
-  if (photoColIdx === -1) photoColIdx = userHeaders.indexOf('foto');
-  
-  // Index existing users by id, and also by email + '|' + name (lowercase and trimmed)
-  var userRowIndexById = {};
-  var userRowIndexByEmailAndName = {};
-  
-  for (var r = 1; r < usersData.length; r++) {
-    var uId = (usersData[r][idColIdx] || "").toString().trim();
-    if (uId) {
-      userRowIndexById[uId] = r;
-    }
-    var uEmail = (usersData[r][emailColIdx] || "").toString().trim().toLowerCase();
-    var uName = (usersData[r][nameColIdx] || "").toString().trim().toLowerCase();
-    if (uEmail && uName) {
-      userRowIndexByEmailAndName[uEmail + '|' + uName] = r;
-    }
-  }
-  
-  var addedCount = 0;
-  var updatedCount = 0;
-  
-  ktas.forEach(function(k, idx) {
-    var kStatus = (k.status || k.Status || "").toString().trim().toLowerCase();
-    var ktaNum = (k.ktaNumber || k.KtaNumber || k.Ktanumber || k.ktanumber || "").toString().trim();
-    
-    // Auto-approve if they have a KTA number but status is not approved
-    if (ktaNum !== "" && kStatus !== "approved" && ktaStatusColIdx > -1) {
-      ktaSheet.getRange(idx + 2, ktaStatusColIdx + 1).setValue('approved');
-      k.status = 'approved';
-      kStatus = 'approved';
-    }
-    
-    if (kStatus !== 'approved') return;
-    
-    var kEmail = (k.email || k.Email || "").toString().trim().toLowerCase();
-    if (!kEmail) return;
-    
-    var kName = (k.nama || k.namaLengkap || k.Nama || k.NamaLengkap || "").toString().trim();
-    var kGender = (k.jenisKelamin || k.jenis_kelamin || "L").toString().trim();
-    if (kGender === 'Perempuan' || kGender === 'P') kGender = 'P';
-    else kGender = 'L';
-    
-    var kKwarda = (k.asalDaerah || k.asal_daerah || k.asalKwarda || "").toString().trim();
-    var kQabilah = (k.qabilah || k.Qabilah || "").toString().trim();
-    var kNoHp = (k.noWa || k.nowa || k.noHp || k.nohp || "").toString().trim();
-    var kPhoto = (k.photo || k.foto || "").toString().trim();
-    
-    // Look up existing user by:
-    // 1. Email + Name (exact match of email and name)
-    // 2. Or, if the application has a userId that exists in our users list AND that user has the same name (to be safe)
-    var rIdx = userRowIndexByEmailAndName[kEmail + '|' + kName.toLowerCase()];
-    
-    if (rIdx === undefined && k.userId) {
-      var kUserId = k.userId.toString().trim();
-      if (userRowIndexById[kUserId] !== undefined) {
-        var existingName = (usersData[userRowIndexById[kUserId]][nameColIdx] || "").toString().trim().toLowerCase();
-        // Only match by userId if the name is empty or matches kName to prevent overwriting someone else's name
-        if (existingName === "" || existingName === kName.toLowerCase()) {
-          rIdx = userRowIndexById[kUserId];
-        }
-      }
-    }
-    
-    if (rIdx === undefined) {
-      // Create new user row data
-      var sanitizedName = kName.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
-      var sanitizedEmail = kEmail.replace(/[^a-zA-Z0-9]/g, '_');
-      var uniqueId = 'user-' + sanitizedEmail + '-' + sanitizedName;
-      
-      // Ensure uniqueId doesn't collide
-      if (userRowIndexById[uniqueId] !== undefined) {
-        uniqueId = 'user-' + sanitizedEmail + '-' + new Date().getTime() + '-' + Math.floor(Math.random() * 1000);
-      }
-      
-      var rowData = new Array(userHeaders.length).fill("");
-      userHeaders.forEach(function(hLower, i) {
-        if (hLower === 'id') rowData[i] = uniqueId;
-        else if (hLower === 'email') rowData[i] = kEmail;
-        else if (hLower === 'password') rowData[i] = '12345hw'; // Default password
-        else if (hLower === 'namalengkap') rowData[i] = kName;
-        else if (hLower === 'role') rowData[i] = '[\"umum\"]';
-        else if (hLower === 'jeniskelamin') rowData[i] = kGender;
-        else if (hLower === 'golongan') rowData[i] = k.tingkatan || "Dewasa";
-        else if (hLower === 'asalkwarda') rowData[i] = kKwarda;
-        else if (hLower === 'qabilah') rowData[i] = kQabilah;
-        else if (hLower === 'isverified') rowData[i] = true;
-        else if (hLower === 'nohp') rowData[i] = kNoHp;
-        if (photoColIdx !== -1 && (hLower === 'photo' || hLower === 'foto')) rowData[i] = kPhoto;
-        else if (hLower === 'upgraderequests') rowData[i] = "[]";
-      });
-      usersData.push(rowData);
-      
-      // Update our indexes
-      var newIdx = usersData.length - 1;
-      userRowIndexById[uniqueId] = newIdx;
-      userRowIndexByEmailAndName[kEmail + '|' + kName.toLowerCase()] = newIdx;
-      
-      addedCount++;
-    } else {
-      // Update existing row in usersData
-      var needsUpdate = false;
-      
-      if (!usersData[rIdx][nameColIdx] || usersData[rIdx][nameColIdx].toString().trim().toLowerCase() !== kName.toLowerCase()) {
-        usersData[rIdx][nameColIdx] = kName;
-        needsUpdate = true;
-      }
-      if (usersData[rIdx][genderColIdx] !== kGender) {
-        usersData[rIdx][genderColIdx] = kGender;
-        needsUpdate = true;
-      }
-      if (!usersData[rIdx][kwardaColIdx] || usersData[rIdx][kwardaColIdx].toString().trim() === '') {
-        usersData[rIdx][kwardaColIdx] = kKwarda;
-        needsUpdate = true;
-      }
-      if (!usersData[rIdx][qabilahColIdx] || usersData[rIdx][qabilahColIdx].toString().trim() === '') {
-        usersData[rIdx][qabilahColIdx] = kQabilah;
-        needsUpdate = true;
-      }
-      if (!usersData[rIdx][noHpColIdx] || usersData[rIdx][noHpColIdx].toString().trim() === '') {
-        usersData[rIdx][noHpColIdx] = kNoHp;
-        needsUpdate = true;
-      }
-      if (usersData[rIdx][isVerifiedColIdx] !== true && usersData[rIdx][isVerifiedColIdx] !== "true" && usersData[rIdx][isVerifiedColIdx] !== 1) {
-        usersData[rIdx][isVerifiedColIdx] = true;
-        needsUpdate = true;
-      }
-      if (photoColIdx !== -1 && (!usersData[rIdx][photoColIdx] || usersData[rIdx][photoColIdx].toString().trim() === '') && kPhoto) {
-        usersData[rIdx][photoColIdx] = kPhoto;
-        needsUpdate = true;
-      }
-      
-      if (needsUpdate) {
-        updatedCount++;
-      }
-    }
-  });
-  
-  if (addedCount > 0 || updatedCount > 0) {
-    // Clear and write back all data
-    userSheet.getRange(1, 1, usersData.length, userHeaders.length).setValues(usersData);
-  }
-  
-  return responseOk({ success: true, addedCount: addedCount, updatedCount: updatedCount });
-}
-
 function handleSaveTrainingApplication(data) {
   var sheet = getSheet('Training_Applications');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
@@ -2726,6 +2134,11 @@ function handleSaveTrainingApplication(data) {
   if (data.noWa !== undefined) app.nowa = data.noWa;
   if (data.email !== undefined) app.email = data.email;
   if (data.sosmed !== undefined) app.sosmed = data.sosmed;
+  if (data.photo !== undefined || data.foto !== undefined) {
+    var resolvedTrainPhoto = ensureDriveUrlIfBase64(data.photo !== undefined ? data.photo : data.foto, "Pelatihan", data.nama || app.nama || "peserta", "Pelatihan");
+    app.photo = resolvedTrainPhoto;
+    app.foto = resolvedTrainPhoto;
+  }
   if (data.tingkatan !== undefined) app.tingkatan = data.tingkatan;
   if (data.pelatihanAkanDiikuti !== undefined) app.pelatihanakandiikuti = data.pelatihanAkanDiikuti;
   if (data.tempatLahir !== undefined) app.tempatlahir = data.tempatLahir;
@@ -2846,20 +2259,6 @@ function handleSaveTrainingApplication(data) {
   }
   
   return responseOk({ success: true, message: "Pendaftaran dan data anggota berhasil disinkronisasi", application: app });
-}
-
-function handleDeleteKTAApplication(id) {
-  var sheet = getSheet('KTA_Applications');
-  var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    var appId = (app.id || app.Id || '').toString().trim();
-    return appId === id.toString().trim() && appId !== ''; 
-  });
-  if (rowIndex > -1) {
-    sheet.deleteRow(rowIndex + 2);
-    return responseOk({ success: true, message: "KTA Application deleted successfully" });
-  }
-  return responseError("Pengajuan KTA tidak ditemukan");
 }
 
 function cleanGasPhone(p) {
@@ -3343,12 +2742,13 @@ function handleSaveActivity(data) {
             (existing ? (existing.youtubeurl || existing.videourl || existing.youtube || existing.linkyoutube) : ""))));
     }
     else if (header.indexOf('gambar') !== -1 || header.indexOf('image') !== -1 || header.indexOf('poster') !== -1 || header.indexOf('cover') !== -1 || header.indexOf('banner') !== -1 || header.indexOf('foto') !== -1) {
-      val = (data.gambarUrl !== undefined && data.gambarUrl !== "") ? data.gambarUrl :
+      var rawActImg = (data.gambarUrl !== undefined && data.gambarUrl !== "") ? data.gambarUrl :
             ((data.imageUrl !== undefined && data.imageUrl !== "") ? data.imageUrl :
             ((data.gambar !== undefined && data.gambar !== "") ? data.gambar :
             ((data.posterUrl !== undefined && data.posterUrl !== "") ? data.posterUrl :
             ((data.coverImage !== undefined && data.coverImage !== "") ? data.coverImage :
             (existing ? (existing.gambarurl || existing.imageurl || existing.gambar || existing.posterurl || existing.coverimage) : "")))));
+      val = ensureDriveUrlIfBase64(rawActImg, "Kegiatan", data.namaKegiatan || data.title || "poster", "Kegiatan");
     }
     else if (header === 'penyelenggara' || header === 'panitia') {
       val = data.penyelenggara !== undefined ? data.penyelenggara : (existing ? (existing.penyelenggara || existing.panitia) : "");

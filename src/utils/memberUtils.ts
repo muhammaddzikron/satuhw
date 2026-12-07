@@ -3,8 +3,6 @@ import { normalizeTrainingKey, syncRolesAndPelatihan } from './trainingUtils';
 import { toProperName } from './nameUtils';
 import { normalizeDateForInput } from '../lib/utils';
 
-export const sessionAllocatedKtaNumbers = new Set<string>();
-
 export function isActivityDeleted(act: any, deletedIds: string[] = [], deletedTitles: string[] = []): boolean {
   if (!act) return true;
   if (act.id && deletedIds.includes(String(act.id))) return true;
@@ -138,14 +136,12 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
     member.email && !member.email.startsWith('member_') && !member.email.startsWith('user_')
       ? String(member.email).toLowerCase().trim()
       : '';
-  const mKta = String(member.ktaNumber || member.nomorKTA || '').trim();
 
   const ov =
     (mId && customOverrides[mId]) ||
     (mIdClean && customOverrides[mIdClean]) ||
     (mIdClean && customOverrides[`user-${mIdClean}`]) ||
-    (mEmail && customOverrides[mEmail]) ||
-    (mKta && customOverrides[mKta]);
+    (mEmail && customOverrides[mEmail]);
 
   const base = ov ? { ...member, ...ov } : member;
   const rawRoles = parseRolesField(base.roles, base.role);
@@ -174,3 +170,43 @@ export const isValidMemberName = (n?: string): boolean => {
   const lower = n.trim().toLowerCase();
   return lower !== '' && lower !== 'tanpa nama' && lower !== '-' && lower !== 'null' && lower !== 'undefined';
 };
+
+export function deduplicateMembers<T extends Record<string, any>>(list: T[]): T[] {
+  if (!Array.isArray(list)) return [];
+  const map = new Map<string, T>();
+
+  const scoreRecord = (m: Record<string, any>) => {
+    let s = 0;
+    if (m.photo || m.foto) s += 3;
+    if (m.nbm) s += 2;
+    if (m.noHp || m.noWa) s += 2;
+    if (m.asalKwarda || m.asalDaerah) s += 1;
+    if (m.golongan) s += 1;
+    if (Array.isArray(m.pelatihan) && m.pelatihan.length > 0) s += 2;
+    if (m.status === 'active' || m.status === 'approved') s += 2;
+    return s;
+  };
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const email = item.email ? String(item.email).toLowerCase().trim() : '';
+    const isSyntheticEmail = email.startsWith('member_') || email.startsWith('user_') || email.endsWith('@hwjateng.id');
+    const id = item.id ? String(item.id).trim() : '';
+    const nameKey = (item.namaLengkap || item.nama || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const kwardaKey = (item.asalKwarda || item.asalDaerah || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    const key = (email && !isSyntheticEmail)
+      ? `email:${email}`
+      : (nameKey ? `name:${nameKey}|${kwardaKey}` : (id ? `id:${id}` : `idx:${map.size}`));
+
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, item);
+    } else if (scoreRecord(item) >= scoreRecord(existing)) {
+      map.set(key, { ...existing, ...item });
+    }
+  }
+
+  return Array.from(map.values());
+}
+

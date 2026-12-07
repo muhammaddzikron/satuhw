@@ -9,7 +9,6 @@ interface NotificationBellProps {
   className?: string;
   adminData?: {
     pendingMembers?: any[];
-    pendingKtaApps?: any[];
     pendingTrainingApps?: any[];
     membersWithUpgradeRequests?: any[];
     submittedTaskApps?: any[];
@@ -40,14 +39,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
     window.addEventListener('notifications_read_updated', handleUpdates);
     window.addEventListener('training_applications_updated', handleUpdates);
-    window.addEventListener('kta_applications_updated', handleUpdates);
     window.addEventListener('member_updated', handleUpdates);
     window.addEventListener('storage', handleUpdates);
-
-    // Subscribe to KTA and member updates from Google Spreadsheet / cache
-    const unsubKta = sheetsService.subscribeToKTAApplications(() => {
-      updateCount();
-    });
 
     const unsubMembers = sheetsService.subscribeToMembers(() => {
       updateCount();
@@ -56,10 +49,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     return () => {
       window.removeEventListener('notifications_read_updated', handleUpdates);
       window.removeEventListener('training_applications_updated', handleUpdates);
-      window.removeEventListener('kta_applications_updated', handleUpdates);
       window.removeEventListener('member_updated', handleUpdates);
       window.removeEventListener('storage', handleUpdates);
-      if (typeof unsubKta === 'function') unsubKta();
       if (typeof unsubMembers === 'function') unsubMembers();
     };
   }, [updateCount]);

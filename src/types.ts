@@ -24,17 +24,10 @@ export interface User {
   isVerified?: boolean;
   upgradeRequests?: string[]; // Array of categories requested for upgrade
   photo?: string;
-  ktaNumber?: string;
-  nomorKTA?: string;
   nbm?: string;
-  kodeProvinsi?: string;
-  kodeKwarda?: string;
-  nomorUrut?: number;
   tanggalDaftar?: string;
   status?: string;
-  statusKta?: string;
   tanggalAjuan?: string;
-  candidateKtaNumber?: string;
   aktif?: boolean;
   statusAktivasi?: string;
   statusPembayaran?: string;
@@ -154,35 +147,7 @@ export interface TrainingActivity {
   updatedAt?: string;
 }
 
-export interface KTAApplication {
-  id?: string;
-  email?: string;
-  nama?: string;
-  tempatLahir?: string;
-  tanggalLahir?: string;
-  asalDaerah?: string;
-  qabilah?: string;
-  tingkatan?: string;
-  alamat?: string;
-  photo?: string;
-  ktaNumber?: string;
-  status?: string;
-  appliedAt?: string;
-  verifiedAt?: string;
-  rejectionReason?: string;
-}
-
 export interface SystemSettings {
-  ktaTemplateFront?: string;
-  ktaTemplateBack?: string;
-  ktaKotaPenerbit?: string;
-  ktaStempelImage?: string;
-  ktaTandaTanganKetua?: string;
-  ktaKetuaNama?: string;
-  ktaKetuaNbm?: string;
-  ktaTandaTanganSekretaris?: string;
-  ktaSekretarisNama?: string;
-  ktaSekretarisNbm?: string;
   [key: string]: any;
 }
 
@@ -190,7 +155,7 @@ export type OrganizationEntityType = 'Kwarda' | 'Qabilah PTMA';
 
 export interface KwardaPtmaEntity {
   code: string; // '01'..'58'
-  ktaCode: string; // '11.01'..'11.58'
+  kodeWilayah: string; // '11.01'..'11.58'
   name: string; // e.g. 'Kabupaten Klaten' or 'Universitas Muhammadiyah Surakarta (UMS)'
   type: OrganizationEntityType;
   order: number; // 1..58
@@ -252,7 +217,7 @@ export interface KwardaPtmaSummaryItem {
   code: string;
   name: string;
   type: OrganizationEntityType;
-  ktaCode: string;
+  kodeWilayah: string;
   order: number;
   totalQabilah: number;
   totalAnggota: number;

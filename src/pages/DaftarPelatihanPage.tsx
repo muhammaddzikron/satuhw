@@ -78,17 +78,16 @@ export default function DaftarPelatihanPage() {
   const location = useLocation();
   const activityFromState = (location.state as any)?.activity;
 
-  // Load existing members & KTA applications for lookup, settings & profile pre-population
+  // Load existing members for lookup, settings & profile pre-population
   useEffect(() => {
     let unsubSettings: (() => void) | null = null;
     let unsubActivities: (() => void) | null = null;
 
     const fetchData = async () => {
       try {
-        const [list, s, ktaApps, generalActs] = await Promise.all([
+        const [list, s, generalActs] = await Promise.all([
           sheetsService.getMembers().catch(() => []),
           sheetsService.getSettings().catch(() => ({} as any)),
-          sheetsService.getKTAApplications().catch(() => []),
           sheetsService.getActivities().catch(() => [])
         ]);
         setAllMembers(list || []);
@@ -243,23 +242,22 @@ export default function DaftarPelatihanPage() {
 
         if (isAuthenticated && user) {
           const freshMember = (list || []).find((m: any) => m.id === user.id || (m.email && user.email && m.email.toLowerCase().trim() === user.email.toLowerCase().trim()));
-          const ktaApp = (ktaApps || []).find((a: any) => a.userId === user.id || (a.email && user.email && a.email.toLowerCase().trim() === user.email.toLowerCase().trim()));
 
           setFormData(prev => ({
             ...prev,
-            namaLengkap: freshMember?.namaLengkap || user.namaLengkap || ktaApp?.nama || prev.namaLengkap,
-            jenisKelamin: freshMember?.jenisKelamin || user.jenisKelamin || (ktaApp?.jenisKelamin === 'Perempuan' ? 'P' : 'L') || prev.jenisKelamin,
-            tempatLahir: freshMember?.tempatLahir || (user as any).tempatLahir || ktaApp?.tempatLahir || prev.tempatLahir,
-            tanggalLahir: freshMember?.tanggalLahir || (user as any).tanggalLahir || ktaApp?.tanggalLahir || prev.tanggalLahir,
-            golongan: freshMember?.golongan || user.golongan || ktaApp?.tingkatan || prev.golongan,
+            namaLengkap: freshMember?.namaLengkap || user.namaLengkap || prev.namaLengkap,
+            jenisKelamin: freshMember?.jenisKelamin || user.jenisKelamin || prev.jenisKelamin,
+            tempatLahir: freshMember?.tempatLahir || (user as any).tempatLahir || prev.tempatLahir,
+            tanggalLahir: freshMember?.tanggalLahir || (user as any).tanggalLahir || prev.tanggalLahir,
+            golongan: freshMember?.golongan || user.golongan || prev.golongan,
             pelatihGolongan: (freshMember as any)?.pelatihGolongan || (user as any).pelatihGolongan || prev.pelatihGolongan,
             pendidikan: freshMember?.pendidikan || user.pendidikan || prev.pendidikan,
-            asalKwarda: freshMember?.asalKwarda || user.asalKwarda || ktaApp?.asalDaerah || prev.asalKwarda,
-            qabilah: freshMember?.qabilah || user.qabilah || ktaApp?.qabilah || prev.qabilah,
-            alamat: freshMember?.alamat || user.alamat || ktaApp?.alamat || prev.alamat,
-            noHp: freshMember?.noHp || user.noHp || ktaApp?.noWa || prev.noHp,
-            email: freshMember?.email || user.email || ktaApp?.email || prev.email,
-            sosmed: freshMember?.sosmed || user.sosmed || ktaApp?.sosmed || prev.sosmed,
+            asalKwarda: freshMember?.asalKwarda || user.asalKwarda || prev.asalKwarda,
+            qabilah: freshMember?.qabilah || user.qabilah || prev.qabilah,
+            alamat: freshMember?.alamat || user.alamat || prev.alamat,
+            noHp: freshMember?.noHp || user.noHp || prev.noHp,
+            email: freshMember?.email || user.email || prev.email,
+            sosmed: freshMember?.sosmed || user.sosmed || prev.sosmed,
             pelatihanAkanDiikuti: prefillTraining,
             lokasiPelatihan: prefillLocation,
             tanggalPelatihan: prefillDate,
@@ -868,7 +866,7 @@ export default function DaftarPelatihanPage() {
                       type="text" 
                       name="namaLengkap" 
                       required 
-                      placeholder="Nama sesuai KTP/KTA"
+                      placeholder="Nama sesuai KTP/Ijazah"
                       value={formData.namaLengkap || ''} 
                       onChange={handleChange} 
                       className="w-full px-4 py-3 bg-gray-50 border border-gray-200/50 rounded-xl focus:ring-2 focus:ring-hw-green/20 outline-none text-xs font-semibold" 

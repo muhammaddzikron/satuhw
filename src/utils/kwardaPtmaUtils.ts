@@ -1,10 +1,10 @@
-import { KWARDA_QABILAH_JATENG, getKwardaCode, parseKtaNumber } from './ktaUtils';
+import { KWARDA_QABILAH_JATENG, getKwardaCode } from '../data/kwardaList';
 import { User, KwardaPtmaEntity, OrganizationEntityType } from '../types';
 
 /**
  * Single Source of Truth for Kwarda & Qabilah PTMA Master Data.
- * Directly derived from existing KTA Master list (KWARDA_QABILAH_JATENG).
- * Preserves strict natural KTA sequence ordering (01 to 58).
+ * Directly derived from KWARDA_QABILAH_JATENG.
+ * Preserves strict natural sequence ordering (01 to 58).
  */
 export function getKwardaPtmaMasterList(): KwardaPtmaEntity[] {
   return KWARDA_QABILAH_JATENG.map((item, index) => {
@@ -12,7 +12,7 @@ export function getKwardaPtmaMasterList(): KwardaPtmaEntity[] {
     const type: OrganizationEntityType = numCode <= 35 ? 'Kwarda' : 'Qabilah PTMA';
     return {
       code: item.code,
-      ktaCode: `11.${item.code}`,
+      kodeWilayah: `11.${item.code}`,
       name: item.name,
       type,
       order: index + 1
@@ -108,15 +108,7 @@ export function resolveUserOrgAccess(user: User | null): {
     resolvedCode = String((user as any).kodeKwarda).padStart(2, '0');
   }
 
-  // 4. Check KTA number
-  if (!resolvedCode && (user.ktaNumber || (user as any).nomorKTA)) {
-    const parsedKta = parseKtaNumber(user.ktaNumber || (user as any).nomorKTA);
-    if (parsedKta && parsedKta.kodeKwarda) {
-      resolvedCode = parsedKta.kodeKwarda;
-    }
-  }
-
-  // 5. Fallback check rawQabilah for general kwarda match
+  // 4. Fallback check rawQabilah for general kwarda match
   if (!resolvedCode && rawQabilah) {
     resolvedCode = getKwardaCode(rawQabilah);
   }

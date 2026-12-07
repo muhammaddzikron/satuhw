@@ -384,8 +384,8 @@ export default function PelatihanPage() {
     const uWa = String(u.noHp || u.noWa || '').replace(/[^0-9]/g, '');
     if (aWa && uWa && aWa.length >= 7 && (aWa === uWa || aWa.endsWith(uWa.slice(-8)) || uWa.endsWith(aWa.slice(-8)))) return true;
 
-    const aNbm = String(a.nbm || a.ktaNumber || a.nomorKTA || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
-    const uNbm = String(u.nbm || u.ktaNumber || u.nomorKTA || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+    const aNbm = String(a.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+    const uNbm = String(u.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
     if (aNbm && uNbm && aNbm.length >= 4 && aNbm === uNbm) return true;
 
     const aName = normalizeParticipantName(a.nama || a.namaLengkap || '');
@@ -574,9 +574,7 @@ export default function PelatihanPage() {
           nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
           email: user.email || '',
           noWa: user.noHp || '',
-          nbm: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
-          ktaNumber: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
-          nomorKTA: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
+          nbm: (user as any)?.nbm || '',
           asalDaerah: user.asalKwarda || 'Jawa Tengah',
           pelatihanAkanDiikuti: selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
           status: 'approved',
@@ -889,7 +887,7 @@ export default function PelatihanPage() {
 
   const userEmailStr = (user?.email || '').toLowerCase().trim();
   const userNameStr = (user?.namaLengkap || user?.nama || (user as any)?.name || '').toLowerCase().trim();
-  const userNbmStr = ((user as any)?.nbm || (user as any)?.noNbm || (user as any)?.ktaNumber || (user as any)?.nomorKTA || '').toLowerCase().trim();
+  const userNbmStr = ((user as any)?.nbm || (user as any)?.noNbm || '').toLowerCase().trim();
 
   const isAssignedTrainerInAnyActivity = (Array.isArray(trainingActivities) ? trainingActivities : []).some((act: any) => {
     if (!act) return false;
@@ -1010,7 +1008,7 @@ export default function PelatihanPage() {
 
             const userEmail = (user?.email || '').toLowerCase().trim();
             const userName = (user?.namaLengkap || user?.nama || (user as any)?.name || '').toLowerCase().trim();
-            const userNbm = ((user as any)?.nbm || (user as any)?.noNbm || (user as any)?.ktaNumber || (user as any)?.nomorKTA || '').toLowerCase().trim();
+            const userNbm = ((user as any)?.nbm || (user as any)?.noNbm || '').toLowerCase().trim();
 
             const assignedActs = (trainingActivities || []).filter((act: any) => {
               if (!act) return false;
@@ -3104,9 +3102,7 @@ export default function PelatihanPage() {
                   nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
                   email: user.email || '',
                   noWa: user.noHp || '',
-                  nbm: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
-                  ktaNumber: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
-                  nomorKTA: (user as any)?.nbm || user.ktaNumber || user.nomorKTA || '',
+                  nbm: (user as any)?.nbm || '',
                   asalDaerah: user.asalKwarda || 'Jawa Tengah',
                   pelatihanAkanDiikuti: selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
                   status: 'approved',

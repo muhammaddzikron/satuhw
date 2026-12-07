@@ -140,18 +140,6 @@
     padding: 0 !important;
   }
 
-  .kta-card-printable {
-    width: 85.6mm !important;
-    height: 53.98mm !important;
-    min-width: 85.6mm !important;
-    min-height: 53.98mm !important;
-    max-width: 85.6mm !important;
-    max-height: 53.98mm !important;
-    box-shadow: none !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-  }
-
   .print\:hidden {
     display: none !important;
   }

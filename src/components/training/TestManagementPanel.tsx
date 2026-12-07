@@ -433,7 +433,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
             const name = (app.nama || app.namaLengkap || '').toLowerCase();
             const qabilah = (app.qabilah || '').toLowerCase();
             const daerah = (app.asalDaerah || '').toLowerCase();
-            const nbm = (app.nbm || app.ktaNumber || '').toLowerCase();
+            const nbm = (app.nbm || '').toLowerCase();
             return name.includes(q) || qabilah.includes(q) || daerah.includes(q) || nbm.includes(q);
           }
 

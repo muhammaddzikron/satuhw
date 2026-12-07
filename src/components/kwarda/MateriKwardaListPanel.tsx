@@ -669,7 +669,7 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
                     {editingItem ? 'Edit Materi Kwarda / PTMA' : 'Tambah Materi Baru'}
                   </h3>
                   <p className="text-[11px] text-emerald-200">
-                    {org.name} ({org.ktaCode})
+                    {org.name} ({org.kodeWilayah})
                   </p>
                 </div>
               </div>

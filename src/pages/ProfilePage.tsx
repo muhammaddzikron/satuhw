@@ -18,8 +18,6 @@ import {
   Save,
   X,
   Lock,
-  Info,
-  CreditCard,
   Camera,
   Check,
   Calendar,
@@ -31,8 +29,9 @@ import { User, UserRole } from '../types';
 import { formatTempatTanggalLahir, normalizeDateForInput } from '../lib/utils';
 import { Navigate, Link } from 'react-router-dom';
 import { cn, safeJsonParse } from '../lib/utils';
-import { KWARDA_QABILAH_JATENG } from './KTAPage';
+import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
+import { uploadImageToDrive } from '../utils/imageUploadUtils';
 
 const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
   <div className="flex items-center gap-4 p-4">
@@ -64,8 +63,6 @@ export default function ProfilePage() {
   const [isEditing, setIsEditing] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
-  const [ktaApp, setKtaApp] = React.useState<any | null>(null);
-  const [loadingKta, setLoadingKta] = React.useState(false);
   const [trainingActivities, setTrainingActivities] = React.useState<any[]>([]);
 
   React.useEffect(() => {
@@ -84,80 +81,42 @@ export default function ProfilePage() {
   
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 10 * 1024 * 1024) {
-        setMessage({ type: 'error', text: 'Ukuran foto maksimal 10MB' });
-        return;
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setMessage({ type: 'error', text: 'Ukuran foto maksimal 10MB' });
+      return;
+    }
+
+    try {
+      setLoading(true);
+      const uploaded = await uploadImageToDrive(file, {
+        prefix: 'Profil',
+        folder: 'Profil',
+        nameHint: user?.namaLengkap || 'Anggota',
+        maxDim: 480
+      });
+      const finalPhotoUrl = uploaded.previewUrl || uploaded.url;
+      setFormData(prev => ({ ...prev, photo: finalPhotoUrl }));
+
+      if (!isEditing && user) {
+        const updatedUser = { ...user, photo: uploaded.url };
+        await sheetsService.saveMember(updatedUser);
+        updateUser({ photo: finalPhotoUrl });
+        setMessage({
+          type: 'success',
+          text: uploaded.isDriveUrl
+            ? 'Foto profil berhasil diunggah ke Google Drive dan tersimpan!'
+            : 'Foto profil berhasil diperbarui dan tersimpan di Spreadsheet!'
+        });
+        setTimeout(() => setMessage(null), 3500);
       }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new Image();
-        img.onload = async () => {
-          const canvas = document.createElement('canvas');
-          let width = img.width;
-          let height = img.height;
-          
-          const maxDim = 450;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          let compressedBase64 = event.target?.result as string;
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            compressedBase64 = canvas.toDataURL('image/jpeg', 0.85);
-          }
-          
-          setFormData(prev => ({ ...prev, photo: compressedBase64 }));
-
-          // If user changes photo outside full edit mode, save immediately to Google Spreadsheet
-          if (!isEditing && user) {
-            try {
-              setLoading(true);
-              const updatedUser = { ...user, photo: compressedBase64 };
-              await sheetsService.saveMember(updatedUser);
-
-              // Also sync KTA application photo in Spreadsheet
-              try {
-                const apps = await sheetsService.getKTAApplications();
-                const userApp = apps.find((app: any) => 
-                  (app.userId && user.id && String(app.userId) === String(user.id)) || 
-                  (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim())
-                );
-                if (userApp) {
-                  const updatedApp = { ...userApp, photo: compressedBase64 };
-                  await sheetsService.saveKTAApplication(updatedApp);
-                  setKtaApp(updatedApp);
-                }
-              } catch (err) {
-                console.error('Error syncing KTA app photo:', err);
-              }
-
-              updateUser({ photo: compressedBase64 });
-              setMessage({ type: 'success', text: 'Foto profil dan KTA berhasil diperbarui dan tersimpan di Spreadsheet!' });
-              setTimeout(() => setMessage(null), 3000);
-            } catch (err: any) {
-              console.error('Error auto saving photo:', err);
-              setMessage({ type: 'error', text: 'Gagal memperbarui foto profil: ' + (err.message || 'Error') });
-            } finally {
-              setLoading(false);
-            }
-          }
-        };
-        img.src = event.target?.result as string;
-      };
-      reader.readAsDataURL(file);
+    } catch (err: any) {
+      console.error('Error auto saving photo:', err);
+      setMessage({ type: 'error', text: 'Gagal memperbarui foto profil: ' + (err.message || 'Error') });
+    } finally {
+      setLoading(false);
     }
   };
   
@@ -255,41 +214,14 @@ export default function ProfilePage() {
     }
   };
 
-  const fetchKtaStatus = async () => {
-    if (!user) return;
-    try {
-      setLoadingKta(true);
-      const apps = await sheetsService.getKTAApplications();
-      const userApp = apps.find(
-        (app: any) => app.userId === user.id || app.email?.toLowerCase() === user.email?.toLowerCase()
-      );
-      if (userApp) {
-        if (!userApp.photo && user.photo) {
-          userApp.photo = user.photo;
-        }
-        setKtaApp(userApp);
-      } else {
-        setKtaApp(null);
-      }
-    } catch (e) {
-      console.error('Error fetching KTA status:', e);
-    } finally {
-      setLoadingKta(false);
-    }
-  };
-
   React.useEffect(() => {
     fetchFreshProfile();
-    fetchKtaStatus();
   }, [user?.id]);
 
   if (!isAuthenticated) return <Navigate to="/login" />;
 
   const handleRefresh = async () => {
-    await Promise.all([
-      fetchFreshProfile(true),
-      fetchKtaStatus()
-    ]);
+    await fetchFreshProfile(true);
   };
 
   const handleSave = async () => {
@@ -356,31 +288,6 @@ export default function ProfilePage() {
           safeStorageSet('mock_members', mockList);
         }
       } catch (e) {}
-
-      // Also explicitly sync KTA Application in Spreadsheet if it exists for this user
-      if (formData.photo || formData.namaLengkap) {
-        try {
-          const apps = await sheetsService.getKTAApplications();
-          const userApp = apps.find((app: any) => app.userId === user.id || (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()));
-          if (userApp) {
-            const updatedApp = {
-              ...userApp,
-              ...(formData.photo ? { photo: formData.photo } : {}),
-              ...(formData.namaLengkap ? { nama: formData.namaLengkap } : {}),
-              ...(formData.noHp ? { noWa: formData.noHp } : {}),
-              ...(formData.asalKwarda ? { asalDaerah: formData.asalKwarda } : {}),
-              ...(formData.qabilah ? { qabilah: formData.qabilah } : {}),
-              ...(formData.alamat ? { alamat: formData.alamat } : {}),
-              ...(payload.tempatLahir ? { tempatLahir: payload.tempatLahir } : {}),
-              ...(payload.tanggalLahir ? { tanggalLahir: payload.tanggalLahir } : {})
-            };
-            await sheetsService.saveKTAApplication(updatedApp);
-            setKtaApp(updatedApp);
-          }
-        } catch (err) {
-          console.error("Error updating KTA Application on profile edit:", err);
-        }
-      }
 
       // Update local state - Merge with current user to keep fields not in formData
       const { password, ...formDataWithoutPassword } = formData;
@@ -571,17 +478,13 @@ export default function ProfilePage() {
                           </span>
                         )}
 
-                        {user?.statusAktivasi === 'Aktif' || user?.statusPembayaran === 'Lunas' ? (
+                        {user?.statusAktivasi === 'Aktif' || user?.isVerified ? (
                           <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
                             Aktif
                           </span>
-                        ) : user?.statusPembayaran === 'Lunas' ? (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                            Menunggu Aktivasi
-                          </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-rose-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                            Belum Bayar
+                          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                            Menunggu Verifikasi
                           </span>
                         )}
                       </div>
@@ -609,9 +512,25 @@ export default function ProfilePage() {
 
             {!isEditing && (
               <div className="grid grid-cols-1 gap-2.5">
+                {user && (
+                  user.role === 'superadmin' ||
+                  user.role === 'admin' ||
+                  user.role === 'sugli' ||
+                  user.role === 'kwarda' ||
+                  user.role === 'admin_diklat' ||
+                  user.role === 'diklat' ||
+                  (user as any).adminType === 'diklat'
+                ) && (
+                  <Link
+                    to="/admin"
+                    className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-teal-600/20 hover:opacity-95 transition-all text-xs"
+                  >
+                    <Shield size={16} /> Buka Dasbor Admin
+                  </Link>
+                )}
                 <Link 
                   to="/kwarda-ptma" 
-                  className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-teal-600/15 hover:opacity-95 transition-all text-xs"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs"
                 >
                   <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
                 </Link>
@@ -622,11 +541,8 @@ export default function ProfilePage() {
                   }}
                   className="w-full bg-sky-600 hover:bg-sky-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer text-xs"
                 >
-                  <UserIcon size={16} /> Update Data Diri Anggota
+                  <UserIcon size={16} /> Update Profil Akun
                 </button>
-                <Link to="/upgrade" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs">
-                  <Award size={16} /> Upgrade Level Keanggotaan
-                </Link>
                 <button 
                   onClick={logout}
                   className="w-full bg-rose-50 text-rose-600 font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 border border-rose-200 hover:bg-rose-100 transition-all cursor-pointer text-xs"
@@ -944,76 +860,6 @@ export default function ProfilePage() {
               <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
             </div>
           </div>
-
-          {/* KTA Status Card */}
-          {!(ktaApp && ktaApp.status === 'approved') && (
-            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <CreditCard size={18} className="text-teal-700" />
-                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider font-display">KTA Digital</h4>
-                </div>
-                
-                {loadingKta ? (
-                  <span className="animate-pulse px-2.5 py-1 rounded-full bg-slate-50 text-slate-400 text-[10px] font-bold">Memeriksa...</span>
-                ) : ktaApp ? (
-                  ktaApp.status === 'rejected' ? (
-                    <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 text-[10px] font-bold border border-rose-100 flex items-center gap-1 uppercase tracking-wider">
-                      <ShieldAlert size={12} className="fill-rose-50" /> Ditolak
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-600 text-[10px] font-bold border border-amber-100 flex items-center gap-1 uppercase tracking-wider">
-                      <Info size={12} className="fill-amber-50" /> Dalam Proses
-                    </span>
-                  )
-                ) : (
-                  <span className="px-2.5 py-1 rounded-full bg-slate-50 text-slate-500 text-[10px] font-bold border border-slate-200 uppercase tracking-wider">
-                    Belum Mengajukan
-                  </span>
-                )}
-              </div>
-
-              {ktaApp ? (
-                <div className="bg-slate-50/70 p-4 rounded-2xl border border-slate-100 space-y-3">
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div>
-                      <p className="text-slate-400 font-bold uppercase text-[9px]">Nomor Anggota</p>
-                      <p className="font-mono font-bold text-slate-800">{ktaApp.ktaNumber || 'Belum Terbit'}</p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400 font-bold uppercase text-[9px]">Tingkatan</p>
-                      <p className="font-bold text-slate-800">{ktaApp.tingkatan || 'Umum'}</p>
-                    </div>
-                  </div>
-                  
-                  {ktaApp.status === 'rejected' && ktaApp.remark && (
-                    <div className="bg-rose-50/50 p-2.5 rounded-xl border border-rose-100 text-[10px] text-rose-700 font-medium">
-                      <strong>Alasan Penolakan:</strong> {ktaApp.remark}
-                    </div>
-                  )}
-
-                  <Link 
-                    to="/kta" 
-                    className="w-full flex items-center justify-center gap-2 py-3 bg-gradient-to-r from-emerald-600 to-sky-600 text-white text-xs font-bold rounded-xl hover:opacity-95 transition-opacity uppercase tracking-wider"
-                  >
-                    <CreditCard size={14} /> Lihat Status / Formulir KTA
-                  </Link>
-                </div>
-              ) : (
-                <div className="text-center py-4 px-3 space-y-3 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
-                  <p className="text-xs text-slate-500 font-medium leading-relaxed">
-                    Anda belum mengajukan Kartu Tanda Anggota (KTA) Hizbul Wathan Digital Jawa Tengah.
-                  </p>
-                  <Link 
-                    to="/kta" 
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-sky-600 text-white text-xs font-bold rounded-xl hover:opacity-95 transition-opacity uppercase tracking-wider"
-                  >
-                    Ajukan KTA Sekarang
-                  </Link>
-                </div>
-              )}
-            </div>
-          )}
         </>
       )}
           </div>

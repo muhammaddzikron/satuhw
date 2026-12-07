@@ -8,7 +8,6 @@ import {
   ArrowLeft, 
   CheckCircle2, 
   MapPin, 
-  CreditCard,
   LayoutDashboard,
   Sparkles,
   ExternalLink,
@@ -124,8 +123,8 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                   {org.type}
                 </span>
                 <span className="px-3 py-1 bg-white/10 text-white/90 text-xs font-bold rounded-full border border-white/10 flex items-center gap-1.5">
-                  <CreditCard size={13} className="text-amber-300" />
-                  Kode KTA: {org.ktaCode}
+                  <MapPin size={13} className="text-amber-300" />
+                  Kode Wilayah: {org.kodeWilayah}
                 </span>
                 {canManage && (
                   <span className="px-2.5 py-0.5 bg-emerald-500 text-white text-[10px] font-black rounded-md flex items-center gap-1">
@@ -519,7 +518,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                     Informasi & Ketentuan Modul {org.type}
                   </h4>
                   <ul className="text-xs text-emerald-900/80 space-y-1.5 list-disc list-inside">
-                    <li>Data Kwarda / Qabilah PTMA ini terintegrasi penuh dengan Master KTA SATU HW Jateng.</li>
+                    <li>Data Kwarda / Qabilah PTMA ini terintegrasi penuh dengan Master Data SATU HW Jateng.</li>
                     <li>Pengurus dan Dewan Sugli / Kafilah dapat diatur urutannya secara fleksibel menggunakan fitur drag & drop.</li>
                     {org.type === 'Kwarda' && (
                       <li>Data Qabilah menampilkan seluruh pangkalan satuan pandu di daerah beserta jumlah anggota aktif.</li>
