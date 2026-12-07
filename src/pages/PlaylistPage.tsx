@@ -1,28 +1,27 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { 
-  Play, 
-  Pause, 
+import {
+  Play,
+  Pause,
   Square,
-  SkipForward, 
-  SkipBack, 
-  Volume2, 
-  VolumeX, 
-  Music, 
-  ArrowLeft, 
-  Search, 
-  RefreshCw, 
-  X, 
-  Repeat, 
-  Repeat1, 
-  Shuffle, 
-  Download, 
-  Share2, 
-  FileText, 
-  Sparkles, 
-  Check, 
-  Disc, 
+  SkipForward,
+  SkipBack,
+  Volume2,
+  VolumeX,
+  Music,
+  ArrowLeft,
+  Search,
+  RefreshCw,
+  X,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  Download,
+  Share2,
+  FileText,
+  Sparkles,
+  Check,
+  Disc,
   Radio,
-  Sliders,
   Edit2,
   Plus,
   Trash2,
@@ -32,7 +31,6 @@ import {
   Loader2,
   Database,
   HardDrive,
-  ExternalLink,
   User,
   Mic
 } from 'lucide-react';
@@ -40,171 +38,186 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { sheetsService } from '../services/sheetsService';
 import { useAuthStore } from '../store/useAuthStore';
-import { 
-  formatAudioUrl, 
-  isGoogleDriveUrl, 
-  extractGoogleDriveFileId, 
-  getGoogleDriveAudioCandidates, 
-  getGoogleDriveWebUrl, 
-  getAudioDownloadUrl 
+import {
+  formatAudioUrl,
+  isGoogleDriveUrl,
+  extractGoogleDriveFileId,
+  getGoogleDriveAudioCandidates,
+  getGoogleDriveWebUrl,
+  getAudioDownloadUrl
 } from '../utils/audioUtils';
-import { resolveTrackMetadata, DEFAULT_PLAYLIST_SONGS } from '../data/playlistCatalog';
+import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { copyToClipboard } from '../lib/utils';
+
+const isPlaylistSectionName = (s?: string) =>
+  ['playlist', 'lagu', 'musik', 'audio', 'songs', 'song', 'music', 'mars', 'daftarlagu', 'dataplaylist'].includes(
+    (s || '').trim().toLowerCase()
+  );
+
+const getDeletedContentIds = (): string[] => {
+  try {
+    const s = localStorage.getItem('hw_settings');
+    if (s) {
+      const parsedS = JSON.parse(s);
+      if (Array.isArray(parsedS.deletedContentIds)) {
+        return parsedS.deletedContentIds.map((x: any) => String(x));
+      }
+    }
+  } catch {}
+  return [];
+};
+
+const mergeNonEmptyFields = (existing: any, incoming: any) => {
+  const result: any = { ...(existing || {}) };
+  if (!incoming) return result;
+  Object.entries(incoming).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      result[k] = v;
+    }
+  });
+  return result;
+};
 
 export const PlaylistPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const isAdmin = Boolean(user) && (user?.role === 'admin' || user?.role === 'superadmin');
 
-  // Normalize playlist data ensuring tracks from DB and local storage are cleanly mapped without ghost songs
+  // Normalize playlist data strictly matching Admin Dashboard (no ghost/mock overrides)
   const sanitizeList = useCallback((list: any[]) => {
-    let deletedIds: string[] = [];
-    try {
-      const s = localStorage.getItem('hw_settings');
-      if (s) {
-        const parsedS = JSON.parse(s);
-        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map((x: any) => String(x));
-      }
-    } catch (e) {}
-
+    const deletedIds = getDeletedContentIds();
     const seenKeys = new Set<string>();
 
-    const filtered = (list || []).filter((item: any) => {
-      if (!item) return false;
-      const itemId = String(item.id || '');
-      if (itemId && deletedIds.includes(itemId)) return false;
+    return (list || [])
+      .filter((item: any) => {
+        if (!item) return false;
+        const itemId = String(item.id || '');
+        if (itemId && deletedIds.includes(itemId)) return false;
 
-      const explicitTitle = (item.field2 || item.judul || item.title || '').toString().trim();
-      const meta = resolveTrackMetadata(item);
-      const title = explicitTitle || meta.title || '';
-      if (!title || title.toLowerCase() === 'judul lagu' || title === '-') return false;
+        const explicitTitle = (item.field2 || item.judul || item.title || '').toString().trim();
+        const meta = resolveTrackMetadata(item);
+        const title = explicitTitle || meta.title || '';
+        if (!title || title.toLowerCase() === 'judul lagu' || title === '-') return false;
 
-      // Deduplicate items with identical unique key (id or title)
-      const normTitleKey = title.toLowerCase().replace(/[^a-z0-9]/g, '');
-      const dedupKey = itemId || normTitleKey;
-      if (seenKeys.has(dedupKey)) return false;
-      seenKeys.add(dedupKey);
-      return true;
-    }).map(item => {
-      if (!item) return item;
-      const meta = resolveTrackMetadata(item);
-      const explicitTitle = (item.field2 || item.judul || item.title || '').toString().trim();
-      const title = explicitTitle || meta.title;
-      const lowerTitle = title.toLowerCase();
-      const audio = (item.field1 || item.audioUrl || item.audiourl || meta.audioUrl || '').toString().trim();
-      let creator = (item.field3 || item.pencipta || item.creator || (meta.creator !== 'Pandu Hizbul Wathan' ? meta.creator : '') || '').toString().trim() || 'Pandu Hizbul Wathan';
-      let vocalist = (item.field4 || item.vokalis || item.vocalist || (meta.vocalist !== 'Paduan Suara HW' ? meta.vocalist : '') || '').toString().trim() || 'Paduan Suara HW';
-      let lyrics = (item.field5 || item.lirik || item.lyrics || (meta.lyrics && !meta.lyrics.includes('Lirik lagu belum tersedia') ? meta.lyrics : '') || '').toString().trim();
+        const normTitleKey = title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const dedupKey = itemId || normTitleKey;
+        if (seenKeys.has(dedupKey)) return false;
+        seenKeys.add(dedupKey);
+        return true;
+      })
+      .map((item) => {
+        const meta = resolveTrackMetadata(item);
+        const explicitTitle = (item.field2 || item.judul || item.title || '').toString().trim();
+        const title = explicitTitle || meta.title;
+        const audio = (item.field1 || item.audioUrl || item.audiourl || meta.audioUrl || '').toString().trim();
+        const creator =
+          (item.field3 || item.pencipta || item.creator || (meta.creator !== 'Pandu Hizbul Wathan' ? meta.creator : '') || '')
+            .toString()
+            .trim() || 'Pandu Hizbul Wathan';
+        const vocalist =
+          (item.field4 || item.vokalis || item.vocalist || (meta.vocalist !== 'Paduan Suara HW' ? meta.vocalist : '') || '')
+            .toString()
+            .trim() || 'Paduan Suara HW';
+        const lyrics =
+          (item.field5 || item.lirik || item.lyrics || (meta.lyrics && !meta.lyrics.includes('Lirik lagu belum tersedia') ? meta.lyrics : '') || '')
+            .toString()
+            .trim();
 
-      if (lowerTitle === 'sahabat hw' || audio.toLowerCase().includes('sahabathw')) {
-        if (!creator || creator === 'Pandu Hizbul Wathan') creator = 'Muhammad Dzikron';
-        if (!vocalist || vocalist === 'Paduan Suara HW') vocalist = 'Kak Dzikron & Sahabat Pandu';
-      }
-
-      return {
-        ...item,
-        id: item.id || meta.id || `playlist-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        field1: audio,
-        field2: title,
-        field3: creator,
-        field4: vocalist,
-        field5: lyrics,
-        title,
-        judul: title,
-        creator,
-        pencipta: creator,
-        vocalist,
-        vokalis: vocalist,
-        audioUrl: audio,
-        audiourl: audio,
-        lyrics,
-        lirik: lyrics,
-        category: meta.category || 'Lagu Pandu HW',
-        theme: meta.theme
-      };
-    });
-
-    return filtered;
+        return {
+          ...item,
+          id: item.id || meta.id || `playlist-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          field1: audio,
+          field2: title,
+          field3: creator,
+          field4: vocalist,
+          field5: lyrics,
+          title,
+          judul: title,
+          creator,
+          pencipta: creator,
+          vocalist,
+          vokalis: vocalist,
+          audioUrl: audio,
+          audiourl: audio,
+          lyrics,
+          lirik: lyrics,
+          category: item.kategori || item.category || meta.category || 'Lagu Pandu HW',
+          theme: meta.theme
+        };
+      });
   }, []);
 
-  // Instant initial playlist from local cache & default catalog (NO ghost/mock tracks)
-  const [rawPlaylist, setRawPlaylist] = useState<any[]>(() => {
-    let deletedIds: string[] = [];
-    try {
-      const s = localStorage.getItem('hw_settings');
-      if (s) {
-        const parsedS = JSON.parse(s);
-        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map((x: any) => String(x));
-      }
-    } catch (e) {}
+  // Merge strictly from server (Spreadsheet) + local admin playlist storage (NO hardcoded DEFAULT_PLAYLIST_SONGS injection)
+  const getMergedPlaylist = useCallback(
+    (serverList: any[]) => {
+      const deletedIds = getDeletedContentIds();
 
-    const trackMap = new Map<string, any>();
-    DEFAULT_PLAYLIST_SONGS.forEach(item => {
-      if (!item || deletedIds.includes(String(item.id))) return;
-      const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const idKey = String(item.id || '').trim().toLowerCase();
-      trackMap.set(idKey || titleKey, item);
-    });
-
-    try {
-      const plStored = localStorage.getItem('hw_playlist') || localStorage.getItem('playlist');
-      if (plStored) {
-        const parsed = JSON.parse(plStored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          parsed.forEach((item: any) => {
-            if (!item || deletedIds.includes(String(item.id))) return;
-            const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-            const idKey = String(item.id || '').trim().toLowerCase();
-            let matchedKey = idKey;
-            if (!matchedKey || !trackMap.has(matchedKey)) {
-              for (const [k, v] of trackMap.entries()) {
-                const vTitle = (v.field2 || v.judul || v.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-                if (titleKey && vTitle === titleKey) {
-                  matchedKey = k;
-                  break;
-                }
-              }
-            }
-            if (matchedKey) {
-              trackMap.set(matchedKey, { ...trackMap.get(matchedKey), ...item });
-            } else {
-              trackMap.set(idKey || titleKey, item);
-            }
-          });
+      let cachedContentsPl: any[] = [];
+      try {
+        const cStr = localStorage.getItem('contents');
+        if (cStr) {
+          const parsedC = JSON.parse(cStr);
+          if (Array.isArray(parsedC)) {
+            cachedContentsPl = parsedC.filter((c: any) => c && isPlaylistSectionName(c.section) && !deletedIds.includes(String(c.id)));
+          }
         }
-      }
+      } catch {}
 
-      const cached = localStorage.getItem('contents');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          const pl = parsed.filter((c: any) => c && c.section === 'playlist' && !deletedIds.includes(String(c.id)));
-          pl.forEach((item: any) => {
-            const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-            const idKey = String(item.id || '').trim().toLowerCase();
-            let matchedKey = idKey;
-            if (!matchedKey || !trackMap.has(matchedKey)) {
-              for (const [k, v] of trackMap.entries()) {
-                const vTitle = (v.field2 || v.judul || v.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-                if (titleKey && vTitle === titleKey) {
-                  matchedKey = k;
-                  break;
-                }
-              }
-            }
-            if (matchedKey) {
-              trackMap.set(matchedKey, { ...trackMap.get(matchedKey), ...item });
-            } else {
-              trackMap.set(idKey || titleKey, item);
-            }
-          });
+      let localPl: any[] = [];
+      try {
+        const stored = localStorage.getItem('hw_playlist') || localStorage.getItem('playlist');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            localPl = parsed.filter((c: any) => c && !deletedIds.includes(String(c.id)));
+          }
         }
-      }
-    } catch (e) {}
-    return Array.from(trackMap.values());
-  });
+      } catch {}
+
+      const cleanServer = (serverList || []).filter((c) => c && !deletedIds.includes(String(c.id)));
+      const sourceItems = cleanServer.length > 0 ? [...cleanServer, ...localPl] : [...cachedContentsPl, ...localPl];
+
+      const trackMap = new Map<string, any>();
+
+      sourceItems.forEach((item: any) => {
+        if (!item) return;
+        const title = (item.field2 || item.judul || item.title || '').toString().trim();
+        if (!title || title.toLowerCase() === 'judul lagu' || title === '-') return;
+
+        const titleKey = title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const idKey = String(item.id || '').trim().toLowerCase();
+
+        let matchedKey = '';
+        if (idKey && trackMap.has(idKey)) {
+          matchedKey = idKey;
+        } else {
+          for (const [k, v] of trackMap.entries()) {
+            const vTitle = (v.field2 || v.judul || v.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+            const vId = String(v.id || '').trim().toLowerCase();
+            if ((idKey && vId === idKey) || (titleKey && vTitle === titleKey)) {
+              matchedKey = k;
+              break;
+            }
+          }
+        }
+
+        if (matchedKey) {
+          trackMap.set(matchedKey, mergeNonEmptyFields(trackMap.get(matchedKey), item));
+        } else {
+          trackMap.set(idKey || titleKey, item);
+        }
+      });
+
+      return sanitizeList(Array.from(trackMap.values()));
+    },
+    [sanitizeList]
+  );
+
+  // Instant initial playlist strictly from Admin Dashboard / Spreadsheet local cache
+  const [rawPlaylist, setRawPlaylist] = useState<any[]>(() => getMergedPlaylist([]));
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   // Player state
   const [currentTrackIndex, setCurrentTrackIndex] = useState<number | null>(null);
@@ -240,7 +253,6 @@ export const PlaylistPage: React.FC = () => {
   const [audioErrorNotice, setAudioErrorNotice] = useState<string | null>(null);
   const driveCandidatesRef = useRef<string[]>([]);
   const driveCandidateIndexRef = useRef<number>(0);
-  const [activeStreamUrl, setActiveStreamUrl] = useState<string>('');
 
   // Modal Audio Preview State
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
@@ -249,86 +261,7 @@ export const PlaylistPage: React.FC = () => {
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const getMergedPlaylist = useCallback((serverList: any[]) => {
-    let deletedIds: string[] = [];
-    try {
-      const s = localStorage.getItem('hw_settings');
-      if (s) {
-        const parsedS = JSON.parse(s);
-        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map((x: any) => String(x));
-      }
-    } catch (e) {}
-
-    let localPl: any[] = [];
-    try {
-      const stored = localStorage.getItem('hw_playlist') || localStorage.getItem('playlist');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) localPl = parsed;
-      }
-    } catch (e) {}
-
-    const cleanServer = (serverList || []).filter(c => c && !deletedIds.includes(String(c.id)));
-    const cleanLocal = localPl.filter(c => c && !deletedIds.includes(String(c.id)));
-
-    // Track map where Defaults, Database server contents and Local saved contents are merged cleanly
-    const trackMap = new Map<string, any>();
-
-    // 0. Base defaults from curated catalog
-    DEFAULT_PLAYLIST_SONGS.forEach(item => {
-      if (!item || deletedIds.includes(String(item.id))) return;
-      const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const idKey = String(item.id || '').trim().toLowerCase();
-      trackMap.set(idKey || titleKey, item);
-    });
-
-    // 1. Server contents (authoritative from DB)
-    cleanServer.forEach(item => {
-      const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const idKey = String(item.id || '').trim().toLowerCase();
-      let matchedKey = idKey;
-      if (!matchedKey || !trackMap.has(matchedKey)) {
-        for (const [k, v] of trackMap.entries()) {
-          const vTitle = (v.field2 || v.judul || v.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (titleKey && vTitle === titleKey) {
-            matchedKey = k;
-            break;
-          }
-        }
-      }
-      if (matchedKey) {
-        trackMap.set(matchedKey, { ...trackMap.get(matchedKey), ...item });
-      } else {
-        trackMap.set(idKey || titleKey, item);
-      }
-    });
-
-    // 2. Local saved contents (instant admin action)
-    cleanLocal.forEach(item => {
-      const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-      const idKey = String(item.id || '').trim().toLowerCase();
-      let matchedKey = idKey;
-      if (!matchedKey || !trackMap.has(matchedKey)) {
-        for (const [k, v] of trackMap.entries()) {
-          const vTitle = (v.field2 || v.judul || v.title || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (titleKey && vTitle === titleKey) {
-            matchedKey = k;
-            break;
-          }
-        }
-      }
-      if (matchedKey) {
-        trackMap.set(matchedKey, { ...trackMap.get(matchedKey), ...item });
-      } else {
-        trackMap.set(idKey || titleKey, item);
-      }
-    });
-
-    const combined = Array.from(trackMap.values());
-    return sanitizeList(combined);
-  }, [sanitizeList]);
-
-  // Fetch playlist data
+  // Fetch playlist data from Spreadsheet
   const fetchPlaylist = useCallback(async () => {
     try {
       const data = await sheetsService.getContents('playlist');
@@ -342,9 +275,8 @@ export const PlaylistPage: React.FC = () => {
   }, [getMergedPlaylist]);
 
   useEffect(() => {
-    const isPlaylistSec = (s: string) => ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes((s || '').trim().toLowerCase());
     const unsub = sheetsService.subscribeToContents((contents: any[]) => {
-      const pl = contents.filter((c: any) => isPlaylistSec(c.section) || (c.audioUrl || (c.field1 && (c.field1.includes('.mp3') || c.field1.includes('drive.google.com')))));
+      const pl = (contents || []).filter((c: any) => isPlaylistSectionName(c?.section));
       setRawPlaylist(getMergedPlaylist(pl));
       setLoading(false);
     });
@@ -353,6 +285,7 @@ export const PlaylistPage: React.FC = () => {
       fetchPlaylist();
     };
     window.addEventListener('hw_contents_updated', handleCustomUpdate);
+    window.addEventListener('contents_updated', handleCustomUpdate);
     window.addEventListener('storage', handleCustomUpdate);
 
     fetchPlaylist();
@@ -360,26 +293,50 @@ export const PlaylistPage: React.FC = () => {
     return () => {
       if (unsub) unsub();
       window.removeEventListener('hw_contents_updated', handleCustomUpdate);
+      window.removeEventListener('contents_updated', handleCustomUpdate);
       window.removeEventListener('storage', handleCustomUpdate);
     };
   }, [fetchPlaylist, getMergedPlaylist]);
 
-  // Normalized tracks with enriched metadata (Pencipta, Lirik, Tema)
+  // Normalized tracks preserving Admin input
   const tracks = useMemo(() => {
     return sanitizeList(rawPlaylist).map((t, idx) => {
       const meta = resolveTrackMetadata(t);
       return {
         ...meta,
+        ...t,
+        title: t.title || meta.title,
+        creator: t.creator || meta.creator,
+        vocalist: t.vocalist || meta.vocalist,
+        lyrics: t.lyrics || meta.lyrics,
+        audioUrl: t.audioUrl || meta.audioUrl,
+        category: t.category || meta.category,
+        theme: t.theme || meta.theme,
         index: idx
       };
     });
   }, [rawPlaylist, sanitizeList]);
 
-  // Filtered tracks based on title, creator, or lyrics
+  // Available categories
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    tracks.forEach((t) => {
+      if (t.category && String(t.category).trim()) {
+        set.add(String(t.category).trim());
+      }
+    });
+    return ['all', ...Array.from(set)];
+  }, [tracks]);
+
+  // Filtered tracks based on search & category
   const filteredTracks = useMemo(() => {
     const q = (searchQuery || '').toLowerCase().trim();
-    if (!q) return tracks;
-    return tracks.filter(track => {
+    return tracks.filter((track) => {
+      const matchesCat =
+        selectedCategory === 'all' ||
+        String(track.category || '').toLowerCase() === selectedCategory.toLowerCase();
+      if (!matchesCat) return false;
+      if (!q) return true;
       return (
         track.title.toLowerCase().includes(q) ||
         track.creator.toLowerCase().includes(q) ||
@@ -387,7 +344,7 @@ export const PlaylistPage: React.FC = () => {
         track.lyrics.toLowerCase().includes(q)
       );
     });
-  }, [tracks, searchQuery]);
+  }, [tracks, searchQuery, selectedCategory]);
 
   const currentTrack = useMemo(() => {
     if (currentTrackIndex === null || !tracks[currentTrackIndex]) return null;
@@ -409,12 +366,15 @@ export const PlaylistPage: React.FC = () => {
         audioRef.current?.pause();
         setIsPlaying(false);
       } else {
-        audioRef.current?.play().then(() => {
-          setIsPlaying(true);
-        }).catch(err => {
-          console.warn('Play error:', err);
-          setIsPlaying(false);
-        });
+        audioRef.current
+          ?.play()
+          .then(() => {
+            setIsPlaying(true);
+          })
+          .catch((err) => {
+            console.warn('Play error:', err);
+            setIsPlaying(false);
+          });
       }
     } else {
       setCurrentTrackIndex(trackIndex);
@@ -452,21 +412,18 @@ export const PlaylistPage: React.FC = () => {
       const track = tracks[currentTrackIndex];
       setAudioErrorNotice(null);
 
-      // Determine candidate streaming URLs for Google Drive or direct MP3
       const isDrive = isGoogleDriveUrl(track.audioUrl);
-      const candidates = isDrive 
-        ? getGoogleDriveAudioCandidates(track.audioUrl) 
+      const candidates = isDrive
+        ? getGoogleDriveAudioCandidates(track.audioUrl)
         : [formatAudioUrl(track.audioUrl, track.raw?.updatedAt || track.id)];
-      
+
       driveCandidatesRef.current = candidates;
       driveCandidateIndexRef.current = 0;
 
       const initialUrl = candidates[0];
-      setActiveStreamUrl(initialUrl);
-
       audioRef.current.src = initialUrl;
       audioRef.current.load();
-      
+
       const playPromise = audioRef.current.play();
       if (playPromise !== undefined) {
         playPromise
@@ -474,9 +431,8 @@ export const PlaylistPage: React.FC = () => {
             setIsPlaying(true);
             setAudioErrorNotice(null);
           })
-          .catch(err => {
+          .catch((err) => {
             console.warn('Playback initiation notice:', err);
-            // Will fallback through onError if stream fails
           });
       }
     }
@@ -490,15 +446,12 @@ export const PlaylistPage: React.FC = () => {
     if (candidates && nextIdx < candidates.length && audioRef.current) {
       driveCandidateIndexRef.current = nextIdx;
       const fallbackUrl = candidates[nextIdx];
-      setActiveStreamUrl(fallbackUrl);
       audioRef.current.src = fallbackUrl;
       audioRef.current.load();
       audioRef.current.play().then(() => {
         setIsPlaying(true);
         setAudioErrorNotice(null);
-      }).catch(() => {
-        // Will continue to next candidate on next error event
-      });
+      }).catch(() => {});
       return;
     }
 
@@ -527,9 +480,7 @@ export const PlaylistPage: React.FC = () => {
   // Play previous track logic
   const handlePrevTrack = useCallback(() => {
     if (tracks.length === 0) return;
-    const prevIndex = currentTrackIndex === null 
-      ? tracks.length - 1 
-      : (currentTrackIndex - 1 + tracks.length) % tracks.length;
+    const prevIndex = currentTrackIndex === null ? tracks.length - 1 : (currentTrackIndex - 1 + tracks.length) % tracks.length;
     handlePlayTrack(prevIndex, isPlayerModalOpen);
   }, [tracks, currentTrackIndex, isPlayerModalOpen]);
 
@@ -538,7 +489,7 @@ export const PlaylistPage: React.FC = () => {
     if (loopMode === 'one') {
       if (audioRef.current) {
         audioRef.current.currentTime = 0;
-        audioRef.current.play().catch(err => {
+        audioRef.current.play().catch((err) => {
           console.warn('Loop playback warning:', err);
         });
       }
@@ -579,14 +530,12 @@ export const PlaylistPage: React.FC = () => {
     }
   };
 
-  // Cycle loop modes: off -> all -> one -> off
   const toggleLoopMode = () => {
     if (loopMode === 'off') setLoopMode('all');
     else if (loopMode === 'all') setLoopMode('one');
     else setLoopMode('off');
   };
 
-  // Copy song link / lyrics
   const handleCopyLink = async (track: any) => {
     const url = track.audioUrl || window.location.href;
     await copyToClipboard(url);
@@ -600,7 +549,6 @@ export const PlaylistPage: React.FC = () => {
     setTimeout(() => setCopiedLyrics(false), 2000);
   };
 
-  // Download audio with direct Google Drive export support
   const handleDownload = (track: any) => {
     const downloadUrl = getAudioDownloadUrl(track.audioUrl, track.title);
     if (!downloadUrl) return;
@@ -613,7 +561,6 @@ export const PlaylistPage: React.FC = () => {
     document.body.removeChild(a);
   };
 
-  // Preview Audio in Modal
   const handleTogglePreviewAudio = () => {
     if (!songFormData.audioUrl.trim()) return;
     if (isPreviewPlaying) {
@@ -627,18 +574,20 @@ export const PlaylistPage: React.FC = () => {
       if (previewAudioRef.current) {
         previewAudioRef.current.src = streamUrl;
         previewAudioRef.current.load();
-        previewAudioRef.current.play().then(() => {
-          setIsPreviewPlaying(true);
-        }).catch(err => {
-          console.warn('Preview error:', err);
-          setPreviewError('Gagal memutar audio preview. Pastikan link Google Drive diset publik ("Siapa saja yang memiliki link").');
-          setIsPreviewPlaying(false);
-        });
+        previewAudioRef.current
+          .play()
+          .then(() => {
+            setIsPreviewPlaying(true);
+          })
+          .catch((err) => {
+            console.warn('Preview error:', err);
+            setPreviewError('Gagal memutar audio preview. Pastikan link Google Drive diset publik ("Siapa saja yang memiliki link").');
+            setIsPreviewPlaying(false);
+          });
       }
     }
   };
 
-  // Open Edit / Add Song modal
   const handleOpenEditModal = (track?: any) => {
     setSaveFeedback(null);
     setPreviewError(null);
@@ -655,9 +604,7 @@ export const PlaylistPage: React.FC = () => {
         creator: track.creator || track.raw?.field3 || 'Pandu Hizbul Wathan',
         vocalist: track.vocalist || track.raw?.vokalis || track.raw?.vocalist || track.raw?.field4 || 'Paduan Suara HW',
         audioUrl: track.audioUrl || track.raw?.field1 || '',
-        lyrics: track.lyrics && !track.lyrics.includes('Lirik lagu belum tersedia') 
-          ? track.lyrics 
-          : (track.raw?.field5 || '')
+        lyrics: track.lyrics && !track.lyrics.includes('Lirik lagu belum tersedia') ? track.lyrics : track.raw?.field5 || ''
       });
     } else {
       setEditingTrack(null);
@@ -673,7 +620,6 @@ export const PlaylistPage: React.FC = () => {
     setIsEditModalOpen(true);
   };
 
-  // Save Song & Lyrics (Forces Save to Database and Google Spreadsheet)
   const handleSaveSong = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!songFormData.title.trim()) {
@@ -713,45 +659,15 @@ export const PlaylistPage: React.FC = () => {
         lyrics: songFormData.lyrics.trim()
       };
 
-      // Call sheetsService with forced Google Spreadsheet sync
       const res = await sheetsService.savePlaylistItem(payload);
 
-      // Remove from deletedContentIds if it was deleted previously
-      try {
-        const s = localStorage.getItem('hw_settings');
-        if (s) {
-          const parsedS = JSON.parse(s);
-          if (Array.isArray(parsedS.deletedContentIds)) {
-            parsedS.deletedContentIds = parsedS.deletedContentIds.filter((x: any) => String(x) !== String(targetId));
-            localStorage.setItem('hw_settings', JSON.stringify(parsedS));
-          }
-        }
-      } catch (e) {}
-
-      // Update hw_playlist, playlist, and contents in localStorage
-      try {
-        const plStored = localStorage.getItem('hw_playlist') || '[]';
-        const parsed = JSON.parse(plStored);
-        if (Array.isArray(parsed)) {
-          const nextPl = [...parsed.filter((x: any) => String(x.id) !== String(targetId)), payload];
-          localStorage.setItem('hw_playlist', JSON.stringify(nextPl));
-          localStorage.setItem('playlist', JSON.stringify(nextPl));
-        }
-        const cStored = localStorage.getItem('contents') || '[]';
-        const parsedC = JSON.parse(cStored);
-        if (Array.isArray(parsedC)) {
-          const nextC = [...parsedC.filter((x: any) => String(x.id) !== String(targetId)), payload];
-          localStorage.setItem('contents', JSON.stringify(nextC));
-        }
-      } catch (e) {}
-
-      // Instantly update local state for reactive UI
-      setRawPlaylist(prev => {
-        const clean = prev.filter(p => p.id !== targetId && (p.field2 || p.judul || '').trim().toLowerCase() !== payload.field2.toLowerCase());
-        return [...clean, payload];
+      setRawPlaylist((prev) => {
+        const clean = prev.filter(
+          (p) => String(p.id) !== String(targetId) && (p.field2 || p.judul || '').trim().toLowerCase() !== payload.field2.toLowerCase()
+        );
+        return [payload, ...clean];
       });
 
-      // Update lyrics popup modal if currently viewing this track
       if (selectedTrackForLyrics && (selectedTrackForLyrics.id === targetId || selectedTrackForLyrics.title === payload.title)) {
         setSelectedTrackForLyrics({
           ...selectedTrackForLyrics,
@@ -763,69 +679,34 @@ export const PlaylistPage: React.FC = () => {
         });
       }
 
-      window.dispatchEvent(new CustomEvent('hw_contents_updated'));
-
       setSaveFeedback({
         type: 'success',
-        message: res.spreadsheetSynced 
-          ? 'Lirik dan lagu berhasil disimpan ke Database & disinkronkan ke Spreadsheet!' 
-          : 'Lirik dan lagu berhasil disimpan ke Database lokal!'
+        message: res.spreadsheetSynced
+          ? 'Lirik dan lagu berhasil disimpan & disinkronkan ke Spreadsheet!'
+          : 'Lirik dan lagu berhasil disimpan!'
       });
 
       setTimeout(() => {
         setIsEditModalOpen(false);
-      }, 1200);
-
+      }, 1000);
     } catch (err: any) {
       console.error('Save song error:', err);
-      setSaveFeedback({ 
-        type: 'error', 
-        message: err?.message || 'Gagal menyimpan lirik. Silakan coba kembali.' 
+      setSaveFeedback({
+        type: 'error',
+        message: err?.message || 'Gagal menyimpan lagu. Silakan coba kembali.'
       });
     } finally {
       setIsSavingSong(false);
     }
   };
 
-  // Delete Song
   const handleDeleteSong = async (trackId: string, trackTitle: string) => {
     if (!window.confirm(`Apakah Anda yakin ingin menghapus lagu "${trackTitle}" dari playlist?`)) {
       return;
     }
     const cleanId = String(trackId || '');
     try {
-      // 1. Immediately persist cleanId to deletedContentIds in hw_settings
-      try {
-        const s = localStorage.getItem('hw_settings');
-        const parsedS = s ? JSON.parse(s) : {};
-        const dIds: string[] = Array.isArray(parsedS.deletedContentIds) ? parsedS.deletedContentIds.map((x: any) => String(x)) : [];
-        if (!dIds.includes(cleanId)) {
-          parsedS.deletedContentIds = [...dIds, cleanId];
-          localStorage.setItem('hw_settings', JSON.stringify(parsedS));
-        }
-      } catch (e) {}
-
-      // 2. Remove from hw_playlist, playlist, and contents
-      try {
-        const plStored = localStorage.getItem('hw_playlist') || '[]';
-        const parsed = JSON.parse(plStored);
-        if (Array.isArray(parsed)) {
-          localStorage.setItem('hw_playlist', JSON.stringify(parsed.filter((x: any) => String(x.id) !== cleanId)));
-        }
-        const plStored2 = localStorage.getItem('playlist') || '[]';
-        const parsed2 = JSON.parse(plStored2);
-        if (Array.isArray(parsed2)) {
-          localStorage.setItem('playlist', JSON.stringify(parsed2.filter((x: any) => String(x.id) !== cleanId)));
-        }
-        const cStored = localStorage.getItem('contents') || '[]';
-        const parsedC = JSON.parse(cStored);
-        if (Array.isArray(parsedC)) {
-          localStorage.setItem('contents', JSON.stringify(parsedC.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      } catch (e) {}
-
-      // 3. Optimistically update local UI state immediately
-      setRawPlaylist(prev => prev.filter(p => String(p.id) !== cleanId));
+      setRawPlaylist((prev) => prev.filter((p) => String(p.id) !== cleanId));
       if (selectedTrackForLyrics?.id === cleanId) {
         setSelectedTrackForLyrics(null);
       }
@@ -833,410 +714,403 @@ export const PlaylistPage: React.FC = () => {
         handleStopTrack();
         setCurrentTrackIndex(null);
       }
-
-      // 4. Remote delete from Google Spreadsheet
       await sheetsService.deleteContent(cleanId);
-
-      window.dispatchEvent(new CustomEvent('hw_contents_updated'));
     } catch (err) {
       console.error('Delete error:', err);
-      alert('Gagal menghapus lagu. Silakan coba kembali.');
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-gray-800 pb-28 selection:bg-hw-green selection:text-white">
-      {/* Top Header */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-gray-200 sticky top-0 z-30 px-4 sm:px-6 py-4 shadow-2xs">
-        <div className="max-w-4xl mx-auto flex flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <button 
-                onClick={() => navigate(-1)}
-                className="p-2.5 sm:p-3 bg-gray-100 hover:bg-hw-green/10 hover:text-hw-green rounded-2xl text-gray-600 transition-all cursor-pointer shrink-0"
-                title="Kembali"
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-lg sm:text-xl font-display font-black text-gray-900 tracking-tight truncate">
-                    Playlist Lagu HW
-                  </h1>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-hw-green text-[10px] font-black shrink-0 border border-emerald-200">
-                    {tracks.length} Lagu
-                  </span>
-                </div>
-                <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-                  Lagu resmi, mars, dan hymne Gerakan Kepanduan Hizbul Wathan
-                </p>
+    <div className="space-y-6 pb-8 selection:bg-emerald-700 selection:text-white">
+      {/* Executive Header & Filter Hero Card (Wide Layout like Beranda) */}
+      <section className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="min-h-[44px] min-w-[44px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl text-slate-600 transition-colors flex items-center justify-center cursor-pointer shrink-0"
+              title="Kembali ke Beranda"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight">
+                  Playlist Lagu HW
+                </h1>
+                <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                  · {tracks.length} Lagu
+                </span>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditModal()}
-                  className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                  title="Tambah Lagu Baru ke Playlist"
-                >
-                  <Plus size={16} />
-                  <span className="hidden sm:inline">Tambah Lagu</span>
-                </button>
-              )}
-
-              <button 
-                onClick={() => {
-                  setLoading(true);
-                  fetchPlaylist();
-                }}
-                disabled={loading}
-                className="p-2.5 sm:p-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl transition-all disabled:opacity-50 cursor-pointer"
-                title="Perbarui Data"
-              >
-                <RefreshCw size={16} className={loading ? 'animate-spin text-hw-green' : ''} />
-              </button>
-            </div>
-          </div>
-
-          {/* Search Bar & Actions */}
-          <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
-            <div className="relative flex-1">
-              <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-              <input 
-                type="text" 
-                placeholder="Cari judul lagu, nama pencipta, atau lirik..."
-                value={searchQuery || ''}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3 pl-11 pr-10 text-xs sm:text-sm font-bold text-gray-800 placeholder:text-gray-400 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 rounded-full hover:bg-gray-200/60 transition-all cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-              )}
-            </div>
-
-            {/* Quick Play All & Shuffle */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => {
-                  if (tracks.length > 0) {
-                    handlePlayTrack(0, true);
-                  }
-                }}
-                className="flex-1 sm:flex-initial px-4 py-3 bg-hw-green hover:bg-emerald-600 active:scale-95 text-white font-bold text-xs rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-hw-green/20 transition-all cursor-pointer"
-              >
-                <Play size={15} fill="currentColor" />
-                <span>Putar Semua</span>
-              </button>
-              <button
-                onClick={() => {
-                  setIsShuffle(!isShuffle);
-                  if (tracks.length > 0) {
-                    const rand = Math.floor(Math.random() * tracks.length);
-                    handlePlayTrack(rand, true);
-                  }
-                }}
-                className={`p-3 rounded-2xl border transition-all cursor-pointer ${
-                  isShuffle 
-                    ? 'bg-emerald-500 text-white border-emerald-600 shadow-sm' 
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                }`}
-                title={isShuffle ? 'Acak Lagu: Aktif' : 'Acak Lagu: Nonaktif'}
-              >
-                <Shuffle size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content Area - Strictly Centered */}
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-6">
-        {loading ? (
-          <div className="py-24 flex flex-col items-center justify-center gap-4 text-center">
-            <div className="w-16 h-16 rounded-full border-4 border-emerald-100 border-t-hw-green animate-spin" />
-            <div>
-              <p className="text-sm font-black text-gray-800">Menyiapkan Koleksi Lagu HW...</p>
-              <p className="text-xs text-gray-400 font-bold mt-1">Mengambil audio resmi dan informasi pencipta</p>
-            </div>
-          </div>
-        ) : filteredTracks.length === 0 ? (
-          <div className="py-20 text-center bg-white rounded-3xl border border-gray-200 p-8 space-y-4 shadow-xs">
-            <div className="w-16 h-16 bg-emerald-50 text-hw-green rounded-3xl mx-auto flex items-center justify-center">
-              <Music size={32} />
-            </div>
-            <div>
-              <h3 className="text-base font-black text-gray-800">Lagu Tidak Ditemukan</h3>
-              <p className="text-xs text-gray-500 font-medium max-w-md mx-auto mt-1">
-                Tidak ada lagu atau mars yang cocok dengan kata kunci &quot;{searchQuery}&quot;. Coba cari judul lagu, nama pencipta, atau potongan lirik lainnya.
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Koleksi lagu resmi, mars, dan hymne Gerakan Kepanduan Hizbul Wathan
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => handleOpenEditModal()}
+                className="min-h-[44px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                title="Tambah Lagu Baru ke Playlist"
+              >
+                <Plus size={16} />
+                <span>Tambah Lagu</span>
+              </button>
+            )}
+
             <button
-              onClick={() => setSearchQuery('')}
-              className="px-5 py-2.5 bg-hw-green text-white rounded-xl text-xs font-bold hover:bg-emerald-600 transition-all cursor-pointer"
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                fetchPlaylist();
+              }}
+              disabled={loading}
+              className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+              title="Perbarui Data dari Spreadsheet"
             >
-              Reset Pencarian
+              <RefreshCw size={15} className={loading ? 'animate-spin text-emerald-700' : ''} />
+              <span className="hidden sm:inline">Segarkan</span>
             </button>
           </div>
-        ) : (
-          <div className="space-y-6">
-            
-            {/* Active Now Playing Banner (Click to open centered player) */}
-            {currentTrack && (
-              <div 
-                onClick={() => setIsPlayerModalOpen(true)}
-                className="bg-linear-to-r from-slate-900 via-emerald-950 to-slate-900 text-white rounded-3xl p-4 sm:p-5 border border-emerald-500/30 shadow-lg cursor-pointer hover:border-emerald-400 transition-all group relative overflow-hidden"
+        </div>
+
+        {/* Search Bar + Quick Playback Row */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+          <div className="lg:col-span-7 relative">
+            <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Cari judul lagu, nama pencipta, vokalis, atau lirik..."
+              value={searchQuery || ''}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-3 pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-600/15 outline-none transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
+                aria-label="Hapus pencarian"
               >
-                <div className="flex items-center justify-between gap-3 relative z-10">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="relative shrink-0">
-                      <div className={`w-12 h-12 rounded-2xl bg-linear-to-br ${currentTrack.theme.gradient} flex items-center justify-center shadow-md border border-white/20 overflow-hidden`}>
-                        <Disc size={24} className={`text-white ${isPlaying ? 'animate-spin-slow' : ''}`} />
-                      </div>
-                      {isPlaying && (
-                        <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="lg:col-span-5 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                if (tracks.length > 0) {
+                  handlePlayTrack(0, true);
+                }
+              }}
+              disabled={tracks.length === 0}
+              className="flex-1 lg:flex-initial min-h-[44px] px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 active:scale-[0.98] text-white font-semibold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Play size={15} fill="currentColor" />
+              <span>Putar Semua</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsShuffle(!isShuffle);
+                if (tracks.length > 0) {
+                  const rand = Math.floor(Math.random() * tracks.length);
+                  handlePlayTrack(rand, true);
+                }
+              }}
+              disabled={tracks.length === 0}
+              className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
+                isShuffle
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+              title={isShuffle ? 'Acak Lagu: Aktif' : 'Acak Lagu: Nonaktif'}
+            >
+              <Shuffle size={15} />
+              <span className="hidden sm:inline">Acak</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Category Filter Tabs */}
+        {categories.length > 2 && (
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
+            {categories.map((cat) => (
+              <button
+                key={`pl-cat-${cat}`}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  selectedCategory === cat
+                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {cat === 'all' ? 'Semua Lagu' : cat}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Main Content */}
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={`pl-skeleton-${n}`} className="bg-white rounded-2xl p-5 border border-slate-200/80 animate-pulse space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl bg-slate-200" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 bg-slate-200 rounded w-3/4" />
+                  <div className="h-3 bg-slate-100 rounded w-1/2" />
+                </div>
+              </div>
+              <div className="h-14 bg-slate-100 rounded-xl" />
+              <div className="h-10 bg-slate-100 rounded-xl" />
+            </div>
+          ))}
+        </div>
+      ) : filteredTracks.length === 0 ? (
+        <div className="py-16 text-center bg-white rounded-3xl border border-slate-200/80 p-8 space-y-4">
+          <div className="w-14 h-14 bg-emerald-50 text-emerald-700 rounded-2xl mx-auto flex items-center justify-center">
+            <Music size={28} />
+          </div>
+          <div>
+            <h3 className="text-base font-display font-bold text-slate-900">
+              {searchQuery ? 'Lagu Tidak Ditemukan' : 'Belum Ada Daftar Lagu'}
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto mt-1">
+              {searchQuery
+                ? `Tidak ada lagu yang cocok dengan kata kunci "${searchQuery}".`
+                : 'Lagu dapat ditambahkan melalui menu Konten → Playlist Audio di Dasbor Admin.'}
+            </p>
+          </div>
+          {(searchQuery || selectedCategory !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('all');
+              }}
+              className="px-5 py-2.5 bg-emerald-700 text-white rounded-xl text-xs font-semibold hover:bg-emerald-800 transition-colors cursor-pointer"
+            >
+              Reset Filter
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Active Now Playing Banner */}
+          {currentTrack && (
+            <div
+              onClick={() => setIsPlayerModalOpen(true)}
+              className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 border border-slate-800 cursor-pointer hover:border-emerald-500/60 transition-colors group"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className={`w-12 h-12 rounded-xl bg-linear-to-br ${currentTrack.theme.gradient} flex items-center justify-center border border-white/15 shrink-0`}>
+                    <Disc size={22} className={`text-white ${isPlaying ? 'animate-spin-slow' : ''}`} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[11px] text-emerald-400 font-medium">
+                      <Radio size={12} />
+                      <span>{isPlaying ? 'Sedang Diputar' : 'Terpilih'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate text-slate-300">{currentTrack.creator}</span>
+                    </div>
+                    <h3 className="text-sm sm:text-base font-display font-bold text-white truncate mt-0.5">
+                      {currentTrack.title}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePlayTrack(currentTrack.index, false);
+                    }}
+                    className="w-11 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    title={isPlaying ? 'Jeda' : 'Putar'}
+                  >
+                    {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
+                  </button>
+                  <span className="text-xs text-emerald-300 font-semibold hidden sm:inline group-hover:underline whitespace-nowrap">
+                    Buka Pemutar &rarr;
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Counter Summary Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <p className="text-xs sm:text-sm text-slate-600">
+              Menampilkan <strong className="text-slate-900 font-semibold tabular-nums">{filteredTracks.length}</strong> lagu
+              {selectedCategory !== 'all' ? ` dalam kategori ${selectedCategory}` : ''}
+              {searchQuery ? ` untuk "${searchQuery}"` : ''}
+            </p>
+            <span className="text-xs text-slate-400 hidden sm:inline">
+              Sumber data: Playlist Dasbor Admin &amp; Spreadsheet
+            </span>
+          </div>
+
+          {/* Wide Multi-Column Responsive Song Cards Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredTracks.map((track) => {
+              const isCurrent = currentTrackIndex === track.index;
+              const isThisPlaying = isCurrent && isPlaying;
+              const hasLyrics = track.lyrics && !track.lyrics.includes('Lirik lagu belum tersedia');
+
+              return (
+                <article
+                  key={track.id || track.index}
+                  className={`rounded-2xl border transition-all duration-150 p-5 flex flex-col justify-between ${
+                    isCurrent
+                      ? 'bg-emerald-50/40 border-emerald-400 ring-1 ring-emerald-500/20'
+                      : 'bg-white border-slate-200/80 hover:border-emerald-300 hover:shadow-sm'
+                  }`}
+                >
+                  <div>
+                    {/* Editorial Kicker Row */}
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500 min-w-0">
+                        <span className="font-mono font-semibold text-slate-400 tabular-nums shrink-0">
+                          {String(track.index + 1).padStart(2, '0')}
                         </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate font-medium text-emerald-700">{track.category}</span>
+                      </div>
+
+                      {isAdmin && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(track)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                            title="Edit Lirik & Data Lagu"
+                          >
+                            <Edit2 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSong(track.id, track.title)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            title="Hapus Lagu dari Playlist"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
                       )}
                     </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black uppercase tracking-wider border border-emerald-500/30 flex items-center gap-1">
-                          <Radio size={9} className={isPlaying ? 'animate-pulse' : ''} />
-                          {isPlaying ? 'Sedang Diputar' : 'Terpilih'}
-                        </span>
+                    {/* Title + Disc Lockup */}
+                    <div className="flex items-start gap-3.5">
+                      <div
+                        className={`w-12 h-12 rounded-xl bg-linear-to-br ${track.theme.gradient} flex items-center justify-center text-white shrink-0 border border-black/5`}
+                      >
+                        <Disc size={22} className={isThisPlaying ? 'animate-spin-slow' : ''} />
                       </div>
-                      <h3 className="text-sm font-bold text-white truncate">
-                        {currentTrack.title}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-400 font-semibold truncate">
-                        <span>Cipt: {currentTrack.creator}</span>
-                        {currentTrack.vocalist && (
-                          <>
-                            <span className="text-emerald-500/50">•</span>
-                            <span className="text-teal-300 flex items-center gap-0.5">
-                              <Mic size={10} className="text-teal-400 shrink-0" />
-                              {currentTrack.vocalist}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handlePlayTrack(currentTrack.index, false);
-                      }}
-                      className="w-10 h-10 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center shadow-md transition-all active:scale-95"
-                      title={isPlaying ? "Jeda" : "Putar"}
-                    >
-                      {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" className="ml-0.5" />}
-                    </button>
-                    <span className="text-xs text-emerald-300 font-bold hidden sm:inline group-hover:underline">
-                      Buka Pemutar Musik &rarr;
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Toolbar: Counter */}
-            <div className="flex items-center justify-between gap-3 bg-white px-4 py-3.5 sm:px-5 rounded-2xl border border-gray-200 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold text-gray-700">
-                  Menampilkan <strong className="text-emerald-800">{filteredTracks.length}</strong> Lagu
-                </span>
-                {searchQuery && (
-                  <span className="text-[11px] sm:text-xs text-gray-400 font-medium">
-                    (filter &quot;{searchQuery}&quot;)
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* SONG CARDS VIEW */}
-            <div className="space-y-3.5">
-              {filteredTracks.map((track) => {
-                const isCurrent = currentTrackIndex === track.index;
-                const isThisPlaying = isCurrent && isPlaying;
-                const hasLyrics = track.lyrics && !track.lyrics.includes('Lirik lagu belum tersedia');
-
-                return (
-                  <div
-                    key={track.id || track.index}
-                    className={`w-full rounded-2xl sm:rounded-3xl border transition-all duration-200 p-4 sm:p-5 ${
-                      isCurrent
-                        ? 'bg-linear-to-r from-emerald-50/95 via-white to-teal-50/70 border-emerald-400 shadow-md shadow-emerald-500/10 ring-2 ring-emerald-500/20'
-                        : 'bg-white hover:bg-emerald-50/20 border-gray-200 hover:border-emerald-300 shadow-2xs hover:shadow-md'
-                    }`}
-                  >
-                    {/* Top Row: Track Number + Disc + Full Title + Category & Creator */}
-                    <div className="flex items-start gap-3.5 sm:gap-4">
-                      {/* Number Index */}
-                      <span className="w-6 text-center text-xs font-mono font-bold text-gray-400 pt-1 shrink-0">
-                        #{track.index + 1}
-                      </span>
-
-                      {/* Vinyl Disc Icon */}
-                      <div className="relative shrink-0">
-                        <div className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-linear-to-br ${track.theme.gradient} flex items-center justify-center text-white shadow-sm border border-white/20 overflow-hidden`}>
-                          <Disc size={26} className={isThisPlaying ? 'animate-spin-slow' : ''} />
-                        </div>
-                        {isThisPlaying && (
-                          <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center">
-                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Song Title & Header Tags */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1.5 mb-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${track.theme.badgeColor}`}>
-                              {track.theme.category}
-                            </span>
-                            {track.isKnown && (
-                              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold flex items-center gap-1">
-                                <Sparkles size={10} className="text-amber-500" />
-                                Lagu Resmi HW
-                              </span>
-                            )}
+                        <h3 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug line-clamp-2">
+                          {track.title}
+                        </h3>
+                        <div className="mt-1.5 space-y-1 text-xs text-slate-600">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <User size={12} className="text-emerald-700 shrink-0" />
+                            <span className="text-slate-400 shrink-0">Pencipta:</span>
+                            <span className="font-medium text-slate-800 truncate">{track.creator}</span>
                           </div>
-
-                          {/* Tombol Aksi Admin */}
-                          {isAdmin && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(track)}
-                                className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer"
-                                title="Edit Lirik & Data Lagu"
-                              >
-                                <Edit2 size={11} />
-                                <span className="hidden sm:inline">Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteSong(track.id, track.title)}
-                                className="p-1 rounded-lg bg-gray-100 hover:bg-rose-100 text-gray-500 hover:text-rose-600 transition-all cursor-pointer"
-                                title="Hapus Lagu dari Playlist"
-                              >
-                                <Trash2 size={12} />
-                              </button>
+                          {track.vocalist && (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Mic size={12} className="text-slate-500 shrink-0" />
+                              <span className="text-slate-400 shrink-0">Vokalis:</span>
+                              <span className="font-medium text-slate-700 truncate">{track.vocalist}</span>
                             </div>
                           )}
                         </div>
-
-                        <h3 className="text-sm sm:text-base font-bold text-gray-900 leading-snug break-words">
-                          {track.title}
-                        </h3>
-
-                        {/* Creator & Vocalist Tags */}
-                        <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
-                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/60">
-                            <User size={12} className="text-emerald-700 shrink-0" />
-                            <span>Cipt: {track.creator}</span>
-                          </span>
-                          {track.vocalist && (
-                            <span className="inline-flex items-center gap-1 font-medium text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200/60 text-[11px]">
-                              <Mic size={12} className="text-blue-600 shrink-0" />
-                              <span>Vokal: {track.vocalist}</span>
-                            </span>
-                          )}
-                        </div>
                       </div>
                     </div>
 
-                    {/* Cuplikan Lirik (Jika Tersedia) */}
-                    {hasLyrics && (
-                      <div className="mt-3.5 p-3 rounded-2xl bg-gray-50 border border-gray-150 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <p className="text-xs text-gray-600 italic font-sans line-clamp-2 leading-relaxed flex-1">
-                          &ldquo;{track.lyrics.substring(0, 110)}...&rdquo;
+                    {/* Lyrics Snippet */}
+                    <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200/70 min-h-[76px] flex flex-col justify-between gap-2">
+                      {hasLyrics ? (
+                        <>
+                          <p className="text-xs text-slate-600 italic line-clamp-2 leading-relaxed">
+                            &ldquo;{track.lyrics.substring(0, 120)}&rdquo;
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTrackForLyrics(track)}
+                            className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1 self-start cursor-pointer hover:underline"
+                          >
+                            <FileText size={13} />
+                            <span>Baca Lirik Lengkap &rarr;</span>
+                          </button>
+                        </>
+                      ) : (
+                        <p className="text-xs text-slate-400 my-auto">
+                          Lirik lagu belum ditambahkan
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTrackForLyrics(track)}
-                          className="text-[11px] font-black text-emerald-700 hover:text-emerald-900 flex items-center gap-1 shrink-0 self-start sm:self-auto cursor-pointer hover:underline"
-                          title="Buka Lirik Lengkap"
-                        >
-                          <FileText size={13} />
-                          <span>Baca Lirik Lengkap &rarr;</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Bottom Row: Actions Bar - 1 Baris Responsif (Unduh, Putar) */}
-                    <div className="mt-3.5 pt-3 border-t border-gray-100 grid grid-cols-2 gap-2 sm:gap-3">
-                      {/* Tombol Unduh */}
-                      <button
-                        type="button"
-                        onClick={() => handleDownload(track)}
-                        className="w-full py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                        title="Unduh File Audio (MP3)"
-                      >
-                        <Download size={14} className="shrink-0" />
-                        <span className="truncate">
-                          Unduh<span className="hidden sm:inline"> Audio</span>
-                        </span>
-                      </button>
-
-                      {/* Tombol Putar / Jeda */}
-                      <button
-                        type="button"
-                        onClick={() => handlePlayTrack(track.index, true)}
-                        className={`w-full py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-xs ${
-                          isThisPlaying
-                            ? 'bg-hw-green text-white shadow-emerald-500/25 ring-2 ring-hw-green/30'
-                            : isCurrent
-                            ? 'bg-hw-dark text-white hover:bg-black'
-                            : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                        }`}
-                        title={isThisPlaying ? 'Jeda Audio' : 'Putar Lagu'}
-                      >
-                        {isThisPlaying ? (
-                          <>
-                            <Pause size={14} fill="currentColor" className="shrink-0" />
-                            <span className="truncate">
-                              Jeda<span className="hidden sm:inline"> Lagu</span>
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Play size={14} fill="currentColor" className="ml-0.5 shrink-0" />
-                            <span className="truncate">
-                              Putar<span className="hidden sm:inline"> Lagu</span>
-                            </span>
-                          </>
-                        )}
-                      </button>
+                      )}
                     </div>
-
                   </div>
-                );
-              })}
-            </div>
+
+                  {/* Card Footer Actions */}
+                  <div className="mt-4 pt-3.5 border-t border-slate-100 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDownload(track)}
+                      className="min-h-[42px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      title="Unduh File Audio (MP3)"
+                    >
+                      <Download size={14} className="shrink-0" />
+                      <span>Unduh</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handlePlayTrack(track.index, true)}
+                      className={`min-h-[42px] py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        isThisPlaying
+                          ? 'bg-emerald-800 text-white'
+                          : isCurrent
+                            ? 'bg-slate-900 text-white hover:bg-black'
+                            : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                      }`}
+                      title={isThisPlaying ? 'Jeda Audio' : 'Putar Lagu'}
+                    >
+                      {isThisPlaying ? (
+                        <>
+                          <Pause size={14} fill="currentColor" className="shrink-0" />
+                          <span>Jeda</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play size={14} fill="currentColor" className="ml-0.5 shrink-0" />
+                          <span>Putar Lagu</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-        )}
-      </main>
+        </div>
+      )}
 
       {/* CENTERED MUSIC PLAYER MODAL */}
       <AnimatePresence>
         {isPlayerModalOpen && currentTrack && (
-          <motion.div 
+          <motion.div
             key="playlist-player-modal-container"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -1244,83 +1118,55 @@ export const PlaylistPage: React.FC = () => {
             transition={{ duration: 0.2 }}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
           >
-            <div
-              className="absolute inset-0"
-              onClick={() => handleClosePlayerModal(false)}
-            />
+            <div className="absolute inset-0" onClick={() => handleClosePlayerModal(false)} />
             <motion.div
-              initial={{ scale: 0.9, opacity: 0, y: 20 }}
+              initial={{ scale: 0.94, opacity: 0, y: 16 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.9, opacity: 0, y: 20 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-              className="bg-slate-950 text-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-emerald-500/30 flex flex-col relative z-10"
+              exit={{ scale: 0.94, opacity: 0, y: 16 }}
+              transition={{ duration: 0.18 }}
+              className="bg-slate-950 text-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-slate-800 flex flex-col relative z-10"
             >
-              {/* Header with Title & Large Close Button */}
-              <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between relative z-10">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider border border-emerald-500/30 flex items-center gap-1.5">
-                    <Radio size={12} className={isPlaying ? 'animate-pulse text-emerald-400' : ''} />
-                    {isPlaying ? 'Memutar Audio' : 'Pemutar Musik'}
-                  </span>
+              <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                  <Radio size={14} />
+                  <span>{isPlaying ? 'Memutar Audio' : 'Pemutar Musik'}</span>
                 </div>
 
-                {/* X / CLOSE BUTTON */}
                 <button
                   type="button"
                   onClick={() => handleClosePlayerModal(false)}
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-rose-600 text-gray-300 hover:text-white flex items-center justify-center transition-all cursor-pointer active:scale-90"
-                  title="Tutup Pemutar Musik (X)"
+                  className="w-9 h-9 rounded-xl bg-white/10 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                  title="Tutup Pemutar Musik"
                 >
                   <X size={18} />
                 </button>
               </div>
 
-              {/* Center Vinyl Disc Visualizer */}
-              <div className="p-6 sm:p-8 flex flex-col items-center justify-center text-center relative overflow-hidden bg-radial from-emerald-950/40 to-slate-950">
-                <div className="relative my-2">
-                  {/* Outer Glow */}
-                  <div className={`absolute -inset-4 rounded-full bg-emerald-500/20 blur-xl transition-opacity ${isPlaying ? 'opacity-100 animate-pulse' : 'opacity-20'}`} />
-                  
-                  {/* Vinyl Disc */}
-                  <div className={`w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-linear-to-br ${currentTrack.theme.gradient} flex items-center justify-center text-white shadow-2xl border-4 border-white/20 overflow-hidden relative`}>
-                    <Disc size={84} className={isPlaying ? 'animate-spin-slow' : ''} />
-                    <div className="absolute w-10 h-10 rounded-full bg-slate-950 border-2 border-white/30" />
-                  </div>
+              <div className="p-6 sm:p-8 flex flex-col items-center justify-center text-center bg-radial from-emerald-950/40 to-slate-950">
+                <div className={`w-36 h-36 sm:w-40 sm:h-40 rounded-full bg-linear-to-br ${currentTrack.theme.gradient} flex items-center justify-center text-white shadow-2xl border-4 border-white/20 overflow-hidden relative my-2`}>
+                  <Disc size={80} className={isPlaying ? 'animate-spin-slow' : ''} />
+                  <div className="absolute w-9 h-9 rounded-full bg-slate-950 border-2 border-white/30" />
                 </div>
 
-                {/* Song Title & Creator */}
                 <div className="mt-5 space-y-1.5 max-w-xs">
-                  <h3 className="text-lg sm:text-xl font-display font-black text-white leading-snug break-words">
+                  <h3 className="text-lg sm:text-xl font-display font-bold text-white leading-snug break-words">
                     {currentTrack.title}
                   </h3>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-                      <Sparkles size={12} className="text-amber-400 shrink-0" />
-                      <span>Cipt:</span>
-                      <span className="text-white">{currentTrack.creator}</span>
-                    </div>
-
-                    {currentTrack.vocalist && (
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-950/80 border border-blue-500/40 text-blue-300 text-xs font-bold">
-                        <Mic size={12} className="text-blue-400 shrink-0" />
-                        <span>Vokal:</span>
-                        <span className="text-white">{currentTrack.vocalist}</span>
-                      </div>
-                    )}
-
-                    {isGoogleDriveUrl(currentTrack.audioUrl) && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-950/80 border border-blue-500/40 text-blue-300 text-[10px] font-bold">
-                        <HardDrive size={10} className="shrink-0" />
-                        <span>Google Drive MP3</span>
-                      </span>
-                    )}
-                  </div>
+                  <p className="text-xs text-slate-300">
+                    Cipt. {currentTrack.creator}
+                    {currentTrack.vocalist ? ` · ${currentTrack.vocalist}` : ''}
+                  </p>
+                  {isGoogleDriveUrl(currentTrack.audioUrl) && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-sky-300">
+                      <HardDrive size={11} />
+                      <span>Sumber Audio Google Drive</span>
+                    </span>
+                  )}
                 </div>
 
-                {/* Stream Error Notice if file permissions or format fails */}
                 {audioErrorNotice && (
-                  <div className="mt-3 mx-4 p-3 bg-rose-950/80 border border-rose-500/50 rounded-2xl text-left space-y-2">
-                    <div className="flex items-start gap-2 text-rose-300 text-xs font-bold">
+                  <div className="mt-4 p-3 bg-rose-950/80 border border-rose-500/40 rounded-2xl text-left space-y-2 w-full">
+                    <div className="flex items-start gap-2 text-rose-200 text-xs">
                       <AlertCircle size={15} className="text-rose-400 shrink-0 mt-0.5" />
                       <p className="leading-snug">{audioErrorNotice}</p>
                     </div>
@@ -1329,99 +1175,85 @@ export const PlaylistPage: React.FC = () => {
                         href={getGoogleDriveWebUrl(currentTrack.audioUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 underline"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:underline"
                       >
-                        Buka & Cek Akses di Google Drive &rarr;
+                        Buka di Google Drive &rarr;
                       </a>
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Progress Seek Bar */}
               <div className="px-6 space-y-1.5">
-                <div className="relative flex items-center">
-                  <input
-                    type="range"
-                    min={0}
-                    max={duration || 100}
-                    step={0.1}
-                    value={currentTime || 0}
-                    onChange={handleSeek}
-                    className="w-full h-2 bg-white/15 rounded-lg appearance-none cursor-pointer accent-emerald-400 hover:h-2.5 transition-all"
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] font-mono font-bold text-gray-400 px-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 100}
+                  step={0.1}
+                  value={currentTime || 0}
+                  onChange={handleSeek}
+                  className="w-full h-1.5 bg-white/15 rounded-lg appearance-none cursor-pointer accent-emerald-400"
+                />
+                <div className="flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
                   <span>{formatTime(currentTime)}</span>
                   <span>{formatTime(duration)}</span>
                 </div>
               </div>
 
-              {/* Playback Controls */}
               <div className="p-6 pt-3 flex flex-col gap-4">
                 <div className="flex items-center justify-center gap-3 sm:gap-4">
-                  {/* Shuffle Toggle */}
                   <button
                     type="button"
                     onClick={() => setIsShuffle(!isShuffle)}
-                    className={`p-2.5 rounded-2xl transition-all cursor-pointer ${
-                      isShuffle ? 'text-emerald-400 bg-emerald-950/80 border border-emerald-500/40' : 'text-gray-400 hover:text-white'
+                    className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                      isShuffle ? 'text-emerald-400 bg-emerald-950/80 border border-emerald-500/40' : 'text-slate-400 hover:text-white'
                     }`}
                     title={isShuffle ? 'Shuffle Aktif' : 'Shuffle Nonaktif'}
                   >
                     <Shuffle size={18} />
                   </button>
 
-                  {/* Previous */}
                   <button
                     type="button"
                     onClick={handlePrevTrack}
-                    className="p-3 text-gray-300 hover:text-white active:scale-90 transition-transform cursor-pointer"
+                    className="p-3 text-slate-300 hover:text-white transition-colors cursor-pointer"
                     title="Lagu Sebelumnya"
                   >
                     <SkipBack size={22} fill="currentColor" />
                   </button>
 
-                  {/* Stop Track */}
                   <button
                     type="button"
                     onClick={handleStopTrack}
-                    className="w-11 h-11 bg-white/10 hover:bg-rose-500 active:scale-90 text-gray-300 hover:text-white rounded-2xl flex items-center justify-center border border-white/10 shadow-md transition-all cursor-pointer"
-                    title="Hentikan Lagu (Stop)"
+                    className="w-11 h-11 bg-white/10 hover:bg-rose-600 text-slate-300 hover:text-white rounded-xl flex items-center justify-center border border-white/10 transition-colors cursor-pointer"
+                    title="Hentikan Lagu"
                   >
                     <Square size={16} fill="currentColor" />
                   </button>
 
-                  {/* Main Play / Pause */}
                   <button
                     type="button"
                     onClick={() => handlePlayTrack(currentTrack.index, false)}
-                    className="w-14 h-14 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 rounded-2xl flex items-center justify-center shadow-xl shadow-emerald-500/30 transition-all cursor-pointer"
-                    title={isPlaying ? "Jeda" : "Putar"}
+                    className="w-14 h-14 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl flex items-center justify-center shadow-lg transition-colors cursor-pointer"
+                    title={isPlaying ? 'Jeda' : 'Putar'}
                   >
-                    {isPlaying ? (
-                      <Pause size={24} fill="currentColor" />
-                    ) : (
-                      <Play size={24} fill="currentColor" className="ml-0.5" />
-                    )}
+                    {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
                   </button>
 
-                  {/* Next */}
                   <button
                     type="button"
                     onClick={handleNextTrack}
-                    className="p-3 text-gray-300 hover:text-white active:scale-90 transition-transform cursor-pointer"
+                    className="p-3 text-slate-300 hover:text-white transition-colors cursor-pointer"
                     title="Lagu Selanjutnya"
                   >
                     <SkipForward size={22} fill="currentColor" />
                   </button>
 
-                  {/* Loop Toggle */}
                   <button
                     type="button"
                     onClick={toggleLoopMode}
-                    className={`p-2.5 rounded-2xl transition-all cursor-pointer ${
-                      loopMode !== 'off' ? 'text-emerald-400 bg-emerald-950/80 border border-emerald-500/40' : 'text-gray-400 hover:text-white'
+                    className={`p-2.5 rounded-xl transition-colors cursor-pointer ${
+                      loopMode !== 'off' ? 'text-emerald-400 bg-emerald-950/80 border border-emerald-500/40' : 'text-slate-400 hover:text-white'
                     }`}
                     title={`Ulangi: ${loopMode === 'all' ? 'Semua' : loopMode === 'one' ? 'Satu Lagu' : 'Mati'}`}
                   >
@@ -1429,13 +1261,12 @@ export const PlaylistPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Footer Utility Row */}
                 <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setSelectedTrackForLyrics(currentTrack)}
-                      className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                      className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <FileText size={14} />
                       <span>Lirik</span>
@@ -1444,11 +1275,8 @@ export const PlaylistPage: React.FC = () => {
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() => {
-                          handleOpenEditModal(currentTrack);
-                        }}
-                        className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                        title="Edit Lirik & Lagu"
+                        onClick={() => handleOpenEditModal(currentTrack)}
+                        className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <Edit2 size={13} />
                         <span className="hidden sm:inline">Edit</span>
@@ -1458,7 +1286,7 @@ export const PlaylistPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDownload(currentTrack)}
-                      className="p-2 bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white rounded-xl transition-all cursor-pointer"
+                      className="p-2 bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white rounded-xl transition-colors cursor-pointer"
                       title="Unduh MP3"
                     >
                       <Download size={15} />
@@ -1467,20 +1295,15 @@ export const PlaylistPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleCopyLink(currentTrack)}
-                      className="p-2 bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white rounded-xl transition-all cursor-pointer"
+                      className="p-2 bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white rounded-xl transition-colors cursor-pointer"
                       title="Salin Link"
                     >
                       {copiedId === currentTrack.id ? <Check size={15} className="text-emerald-400" /> : <Share2 size={15} />}
                     </button>
                   </div>
 
-                  {/* Volume Control */}
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      className="text-gray-400 hover:text-white transition-colors p-1 cursor-pointer"
-                    >
+                    <button type="button" onClick={toggleMute} className="text-slate-400 hover:text-white p-1 cursor-pointer">
                       {isMuted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
                     </button>
                     <input
@@ -1488,23 +1311,22 @@ export const PlaylistPage: React.FC = () => {
                       min={0}
                       max={1}
                       step={0.05}
-                      value={isMuted ? 0 : (volume ?? 1)}
+                      value={isMuted ? 0 : volume ?? 1}
                       onChange={handleVolumeChange}
                       className="w-16 h-1.5 bg-white/20 rounded-lg appearance-none cursor-pointer accent-emerald-400"
                     />
                   </div>
                 </div>
-
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Lyrics & Song Detail Modal Sheet */}
+      {/* Lyrics & Song Detail Modal */}
       <AnimatePresence>
         {selectedTrackForLyrics && (
-          <motion.div 
+          <motion.div
             key="playlist-lyrics-modal-container"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -1512,106 +1334,84 @@ export const PlaylistPage: React.FC = () => {
             transition={{ duration: 0.2 }}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
           >
-            <div
-              className="absolute inset-0"
-              onClick={() => setSelectedTrackForLyrics(null)}
-            />
+            <div className="absolute inset-0" onClick={() => setSelectedTrackForLyrics(null)} />
             <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              initial={{ scale: 0.95, opacity: 0, y: 16 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 20 }}
-              className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-gray-200 flex flex-col max-h-[85vh] relative z-10"
+              exit={{ scale: 0.95, opacity: 0, y: 16 }}
+              className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[85vh] relative z-10"
             >
-              {/* Header with gradient theme */}
               <div className={`p-6 bg-linear-to-br ${selectedTrackForLyrics.theme.gradient} text-white relative`}>
                 <button
                   type="button"
                   onClick={() => setSelectedTrackForLyrics(null)}
-                  className="absolute top-4 right-4 p-2 bg-black/20 hover:bg-black/40 rounded-full text-white transition-all cursor-pointer"
-                  title="Tutup Modal (X)"
+                  className="absolute top-4 right-4 p-2 bg-black/20 hover:bg-black/40 rounded-xl text-white transition-colors cursor-pointer"
+                  title="Tutup Modal"
                 >
                   <X size={18} />
                 </button>
 
-                <h3 className="text-xl sm:text-2xl font-display font-black text-white leading-tight">
+                <p className="text-xs text-white/80 font-medium">{selectedTrackForLyrics.category}</p>
+                <h3 className="text-xl sm:text-2xl font-display font-bold text-white leading-tight mt-1">
                   {selectedTrackForLyrics.title}
                 </h3>
 
-                {/* Composer & Vocalist info in Modal */}
-                <div className="mt-3 p-3 rounded-2xl bg-black/30 backdrop-blur-xs border border-white/20 flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
-                      <Sparkles size={16} />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-black uppercase text-amber-300 tracking-wider block">
-                        Pencipta & Vokalis
-                      </span>
-                      <p className="text-xs sm:text-sm font-black text-white truncate">
-                        {selectedTrackForLyrics.creator}
-                        {selectedTrackForLyrics.vocalist ? ` • Vokal: ${selectedTrackForLyrics.vocalist}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
+                <div className="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs text-white/90">
+                  <span>
+                    Pencipta: <strong>{selectedTrackForLyrics.creator}</strong>
+                    {selectedTrackForLyrics.vocalist ? ` · Vokalis: ${selectedTrackForLyrics.vocalist}` : ''}
+                  </span>
                   {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => {
-                        handleOpenEditModal(selectedTrackForLyrics);
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-bold flex items-center gap-1 transition-all cursor-pointer shrink-0"
-                      title="Edit Lirik & Lagu"
+                      onClick={() => handleOpenEditModal(selectedTrackForLyrics)}
+                      className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                     >
-                      <Edit2 size={13} />
+                      <Edit2 size={12} />
                       <span>Edit Lirik</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Lyrics Scrollable Body */}
               <div className="p-6 overflow-y-auto space-y-4 flex-1">
-                <div className="flex items-center justify-between pb-2 border-b border-gray-150">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-                    <FileText size={14} className="text-hw-green" />
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                  <h4 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                    <FileText size={14} className="text-emerald-700" />
                     Lirik Lagu
                   </h4>
-                  
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLyrics(selectedTrackForLyrics.lyrics)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border border-emerald-200"
-                    >
-                      {copiedLyrics ? (
-                        <>
-                          <Check size={14} className="text-emerald-600" />
-                          <span>Tersalin!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Share2 size={14} />
-                          <span>Salin Lirik</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLyrics(selectedTrackForLyrics.lyrics)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-emerald-200"
+                  >
+                    {copiedLyrics ? (
+                      <>
+                        <Check size={14} className="text-emerald-600" />
+                        <span>Tersalin!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 size={14} />
+                        <span>Salin Lirik</span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
-                <div className="bg-gray-50 p-4 sm:p-5 rounded-2xl border border-gray-150">
-                  <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm font-semibold text-gray-800 leading-relaxed">
+                <div className="bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200/70">
+                  <pre className="whitespace-pre-wrap font-sans text-xs sm:text-sm font-medium text-slate-800 leading-relaxed">
                     {selectedTrackForLyrics.lyrics || 'Lirik lagu belum tersedia.'}
                   </pre>
                 </div>
               </div>
 
-              {/* Modal Footer Controls */}
-              <div className="p-4 bg-gray-50 border-t border-gray-150 flex items-center justify-between gap-3">
+              <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => handleDownload(selectedTrackForLyrics)}
-                  className="px-4 py-2.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Download size={14} />
                   <span>Unduh Lagu</span>
@@ -1623,7 +1423,7 @@ export const PlaylistPage: React.FC = () => {
                     handlePlayTrack(selectedTrackForLyrics.index, true);
                     setSelectedTrackForLyrics(null);
                   }}
-                  className="px-5 py-2.5 bg-hw-green hover:bg-emerald-600 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-md shadow-hw-green/20 transition-all cursor-pointer"
+                  className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Play size={14} fill="currentColor" />
                   <span>Putar Sekarang</span>
@@ -1634,39 +1434,33 @@ export const PlaylistPage: React.FC = () => {
         )}
       </AnimatePresence>
 
-      {/* EDIT / ADD SONG & LYRICS MODAL (FOR ADMIN) */}
+      {/* EDIT / ADD SONG MODAL (ADMIN) */}
       <AnimatePresence>
         {isEditModalOpen && (
-          <motion.div 
+          <motion.div
             key="playlist-edit-modal-container"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md overflow-y-auto"
           >
-            <div
-              className="fixed inset-0"
-              onClick={() => !isSavingSong && setIsEditModalOpen(false)}
-            />
+            <div className="fixed inset-0" onClick={() => !isSavingSong && setIsEditModalOpen(false)} />
             <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 20 }}
+              initial={{ scale: 0.95, opacity: 0, y: 16 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 20 }}
-              className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden border border-gray-200 flex flex-col relative z-10 my-6"
+              exit={{ scale: 0.95, opacity: 0, y: 16 }}
+              className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col relative z-10 my-6"
             >
-              {/* Modal Header */}
-              <div className="p-5 sm:p-6 bg-linear-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex items-center justify-between">
+              <div className="p-5 sm:p-6 bg-slate-900 text-white flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20">
-                    <Music className="text-amber-300" size={20} />
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                    <Music size={20} />
                   </div>
                   <div>
-                    <h3 className="text-base sm:text-lg font-black text-white">
-                      {editingTrack ? 'Edit Lirik & Data Lagu' : 'Tambah Lagu Playlist Baru'}
+                    <h3 className="text-base sm:text-lg font-display font-bold text-white">
+                      {editingTrack ? 'Edit Data & Lirik Lagu' : 'Tambah Lagu Playlist Baru'}
                     </h3>
-                    <p className="text-xs text-emerald-200 font-medium">
-                      Otomatis tersimpan ke Database & disinkronkan ke Google Spreadsheet
-                    </p>
+                    <p className="text-xs text-slate-400">Tersimpan langsung ke Google Spreadsheet</p>
                   </div>
                 </div>
 
@@ -1674,21 +1468,21 @@ export const PlaylistPage: React.FC = () => {
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
                   disabled={isSavingSong}
-                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer disabled:opacity-50"
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <X size={18} />
                 </button>
               </div>
 
-              {/* Form Content */}
               <form onSubmit={handleSaveSong} className="p-6 space-y-4">
-                
                 {saveFeedback && (
-                  <div className={`p-4 rounded-2xl flex items-center gap-3 text-xs font-bold ${
-                    saveFeedback.type === 'success' 
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                      : 'bg-rose-50 text-rose-800 border border-rose-200'
-                  }`}>
+                  <div
+                    className={`p-4 rounded-2xl flex items-center gap-3 text-xs font-semibold ${
+                      saveFeedback.type === 'success'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-rose-50 text-rose-800 border border-rose-200'
+                    }`}
+                  >
                     {saveFeedback.type === 'success' ? (
                       <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                     ) : (
@@ -1698,76 +1492,71 @@ export const PlaylistPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Judul Lagu */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-                    <Music size={13} className="text-hw-green" />
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Music size={13} className="text-emerald-700" />
                     Judul Lagu / Mars / Hymne *
                   </label>
-                  <input 
+                  <input
                     type="text"
                     required
                     value={songFormData.title || ''}
                     onChange={(e) => setSongFormData({ ...songFormData, title: e.target.value })}
                     placeholder="Contoh: Mars Gerakan Kepanduan Hizbul Wathan"
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3 px-4 text-xs sm:text-sm font-bold text-gray-800 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-2.5 px-3.5 text-sm text-slate-900 outline-none transition-all"
                   />
                 </div>
 
-                {/* Pencipta */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-amber-500" />
-                    Pencipta / Penggubah Lagu
-                  </label>
-                  <input 
-                    type="text"
-                    value={songFormData.creator || ''}
-                    onChange={(e) => setSongFormData({ ...songFormData, creator: e.target.value })}
-                    placeholder="Contoh: H. Siradj Dahlan / Pandu Hizbul Wathan"
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3 px-4 text-xs sm:text-sm font-bold text-gray-800 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Sparkles size={13} className="text-amber-500" />
+                      Pencipta Lagu
+                    </label>
+                    <input
+                      type="text"
+                      value={songFormData.creator || ''}
+                      onChange={(e) => setSongFormData({ ...songFormData, creator: e.target.value })}
+                      placeholder="Contoh: Muhammad Dzikron"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-2.5 px-3.5 text-sm text-slate-900 outline-none transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Mic size={13} className="text-emerald-700" />
+                      Vokalis / Penyanyi
+                    </label>
+                    <input
+                      type="text"
+                      value={songFormData.vocalist || ''}
+                      onChange={(e) => setSongFormData({ ...songFormData, vocalist: e.target.value })}
+                      placeholder="Contoh: Paduan Suara HW"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-2.5 px-3.5 text-sm text-slate-900 outline-none transition-all"
+                    />
+                  </div>
                 </div>
 
-                {/* Vokalis / Penyanyi */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-                    <Mic size={13} className="text-blue-500" />
-                    Vokalis / Penyanyi Lagu
-                  </label>
-                  <input 
-                    type="text"
-                    value={songFormData.vocalist || ''}
-                    onChange={(e) => setSongFormData({ ...songFormData, vocalist: e.target.value })}
-                    placeholder="Contoh: Paduan Suara HW / Kak Dzikron"
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3 px-4 text-xs sm:text-sm font-bold text-gray-800 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all"
-                  />
-                </div>
-
-                {/* Audio URL with Google Drive Detection & Test Player */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center gap-1.5">
-                      <Radio size={13} className="text-emerald-600" />
-                      Link File Audio (MP3 URL / Google Drive) *
+                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Radio size={13} className="text-emerald-700" />
+                      Link File Audio (MP3 / Google Drive) *
                     </label>
                     {songFormData.audioUrl.trim() && (
                       <button
                         type="button"
                         onClick={handleTogglePreviewAudio}
-                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                          isPreviewPlaying 
-                            ? 'bg-rose-500 text-white animate-pulse' 
-                            : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isPreviewPlaying ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                         }`}
-                        title="Uji putar audio sebelum disimpan"
                       >
                         {isPreviewPlaying ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
-                        <span>{isPreviewPlaying ? 'Hentikan Preview' : 'Uji Putar Audio'}</span>
+                        <span>{isPreviewPlaying ? 'Hentikan' : 'Uji Audio'}</span>
                       </button>
                     )}
                   </div>
-                  <input 
+                  <input
                     type="text"
                     required
                     value={songFormData.audioUrl || ''}
@@ -1776,73 +1565,61 @@ export const PlaylistPage: React.FC = () => {
                       setPreviewError(null);
                     }}
                     placeholder="https://drive.google.com/file/d/... atau link direct mp3"
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3 px-4 text-xs sm:text-sm font-bold text-gray-800 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all font-mono"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-2.5 px-3.5 text-xs font-mono text-slate-800 outline-none transition-all"
                   />
 
-                  {/* Google Drive Detection Indicator */}
                   {isGoogleDriveUrl(songFormData.audioUrl) && (
-                    <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-xs">
-                      <div className="flex items-center gap-2 text-emerald-800 font-black">
-                        <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                        <span>✓ Link Google Drive Terdeteksi (File ID: {extractGoogleDriveFileId(songFormData.audioUrl)})</span>
-                      </div>
-                      <p className="text-[11px] text-emerald-700 font-medium leading-relaxed">
-                        Sistem otomatis mengonversi link Google Drive menjadi stream audio MP3. Pastikan izin berbagi file di Google Drive Anda diatur ke <strong>&quot;Siapa saja yang memiliki link&quot; (Anyone with the link)</strong>.
-                      </p>
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                      Link Google Drive terdeteksi (ID: {extractGoogleDriveFileId(songFormData.audioUrl)}). Pastikan file diset publik.
                     </div>
                   )}
 
                   {previewError && (
-                    <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-bold flex items-center gap-2">
-                      <AlertCircle size={14} className="text-rose-600 shrink-0" />
-                      <span>{previewError}</span>
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                      {previewError}
                     </div>
                   )}
                 </div>
 
-                {/* Hidden Audio Element for Modal Preview */}
-                <audio 
+                <audio
                   ref={previewAudioRef}
                   onEnded={() => setIsPreviewPlaying(false)}
                   onError={() => {
                     setIsPreviewPlaying(false);
-                    setPreviewError('Gagal memutar audio preview. Pastikan file Google Drive berstatus publik ("Siapa saja yang memiliki link").');
+                    setPreviewError('Gagal memutar audio preview. Pastikan file Google Drive berstatus publik.');
                   }}
                 />
 
-                {/* Lirik Lagu Multi-line Textarea */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-700 flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
-                      <FileText size={13} className="text-hw-green" />
+                      <FileText size={13} className="text-emerald-700" />
                       Lirik Lagu Lengkap
                     </span>
-                    <span className="text-[10px] text-gray-400 font-normal">Mendukung baris baru (Enter)</span>
+                    <span className="text-[11px] text-slate-400">Mendukung baris baru</span>
                   </label>
-                  <textarea 
-                    rows={8}
+                  <textarea
+                    rows={6}
                     value={songFormData.lyrics || ''}
                     onChange={(e) => setSongFormData({ ...songFormData, lyrics: e.target.value })}
                     placeholder="Ketik atau tempel bait-bait lirik lagu lengkap di sini..."
-                    className="w-full bg-gray-50 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl p-4 text-xs sm:text-sm font-semibold text-gray-800 focus:ring-4 focus:ring-hw-green/10 outline-none transition-all leading-relaxed"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 outline-none transition-all leading-relaxed"
                   />
                 </div>
 
-                {/* Persistence Notice */}
-                <div className="p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200/80 flex items-center gap-2.5">
-                  <Database size={16} className="text-amber-600 shrink-0" />
-                  <p className="text-[11px] text-amber-800 font-bold leading-tight">
-                    Data lirik akan dipaksa tersimpan ke Google Spreadsheet backend dan cache lokal.
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2.5">
+                  <Database size={15} className="text-emerald-700 shrink-0" />
+                  <p className="text-xs text-slate-600">
+                    Perubahan akan disimpan ke Google Spreadsheet dan langsung sinkron ke Beranda.
                   </p>
                 </div>
 
-                {/* Footer Buttons */}
-                <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-3">
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
                   <button
                     type="button"
                     onClick={() => setIsEditModalOpen(false)}
                     disabled={isSavingSong}
-                    className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Batal
                   </button>
@@ -1850,22 +1627,21 @@ export const PlaylistPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isSavingSong}
-                    className="px-6 py-2.5 bg-hw-green hover:bg-emerald-600 text-white rounded-2xl text-xs font-black flex items-center gap-2 shadow-md shadow-hw-green/20 transition-all cursor-pointer disabled:opacity-50"
+                    className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {isSavingSong ? (
                       <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>Menyimpan ke Spreadsheet...</span>
+                        <Loader2 size={15} className="animate-spin" />
+                        <span>Menyimpan...</span>
                       </>
                     ) : (
                       <>
-                        <Save size={16} />
-                        <span>Simpan Lirik & Lagu</span>
+                        <Save size={15} />
+                        <span>Simpan Lagu</span>
                       </>
                     )}
                   </button>
                 </div>
-
               </form>
             </motion.div>
           </motion.div>
@@ -1873,7 +1649,7 @@ export const PlaylistPage: React.FC = () => {
       </AnimatePresence>
 
       {/* Hidden Audio Element for Playback */}
-      <audio 
+      <audio
         ref={audioRef}
         onTimeUpdate={() => {
           if (audioRef.current) {

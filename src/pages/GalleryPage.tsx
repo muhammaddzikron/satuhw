@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Play, ArrowLeft, Youtube, Search, X, Sparkles, Video, Film, RefreshCw, Radio } from 'lucide-react';
+import { Play, ArrowLeft, Youtube, Search, X, Video, RefreshCw } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { extractYoutubeId } from '../utils/activityUtils';
 
@@ -26,7 +26,7 @@ export default function GalleryPage() {
   const [activeVideoTitle, setActiveVideoTitle] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const fetchAllVideos = async () => {
+  const fetchAllVideos = useCallback(async () => {
     try {
       const videos = await sheetsService.getGalleryVideos();
       if (Array.isArray(videos)) {
@@ -38,12 +38,11 @@ export default function GalleryPage() {
       setLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchAllVideos();
 
-    // Subscribe to all real-time video sources
     const unsubContents = sheetsService.subscribeToContents(() => {
       fetchAllVideos();
     });
@@ -56,15 +55,17 @@ export default function GalleryPage() {
       fetchAllVideos();
     };
     window.addEventListener('hw_contents_updated', handleUpdate);
+    window.addEventListener('contents_updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
 
     return () => {
       unsubContents();
       unsubActivities();
       window.removeEventListener('hw_contents_updated', handleUpdate);
+      window.removeEventListener('contents_updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
-  }, []);
+  }, [fetchAllVideos]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -74,7 +75,7 @@ export default function GalleryPage() {
   // Derive categories
   const categories = useMemo(() => {
     const set = new Set<string>();
-    videoList.forEach(v => {
+    videoList.forEach((v) => {
       if (v.category && v.category.trim()) {
         set.add(v.category.trim());
       }
@@ -84,14 +85,14 @@ export default function GalleryPage() {
 
   // Filter videos
   const filteredVideos = useMemo(() => {
-    return videoList.filter(item => {
-      const matchesSearch = 
+    return videoList.filter((item) => {
+      const matchesSearch =
         (item.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (item.category || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (item.description || '').toLowerCase().includes(searchQuery.toLowerCase());
-      
-      const matchesCategory = 
-        selectedCategory === 'all' || 
+
+      const matchesCategory =
+        selectedCategory === 'all' ||
         (item.category || '').toLowerCase() === selectedCategory.toLowerCase();
 
       return matchesSearch && matchesCategory;
@@ -99,209 +100,244 @@ export default function GalleryPage() {
   }, [videoList, searchQuery, selectedCategory]);
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button 
-            id="btn-back-gallery"
-            onClick={() => navigate('/')} 
-            className="p-2.5 bg-white border border-gray-100 rounded-2xl text-gray-500 hover:text-hw-green hover:border-hw-green/30 shadow-sm transition-all active:scale-95"
-            title="Kembali ke Beranda"
+    <div className="space-y-6 pb-8">
+      {/* Executive Header & Filter Card (Wide Layout like Beranda) */}
+      <section className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <button
+              id="btn-back-gallery"
+              type="button"
+              onClick={() => navigate('/')}
+              className="min-h-[44px] min-w-[44px] bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl text-slate-600 transition-colors flex items-center justify-center cursor-pointer shrink-0"
+              title="Kembali ke Beranda"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight">
+                  Galeri Video
+                </h1>
+                <span className="text-xs font-semibold text-emerald-700 tabular-nums">
+                  · {videoList.length} Video
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Dokumentasi resmi, mars, pelatihan, dan kegiatan Gerakan Kepanduan Hizbul Wathan
+              </p>
+            </div>
+          </div>
+
+          <button
+            id="btn-refresh-gallery"
+            type="button"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className="min-h-[44px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1.5 text-xs font-medium self-start sm:self-auto whitespace-nowrap"
+            title="Segarkan Data Video"
           >
-            <ArrowLeft size={18} />
+            <RefreshCw size={15} className={isRefreshing ? 'animate-spin text-emerald-700' : ''} />
+            <span>Segarkan</span>
           </button>
-          <div className="p-3 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center shadow-xs">
-            <Youtube size={22} />
-          </div>
-          <div>
-            <h2 className="text-xl font-display font-black text-gray-800 tracking-tight">Galeri Video</h2>
-            <p className="text-[11px] text-gray-400 font-medium">Dokumentasi & Video Resmi Hizbul Wathan ({videoList.length} video)</p>
-          </div>
         </div>
 
-        <button
-          id="btn-refresh-gallery"
-          onClick={handleRefresh}
-          disabled={isRefreshing}
-          className={`p-2.5 bg-white border border-gray-100 rounded-2xl text-gray-400 hover:text-hw-green shadow-sm transition-all active:scale-95 ${isRefreshing ? 'animate-spin text-hw-green' : ''}`}
-          title="Segarkan Data Video"
-        >
-          <RefreshCw size={16} />
-        </button>
-      </div>
-
-      {/* Search Bar */}
-      <div className="relative">
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-        <input 
-          id="input-search-gallery"
-          type="text" 
-          placeholder="Cari video pandu, mars, dokumentasi..." 
-          value={searchQuery || ''}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full bg-white border border-gray-100 focus:ring-4 focus:ring-hw-green/10 focus:border-hw-green rounded-2xl py-3.5 pl-11 pr-10 text-xs sm:text-sm font-bold text-gray-800 shadow-xs transition-all placeholder:font-normal placeholder:text-gray-400" 
-        />
-        {searchQuery && (
-          <button
-            id="btn-clear-search-gallery"
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
-        )}
-      </div>
-
-      {/* Category Pills (if multiple categories available) */}
-      {categories.length > 2 && (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          {categories.map((cat) => (
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={17} />
+          <input
+            id="input-search-gallery"
+            type="text"
+            placeholder="Cari judul video, kategori, atau deskripsi..."
+            value={searchQuery || ''}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-slate-50 border border-slate-200 focus:ring-2 focus:ring-emerald-600/15 focus:border-emerald-600 focus:bg-white rounded-xl py-3 pl-10 pr-10 text-sm text-slate-900 transition-all placeholder:text-slate-400 outline-none"
+          />
+          {searchQuery && (
             <button
-              key={`cat-${cat}`}
-              id={`btn-cat-${cat}`}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                selectedCategory === cat
-                  ? 'bg-hw-dark text-white shadow-xs'
-                  : 'bg-white text-gray-500 border border-gray-100 hover:bg-gray-50'
-              }`}
+              id="btn-clear-search-gallery"
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-700 p-1 rounded-lg transition-colors cursor-pointer"
+              aria-label="Hapus pencarian"
             >
-              {cat === 'all' ? 'Semua Video' : cat}
+              <X size={16} />
             </button>
-          ))}
+          )}
+        </div>
+
+        {/* Category Filter Tabs */}
+        {categories.length > 2 && (
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
+            {categories.map((cat) => (
+              <button
+                key={`cat-${cat}`}
+                id={`btn-cat-${cat}`}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  selectedCategory === cat
+                    ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {cat === 'all' ? 'Semua Video' : cat}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Summary Row */}
+      {!loading && videoList.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <p className="text-xs sm:text-sm text-slate-600">
+            Menampilkan <strong className="text-slate-900 font-semibold tabular-nums">{filteredVideos.length}</strong> video
+            {selectedCategory !== 'all' ? ` dalam kategori ${selectedCategory}` : ''}
+            {searchQuery ? ` untuk "${searchQuery}"` : ''}
+          </p>
+          <span className="text-xs text-slate-400 hidden sm:inline">
+            Sumber data: Galeri Video Dasbor Admin &amp; Kegiatan
+          </span>
         </div>
       )}
 
-      {/* Video Grid */}
+      {/* Wide Responsive Multi-Column Video Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map(n => (
-            <div key={`skeleton-${n}`} className="bg-white rounded-3xl p-3 border border-gray-100 animate-pulse space-y-3">
-              <div className="w-full aspect-video bg-gray-100 rounded-2xl" />
-              <div className="h-4 bg-gray-100 rounded-md w-3/4" />
-              <div className="h-3 bg-gray-50 rounded-md w-1/2" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={`skeleton-${n}`} className="bg-white rounded-2xl p-4 border border-slate-200/80 animate-pulse space-y-3">
+              <div className="w-full aspect-video bg-slate-200 rounded-xl" />
+              <div className="h-4 bg-slate-200 rounded w-3/4" />
+              <div className="h-3 bg-slate-100 rounded w-1/2" />
             </div>
           ))}
         </div>
       ) : filteredVideos.length === 0 ? (
-        <div className="bg-white rounded-3xl p-10 text-center border border-gray-100 shadow-xs space-y-3">
-          <div className="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto">
-            <Video size={24} />
+        <div className="bg-white rounded-3xl p-10 text-center border border-slate-200/80 space-y-3">
+          <div className="w-14 h-14 bg-emerald-50 text-emerald-700 rounded-2xl flex items-center justify-center mx-auto">
+            <Video size={26} />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-gray-800">
+            <h4 className="text-base font-display font-bold text-slate-900">
               {searchQuery ? 'Video Tidak Ditemukan' : 'Belum Ada Video'}
             </h4>
-            <p className="text-xs text-gray-400 mt-1 max-w-xs mx-auto">
-              {searchQuery 
+            <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-md mx-auto">
+              {searchQuery
                 ? `Tidak ada video yang cocok dengan kata kunci "${searchQuery}".`
-                : 'Video galeri dapat ditambahkan melalui menu Kelola Konten di Dasbor Admin.'}
+                : 'Video galeri dapat ditambahkan melalui menu Konten → Galeri Video di Dasbor Admin.'}
             </p>
           </div>
-          {searchQuery && (
+          {(searchQuery || selectedCategory !== 'all') && (
             <button
-              onClick={() => setSearchQuery('')}
-              className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition-all"
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('all');
+              }}
+              className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
             >
-              Reset Pencarian
+              Reset Filter
             </button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredVideos.map((item, index) => {
             const vId = item.videoId || extractYoutubeId(item.url);
-            const thumbnail = vId 
-              ? `https://img.youtube.com/vi/${vId}/hqdefault.jpg` 
-              : 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=800';
+            const thumbnail = vId ? `https://img.youtube.com/vi/${vId}/hqdefault.jpg` : '';
 
             return (
-              <motion.div
+              <article
                 key={`gallery-${item.id}-${index}`}
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: Math.min(index * 0.05, 0.4) }}
-                className="bg-white rounded-3xl overflow-hidden shadow-xs border border-gray-100/80 group flex flex-col hover:shadow-md hover:border-gray-200 transition-all duration-300"
+                className="bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-emerald-300 hover:shadow-sm group flex flex-col justify-between transition-all duration-150"
               >
-                {/* Thumbnail Container */}
-                <button
-                  id={`btn-play-video-${item.id}`}
-                  onClick={() => {
-                    if (vId) {
-                      setActiveVideoId(vId);
-                      setActiveVideoTitle(item.title);
-                    } else if (item.url) {
-                      window.open(item.url, '_blank');
-                    }
-                  }}
-                  className="relative aspect-video w-full bg-gray-900 overflow-hidden cursor-pointer block text-left"
-                >
-                  <img 
-                    src={thumbnail} 
-                    alt={item.title} 
-                    loading="lazy"
-                    decoding="async"
-                    onError={(e) => {
-                      // Fallback to mqdefault if hqdefault fails
-                      if (vId && (e.currentTarget.src.includes('hqdefault.jpg'))) {
-                        e.currentTarget.src = `https://img.youtube.com/vi/${vId}/mqdefault.jpg`;
+                <div>
+                  <button
+                    id={`btn-play-video-${item.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (vId) {
+                        setActiveVideoId(vId);
+                        setActiveVideoTitle(item.title);
+                      } else if (item.url) {
+                        window.open(item.url, '_blank', 'noopener,noreferrer');
                       }
                     }}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                  />
-                  <div className="absolute inset-0 bg-black/25 group-hover:bg-black/45 transition-colors flex items-center justify-center">
-                    <div className="w-12 h-12 bg-red-600/90 group-hover:bg-red-600 rounded-2xl flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-all border border-white/20">
-                      <Play fill="white" size={20} className="ml-0.5" />
+                    className="relative aspect-video w-full bg-slate-900 overflow-hidden cursor-pointer block text-left"
+                  >
+                    {thumbnail ? (
+                      <img
+                        src={thumbnail}
+                        alt={item.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          if (vId && e.currentTarget.src.includes('hqdefault.jpg')) {
+                            e.currentTarget.src = `https://img.youtube.com/vi/${vId}/mqdefault.jpg`;
+                          } else {
+                            e.currentTarget.style.display = 'none';
+                          }
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-emerald-900 to-slate-900 flex items-center justify-center">
+                        <Video size={32} className="text-emerald-300/80" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/15 to-transparent flex items-center justify-center">
+                      <div className="w-12 h-12 bg-white/95 group-hover:bg-white rounded-full flex items-center justify-center text-slate-900 shadow-lg group-hover:scale-105 transition-transform">
+                        <Play fill="currentColor" size={18} className="ml-0.5" />
+                      </div>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Badge */}
-                  {item.category && (
-                    <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white px-2.5 py-1 rounded-lg text-[9px] font-bold border border-white/10 uppercase tracking-wider">
-                      {item.category}
+                  <div className="p-4 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                      <span className="font-medium text-emerald-700">{item.category || 'Galeri HW'}</span>
+                      {item.source === 'kegiatan' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Dokumentasi Kegiatan</span>
+                        </>
+                      )}
                     </div>
-                  )}
 
-                  {item.source === 'kegiatan' && (
-                    <div className="absolute bottom-3 right-3 bg-emerald-600/90 backdrop-blur-md text-white px-2 py-0.5 rounded-md text-[8px] font-bold">
-                      Dokumentasi Kegiatan
-                    </div>
-                  )}
-                </button>
-
-                {/* Details */}
-                <div className="p-4 flex flex-col justify-between flex-1 gap-2">
-                  <div>
-                    <h4 className="font-bold text-gray-800 text-xs sm:text-sm line-clamp-2 leading-snug group-hover:text-hw-green transition-colors">
+                    <h3 className="font-display font-bold text-slate-900 text-sm sm:text-base line-clamp-2 leading-snug group-hover:text-emerald-800 transition-colors">
                       {item.title}
-                    </h4>
+                    </h3>
+
                     {item.description && (
-                      <p className="text-[10px] text-gray-400 line-clamp-1 mt-1 font-medium">{item.description}</p>
+                      <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                        {item.description}
+                      </p>
                     )}
                   </div>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-gray-50 text-[10px] text-gray-400">
-                    <span className="flex items-center gap-1 text-red-600 font-bold">
-                      <Youtube size={12} /> YouTube
-                    </span>
-                    <button
-                      onClick={() => {
-                        if (vId) {
-                          setActiveVideoId(vId);
-                          setActiveVideoTitle(item.title);
-                        } else if (item.url) {
-                          window.open(item.url, '_blank');
-                        }
-                      }}
-                      className="text-hw-green font-bold hover:underline flex items-center gap-0.5 cursor-pointer"
-                    >
-                      Putar Video <Play size={10} className="fill-current" />
-                    </button>
-                  </div>
                 </div>
-              </motion.div>
+
+                <div className="px-4 pb-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-rose-600 font-medium">
+                    <Youtube size={14} /> YouTube
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (vId) {
+                        setActiveVideoId(vId);
+                        setActiveVideoTitle(item.title);
+                      } else if (item.url) {
+                        window.open(item.url, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="text-emerald-700 hover:text-emerald-800 font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Putar Video</span>
+                    <Play size={11} className="fill-current" />
+                  </button>
+                </div>
+              </article>
             );
           })}
         </div>
@@ -310,40 +346,38 @@ export default function GalleryPage() {
       {/* Video Modal Overlay */}
       <AnimatePresence>
         {activeVideoId && (
-          <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-6 animate-fadeIn">
+          <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-6">
             <div className="relative w-full max-w-4xl flex flex-col gap-3">
-              {/* Header inside modal */}
-              <div className="flex items-center justify-between text-white">
-                <h3 className="text-xs sm:text-sm font-bold truncate max-w-[80%]">
-                  {activeVideoTitle || 'Pemutar Video'}
-                </h3>
-                <button 
+              <div className="flex items-center justify-between text-white gap-3">
+                <h3 className="text-xs sm:text-sm font-semibold truncate">{activeVideoTitle || 'Pemutar Video'}</h3>
+                <button
                   id="btn-close-video-modal"
+                  type="button"
                   onClick={() => {
                     setActiveVideoId(null);
                     setActiveVideoTitle('');
                   }}
-                  className="bg-white/10 hover:bg-white/20 active:scale-95 text-white px-3.5 py-1.5 rounded-full text-xs font-bold border border-white/10 transition-all flex items-center gap-1.5 backdrop-blur-sm cursor-pointer"
+                  className="bg-white/10 hover:bg-white/20 text-white px-3.5 py-2 rounded-xl text-xs font-semibold border border-white/10 transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <span>Tutup</span>
                   <X size={14} />
                 </button>
               </div>
-              
-              <motion.div 
-                initial={{ opacity: 0, scale: 0.95 }}
+
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="w-full aspect-video bg-black rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl relative border border-gray-800"
+                exit={{ opacity: 0, scale: 0.96 }}
+                className="w-full aspect-video bg-black rounded-2xl overflow-hidden shadow-2xl relative border border-slate-800"
               >
-                <iframe 
-                  width="100%" 
-                  height="100%" 
-                  src={`https://www.youtube.com/embed/${activeVideoId}?autoplay=1&rel=0`} 
-                  title={activeVideoTitle || "YouTube video player"} 
-                  frameBorder="0" 
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
-                  allowFullScreen 
+                <iframe
+                  width="100%"
+                  height="100%"
+                  src={`https://www.youtube.com/embed/${activeVideoId}?autoplay=1&rel=0`}
+                  title={activeVideoTitle || 'YouTube video player'}
+                  frameBorder="0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
                   className="w-full h-full"
                 />
               </motion.div>

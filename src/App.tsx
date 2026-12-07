@@ -51,41 +51,97 @@ const KwardaPtmaPage = lazy(() => import('./pages/KwardaPtmaPage'));
 const Header = React.memo(() => {
   const location = useLocation();
   const { isAuthenticated, user } = useAuthStore();
+  const isWide =
+    location.pathname === '/' ||
+    location.pathname === '/playlist' ||
+    location.pathname === '/gallery';
   const isFullWidth = location.pathname === '/admin' || location.pathname === '/kwarda-ptma';
 
+  const navLinkClass = (active: boolean) =>
+    cn(
+      "text-sm font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2",
+      active
+        ? "text-teal-700 font-semibold border-teal-600"
+        : "text-slate-600 hover:text-slate-900 border-transparent"
+    );
+
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-gray-100 px-4 py-2.5 shadow-xs isolate">
-      <div className={cn("mx-auto flex items-center justify-between", isFullWidth ? "max-w-7xl" : "max-w-md")}>
-        <Link to="/" className="flex items-center gap-3 group cursor-pointer touch-manipulation">
-          <img 
-            src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png" 
-            alt="Logo HW" 
-            className="h-10 w-auto group-hover:scale-105 transition-transform"
+    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center isolate">
+      <div
+        className={cn(
+          "mx-auto w-full flex items-center justify-between gap-8",
+          (isWide || isFullWidth) ? "max-w-7xl" : "max-w-md"
+        )}
+      >
+        {/* Zone 1: Single-line Brand Wordmark */}
+        <Link to="/" className="flex items-center gap-2.5 group cursor-pointer touch-manipulation shrink-0">
+          <img
+            src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
+            alt="Logo Gerakan Kepanduan Hizbul Wathan"
+            className="h-8 w-auto transition-transform duration-150 group-hover:scale-105"
           />
-          <div>
-            <h1 className="text-lg font-display font-bold text-hw-dark leading-tight">SATU HW JATENG</h1>
-            <p className="text-[10px] text-gray-500 font-medium tracking-wider uppercase">Hizbul Wathan Super Apps</p>
-          </div>
+          <span className="text-base sm:text-lg font-display font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent whitespace-nowrap shrink-0">
+            SATU HW JATENG
+          </span>
         </Link>
-        <div className="flex items-center gap-2">
+
+        {/* Zone 2: Clean Single-Line Nav Links on Desktop (Home / Wide routes) */}
+        {(isWide || isFullWidth) && (
+          <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi Utama">
+            <Link to="/" className={navLinkClass(location.pathname === '/')}>
+              Beranda
+            </Link>
+            <Link to="/materi" className={navLinkClass(location.pathname === '/materi')}>
+              Materi
+            </Link>
+            <Link to="/kegiatan" className={navLinkClass(location.pathname === '/kegiatan')}>
+              Kegiatan
+            </Link>
+            <Link to="/pelatihan" className={navLinkClass(location.pathname === '/pelatihan')}>
+              Pelatihan
+            </Link>
+            <Link
+              to={isAuthenticated ? "/kwarda-ptma" : "/about"}
+              className={navLinkClass(
+                isAuthenticated ? location.pathname === '/kwarda-ptma' : location.pathname === '/about'
+              )}
+            >
+              {isAuthenticated ? 'Kwarda & PTMA' : 'Profil HW'}
+            </Link>
+          </nav>
+        )}
+
+        {/* Zone 3: Primary Action + Notification */}
+        <div className="flex items-center gap-2.5 shrink-0">
           <NotificationBell />
-          {isAuthenticated && (
+          {isAuthenticated ? (
             <Link
               to="/profile"
               title="Akun Saya"
               className={cn(
-                "flex items-center gap-1.5 py-1 px-2.5 rounded-full border transition-all text-xs font-bold active:scale-95 touch-manipulation cursor-pointer",
+                "flex items-center gap-2 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                 location.pathname === '/profile'
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                  : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200/80"
+                  ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent"
+                  : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
               )}
             >
               {user?.photo ? (
-                <img src={user.photo} alt={user.namaLengkap || 'Profil'} className="w-5 h-5 rounded-full object-cover border border-emerald-500" />
+                <img
+                  src={user.photo}
+                  alt={user.namaLengkap || 'Profil'}
+                  className="w-5 h-5 rounded-full object-cover border border-teal-500/40"
+                />
               ) : (
-                <UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-emerald-700"} />
+                <UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />
               )}
-              <span className="text-[11px] font-bold">Akun Saya</span>
+              <span>Akun Saya</span>
+            </Link>
+          ) : (
+            <Link
+              to="/login"
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:via-teal-700 hover:to-sky-700 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap shrink-0 touch-manipulation"
+            >
+              Masuk
             </Link>
           )}
         </div>
@@ -95,17 +151,30 @@ const Header = React.memo(() => {
 });
 
 const NavigationLink = React.memo(({ to, icon: Icon, label, active }: { to: string, icon: any, label: string, active?: boolean }) => (
-  <Link 
-    to={to} 
+  <Link
+    to={to}
+    aria-current={active ? 'page' : undefined}
     className={cn(
-      "flex flex-col items-center justify-center gap-1 py-1 px-2.5 transition-all duration-100 relative rounded-xl touch-manipulation cursor-pointer select-none",
-      active ? "text-white font-extrabold scale-105" : "text-emerald-100 hover:text-white font-medium opacity-85 hover:opacity-100 active:scale-95"
+      "group relative flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl transition-colors duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0",
+      active
+        ? "text-emerald-800 bg-emerald-50/95 font-semibold"
+        : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 font-medium active:scale-95"
     )}
   >
-    <Icon size={20} strokeWidth={active ? 2.5 : 2} />
-    <span className="text-[10px] tracking-tight">{label}</span>
+    <Icon
+      size={19}
+      strokeWidth={active ? 2.25 : 1.85}
+      className={cn(
+        "shrink-0 transition-colors",
+        active ? "text-emerald-700" : "text-slate-500 group-hover:text-slate-800"
+      )}
+    />
+    <span className="text-[10px] md:text-xs tracking-tight leading-none whitespace-nowrap">{label}</span>
     {active && (
-      <span className="w-1.5 h-1.5 rounded-full bg-amber-300 mt-0.5 shadow-xs block" />
+      <span
+        aria-hidden="true"
+        className="md:hidden absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-emerald-700"
+      />
     )}
   </Link>
 ));
@@ -211,151 +280,170 @@ const Navigation = () => {
   const isMemberView = !canAccessAdmin || activeRole === 'umum';
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 bg-gradient-to-r from-hw-green via-emerald-600 to-hw-blue border-t border-white/20 shadow-2xl safe-bottom pointer-events-auto">
-      <div className="max-w-md mx-auto flex items-center justify-around py-2 px-2">
+    <nav
+      aria-label="Footer Menu"
+      className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_28px_rgba(15,23,42,0.06)] safe-bottom pointer-events-auto md:bottom-4 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-auto md:rounded-2xl md:border md:border-slate-200/90 md:shadow-[0_12px_36px_rgba(15,23,42,0.10)] md:pb-0"
+    >
+      <div className="max-w-md md:max-w-none mx-auto flex items-center justify-around md:justify-center gap-0.5 md:gap-1 py-1.5 md:py-1.5 px-2 md:px-2.5 overflow-x-auto no-scrollbar">
         {isAuthenticated && !isMemberView ? (
           /* Admin/Staff view */
           (isDiklatAdmin || isPelatihOnly) ? (
             <>
-              <NavigationLink 
-                to="/" 
-                icon={HomeIcon} 
-                label="Home" 
-                active={location.pathname === '/'} 
+              <NavigationLink
+                to="/"
+                icon={HomeIcon}
+                label="Beranda"
+                active={location.pathname === '/'}
               />
-              <NavigationLink 
-                to="/admin?tab=pelatihan" 
-                icon={GraduationCap} 
-                label="Pelatihan" 
-                active={location.pathname === '/admin'} 
+              <NavigationLink
+                to="/admin?tab=pelatihan"
+                icon={GraduationCap}
+                label="Pelatihan"
+                active={location.pathname === '/admin'}
               />
-              <NavigationLink 
-                to="/profile" 
-                icon={UserIcon} 
-                label="Akun" 
-                active={location.pathname === '/profile'} 
+              <NavigationLink
+                to="/profile"
+                icon={UserIcon}
+                label="Akun"
+                active={location.pathname === '/profile'}
               />
-              <button 
+              <button
+                type="button"
                 onClick={logout}
-                className="flex flex-col items-center justify-center gap-1 py-1 px-3 text-rose-200 hover:text-white transition-colors cursor-pointer touch-manipulation"
+                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
               >
-                <LogOut size={20} />
-                <span className="text-[10px] font-medium transition-all duration-300">Logout</span>
+                <LogOut size={19} strokeWidth={1.85} />
+                <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
           ) : (
             <>
-              <NavigationLink 
-                to="/" 
-                icon={HomeIcon} 
-                label="Home" 
-                active={location.pathname === '/'} 
+              <NavigationLink
+                to="/"
+                icon={HomeIcon}
+                label="Beranda"
+                active={location.pathname === '/'}
               />
-              <NavigationLink 
-                to="/admin?tab=anggota" 
-                icon={LayoutDashboard} 
-                label="Dasbor" 
-                active={location.pathname === '/admin' && (new URLSearchParams(location.search).get('tab') === 'anggota' || !new URLSearchParams(location.search).get('tab'))} 
+              <NavigationLink
+                to="/admin?tab=anggota"
+                icon={LayoutDashboard}
+                label="Dasbor"
+                active={location.pathname === '/admin' && (new URLSearchParams(location.search).get('tab') === 'anggota' || !new URLSearchParams(location.search).get('tab'))}
               />
-              <NavigationLink 
-                to="/admin?tab=kta" 
-                icon={CreditCard} 
-                label="KTA" 
-                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'kta'} 
+              <NavigationLink
+                to="/admin?tab=kta"
+                icon={CreditCard}
+                label="KTA"
+                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'kta'}
               />
-              <NavigationLink 
-                to="/kwarda-ptma" 
-                icon={Building2} 
-                label="Kwarda" 
-                active={location.pathname === '/kwarda-ptma' || (location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'kwarda-ptma')} 
+              <NavigationLink
+                to="/kwarda-ptma"
+                icon={Building2}
+                label="Kwarda"
+                active={location.pathname === '/kwarda-ptma' || (location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'kwarda-ptma')}
               />
-              <NavigationLink 
-                to="/admin?tab=pelatihan" 
-                icon={GraduationCap} 
-                label="Pelatihan" 
-                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'pelatihan'} 
+              <NavigationLink
+                to="/admin?tab=pelatihan"
+                icon={GraduationCap}
+                label="Pelatihan"
+                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'pelatihan'}
               />
-              <NavigationLink 
-                to="/admin?tab=materi" 
-                icon={BookOpen} 
-                label="Materi" 
-                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'materi'} 
+              <NavigationLink
+                to="/admin?tab=materi"
+                icon={BookOpen}
+                label="Materi"
+                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'materi'}
               />
-              <button 
+              <button
+                type="button"
                 onClick={logout}
-                className="flex flex-col items-center justify-center gap-1 py-1 px-1 text-rose-200 hover:text-white transition-colors cursor-pointer touch-manipulation"
+                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
               >
-                <LogOut size={20} />
-                <span className="text-[10px] font-medium transition-all duration-300">Logout</span>
+                <LogOut size={19} strokeWidth={1.85} />
+                <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
           )
         ) : (
           /* Standard view (Unauthenticated or Member/Participant) */
           <>
-            <NavigationLink 
-              to="/" 
-              icon={HomeIcon} 
-              label="Home" 
-              active={location.pathname === '/'} 
+            <NavigationLink
+              to="/"
+              icon={HomeIcon}
+              label="Beranda"
+              active={location.pathname === '/'}
             />
 
             {isAuthenticated ? (
               /* Member/Participant view */
               <>
-                <NavigationLink 
-                  to="/kta" 
-                  icon={CreditCard} 
-                  label="KTA" 
-                  active={location.pathname === '/kta'} 
+                <NavigationLink
+                  to="/kta"
+                  icon={CreditCard}
+                  label="KTA"
+                  active={location.pathname === '/kta'}
                 />
-                <NavigationLink 
-                  to="/kwarda-ptma" 
-                  icon={Building2} 
-                  label="Kwarda" 
-                  active={location.pathname === '/kwarda-ptma'} 
+                <NavigationLink
+                  to="/kwarda-ptma"
+                  icon={Building2}
+                  label="Kwarda"
+                  active={location.pathname === '/kwarda-ptma'}
                 />
-                <NavigationLink 
-                  to="/pelatihan" 
-                  icon={GraduationCap} 
-                  label="Pelatihan" 
-                  active={location.pathname === '/pelatihan'} 
+                <NavigationLink
+                  to="/pelatihan"
+                  icon={GraduationCap}
+                  label="Pelatihan"
+                  active={location.pathname === '/pelatihan'}
                 />
-                <NavigationLink 
-                  to="/materi" 
-                  icon={BookOpen} 
-                  label="Materi" 
-                  active={location.pathname === '/materi'} 
+                <NavigationLink
+                  to="/materi"
+                  icon={BookOpen}
+                  label="Materi"
+                  active={location.pathname === '/materi'}
                 />
-                <button 
+                <button
+                  type="button"
                   onClick={logout}
-                  className="flex flex-col items-center justify-center gap-1 py-1 px-2.5 text-rose-200 hover:text-white transition-colors cursor-pointer touch-manipulation"
+                  className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
                 >
-                  <LogOut size={20} />
-                  <span className="text-[10px] font-medium transition-all duration-300">Logout</span>
+                  <LogOut size={19} strokeWidth={1.85} />
+                  <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
                 </button>
               </>
             ) : (
               /* Guest/Unauthenticated view */
               <>
-                <NavigationLink 
-                  to="/materi" 
-                  icon={BookOpen} 
-                  label="Materi" 
-                  active={location.pathname === '/materi'} 
+                <NavigationLink
+                  to="/materi"
+                  icon={BookOpen}
+                  label="Materi"
+                  active={location.pathname === '/materi'}
                 />
-                <NavigationLink 
-                  to="/login" 
-                  icon={LogIn} 
-                  label="Masuk" 
-                  active={location.pathname === '/login'} 
+                <NavigationLink
+                  to="/kegiatan"
+                  icon={Calendar}
+                  label="Kegiatan"
+                  active={location.pathname === '/kegiatan'}
                 />
-                <NavigationLink 
-                  to="/register" 
-                  icon={UserPlus} 
-                  label="Daftar" 
-                  active={location.pathname === '/register'} 
+                <NavigationLink
+                  to="/login"
+                  icon={LogIn}
+                  label="Masuk"
+                  active={location.pathname === '/login'}
                 />
+                <Link
+                  to="/register"
+                  aria-current={location.pathname === '/register' ? 'page' : undefined}
+                  className={cn(
+                    "flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[54px] md:min-w-0 px-3 md:px-4 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0",
+                    location.pathname === '/register'
+                      ? "bg-gradient-to-r from-emerald-700 to-sky-700 text-white font-semibold"
+                      : "bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white font-semibold shadow-xs"
+                  )}
+                >
+                  <UserPlus size={18} strokeWidth={2} />
+                  <span className="text-[10px] md:text-xs leading-none whitespace-nowrap">Daftar</span>
+                </Link>
               </>
             )}
           </>
@@ -365,9 +453,11 @@ const Navigation = () => {
   );
 };
 
-const PageTransition = ({ children, fullWidth }: { children: React.ReactNode, fullWidth?: boolean }) => (
-  <div className={cn("pb-24 sm:pb-28 pt-3 px-4 mx-auto w-full", fullWidth ? "max-w-7xl" : "max-w-md")}>
-    {children}
+const PageTransition = ({ children, fullWidth, homeWidth }: { children: React.ReactNode, fullWidth?: boolean, homeWidth?: boolean }) => (
+  <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-4 sm:px-6 w-full">
+    <div className={cn("mx-auto w-full", (fullWidth || homeWidth) ? "max-w-7xl" : "max-w-md")}>
+      {children}
+    </div>
   </div>
 );
 
@@ -378,7 +468,7 @@ const AnimatedRoutes = () => {
     <ErrorBoundary resetKeys={[location.pathname, location.search]}>
       <Suspense fallback={<PageTransition><LoadingPage /></PageTransition>}>
         <Routes location={location}>
-          <Route path="/" element={<PageTransition><HomePage /></PageTransition>} />
+          <Route path="/" element={<PageTransition homeWidth><HomePage /></PageTransition>} />
           <Route path="/login" element={<PageTransition><LoginPage /></PageTransition>} />
           <Route path="/register" element={<PageTransition><RegisterPage /></PageTransition>} />
           <Route path="/profile" element={<PageTransition><ProfilePage /></PageTransition>} />
@@ -388,10 +478,10 @@ const AnimatedRoutes = () => {
           <Route path="/tools" element={<PageTransition><ToolsPage /></PageTransition>} />
           <Route path="/contact" element={<PageTransition><ContactPage /></PageTransition>} />
           <Route path="/doa" element={<PageTransition><DoaPage /></PageTransition>} />
-          <Route path="/gallery" element={<PageTransition><GalleryPage /></PageTransition>} />
+          <Route path="/gallery" element={<PageTransition homeWidth><GalleryPage /></PageTransition>} />
           <Route path="/sosmed" element={<PageTransition><SosmedPage /></PageTransition>} />
           <Route path="/upgrade" element={<PageTransition><UpgradePage /></PageTransition>} />
-          <Route path="/playlist" element={<PageTransition><PlaylistPage /></PageTransition>} />
+          <Route path="/playlist" element={<PageTransition homeWidth><PlaylistPage /></PageTransition>} />
           <Route path="/kta" element={<PageTransition><KTAPage /></PageTransition>} />
           <Route path="/daftar-pelatihan" element={<PageTransition><DaftarPelatihanPage /></PageTransition>} />
           <Route path="/pelatihan" element={<PageTransition><PelatihanPage /></PageTransition>} />

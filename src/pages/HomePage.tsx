@@ -84,49 +84,58 @@ const sortPlaylistWithSahabatFirst = (list: Content[]): Content[] => {
   });
 };
 
-const MenuCard = React.memo(({ to, icon: Icon, label, color, description, state, onClick }: { to?: string, icon: any, label: string, color: string, description?: string, state?: any, onClick?: () => void }) => {
+const MenuCard = React.memo(({ to, icon: Icon, label, accent = 'emerald', gradient, state, onClick }: { to?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, description?: string, state?: any, onClick?: () => void }) => {
+  const iconTone = gradient
+    ? `bg-gradient-to-br ${gradient} text-white shadow-sm shadow-teal-900/10 group-hover:scale-105 group-hover:shadow-md`
+    : accent === 'amber'
+      ? 'bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-sm group-hover:scale-105'
+      : accent === 'slate'
+        ? 'bg-gradient-to-br from-slate-700 to-sky-700 text-white shadow-sm group-hover:scale-105'
+        : 'bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm group-hover:scale-105';
+
+  const cardInner = (
+    <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5 transition-all duration-150 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5">
+      <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 shrink-0", iconTone)}>
+        <Icon size={20} strokeWidth={2} />
+      </div>
+      <h3 className="font-display font-semibold text-xs text-slate-800 group-hover:text-teal-900 leading-tight tracking-tight line-clamp-2 transition-colors">
+        {label}
+      </h3>
+    </div>
+  );
+
   if (onClick) {
     return (
-      <button 
-        type="button" 
-        onClick={onClick} 
-        className="group w-full text-left cursor-pointer active:scale-95 transition-transform duration-150 touch-manipulation focus:outline-none"
+      <button
+        type="button"
+        onClick={onClick}
+        className="group w-full text-left cursor-pointer active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
       >
-        <div className="bg-white p-3 rounded-2xl shadow-xs border border-gray-100 hover:border-emerald-200 hover:shadow-md transition-all duration-200 h-full flex flex-col items-center text-center gap-2">
-          <div className={cn("p-2.5 rounded-xl mb-0.5 group-hover:scale-110 transition-transform duration-200 shadow-xs", color)}>
-            <Icon className="text-white" size={18} />
-          </div>
-          <h3 className="font-display font-bold text-[10px] text-gray-800 leading-tight uppercase tracking-tight line-clamp-2">{label}</h3>
-        </div>
+        {cardInner}
       </button>
     );
   }
   return (
-    <Link 
-      to={to || '#'} 
-      state={state} 
-      className="group block active:scale-95 transition-transform duration-150 touch-manipulation focus:outline-none"
+    <Link
+      to={to || '#'}
+      state={state}
+      className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
     >
-      <div className="bg-white p-3 rounded-2xl shadow-xs border border-gray-100 hover:border-emerald-200 hover:shadow-md transition-all duration-200 h-full flex flex-col items-center text-center gap-2">
-        <div className={cn("p-2.5 rounded-xl mb-0.5 group-hover:scale-110 transition-transform duration-200 shadow-xs", color)}>
-          <Icon className="text-white" size={18} />
-        </div>
-        <h3 className="font-display font-bold text-[10px] text-gray-800 leading-tight uppercase tracking-tight line-clamp-2">{label}</h3>
-      </div>
+      {cardInner}
     </Link>
   );
 });
 
 const FeatureCard = React.memo(({ to, icon: Icon, label }: { to: string, icon: any, label: string }) => (
-  <Link 
-    to={to} 
-    className="flex items-center gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-2xs hover:shadow-md hover:border-emerald-200 active:scale-98 transition-all touch-manipulation"
+  <Link
+    to={to}
+    className="group flex items-center gap-3.5 bg-white px-4 py-3.5 rounded-xl border border-slate-200/80 hover:border-teal-300 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 active:scale-[0.99] transition-all touch-manipulation min-h-[54px]"
   >
-    <div className="p-2 bg-emerald-50 text-emerald-700 rounded-xl">
-      <Icon size={18} />
+    <div className="w-9 h-9 bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white rounded-xl flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+      <Icon size={17} strokeWidth={2} />
     </div>
-    <span className="text-xs font-bold text-gray-800 flex-1">{label}</span>
-    <ChevronRight size={14} className="text-gray-300" />
+    <span className="text-xs sm:text-sm font-medium text-slate-800 group-hover:text-teal-950 flex-1 truncate transition-colors">{label}</span>
+    <ChevronRight size={15} className="text-slate-400 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
   </Link>
 ));
 
@@ -146,56 +155,75 @@ export default function HomePage() {
   });
   const [searchResults, setSearchResults] = useState<any[]>([]);
   
-  // Pre-initialize contents from cached contents or fresh defaults for 100% instant render
+  // Pre-initialize contents from Admin/Spreadsheet caches for instant render
   const [galleryItems, setGalleryItems] = useState<Content[]>(() => {
+    const isGalSec = (s?: string) => ['galeri', 'video', 'videos', 'galeri_video', 'galeri-video', 'gallery', 'youtube', 'media'].includes((s || '').trim().toLowerCase());
     let deletedIds: string[] = [];
     try {
       const s = localStorage.getItem('hw_settings');
       if (s) {
         const parsedS = JSON.parse(s);
-        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds;
-      }
-    } catch (e) {}
-
-    try {
-      const galStored = localStorage.getItem('hw_galeri');
-      if (galStored) {
-        const parsedGal = JSON.parse(galStored);
-        if (Array.isArray(parsedGal) && parsedGal.length > 0) {
-          const filtered = parsedGal.filter((c: any) => c && !deletedIds.includes(String(c.id)));
-          if (filtered.length > 0) return filtered;
-        }
-      }
-
-      const stored = JSON.parse(localStorage.getItem('contents') || '[]');
-      if (Array.isArray(stored) && stored.length > 0) {
-        const gal = stored.filter((c: any) => c && c.section === 'galeri' && !deletedIds.includes(String(c.id)));
-        if (gal.length > 0) return gal;
+        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map(String);
       }
     } catch {}
-    const initialContents = sheetsService.getMockContents ? sheetsService.getMockContents() : [];
-    const gal = initialContents.filter((c: any) => c.section === 'galeri' && !deletedIds.includes(String(c.id)));
-    return gal;
+
+    const map = new Map<string, any>();
+    try {
+      const galStored = JSON.parse(localStorage.getItem('hw_galeri') || localStorage.getItem('galeri') || '[]');
+      if (Array.isArray(galStored)) {
+        galStored.forEach((c: any) => {
+          if (c && !deletedIds.includes(String(c.id))) {
+            const key = String(c.id || c.field1 || c.url || '').trim();
+            if (key) map.set(key, c);
+          }
+        });
+      }
+      const stored = JSON.parse(localStorage.getItem('contents') || '[]');
+      if (Array.isArray(stored)) {
+        stored.forEach((c: any) => {
+          if (c && isGalSec(c.section) && !deletedIds.includes(String(c.id))) {
+            const key = String(c.id || c.field1 || c.url || '').trim();
+            if (key && !map.has(key)) map.set(key, c);
+          }
+        });
+      }
+    } catch {}
+    return Array.from(map.values());
   });
 
   const [playlistItems, setPlaylistItems] = useState<Content[]>(() => {
+    const isPlSec = (s?: string) => ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes((s || '').trim().toLowerCase());
+    let deletedIds: string[] = [];
     try {
-      const stored = JSON.parse(localStorage.getItem('contents') || '[]');
-      if (Array.isArray(stored) && stored.length > 0) {
-        const pl = stored.filter((c: any) => c.section === 'playlist');
-        if (pl.length > 0) return sortPlaylistWithSahabatFirst(pl);
+      const s = localStorage.getItem('hw_settings');
+      if (s) {
+        const parsedS = JSON.parse(s);
+        if (Array.isArray(parsedS.deletedContentIds)) deletedIds = parsedS.deletedContentIds.map(String);
       }
     } catch {}
-    const initialContents = sheetsService.getMockContents ? sheetsService.getMockContents() : [];
-    const pl = initialContents.filter((c: any) => c.section === 'playlist');
-    if (pl.length > 0) return sortPlaylistWithSahabatFirst(pl);
-    return [
-      { id: 'pl-1', section: 'playlist', field1: 'https://hwjateng.org/musik/sahabathw.mp3', field2: 'Sahabat HW', field3: 'Muhammad Dzikron', pencipta: 'Muhammad Dzikron', title: 'Sahabat HW', creator: 'Muhammad Dzikron' },
-      { id: 'pl-2', section: 'playlist', field1: 'https://hwjateng.org/musik/hwuntukindonesia.mp3', field2: 'HW Untuk Indonesia', field3: 'Muhammad Dzikron', pencipta: 'Muhammad Dzikron', title: 'HW Untuk Indonesia', creator: 'Muhammad Dzikron' },
-      { id: 'pl-3', section: 'playlist', field1: 'https://hwjateng.org/musik/marshw.mp3', field2: 'Mars HW', field3: 'H. Siradj Dahlan', pencipta: 'H. Siradj Dahlan', title: 'Mars HW', creator: 'H. Siradj Dahlan' },
-      { id: 'pl-4', section: 'playlist', field1: 'https://hwjateng.org/musik/hymnehw.mp3', field2: 'Hymne HW Panduku', field3: 'H.M. Affandi', pencipta: 'H.M. Affandi', title: 'Hymne HW Panduku', creator: 'H.M. Affandi' },
-      { id: 'pl-5', section: 'playlist', field1: 'https://hwjateng.org/musik/mahrojanpenghela.mp3', field2: 'Mahrojan Penghela', field3: 'Muhammad Dzikron', pencipta: 'Muhammad Dzikron', title: 'Mahrojan Penghela', creator: 'Muhammad Dzikron' }
-    ];
+
+    const map = new Map<string, any>();
+    try {
+      const stored = JSON.parse(localStorage.getItem('contents') || '[]');
+      if (Array.isArray(stored)) {
+        stored.forEach((c: any) => {
+          if (c && isPlSec(c.section) && !deletedIds.includes(String(c.id))) {
+            const k = String(c.id || c.field2 || '').trim().toLowerCase();
+            if (k) map.set(k, c);
+          }
+        });
+      }
+      const plStored = JSON.parse(localStorage.getItem('hw_playlist') || localStorage.getItem('playlist') || '[]');
+      if (Array.isArray(plStored)) {
+        plStored.forEach((c: any) => {
+          if (c && !deletedIds.includes(String(c.id))) {
+            const k = String(c.id || c.field2 || '').trim().toLowerCase();
+            if (k) map.set(k, { ...(map.get(k) || {}), ...c });
+          }
+        });
+      }
+    } catch {}
+    return sortPlaylistWithSahabatFirst(Array.from(map.values()));
   });
 
   const [sosmed, setSosmed] = useState<Content | null>(() => {
@@ -371,8 +399,8 @@ export default function HomePage() {
         kuota: '200 Orang',
         deskripsi: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
         description: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
-        gambarUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&q=80&w=800',
-        imageUrl: 'https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&q=80&w=800',
+        gambarUrl: '',
+        imageUrl: '',
         isPublished: true,
         penyelenggara: 'Kwartir Wilayah HW Jawa Tengah'
       }
@@ -404,13 +432,14 @@ export default function HomePage() {
         }, 300);
       }
     });
+    const isPlSec = (s?: string) => ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes((s || '').trim().toLowerCase());
     const unsubContents = sheetsService.subscribeToContents((contents: Content[]) => {
-      if (contents && contents.length > 0) {
+      if (Array.isArray(contents)) {
         sheetsService.getGalleryVideos().then(vids => {
-          if (vids && vids.length > 0) setGalleryItems(vids);
+          if (Array.isArray(vids)) setGalleryItems(vids);
         }).catch(() => {});
-        const pl = contents.filter(c => c.section === 'playlist');
-        if (pl.length > 0) setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
+        const pl = contents.filter(c => isPlSec(c.section));
+        setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
         const sm = contents.find(c => c.section === 'sosmed');
         if (sm) setSosmed(sm);
         const kt = contents.find(c => c.section === 'kontak');
@@ -422,15 +451,16 @@ export default function HomePage() {
     // Also fetch all gallery videos and playlist on mount and when updated
     const refreshGalleryAndPlaylist = () => {
       sheetsService.getGalleryVideos().then(vids => {
-        if (vids && vids.length > 0) setGalleryItems(vids);
+        if (Array.isArray(vids)) setGalleryItems(vids);
       }).catch(() => {});
       sheetsService.getContents('playlist').then(pl => {
-        if (pl && pl.length > 0) setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
+        if (Array.isArray(pl)) setPlaylistItems(sortPlaylistWithSahabatFirst(pl));
       }).catch(() => {});
     };
 
     refreshGalleryAndPlaylist();
     window.addEventListener('hw_contents_updated', refreshGalleryAndPlaylist);
+    window.addEventListener('contents_updated', refreshGalleryAndPlaylist);
     window.addEventListener('storage', refreshGalleryAndPlaylist);
 
     const unsubSettings = sheetsService.subscribeToSettings((sData: any) => {
@@ -470,6 +500,7 @@ export default function HomePage() {
       unsubSettings();
       clearTimeout(deferTimer);
       window.removeEventListener('hw_contents_updated', refreshGalleryAndPlaylist);
+      window.removeEventListener('contents_updated', refreshGalleryAndPlaylist);
       window.removeEventListener('storage', refreshGalleryAndPlaylist);
     };
   }, []);
@@ -599,37 +630,47 @@ export default function HomePage() {
     <>
       {galleryItems.length === 0 ? (
         [1, 2, 3].map(i => (
-          <div key={`skeleton-${i}`} className="min-w-[160px] h-28 bg-gray-100 rounded-3xl animate-pulse shrink-0" />
+          <div key={`skeleton-${i}`} className="aspect-video bg-slate-200/70 rounded-2xl animate-pulse" />
         ))
       ) : (
-        galleryItems.map((item, i) => {
+        galleryItems.slice(0, 6).map((item, i) => {
           const videoUrl = item.field1 || (item as any).url || '';
           const videoTitle = item.field2 || (item as any).title || 'Video HW';
           const videoId = (item as any).videoId || extractYoutubeId(videoUrl) || extractYoutubeId(videoTitle);
-          const thumb = videoId ? `https://img.youtube.com/vi/${videoId}/mqdefault.jpg` : 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400';
+          const thumb = videoId ? `https://img.youtube.com/vi/${videoId}/mqdefault.jpg` : '';
 
           return (
-            <button 
+            <button
               key={`home-video-${item.id}-${i}`}
+              type="button"
               onClick={() => { if (videoId) setActiveVideoId(videoId); }}
-              className="min-w-[160px] sm:min-w-[180px] bg-white rounded-2xl overflow-hidden border border-gray-100 shadow-sm snap-start group text-left cursor-pointer"
+              className="group bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5 transition-all text-left cursor-pointer flex flex-col"
             >
-              <div className="relative h-24">
-                <img 
-                  src={thumb} 
-                  alt={videoTitle} 
-                  loading="lazy" 
-                  decoding="async" 
-                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" 
-                />
-                <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
-                  <div className="w-8 h-8 bg-white/20 backdrop-blur-md rounded-full flex items-center justify-center text-white border border-white/30">
-                    <Play fill="white" size={14} />
+              <div className="relative aspect-video w-full bg-slate-900 overflow-hidden">
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt={videoTitle}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-emerald-800 via-teal-800 to-sky-900 flex items-center justify-center">
+                    <Video size={26} className="text-sky-200/90" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent flex items-center justify-center">
+                  <div className="w-10 h-10 bg-white/95 group-hover:bg-gradient-to-br group-hover:from-emerald-600 group-hover:to-sky-600 rounded-full flex items-center justify-center text-slate-900 group-hover:text-white shadow-md transition-all duration-150 group-hover:scale-105">
+                    <Play fill="currentColor" size={15} className="ml-0.5" />
                   </div>
                 </div>
               </div>
-              <div className="p-2.5">
-                <h4 className="text-[10px] font-bold text-gray-800 line-clamp-1">{videoTitle}</h4>
+              <div className="p-3">
+                <h4 className="text-xs font-semibold text-slate-800 line-clamp-1 group-hover:text-teal-800 transition-colors">
+                  {videoTitle}
+                </h4>
               </div>
             </button>
           );
@@ -638,119 +679,79 @@ export default function HomePage() {
     </>
   );
 
-  const PLAYLIST_COLOR_THEMES = [
-    {
-      btnIdle: 'bg-rose-50 text-rose-600 group-hover:bg-rose-500 group-hover:text-white',
-      btnActive: 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-300',
-      badge: 'bg-rose-50 text-rose-700',
-      cardActive: 'bg-rose-50/70 ring-1 ring-rose-300/80 shadow-xs',
-      cardIdle: 'bg-white hover:bg-rose-50/30 shadow-xs',
-      wave: 'bg-rose-500'
-    },
-    {
-      btnIdle: 'bg-amber-50 text-amber-600 group-hover:bg-amber-500 group-hover:text-white',
-      btnActive: 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-300',
-      badge: 'bg-amber-50 text-amber-800',
-      cardActive: 'bg-amber-50/70 ring-1 ring-amber-300/80 shadow-xs',
-      cardIdle: 'bg-white hover:bg-amber-50/30 shadow-xs',
-      wave: 'bg-amber-500'
-    },
-    {
-      btnIdle: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white',
-      btnActive: 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300',
-      badge: 'bg-emerald-50 text-emerald-800',
-      cardActive: 'bg-emerald-50/70 ring-1 ring-emerald-300/80 shadow-xs',
-      cardIdle: 'bg-white hover:bg-emerald-50/30 shadow-xs',
-      wave: 'bg-emerald-500'
-    },
-    {
-      btnIdle: 'bg-sky-50 text-sky-600 group-hover:bg-sky-500 group-hover:text-white',
-      btnActive: 'bg-sky-600 text-white shadow-sm ring-2 ring-sky-300',
-      badge: 'bg-sky-50 text-sky-800',
-      cardActive: 'bg-sky-50/70 ring-1 ring-sky-300/80 shadow-xs',
-      cardIdle: 'bg-white hover:bg-sky-50/30 shadow-xs',
-      wave: 'bg-sky-500'
-    },
-    {
-      btnIdle: 'bg-purple-50 text-purple-600 group-hover:bg-purple-500 group-hover:text-white',
-      btnActive: 'bg-purple-600 text-white shadow-sm ring-2 ring-purple-300',
-      badge: 'bg-purple-50 text-purple-800',
-      cardActive: 'bg-purple-50/70 ring-1 ring-purple-300/80 shadow-xs',
-      cardIdle: 'bg-white hover:bg-purple-50/30 shadow-xs',
-      wave: 'bg-purple-500'
-    }
-  ];
-
   const renderPlaylistPreview = () => (
-    <div className="space-y-2">
+    <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
       {playlistItems.length === 0 ? (
-        <div className="p-4 bg-white rounded-2xl border border-gray-100 flex items-center justify-center">
-          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Belum ada playlist</p>
+        <div className="p-6 flex items-center justify-center">
+          <p className="text-xs font-medium text-slate-400">Belum ada daftar lagu</p>
         </div>
       ) : (
         playlistItems.slice(0, 5).map((rawTrack, idx) => {
           const isCurrent = currentTrackIndex === idx;
           const track = resolveTrackMetadata(rawTrack);
-          const theme = PLAYLIST_COLOR_THEMES[idx % PLAYLIST_COLOR_THEMES.length];
 
           return (
-            <div 
+            <div
               key={track.id || idx}
               onClick={() => handlePlayTrack(idx)}
               className={cn(
-                "p-2.5 rounded-2xl transition-all flex items-center gap-3 group cursor-pointer active:scale-[0.99]",
-                isCurrent ? theme.cardActive : theme.cardIdle
+                "px-3.5 py-3 transition-colors flex items-center gap-3 group cursor-pointer min-h-[58px]",
+                isCurrent ? "bg-gradient-to-r from-emerald-50/80 to-sky-50/80" : "hover:bg-slate-50"
               )}
             >
-              <button 
+              <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   handlePlayTrack(idx);
                 }}
                 className={cn(
-                  "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-95",
-                  isCurrent && isPlaying ? theme.btnActive : theme.btnIdle
+                  "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer",
+                  isCurrent && isPlaying
+                    ? "bg-gradient-to-br from-emerald-600 to-sky-600 text-white shadow-sm"
+                    : "bg-gradient-to-br from-emerald-50 to-sky-50 text-teal-700 border border-teal-100 group-hover:from-emerald-600 group-hover:to-sky-600 group-hover:text-white group-hover:border-transparent"
                 )}
                 title={isCurrent && isPlaying ? "Jeda" : "Putar"}
               >
-                {isCurrent && isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
+                {isCurrent && isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" className="ml-0.5" />}
               </button>
 
               <div className="flex-1 min-w-0">
-                <h4 className={cn("text-xs font-bold truncate", isCurrent ? "text-gray-900 font-black" : "text-gray-800")}>
+                <h4 className={cn("text-xs sm:text-sm truncate", isCurrent ? "font-semibold text-teal-900" : "font-medium text-slate-800")}>
                   {track.title}
                 </h4>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full truncate max-w-[240px]", theme.badge)}>
-                    Cipt: {track.creator}
-                  </span>
-                </div>
+                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                  Cipt. {track.creator}{track.vocalist ? ` · ${track.vocalist}` : ''}
+                </p>
               </div>
 
               {isCurrent && isPlaying ? (
-                <div className="flex gap-0.5 items-end h-3.5 pr-2 shrink-0">
+                <div className="flex gap-0.5 items-end h-3.5 pr-1 shrink-0" aria-label="Sedang diputar">
                   {[0.6, 0.4, 0.8, 0.5, 0.7].map((h, i) => (
-                    <motion.div 
+                    <motion.div
                       key={i}
                       animate={{ height: ['30%', '100%', '30%'] }}
                       transition={{ repeat: Infinity, duration: h + 0.4, delay: i * 0.1 }}
-                      className={cn("w-0.5 rounded-full", theme.wave)}
+                      className="w-0.5 rounded-full bg-gradient-to-t from-emerald-600 to-sky-500"
                     />
                   ))}
                 </div>
               ) : (
-                <div className="pr-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <span className="text-[10px] font-bold text-gray-400">Putar</span>
-                </div>
+                <span className="text-[11px] font-medium text-slate-400 group-hover:text-teal-700 transition-colors pr-1 shrink-0">
+                  Putar
+                </span>
               )}
             </div>
           );
         })
       )}
       {playlistItems.length > 5 && (
-        <Link to="/playlist" className="block text-center py-2.5 text-[9px] font-black text-emerald-800 uppercase tracking-widest bg-emerald-50/70 hover:bg-emerald-100/80 rounded-xl transition-all active:scale-[0.98]">
-          Lihat Semua {playlistItems.length} Playlist Lagu HW &rarr;
+        <Link
+          to="/playlist"
+          className="flex items-center justify-center gap-1.5 py-3 text-xs font-semibold text-teal-700 hover:bg-gradient-to-r hover:from-emerald-50/70 hover:to-sky-50/70 transition-colors"
+        >
+          <span>Lihat Semua {playlistItems.length} Lagu HW</span>
+          <ChevronRight size={14} />
         </Link>
       )}
     </div>
@@ -803,106 +804,285 @@ export default function HomePage() {
   };
 
   return (
-    <div className="space-y-6 pb-6">
-      {/* Greeting Section */}
-      <section className="pt-1">
-        <div className="flex flex-col">
-          <h2 className="text-base font-display font-bold text-hw-dark">
-            {isAuthenticated ? (
-              `Assalamu'alaikum, ${user?.namaLengkap || 'Anggota'}`
-            ) : (
-              "Assalamu'alaikum Sahabat HW.."
-            )}
-          </h2>
-          {isAuthenticated && (
-            <div className="flex flex-col gap-1 mt-0.5">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] text-gray-400 font-medium tracking-tight">Anda masuk sebagai</span>
-                <span className="text-[10px] text-hw-green font-black uppercase tracking-widest bg-hw-green/5 px-2 py-0.5 rounded-full">
-                  {user?.role || 'Umum'}
-                </span>
-              </div>
-              <Link to="/profile" className="flex items-center gap-1 text-[10px] text-hw-blue font-bold hover:underline">
-                Silahkan update data diri anda disini <ChevronRight size={10} />
-              </Link>
+    <div className="space-y-8 pb-6">
+      {/* Executive Greeting & Search Hero Band (Hijau Gradasi Biru) */}
+      <section className="relative bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 text-white rounded-3xl shadow-lg shadow-teal-900/15 border border-emerald-600/30 p-5 sm:p-7 space-y-5">
+        {/* Ambient radial sheen clipped strictly to rounded frame without clipping search dropdown */}
+        <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none" aria-hidden="true">
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(56,189,248,0.28),transparent_52%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.26),transparent_55%)]" />
+        </div>
+
+        <div className="relative z-20 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+          <div className="lg:col-span-7 space-y-2">
+            <p className="text-xs font-semibold text-emerald-100 tracking-wide">
+              Kwartir Wilayah Hizbul Wathan Jawa Tengah
+            </p>
+            <h2 className="text-xl sm:text-2xl lg:text-[28px] font-display font-bold text-white tracking-tight text-balance leading-tight">
+              {isAuthenticated
+                ? `Assalamu'alaikum, ${user?.namaLengkap || 'Anggota'}`
+                : "Assalamu'alaikum, Sahabat HW"}
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-sky-100/90">
+              <span>{formatDate(currentTime)}</span>
+              {isAuthenticated && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-medium text-white capitalize">{user?.role || 'Anggota'}</span>
+                  <span aria-hidden="true">·</span>
+                  <Link to="/profile" className="font-medium text-emerald-100 hover:text-white hover:underline inline-flex items-center gap-0.5">
+                    Perbarui Profil <ChevronRight size={13} />
+                  </Link>
+                </>
+              )}
             </div>
-          )}
-        </div>
-        <div className="space-y-0.5 mt-2 flex items-center justify-between">
-          <div>
-            <p className="text-[13px] font-medium text-gray-500">{formatDate(currentTime)}</p>
           </div>
-          {/* Quick Sosmed Badges */}
-          <div className="flex gap-1.5">
-            <button 
-              onClick={handleInstallClick}
-              title="Simpan Shortcut Layar HP"
-              className="w-7 h-7 rounded-lg bg-white border border-gray-100 flex items-center justify-center text-hw-green shadow-sm active:scale-95 transition-transform cursor-pointer"
-            >
-              <Smartphone size={14} />
-            </button>
-            <a href={`https://instagram.com/${String(sosmed?.field1 || 'hw_pusat').replace('@', '')}`} target="_blank" rel="noopener noreferrer" className="w-7 h-7 rounded-lg bg-white border border-gray-100 flex items-center justify-center text-rose-500 shadow-sm active:scale-95 transition-transform">
-              <Instagram size={14} />
-            </a>
-            <a href={(typeof sosmed?.field3 === 'string' && sosmed.field3.startsWith('http')) ? sosmed.field3 : `https://youtube.com/channel/${sosmed?.field3 || ''}`} target="_blank" rel="noopener noreferrer" className="w-7 h-7 rounded-lg bg-white border border-gray-100 flex items-center justify-center text-red-600 shadow-sm active:scale-95 transition-transform">
-              <Youtube size={14} />
-            </a>
-            <a href={sosmed?.field4 || 'https://chat.whatsapp.com/'} target="_blank" rel="noopener noreferrer" className="w-7 h-7 rounded-lg bg-white border border-gray-100 flex items-center justify-center text-green-500 shadow-sm active:scale-95 transition-transform">
-              <MessageCircle size={14} />
-            </a>
+
+          <div className="lg:col-span-5 space-y-3">
+            {/* Search Bar */}
+            <div className="relative">
+              <form onSubmit={(e) => e.preventDefault()} className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={17} />
+                <input
+                  type="text"
+                  placeholder="Cari materi, audio, video..."
+                  value={searchQuery || ''}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-white/95 border border-white/40 rounded-xl py-3 pl-10 pr-10 focus:bg-white focus:border-white focus:ring-2 focus:ring-sky-300/60 outline-none text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-700 transition-colors p-1 cursor-pointer"
+                    aria-label="Hapus pencarian"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </form>
+
+              {/* Live Search Results */}
+              <AnimatePresence>
+                {searchQuery.trim().length > 1 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.15 }}
+                    className="bg-white rounded-2xl border border-slate-200 shadow-xl mt-2 overflow-hidden z-30 absolute inset-x-0 text-slate-900"
+                  >
+                    <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                      <span className="text-xs font-medium text-slate-500">Hasil Pencarian</span>
+                      <span className="text-xs font-semibold text-teal-700 tabular-nums">{searchResults.length} ditemukan</span>
+                    </div>
+
+                    {searchResults.length > 0 ? (
+                      <div className="max-h-[320px] overflow-y-auto divide-y divide-slate-100">
+                        {searchResults.map((m, index) => {
+                          const isMateri = m.type === 'materi';
+                          const isVideo = m.type === 'video';
+                          const isAudio = m.type === 'audio';
+                          const itemKey = `search-${m.type}-${m.id || index}`;
+
+                          return (
+                            <div key={itemKey} className="transition-colors hover:bg-slate-50">
+                              {isMateri && (
+                                <Link
+                                  to="/materi"
+                                  state={{ searchQuery: m.judul, selectedMateriId: m.id, filter: m.kategori || 'umum' }}
+                                  className="flex items-center gap-3 p-3 transition-colors"
+                                >
+                                  <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
+                                    <BookOpen size={16} />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <h4 className="text-xs font-semibold text-slate-800 truncate">{m.judul || 'Tanpa Judul'}</h4>
+                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                                      <span>{m.kategori === 'umum_pandu' ? 'Umum Pandu' : 'Materi Umum'}</span>
+                                      {m.kategori === 'umum_pandu' && !isAuthenticated && (
+                                        <>
+                                          <span aria-hidden="true">·</span>
+                                          <span className="text-amber-700 inline-flex items-center gap-1">
+                                            <Lock size={10} /> Perlu Login
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                                </Link>
+                              )}
+
+                              {isVideo && (
+                                <a
+                                  href={m.field1 || '#'}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-3 p-3 transition-colors"
+                                >
+                                  <div className="w-9 h-9 rounded-lg bg-rose-50 flex items-center justify-center text-rose-600 shrink-0">
+                                    <Youtube size={16} />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <h4 className="text-xs font-semibold text-slate-800 truncate">{m.field2 || 'Video HW'}</h4>
+                                    <p className="text-[11px] text-slate-500 truncate">Video YouTube</p>
+                                  </div>
+                                  <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                                </a>
+                              )}
+
+                              {isAudio && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const idx = playlistItems.findIndex(p => p.id === m.id);
+                                    if (idx !== -1) handlePlayTrack(idx);
+                                    setSearchQuery('');
+                                  }}
+                                  className="w-full flex items-center gap-3 p-3 text-left transition-colors cursor-pointer"
+                                >
+                                  <div className="w-9 h-9 rounded-lg bg-sky-50 flex items-center justify-center text-sky-700 shrink-0">
+                                    <Music size={16} />
+                                  </div>
+                                  <div className="flex-1 min-w-0">
+                                    <h4 className="text-xs font-semibold text-slate-800 truncate">{m.field2 || 'Audio HW'}</h4>
+                                    <p className="text-[11px] text-slate-500 truncate">Lagu & Mars HW</p>
+                                  </div>
+                                  <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="p-5 text-center">
+                        <p className="text-xs text-slate-500">
+                          Tidak ada hasil yang cocok dengan &quot;{searchQuery}&quot;
+                        </p>
+                      </div>
+                    )}
+
+                    <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-[11px] text-slate-500">Jelajahi katalog lengkap</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate('/materi');
+                          setSearchQuery('');
+                        }}
+                        className="text-xs font-semibold text-teal-700 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        Buka Materi <ChevronRight size={13} />
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Quick Channel Links */}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={handleInstallClick}
+                className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
+              >
+                <Smartphone size={14} className="text-emerald-200 shrink-0" />
+                <span>Simpan di HP</span>
+              </button>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={`https://instagram.com/${String(sosmed?.field1 || 'hw_pusat').replace('@', '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Instagram HW"
+                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                >
+                  <Instagram size={16} />
+                </a>
+                <a
+                  href={(typeof sosmed?.field3 === 'string' && sosmed.field3.startsWith('http')) ? sosmed.field3 : `https://youtube.com/channel/${sosmed?.field3 || ''}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="YouTube HW"
+                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                >
+                  <Youtube size={16} />
+                </a>
+                <a
+                  href={sosmed?.field4 || 'https://chat.whatsapp.com/'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="WhatsApp Komunitas HW"
+                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                >
+                  <MessageCircle size={16} />
+                </a>
+              </div>
+            </div>
           </div>
         </div>
+
+        {/* Clean Announcement Strip */}
+        {runningText && (
+          <div className="relative z-10 pt-3 border-t border-white/15 flex items-center gap-2.5 text-xs text-white/90 overflow-hidden">
+            <span className="font-semibold text-emerald-200 shrink-0">Info:</span>
+            <div className="flex-1 overflow-hidden">
+              <div className="animate-marquee text-white/90">
+                <span className="pr-12">{runningText}</span>
+                <span className="pr-12" aria-hidden="true">{runningText}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Account Activation Card */}
       {shouldShowActivationCard && (
-        <div className="bg-gradient-to-br from-amber-500 via-orange-600 to-emerald-700 text-white rounded-[2rem] p-5 shadow-xl shadow-orange-500/10 mb-5 relative overflow-hidden">
-          <div className="relative z-10 space-y-3">
-            <div className="flex items-center justify-between border-b border-white/20 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center text-amber-200">
-                  <Lock size={18} />
-                </div>
-                <div>
-                  <h3 className="font-black text-sm tracking-wide">Aktivasi Akun</h3>
-                  <p className="text-[10px] text-amber-100 font-medium">Lengkapi pembayaran untuk membuka seluruh fitur</p>
-                </div>
+        <div className="bg-slate-900 text-white rounded-3xl p-5 sm:p-6 border border-slate-800 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                <Lock size={18} />
               </div>
-              <span className="px-2.5 py-1 bg-amber-400 text-amber-950 font-black text-[10px] rounded-full uppercase tracking-wider shadow-xs">
-                {user.statusAktivasi === 'Belum Aktif' ? 'Belum Aktif' : 'Belum Bayar'}
-              </span>
+              <div>
+                <h3 className="font-display font-bold text-sm sm:text-base">Aktivasi Akun Anggota</h3>
+                <p className="text-xs text-slate-400">
+                  Status: {user.statusAktivasi === 'Belum Aktif' ? 'Belum Aktif' : 'Menunggu Pembayaran'} · Biaya aktivasi & KTA Digital Rp 10.000
+                </p>
+              </div>
             </div>
+          </div>
 
-            <p className="text-xs text-white/90 leading-relaxed font-medium">
-              Akun Anda telah berhasil terdaftar. Silakan melakukan pembayaran biaya aktivasi senilai <strong>Rp 10.000</strong> ke rekening atas nama <strong>Kwarwil HW Jateng</strong> di bawah ini agar admin dapat segera mengaktifkan akun Anda.
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <p className="md:col-span-6 text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Silakan transfer biaya aktivasi senilai <strong className="text-white">Rp 10.000</strong> ke rekening <strong className="text-white">Bank Syariah Indonesia (BSI)</strong> atas nama <strong className="text-white">Kwarwil HW Jateng</strong> agar admin dapat segera memverifikasi akun Anda.
             </p>
-            <p className="text-[11px] text-amber-100 font-semibold bg-white/10 px-3 py-2 rounded-xl border border-white/15 leading-snug">
-              Biaya aktivasi termasuk biaya KTA Digital.
-            </p>
-
-            <div className="bg-white/10 backdrop-blur-md rounded-xl p-2.5 border border-white/15 space-y-1 text-center">
-              <p className="text-[9px] uppercase tracking-wider text-amber-200 font-sans font-bold">Bank Syariah Indonesia (BSI)</p>
-              <CopyAccountButton accountNumber="7307427448" showNumber={true} textClassName="text-sm font-black text-white font-mono" />
-              <p className="text-[9.5px] text-white/80 font-sans">a.n. Kwarwil HW Jateng</p>
+            <div className="md:col-span-3 bg-slate-800/80 rounded-xl p-3 border border-slate-700/80 text-center space-y-0.5">
+              <p className="text-[11px] text-slate-400">BSI · a.n. Kwarwil HW Jateng</p>
+              <CopyAccountButton accountNumber="7307427448" showNumber={true} textClassName="text-sm font-semibold text-white font-mono tabular-nums" />
             </div>
-
-            <div className="pt-1 flex flex-col sm:flex-row gap-2">
-              <button 
+            <div className="md:col-span-3 flex flex-col gap-2">
+              <button
+                type="button"
                 onClick={() => {
                   const text = encodeURIComponent(`Assalamu'alaikum Admin HW Jateng, saya telah melakukan pembayaran aktivasi akun.\n\nNama: ${user.namaLengkap}\nEmail: ${user.email}\nNo HP: ${user.noHp || '-'}\nMohon bantuannya untuk proses aktivasi akun. Terima kasih.`);
                   window.open(`https://wa.me/6289688754000?text=${text}`, '_blank');
                 }}
-                className="flex-1 bg-white text-orange-700 hover:bg-amber-50 font-black text-xs py-2.5 px-4 rounded-xl shadow-md active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2.5 px-4 rounded-xl active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle2 size={15} />
                 Saya Sudah Bayar
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={() => {
                   const text = encodeURIComponent(`Assalamu'alaikum Admin HW Jateng, saya ingin bertanya mengenai aktivasi akun KTA HW Jateng.\n\nNama: ${user.namaLengkap}\nEmail: ${user.email}`);
                   window.open(`https://wa.me/6289688754000?text=${text}`, '_blank');
                 }}
-                className="flex-1 bg-white/15 hover:bg-white/25 text-white font-bold text-xs py-2.5 px-4 rounded-xl border border-white/20 active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs py-2.5 px-4 rounded-xl border border-slate-700 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <MessageCircle size={15} />
                 Hubungi Admin
@@ -912,607 +1092,490 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Search Bar */}
-      <section className="relative">
-        <form onSubmit={(e) => e.preventDefault()} className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={18} />
-          <input 
-            type="text" 
-            placeholder="Cari materi, audio, video..." 
-            value={searchQuery || ''}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-gray-100 rounded-2xl py-3.5 pl-12 pr-12 focus:ring-2 focus:ring-hw-green/20 outline-none text-sm shadow-sm transition-all"
-          />
-          {searchQuery && (
-            <button 
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors"
-            >
-              <X size={18} />
-            </button>
-          )}
-        </form>
-        
-        {/* Live Search Results */}
-        <AnimatePresence>
-          {searchQuery.trim().length > 1 && (
-            <motion.div 
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.15 }}
-              className="bg-white rounded-2xl border border-gray-100 shadow-md mt-3 overflow-hidden z-20 relative"
-            >
-              <div className="p-3 border-b border-gray-50 flex items-center justify-between bg-gray-50/50">
-                <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">Hasil Pencarian</span>
-                <span className="text-[10px] font-bold text-hw-green">{searchResults.length} Hasil ditemukan</span>
-              </div>
-
-              {searchResults.length > 0 ? (
-                <div className="max-h-[350px] overflow-y-auto divide-y divide-gray-50">
-                  {searchResults.map((m, index) => {
-                    const isMateri = m.type === 'materi';
-                    const isVideo = m.type === 'video';
-                    const isAudio = m.type === 'audio';
-                    const itemKey = `search-${m.type}-${m.id || index}`;
-
-                    return (
-                      <div key={itemKey} className="transition-colors hover:bg-gray-50">
-                        {isMateri && (
-                          <Link 
-                            to="/materi" 
-                            state={{ searchQuery: m.judul, selectedMateriId: m.id, filter: m.kategori || 'umum' }}
-                            className="flex items-center gap-3 p-3 bg-white hover:bg-gray-50 transition-colors"
-                          >
-                            <div className="w-9 h-9 rounded-xl bg-hw-green/10 flex items-center justify-center text-hw-green shrink-0">
-                              <BookOpen size={16} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className="text-[11px] font-bold text-gray-800 truncate">{m.judul || 'Tanpa Judul'}</h4>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <span className={`text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded ${m.kategori === 'umum_pandu' ? 'bg-teal-100 text-teal-700' : 'bg-blue-100 text-blue-700'}`}>
-                                  {m.kategori === 'umum_pandu' ? 'Umum Pandu' : 'Umum'}
-                                </span>
-                                {m.kategori === 'umum_pandu' && !isAuthenticated && (
-                                  <span className="text-[8px] text-amber-600 font-bold flex items-center gap-0.5">
-                                    <Lock size={10} /> Perlu Login
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <ChevronRight size={14} className="text-gray-300" />
-                          </Link>
-                        )}
-
-                        {isVideo && (
-                          <a 
-                            href={m.field1 || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-3 p-3 bg-white hover:bg-gray-50 transition-colors"
-                          >
-                            <div className="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center text-red-500 shrink-0">
-                              <Youtube size={16} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className="text-[11px] font-bold text-gray-800 truncate">{m.field2 || 'Video HW'}</h4>
-                              <p className="text-[9px] text-gray-400 line-clamp-1 italic uppercase font-black tracking-tighter">Video Tutorial / YouTube</p>
-                            </div>
-                            <ChevronRight size={14} className="text-gray-300" />
-                          </a>
-                        )}
-
-                        {isAudio && (
-                          <button 
-                            type="button"
-                            onClick={() => {
-                              const idx = playlistItems.findIndex(p => p.id === m.id);
-                              if (idx !== -1) handlePlayTrack(idx);
-                              setSearchQuery('');
-                            }}
-                            className="w-full flex items-center gap-3 p-3 bg-white hover:bg-gray-50 text-left transition-colors"
-                          >
-                            <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-blue-500 shrink-0">
-                              <Music size={16} />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className="text-[11px] font-bold text-gray-800 truncate">{m.field2 || 'Audio HW'}</h4>
-                              <p className="text-[9px] text-gray-400 line-clamp-1 italic uppercase font-black tracking-tighter">Audio HW / MP3</p>
-                            </div>
-                            <ChevronRight size={14} className="text-gray-300" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="p-6 text-center">
-                  <p className="text-xs text-gray-500 font-medium">
-                    Tidak ada materi, video, atau audio yang cocok dengan &quot;{searchQuery}&quot;
-                  </p>
-                </div>
-              )}
-
-              <div className="p-3 bg-hw-green/5 border-t border-hw-green/10 flex items-center justify-between">
-                <p className="text-[10px] text-gray-500 font-medium">Ingin lihat semua materi?</p>
-                <button 
-                  type="button"
-                  onClick={() => {
-                    navigate('/materi');
-                    setSearchQuery('');
-                  }}
-                  className="text-[10px] font-bold text-hw-green hover:underline flex items-center gap-1"
-                >
-                  Buka Halaman Materi <ChevronRight size={12} />
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </section>
-
       {/* Main Menu Grid */}
-      <section>
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <LayoutGrid size={18} className="text-hw-green" />
-            <h3 className="font-display font-bold text-gray-800">Menu Utama</h3>
+      <section className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Layanan Utama</h3>
           </div>
+          <span className="text-xs text-slate-500 hidden sm:inline">Akses cepat modul organisasi & kepanduan</span>
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          <MenuCard to="/about" icon={UserIcon} label="Profil HW" color="bg-amber-500" />
-          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" color="bg-pink-500" />
-          <MenuCard to="/playlist" icon={Music} label="Musik" color="bg-rose-500" />
-          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" color="bg-cyan-600" />
-          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" color="bg-orange-500" />
-          <MenuCard to={isAuthenticated ? "/kta" : "/register"} icon={CreditCard} label="KTA Digital" color="bg-purple-600" />
-          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" color="bg-hw-green" />
-          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Sosmed" color="bg-blue-500" />
-          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" color="bg-teal-600" />
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+          <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-600 to-teal-500" />
+          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-teal-600 to-cyan-500" />
+          <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-cyan-600 to-sky-500" />
+          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
+          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
+          <MenuCard to={isAuthenticated ? "/kta" : "/register"} icon={CreditCard} label="KTA Digital" gradient="from-green-600 to-teal-500" />
+          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-600 to-sky-600" />
+          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-sky-500 to-blue-600" />
+          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-teal-700 to-sky-700" />
         </div>
       </section>
 
       {/* Member Dashboard Section */}
       {isAuthenticated && (
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display font-bold text-gray-800">Dasbor Anggota</h3>
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Dasbor Anggota</h3>
+            </div>
+            <span className="text-xs text-slate-500">Kurikulum & administrasi anggota</span>
           </div>
-          
-          <div className="grid grid-cols-3 gap-3">
-            <MenuCard to="/materi" state={{ filter: 'umum' }} icon={BookOpen} label="Umum" color="bg-hw-green" />
-            <MenuCard to="/materi" state={{ filter: 'sugli' }} icon={Shield} label="Dewan Sugli" color="bg-orange-500" />
-            <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" color="bg-emerald-600" />
-            
-            <MenuCard to="/materi" state={{ filter: 'jati1' }} icon={Award} label="Jati 1" color="bg-teal-600" />
-            <MenuCard to="/materi" state={{ filter: 'jati2' }} icon={Award} label="Jati 2" color="bg-indigo-600" />
-            <MenuCard to="/materi" state={{ filter: 'jari1' }} icon={Award} label="Jari 1" color="bg-amber-600" />
-            
-            <MenuCard to="/upgrade" icon={Award} label="Upgrade" color="bg-cyan-500" />
-            <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" color="bg-rose-500" />
+          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+            <MenuCard to="/materi" state={{ filter: 'umum' }} icon={BookOpen} label="Materi Umum" gradient="from-emerald-600 to-teal-500" />
+            <MenuCard to="/materi" state={{ filter: 'sugli' }} icon={Shield} label="Dewan Sugli" gradient="from-teal-600 to-cyan-500" />
+            <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
+            <MenuCard to="/materi" state={{ filter: 'jati1' }} icon={Award} label="Jati 1" gradient="from-cyan-600 to-sky-500" />
+            <MenuCard to="/materi" state={{ filter: 'jati2' }} icon={Award} label="Jati 2" gradient="from-sky-500 to-blue-600" />
+            <MenuCard to="/materi" state={{ filter: 'jari1' }} icon={Award} label="Jari 1" gradient="from-teal-500 to-blue-600" />
+            <MenuCard to="/upgrade" icon={Award} label="Upgrade" gradient="from-emerald-500 to-cyan-600" />
+            <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
             {(user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'kwarda') && (
-              <MenuCard to="/admin" icon={Shield} label="Admin" color="bg-hw-dark" />
+              <MenuCard to="/admin" icon={Shield} label="Admin" gradient="from-slate-800 to-sky-800" />
             )}
           </div>
         </section>
       )}
 
-      {/* Gallery Section Preview */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Video size={18} className="text-hw-green" />
-            <h3 className="font-display font-bold text-gray-800">Galeri Video</h3>
-          </div>
-          <Link to="/gallery" className="text-[10px] font-black text-hw-green uppercase tracking-widest flex items-center gap-1 group">
-            Lihat Semua <ChevronRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
-          </Link>
-        </div>
-        
-        <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar snap-x">
-          {renderVideoPreview()}
-        </div>
-      </section>
-
-      {/* Playlist Section Preview */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Music size={18} className="text-hw-green" />
-            <h3 className="font-display font-bold text-hw-dark">Playlist Lagu HW</h3>
-          </div>
-          <Link to="/playlist" className="text-[10px] font-black text-hw-green uppercase tracking-widest flex items-center gap-1 group">
-            Layar Penuh <ChevronRight size={12} className="group-hover:translate-x-0.5 transition-transform" />
-          </Link>
-        </div>
-        {renderPlaylistPreview()}
-      </section>
-
-      {/* Banner Section - Semarak HW Jateng */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles size={18} className="text-teal-600" />
-            <h3 className="font-display font-bold text-gray-800">Semarak HW Jateng</h3>
-          </div>
-        </div>
-
-        <div className="space-y-2.5 px-1">
-          {/* 1. Banner Pelatihan HW Jateng */}
-          <button 
-            onClick={() => setShowTrainingModal(true)}
-            className="w-full text-left flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 text-white py-3 px-3.5 rounded-2xl shadow-md shadow-teal-600/15 hover:shadow-lg transition-all border border-white/20 hover:scale-[1.01] active:scale-[0.99] duration-200 cursor-pointer"
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-xl text-white border border-white/20 shrink-0">
-                <GraduationCap size={18} />
+      {/* Main 2-Column Content Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-8 items-start">
+        {/* Primary Column: Media & Agendas */}
+        <div className="lg:col-span-7 space-y-8">
+          {/* Gallery Section Preview */}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Galeri Video</h3>
               </div>
-              <div className="text-left space-y-0.5">
-                <div className="flex items-center gap-1.5">
-                  <h4 className="text-xs font-black uppercase tracking-wider font-display text-white">
-                    Pelatihan HW Jateng
-                  </h4>
-                  <span className="bg-white text-teal-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md leading-none tracking-wider">
-                    Resmi
-                  </span>
-                </div>
-                <p className="text-[9px] text-emerald-100 font-semibold leading-none">
-                  Jaya Melati 1, 2, Jaya Matahari 1 dan Jaya Pertiwi
-                </p>
-              </div>
+              <Link
+                to="/gallery"
+                className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
+              >
+                <span>Lihat Semua</span>
+                <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
+              </Link>
             </div>
-            <ChevronRight size={16} className="text-emerald-100 shrink-0" />
-          </button>
-
-          {/* 2. Banner KTA Digital HW Jateng */}
-          <Link 
-            to={isAuthenticated ? "/kta" : "/register"} 
-            className="flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 text-white py-3 px-3.5 rounded-2xl shadow-md shadow-teal-600/15 hover:shadow-lg transition-all border border-white/20 hover:scale-[1.01] active:scale-[0.99] duration-200"
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-xl text-white border border-white/20 shrink-0">
-                <CreditCard size={18} />
-              </div>
-              <div className="text-left space-y-0.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-white">KTA Digital HW Jateng</h4>
-                <p className="text-[9px] text-emerald-100 font-semibold leading-none">Syarat Utama mengakses Materi Umum HW</p>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+              {renderVideoPreview()}
             </div>
-            <ChevronRight size={16} className="text-emerald-100 shrink-0" />
-          </Link>
+          </section>
 
-          {/* 3. Banner Pelatih Nasional HW Jateng */}
-          <Link 
-            to="/pelatih-nasional" 
-            className="flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 text-white py-3 px-3.5 rounded-2xl shadow-md shadow-teal-600/15 hover:shadow-lg transition-all border border-white/20 hover:scale-[1.01] active:scale-[0.99] duration-200"
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-xl text-white border border-white/20 shrink-0">
-                <Award size={18} />
-              </div>
-              <div className="text-left space-y-0.5">
-                <div className="flex items-center gap-1.5">
-                  <h4 className="text-xs font-black uppercase tracking-wider font-display text-white">
-                    Pelatih Nasional HW Jateng
-                  </h4>
-                  <span className="bg-white text-teal-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md leading-none tracking-wider">
-                    Direktori
-                  </span>
+          {/* Agenda & Kegiatan Terbaru */}
+          {activitiesList && activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai').length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Agenda & Kegiatan Terbaru</h3>
                 </div>
-                <p className="text-[9px] text-emerald-100 font-bold leading-none">
-                  Data Pelatih Kategori Jaya Matahari 1 & 2
-                </p>
+                <Link to="/kegiatan" className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors">
+                  <span>Lihat Semua</span>
+                  <ChevronRight size={14} />
+                </Link>
               </div>
-            </div>
-            <ChevronRight size={16} className="text-emerald-100 shrink-0" />
-          </Link>
 
-          {/* 4. Banner Kegiatan HW Jateng */}
-          <Link 
-            to="/kegiatan" 
-            className="flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-500 to-sky-500 text-white py-3 px-3.5 rounded-2xl shadow-md shadow-teal-600/15 hover:shadow-lg transition-all border border-white/20 hover:scale-[1.01] active:scale-[0.99] duration-200"
-          >
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-white/20 rounded-xl text-white border border-white/20 shrink-0">
-                <Calendar size={18} />
-              </div>
-              <div className="text-left space-y-0.5">
-                <div className="flex items-center gap-1.5">
-                  <h4 className="text-xs font-black uppercase tracking-wider font-display text-white">Kegiatan HW Jateng</h4>
-                  <span className="bg-white text-teal-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md leading-none tracking-wider">
-                    Terbaru
-                  </span>
-                </div>
-                <p className="text-[9px] text-emerald-100 font-semibold leading-none">Rapat, Silaturahmi, Perkemahan, dll</p>
-              </div>
-            </div>
-            <ChevronRight size={16} className="text-emerald-100 shrink-0" />
-          </Link>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {sortActivitiesNewestFirst(activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai')).slice(0, 2).map((act: any, idx: number) => {
+                  const title = act.namaKegiatan || act.title || `Kegiatan HW ${idx + 1}`;
+                  const loc = act.lokasi || act.location || 'Jawa Tengah';
+                  const date = act.tanggal || act.startDate || 'Segera';
+                  const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage;
+                  const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+                  const cat = act.kategori || act.category || 'Silaturahmi';
+                  const isExt = isExternalRegistration(act);
+                  const pCount = homeActivityParticipantCountMap[act.id] || 0;
 
-          {/* 5. Banner Kwarda & Qabilah PTMA (Hanya muncul jika sudah login) */}
-          {isAuthenticated && (
-            <Link 
-              to="/kwarda-ptma" 
-              className="flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-500 to-indigo-600 text-white py-3 px-3.5 rounded-2xl shadow-md shadow-emerald-600/15 hover:shadow-lg transition-all border border-white/20 hover:scale-[1.01] active:scale-[0.99] duration-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-xl text-white border border-white/20 shrink-0">
-                  <Building2 size={18} />
-                </div>
-                <div className="text-left space-y-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <h4 className="text-xs font-black uppercase tracking-wider font-display text-white">Kwarda / Qabilah PTMA</h4>
-                    <span className="bg-white text-emerald-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md leading-none tracking-wider">
-                      Organisasi
-                    </span>
-                  </div>
-                  <p className="text-[9px] text-emerald-100 font-semibold leading-none">Struktur Pengurus, Dewan Sugli, Qabilah & Kegiatan Daerah</p>
-                </div>
+                  return (
+                    <div key={act.id || idx} className="bg-white rounded-2xl border border-slate-200/80 hover:border-teal-300 transition-colors overflow-hidden flex flex-col justify-between">
+                      <div>
+                        {img ? (
+                          <div className="aspect-[16/9] w-full bg-slate-100 overflow-hidden">
+                            <img
+                              src={img}
+                              alt={title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          <div className="aspect-[16/9] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex items-center justify-center p-4">
+                            <Calendar size={28} className="text-sky-100/90" />
+                          </div>
+                        )}
+                        <div className="p-4 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span className="font-medium text-teal-700">{cat}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{act.status || 'Buka'}</span>
+                            {isExt && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Tautan Eksternal</span>
+                              </>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-display font-bold text-slate-900 leading-snug line-clamp-2">
+                            {title}
+                          </h4>
+                          {act.deskripsi && (
+                            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                              {act.deskripsi}
+                            </p>
+                          )}
+                          <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin size={13} className="text-teal-700 shrink-0" />
+                              <span className="truncate">{loc}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <Calendar size={13} className="text-sky-600 shrink-0" />
+                              <span className="truncate">{date}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="px-4 pb-4 space-y-2.5">
+                        {!isExt && (
+                          <p className="text-xs font-medium text-slate-600 tabular-nums">
+                            {pCount} peserta terdaftar
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
+                          }}
+                          className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                        >
+                          <span>Detail & Pendaftaran</span>
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-              <ChevronRight size={16} className="text-emerald-100 shrink-0" />
-            </Link>
+            </section>
+          )}
+
+          {/* Pelatihan Pilihan */}
+          {activeTrainings && activeTrainings.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                  <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Pelatihan HW Jateng</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTrainingModal(true)}
+                  className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <span>Lihat Semua {activeTrainings.length > 2 ? `(${activeTrainings.length})` : ''}</span>
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {activeTrainings.slice(0, 2).map((act: any, idx: number) => {
+                  const title = act.namaKegiatan || act.jenisPelatihan || `Pelatihan HW ${idx + 1}`;
+                  const loc = act.lokasiPelatihan || act.lokasi || act.location || 'Pusdiklat HW Jateng';
+                  const date = act.tanggalPelatihan || act.tanggal || act.startDate || 'Jadwal Buka';
+                  const tingkatan = act.jenisPelatihan || act.tingkatan || 'Jaya Melati';
+                  const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
+                  const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+
+                  return (
+                    <div key={act.id || idx} className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 transition-colors overflow-hidden flex flex-col justify-between">
+                      <div>
+                        {img && (
+                          <div className="aspect-[16/9] w-full bg-slate-100 overflow-hidden">
+                            <img
+                              src={getCorsSafeUrl(img, act.id) || img}
+                              alt={title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        )}
+                        <div className="p-4 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span className="font-medium text-amber-700">{tingkatan}</span>
+                            {act.status && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{act.status}</span>
+                              </>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-display font-bold text-slate-900 leading-snug line-clamp-2">
+                            {title}
+                          </h4>
+                          {act.deskripsi && (
+                            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                              {act.deskripsi}
+                            </p>
+                          )}
+                          <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin size={13} className="text-amber-600 shrink-0" />
+                              <span className="truncate">{loc}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <Calendar size={13} className="text-emerald-700 shrink-0" />
+                              <span className="truncate">{date}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="px-4 pb-4">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTrainingForRegistration(act)}
+                          className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                        >
+                          <GraduationCap size={15} />
+                          <span>Daftar Pelatihan</span>
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
           )}
         </div>
 
-        {/* Real-time Agenda & Kegiatan Terbaru Cards on Beranda (Hanya Kegiatan dengan Status Buka) */}
-        {activitiesList && activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai').length > 0 && (
-          <div className="mt-3 pt-3 border-t border-gray-100 space-y-2.5">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-1.5">
-                <Calendar size={15} className="text-emerald-600" />
-                <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 font-display">Agenda & Kegiatan Terbaru</h4>
+        {/* Secondary Column: Playlist, Portal Layanan & Perangkat Pandu */}
+        <div className="lg:col-span-5 space-y-8">
+          {/* Playlist Section Preview */}
+          <section className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Playlist Lagu HW</h3>
               </div>
-              <Link to="/kegiatan" className="text-[10px] font-bold text-teal-600 hover:text-teal-700 flex items-center gap-0.5">
-                Lihat Semua <ChevronRight size={12} />
+              <Link
+                to="/playlist"
+                className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
+              >
+                <span>Buka Pemutar</span>
+                <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
               </Link>
             </div>
+            {renderPlaylistPreview()}
+          </section>
 
-            <div className="space-y-2.5">
-              {sortActivitiesNewestFirst(activitiesList.filter(a => a.isPublished !== false && !isOnlyTrainingActivity(a) && String(a.status || 'Buka').trim().toLowerCase() !== 'tutup' && String(a.status || 'Buka').trim().toLowerCase() !== 'selesai')).slice(0, 2).map((act: any, idx: number) => {
-                const title = act.namaKegiatan || act.title || `Kegiatan HW ${idx + 1}`;
-                const loc = act.lokasi || act.location || 'Jawa Tengah';
-                const date = act.tanggal || act.startDate || 'Segera';
-                const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage;
-                const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
-                const cat = act.kategori || act.category || 'Silaturahmi';
-                const isExt = isExternalRegistration(act);
-                const extLinks = getExternalLinks(act);
+          {/* Program & Direktori HW Jateng */}
+          <section className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowTrainingModal(true)}
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors text-left cursor-pointer group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <GraduationCap size={19} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Pelatihan HW Jateng</h4>
+                  <p className="text-xs text-slate-500 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
+                </div>
+                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+              </button>
 
-                const pCount = homeActivityParticipantCountMap[act.id] || 0;
+              <Link
+                to={isAuthenticated ? "/kta" : "/register"}
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-cyan-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <CreditCard size={19} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">KTA Digital HW Jateng</h4>
+                  <p className="text-xs text-slate-500 truncate">Identitas resmi dan akses materi umum pandu</p>
+                </div>
+                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+              </Link>
 
-                return (
-                  <div key={act.id || idx} className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs hover:border-emerald-300 transition-all space-y-2.5">
-                    {img && (
-                      <div className="h-32 w-full rounded-xl overflow-hidden bg-gray-100 relative">
-                        <img 
-                          src={img} 
-                          alt={title} 
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover" 
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
-                          }}
-                        />
-                        <div className="absolute top-2 left-2 flex items-center gap-1.5 flex-wrap max-w-[70%]">
-                          <span className="bg-black/60 backdrop-blur-md text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border border-white/20">
-                            {cat}
-                          </span>
-                          {isExt && (
-                            <span className="bg-purple-600/90 backdrop-blur-md text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border border-purple-400/40 flex items-center gap-1">
-                              <ExternalLink size={9} /> Eksternal
-                            </span>
-                          )}
-                        </div>
-                        {act.status && (
-                          <div className={cn(
-                            "absolute top-2 right-2 text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border shadow-xs",
-                            act.status === 'Buka' ? "bg-emerald-500 text-white border-emerald-400" : "bg-gray-800/80 text-white border-gray-600"
-                          )}>
-                            {act.status}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    <div className="space-y-1">
-                      {!img && (
-                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <span className="bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase px-2 py-0.5 rounded-md">
-                            {cat}
-                          </span>
-                          {isExt && (
-                            <span className="bg-purple-100 text-purple-800 text-[9px] font-black uppercase px-2 py-0.5 rounded-md flex items-center gap-1">
-                              <ExternalLink size={10} /> Eksternal
-                            </span>
-                          )}
-                          {act.status && (
-                            <span className={cn(
-                              "text-[9px] font-black uppercase px-2 py-0.5 rounded-md",
-                              act.status === 'Buka' ? "bg-emerald-500 text-white" : "bg-gray-200 text-gray-700"
-                            )}>
-                              {act.status}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <h5 className="text-xs font-black text-gray-800 leading-snug font-display line-clamp-2">
-                        {title}
-                      </h5>
-                      {act.deskripsi && (
-                        <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed font-medium">
-                          {act.deskripsi}
-                        </p>
-                      )}
-                    </div>
+              <Link
+                to="/pelatih-nasional"
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Award size={19} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Direktori Pelatih Nasional</h4>
+                  <p className="text-xs text-slate-500 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
+                </div>
+                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+              </Link>
 
-                    <div className="grid grid-cols-2 gap-2 text-[10px] font-bold text-gray-600 bg-gray-50 p-2 rounded-xl">
-                      <div className="flex items-center gap-1 truncate">
-                        <MapPin size={12} className="text-emerald-600 shrink-0" />
-                        <span className="truncate">{loc}</span>
-                      </div>
-                      <div className="flex items-center gap-1 truncate">
-                        <Calendar size={12} className="text-teal-600 shrink-0" />
-                        <span className="truncate">{date}</span>
-                      </div>
-                    </div>
+              <Link
+                to="/kegiatan"
+                className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Calendar size={19} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Agenda & Kegiatan</h4>
+                  <p className="text-xs text-slate-500 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
+                </div>
+                <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+              </Link>
 
-                    {!isExt && (
-                      <div className="flex items-center justify-between text-[10px] font-extrabold bg-emerald-50/80 px-2.5 py-1.5 rounded-xl border border-emerald-100 text-emerald-800">
-                        <div className="flex items-center gap-1.5">
-                          <Users size={13} className="text-emerald-600" />
-                          <span>Jumlah Pendaftar Realtime:</span>
-                        </div>
-                        <span className="bg-emerald-600 text-white px-2 py-0.5 rounded-md text-[10px]">
-                          {pCount} Orang
-                        </span>
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
-                      }}
-                      className="w-full py-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1 shadow-xs hover:from-emerald-700 hover:to-teal-700 active:scale-[0.99] transition-all cursor-pointer"
-                    >
-                      Buka Detail & Pendaftaran <ChevronRight size={13} />
-                    </button>
+              {isAuthenticated && (
+                <Link
+                  to="/kwarda-ptma"
+                  className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-700 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Building2 size={19} />
                   </div>
-                );
-              })}
+                  <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Kwarda & Qabilah PTMA</h4>
+                    <p className="text-xs text-slate-500 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
+                  </div>
+                  <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+                </Link>
+              )}
+            </div>
+          </section>
+
+          {/* Tools Section */}
+          <section className="space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+              <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+              <FeatureCard to="/quran" icon={Book} label="Al-Qur'an Digital (Kemenag)" />
+              <FeatureCard to="/tools?type=morse" icon={Zap} label="Penerjemah Sandi Morse" />
+              <FeatureCard to="/tools?type=semafor" icon={Share2} label="Penerjemah Semafor" />
+              <FeatureCard to="/tools?type=translate" icon={Languages} label="Penerjemah Bahasa" />
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Professional Institutional Footer (Hijau Gradasi Biru Gelap) */}
+      <footer className="mt-4 bg-gradient-to-br from-emerald-950 via-slate-900 to-sky-950 text-slate-300 rounded-3xl p-6 sm:p-8 lg:p-10 border border-teal-900/50 shadow-lg shadow-slate-950/10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+          {/* Brand & Address Column */}
+          <div className="md:col-span-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <img
+                src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
+                alt="Logo Hizbul Wathan"
+                className="h-10 w-auto bg-white rounded-xl p-1"
+              />
+              <div>
+                <h4 className="font-display font-bold text-base text-white tracking-tight">SATU HW JATENG</h4>
+                <p className="text-xs text-teal-200/80">Kwartir Wilayah Hizbul Wathan Jawa Tengah</p>
+              </div>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-300/85 leading-relaxed max-w-md">
+              Portal terpadu layanan administrasi KTA, kurikulum kepanduan, pelatihan kader, direktori pelatih, serta pusat media Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
+            </p>
+            <div className="flex items-start gap-2 text-xs text-slate-300/85">
+              <MapPin size={15} className="text-teal-400 shrink-0 mt-0.5" />
+              <span>Jl. Singosari No. 33, Wonodri, Kec. Semarang Selatan, Kota Semarang, Jawa Tengah 50242</span>
             </div>
           </div>
-        )}
-      </section>
 
-      {/* Real-time Pelatihan Terbaru (Maksimal 2 Jenis Pelatihan yang dibuat Admin) - Placed directly above Fitur Tambahan */}
-      {activeTrainings && activeTrainings.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-1.5">
-              <GraduationCap size={18} className="text-emerald-600" />
-              <h3 className="font-display font-bold text-gray-800">
-                Pelatihan HW Jateng (Pilihan)
-              </h3>
+          {/* Quick Navigation Column */}
+          <div className="md:col-span-4 space-y-3">
+            <h5 className="font-display font-semibold text-sm text-white">Navigasi Layanan</h5>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+              <Link to="/about" className="text-slate-300/85 hover:text-white transition-colors">Profil Organisasi</Link>
+              <Link to="/materi" className="text-slate-300/85 hover:text-white transition-colors">Materi Pandu</Link>
+              <Link to="/kegiatan" className="text-slate-300/85 hover:text-white transition-colors">Agenda Kegiatan</Link>
+              <Link to="/pelatihan" className="text-slate-300/85 hover:text-white transition-colors">Pelatihan HW</Link>
+              <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-white transition-colors">Direktori Pelatih</Link>
+              <Link to="/gallery" className="text-slate-300/85 hover:text-white transition-colors">Galeri Video</Link>
+              <Link to="/playlist" className="text-slate-300/85 hover:text-white transition-colors">Musik & Mars HW</Link>
+              <Link to={isAuthenticated ? "/kta" : "/register"} className="text-slate-300/85 hover:text-white transition-colors">Layanan KTA</Link>
             </div>
-            <button 
-              type="button"
-              onClick={() => setShowTrainingModal(true)}
-              className="text-[10px] font-bold text-teal-600 hover:text-teal-700 flex items-center gap-0.5 cursor-pointer"
-            >
-              Lihat Semua {activeTrainings.length > 2 ? `(${activeTrainings.length})` : ''} <ChevronRight size={12} />
+          </div>
+
+          {/* Contact & Official Channels Column */}
+          <div className="md:col-span-3 space-y-3">
+            <h5 className="font-display font-semibold text-sm text-white">Kontak & Saluran Resmi</h5>
+            <div className="space-y-2.5 text-xs">
+              <a
+                href={`https://wa.me/${String(kontak?.field2 || '6289688754000').replace(/[^0-9]/g, '') || '6289688754000'}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors"
+              >
+                <MessageCircle size={14} className="text-emerald-400 shrink-0" />
+                <span className="truncate">{kontak?.field2 || 'WhatsApp Sekretariat'}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowContactModal(true)}
+                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors cursor-pointer text-left"
+              >
+                <Phone size={14} className="text-teal-400 shrink-0" />
+                <span className="truncate">{kontak?.field1 || 'Informasi Kontak Resmi'}</span>
+              </button>
+              <a
+                href="https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors"
+              >
+                <Globe size={14} className="text-sky-400 shrink-0" />
+                <span>Peta Lokasi Kwarwil</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowSosmedModal(true)}
+                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors cursor-pointer text-left"
+              >
+                <Share2 size={14} className="text-sky-400 shrink-0" />
+                <span>Media Sosial Resmi</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Copyright Strip */}
+        <div className="mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-300/80">
+          <p>© {new Date().getFullYear()} Kwartir Wilayah Hizbul Wathan Jawa Tengah. Fastabiqul Khairat.</p>
+          <div className="flex items-center gap-4">
+            <Link to="/about" className="hover:text-white transition-colors">Tentang</Link>
+            <button type="button" onClick={() => setShowContactModal(true)} className="hover:text-white transition-colors cursor-pointer">
+              Sekretariat
+            </button>
+            <button type="button" onClick={handleInstallClick} className="hover:text-white transition-colors cursor-pointer">
+              Instal Aplikasi
             </button>
           </div>
-
-          <div className="space-y-2.5">
-            {activeTrainings.slice(0, 2).map((act: any, idx: number) => {
-              const title = act.namaKegiatan || act.jenisPelatihan || `Pelatihan HW ${idx + 1}`;
-              const loc = act.lokasiPelatihan || act.lokasi || act.location || 'Pusdiklat HW Jateng';
-              const date = act.tanggalPelatihan || act.tanggal || act.startDate || 'Jadwal Buka';
-              const tingkatan = act.jenisPelatihan || act.tingkatan || 'Jaya Melati';
-              const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
-              const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
-
-              return (
-                <div key={act.id || idx} className="bg-white rounded-2xl p-3.5 border border-emerald-100 shadow-xs hover:border-emerald-300 transition-all space-y-2.5">
-                  {img && (
-                    <div className="h-32 w-full rounded-xl overflow-hidden bg-gray-100 relative">
-                      <img 
-                        src={getCorsSafeUrl(img, act.id) || img} 
-                        alt={title} 
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover" 
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
-                        }}
-                      />
-                      <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border border-white/20">
-                        {tingkatan}
-                      </div>
-                      {act.status && (
-                        <div className={cn(
-                          "absolute top-2 right-2 text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border shadow-xs",
-                          act.status === 'Buka' ? "bg-emerald-500 text-white border-emerald-400" : "bg-gray-800/80 text-white border-gray-600"
-                        )}>
-                          {act.status}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <div className="space-y-1">
-                    {!img && (
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span className="inline-block px-2 py-0.5 bg-orange-100 text-orange-700 font-black text-[9px] rounded-md uppercase tracking-wider">
-                          {tingkatan}
-                        </span>
-                        <span className="bg-emerald-100 text-emerald-800 text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md">
-                          Pelatihan Admin
-                        </span>
-                        {act.status && (
-                          <span className={cn(
-                            "text-[8px] font-black uppercase px-1.5 py-0.5 rounded-md",
-                            act.status === 'Buka' ? "bg-emerald-500 text-white" : "bg-gray-200 text-gray-700"
-                          )}>
-                            {act.status}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <h5 className="text-sm font-black text-gray-800 leading-snug font-display line-clamp-2">
-                      {title}
-                    </h5>
-                  </div>
-
-                  {act.deskripsi && (
-                    <p className="text-[11px] text-gray-500 line-clamp-2 leading-relaxed font-medium">
-                      {act.deskripsi}
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2 text-[10px] font-bold text-gray-600 bg-gray-50 p-2.5 rounded-xl">
-                    <div className="flex items-center gap-1 truncate">
-                      <MapPin size={12} className="text-amber-600 shrink-0" />
-                      <span className="truncate">{loc}</span>
-                    </div>
-                    <div className="flex items-center gap-1 truncate">
-                      <Calendar size={12} className="text-emerald-600 shrink-0" />
-                      <span className="truncate">{date}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTrainingForRegistration(act)}
-                    className="w-full py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition-all cursor-pointer"
-                  >
-                    <GraduationCap size={15} />
-                    Daftar Pelatihan Ini <ChevronRight size={13} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Tools Section */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <Sparkles size={18} className="text-hw-green" />
-          <h3 className="font-display font-bold text-gray-800">Fitur Tambahan</h3>
         </div>
-        <div className="grid grid-cols-1 gap-2">
-          <FeatureCard to="/quran" icon={Book} label="Al-Qur'an (Api Kemenag)" />
-          <FeatureCard to="/tools?type=morse" icon={Zap} label="Translate Morse" />
-          <FeatureCard to="/tools?type=semafor" icon={Share2} label="Translate Semafor" />
-          <FeatureCard to="/tools?type=translate" icon={Languages} label="Translate Bahasa" />
-        </div>
-      </section>
+      </footer>
 
       {/* Centered Floating Audio Player Modal */}
       <AnimatePresence>
@@ -1912,7 +1975,7 @@ export default function HomePage() {
                                 referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover" 
                                 onError={(e) => {
-                                  (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
+                                  (e.target as HTMLImageElement).style.display = 'none';
                                 }}
                               />
                               <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border border-white/20">

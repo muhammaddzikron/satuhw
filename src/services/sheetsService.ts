@@ -2770,8 +2770,18 @@ export const sheetsService = {
             }
           }
         }
-        if (existingKey) contentMap.set(existingKey, { ...contentMap.get(existingKey), ...item });
-        else contentMap.set(idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
+        if (existingKey) {
+          const prev = contentMap.get(existingKey) || ({} as any);
+          const merged: any = { ...prev };
+          Object.entries(item).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && String(v).trim() !== '') {
+              merged[k] = v;
+            }
+          });
+          contentMap.set(existingKey, merged);
+        } else {
+          contentMap.set(idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
+        }
       });
     };
 
@@ -2819,89 +2829,56 @@ export const sheetsService = {
 
     const videoMap = new Map<string, any>();
 
-    try {
-      const allContents = await this.getContents();
-      allContents.forEach((c: any) => {
-        if (!c) return;
-        const meta = resolveVideoMetadata(c);
-        if (isVideoSection(c.section) || meta.videoId || (meta.url && (meta.url.includes('youtube.com') || meta.url.includes('youtu.be')))) {
-          const key = meta.videoId || meta.url || c.id;
-          if (key) {
-            videoMap.set(key, {
-              id: c.id || (meta.videoId ? `video-${meta.videoId}` : `video-${key}`),
-              section: 'galeri',
-              field1: meta.url,
-              field2: meta.title,
-              field3: meta.category,
-              field4: meta.date || '',
-              field5: meta.description || '',
-              videoId: meta.videoId,
-              title: meta.title,
-              url: meta.url,
-              category: meta.category,
-              description: meta.description,
-              date: meta.date || '',
-              source: 'galeri'
-            });
-          }
-        }
-      });
-    } catch {}
+    const upsertVideo = (rawItem: any, source: 'galeri' | 'kegiatan') => {
+      if (!rawItem) return;
+      const meta = resolveVideoMetadata(rawItem);
+      const key = meta.videoId || meta.url || rawItem.id;
+      if (!key) return;
+      const existing = videoMap.get(key);
+      const nextItem = {
+        id: rawItem.id || (existing ? existing.id : (meta.videoId ? `video-${meta.videoId}` : `video-${key}`)),
+        section: 'galeri',
+        field1: meta.url || existing?.field1 || '',
+        field2: (source === 'kegiatan' ? (rawItem.namaKegiatan || rawItem.judul || rawItem.nama || meta.title) : meta.title) || existing?.field2 || 'Video Hizbul Wathan',
+        field3: (source === 'kegiatan' ? (rawItem.kategori || meta.category || 'Kegiatan HW') : meta.category) || existing?.field3 || 'Galeri HW',
+        field4: rawItem.tanggal || meta.date || existing?.field4 || '',
+        field5: (source === 'kegiatan' ? (rawItem.deskripsi || meta.description) : meta.description) || existing?.field5 || '',
+        videoId: meta.videoId || existing?.videoId || '',
+        title: (source === 'kegiatan' ? (rawItem.namaKegiatan || rawItem.judul || rawItem.nama || meta.title) : meta.title) || existing?.title || 'Video Hizbul Wathan',
+        url: meta.url || existing?.url || '',
+        category: (source === 'kegiatan' ? (rawItem.kategori || meta.category || 'Kegiatan HW') : meta.category) || existing?.category || 'Galeri HW',
+        description: (source === 'kegiatan' ? (rawItem.deskripsi || meta.description) : meta.description) || existing?.description || '',
+        date: rawItem.tanggal || meta.date || existing?.date || '',
+        source: existing?.source === 'galeri' ? 'galeri' : source
+      };
+      videoMap.set(key, nextItem);
+    };
 
     try {
       const galStored = localStorage.getItem('hw_galeri') || localStorage.getItem('galeri');
       if (galStored) {
         const parsedGal = JSON.parse(galStored);
         if (Array.isArray(parsedGal)) {
-          parsedGal.forEach((c: any) => {
-            if (!c) return;
-            const meta = resolveVideoMetadata(c);
-            const key = meta.videoId || meta.url || c.id;
-            if (key) {
-              videoMap.set(key, {
-                id: c.id || (meta.videoId ? `video-${meta.videoId}` : `video-${key}`),
-                section: 'galeri',
-                field1: meta.url,
-                field2: meta.title,
-                field3: meta.category,
-                field4: meta.date || '',
-                field5: meta.description || '',
-                videoId: meta.videoId,
-                title: meta.title,
-                url: meta.url,
-                category: meta.category,
-                description: meta.description,
-                date: meta.date || '',
-                source: 'galeri'
-              });
-            }
-          });
+          parsedGal.forEach((c: any) => upsertVideo(c, 'galeri'));
         }
       }
     } catch {}
 
     try {
+      const allContents = await this.getContents();
+      allContents.forEach((c: any) => {
+        if (!c || !isVideoSection(c.section)) return;
+        upsertVideo(c, 'galeri');
+      });
+    } catch {}
+
+    try {
       const activities = await this.getActivities();
       activities.forEach((act: any) => {
-        if (!act) return;
+        if (!act || act.isPublished === false) return;
         const meta = resolveVideoMetadata(act);
         if (meta.videoId && !videoMap.has(meta.videoId)) {
-          videoMap.set(meta.videoId, {
-            id: `act-vid-${act.id || meta.videoId}`,
-            section: 'galeri',
-            field1: meta.url,
-            field2: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
-            field3: act.kategori || meta.category || 'Kegiatan HW',
-            field4: act.tanggal || meta.date || '',
-            field5: act.deskripsi || meta.description || '',
-            videoId: meta.videoId,
-            title: act.namaKegiatan || act.judul || act.nama || meta.title || 'Dokumentasi Kegiatan HW',
-            url: meta.url,
-            category: act.kategori || meta.category || 'Kegiatan HW',
-            description: act.deskripsi || meta.description || '',
-            date: act.tanggal || meta.date || '',
-            source: 'kegiatan'
-          });
+          upsertVideo(act, 'kegiatan');
         }
       });
     } catch {}
@@ -3032,11 +3009,12 @@ export const sheetsService = {
           (c.section === normalized.section && (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase())
       );
       if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
-      else parsed.push(normalized);
+      else parsed.unshift(normalized);
       safeStorageSet('contents', parsed);
     } catch {}
 
     emitEvent('contents_updated');
+    emitEvent('hw_contents_updated');
 
     let spreadsheetSynced = false;
     if (IS_API_VALID) {
@@ -3100,6 +3078,7 @@ export const sheetsService = {
     } catch {}
 
     emitEvent('contents_updated');
+    emitEvent('hw_contents_updated');
 
     if (IS_API_VALID) {
       Promise.allSettled([
