@@ -27,23 +27,35 @@ import { safeJsonParse, getCorsSafeUrl } from '../lib/utils';
 import { normalizeTrainingKey } from '../utils/trainingUtils';
 
 const ROLE_DISPLAY: Record<string, string> = {
-  semua: 'Semua Materi',
+  semua: 'Semua',
   umum: 'Umum',
   umum_pandu: 'Umum Pandu',
-  jati1: 'Jaya Melati 1',
-  jayamelati1: 'Jaya Melati 1',
-  jati2: 'Jaya Melati 2',
-  jayamelati2: 'Jaya Melati 2',
-  jari1: 'Jaya Matahari 1',
-  jayamatahari1: 'Jaya Matahari 1',
-  jari2: 'Jaya Matahari 2',
-  jayamatahari2: 'Jaya Matahari 2',
-  jawi: 'Jaya Pertiwi',
-  jayapertiwi: 'Jaya Pertiwi',
+  jati1: 'Jaya Melati 1 (Jati 1)',
+  jayamelati1: 'Jaya Melati 1 (Jati 1)',
+  jati2: 'Jaya Melati 2 (Jati 2)',
+  jayamelati2: 'Jaya Melati 2 (Jati 2)',
+  jari1: 'Jaya Matahari 1 (Jari 1)',
+  jayamatahari1: 'Jaya Matahari 1 (Jari 1)',
+  jari2: 'Jaya Matahari 2 (Jari 2)',
+  jayamatahari2: 'Jaya Matahari 2 (Jari 2)',
+  jawi: 'Jaya Pertiwi (Jawi)',
+  jayapertiwi: 'Jaya Pertiwi (Jawi)',
   sugli: 'Dewan Sugli',
-  kwarda: 'Kwarda Daerah',
-  ptma: 'Qabilah PTMA'
+  kwarda: 'Kwarda/ PTMA',
+  ptma: 'Kwarda/ PTMA'
 };
+
+const MATERI_FILTER_TABS: { key: string; label: string }[] = [
+  { key: 'semua', label: 'Semua' },
+  { key: 'umum', label: 'Umum' },
+  { key: 'umum_pandu', label: 'Umum Pandu' },
+  { key: 'jati1', label: 'Jati 1' },
+  { key: 'jati2', label: 'Jati 2' },
+  { key: 'jari1', label: 'Jari 1' },
+  { key: 'jawi', label: 'Jawi' },
+  { key: 'sugli', label: 'Dewan Sugli' },
+  { key: 'kwarda', label: 'Kwarda/ PTMA' }
+];
 
 const KATEGORI_COLORS: Record<string, string> = {
   umum: 'bg-blue-100 text-blue-600',
@@ -150,7 +162,7 @@ export default function MateriPage() {
 
   const [materi, setMateri] = useState<Materi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState(() => (activeRole === 'superadmin' || user?.role === 'superadmin' ? 'semua' : 'umum'));
+  const [filter, setFilter] = useState(() => 'semua');
   const [search, setSearch] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<Materi | null>(null);
   const [showLoginPromptModal, setShowLoginPromptModal] = useState<Materi | null>(null);
@@ -254,26 +266,33 @@ export default function MateriPage() {
     if (location.state?.selectedMateriId && materi.length > 0) {
       const found = materi.find(m => m && String(m.id) === String(location.state.selectedMateriId));
       if (found) {
-        if (found.kategori !== 'umum' && !isAuthenticated) {
+        const normFoundCat = normalizeTrainingKey(found.kategori) || String(found.kategori || 'umum').toLowerCase().trim();
+        if (normFoundCat !== 'umum' && !isAuthenticated) {
           setShowLoginPromptModal(found);
-        } else if (found.kategori !== 'umum' && isAuthenticated && !isAccountActive) {
-          navigate('/upgrade');
+        } else if (!hasAccess(found.kategori)) {
+          setFilter(normFoundCat === 'ptma' ? 'kwarda' : normFoundCat);
         } else {
           setSelectedMateri(found);
         }
       }
     }
-  }, [location.state?.selectedMateriId, materi, isAuthenticated, isAccountActive]);
+  }, [location.state?.selectedMateriId, materi, isAuthenticated]);
 
   const hasAccess = (cat: string) => {
     if (!cat || cat === 'semua') return true;
     if (isSuperAdmin || isPrivileged) return true;
     const normCat = normalizeTrainingKey(cat) || cat.toLowerCase().trim();
     if (normCat === 'umum') return true;
-    if (normCat === 'umum_pandu') return isAuthenticated && isAccountActive;
-    if (!isAuthenticated || !isAccountActive) return false;
-    
+    if (normCat === 'umum_pandu') return isAuthenticated;
+    if (!isAuthenticated) return false;
+
     const userCategories = getUserRoleCategories(user, trainingApps).map(c => normalizeTrainingKey(c) || c.toLowerCase().trim());
+    if (normCat === 'kwarda' || normCat === 'ptma') {
+      return userCategories.includes('kwarda') || userCategories.includes('ptma') || userCategories.includes('qabilahptma');
+    }
+    if (normCat === 'jari1') {
+      return userCategories.includes('jari1') || userCategories.includes('jari2');
+    }
     return userCategories.includes(normCat);
   };
 
@@ -287,7 +306,9 @@ export default function MateriPage() {
       let matchFilter = true;
       if (currentFilter !== 'semua') {
         if (currentFilter === 'umum') {
-          matchFilter = kat === 'umum' || kat === 'umum_pandu';
+          matchFilter = kat === 'umum';
+        } else if (currentFilter === 'kwarda') {
+          matchFilter = kat === 'kwarda' || kat === 'ptma';
         } else {
           matchFilter = kat === currentFilter;
         }
@@ -323,12 +344,8 @@ export default function MateriPage() {
         return;
       }
 
-      if (!isAccountActive) {
-        navigate('/upgrade');
-        return;
-      }
-
-      setFilter(item.kategori);
+      const normCat = normalizeTrainingKey(item.kategori) || String(item.kategori || '').toLowerCase().trim();
+      setFilter(normCat === 'ptma' ? 'kwarda' : normCat);
       return;
     }
 
@@ -476,17 +493,17 @@ export default function MateriPage() {
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
-            {['semua', 'umum', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'].map((k) => (
+            {MATERI_FILTER_TABS.map((tab) => (
               <button
-                key={k}
-                onClick={() => setFilter(k)}
+                key={tab.key}
+                onClick={() => setFilter(tab.key)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  filter === k 
+                  filter === tab.key 
                   ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
                   : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
                 }`}
               >
-                {ROLE_DISPLAY[k] || k}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -582,14 +599,14 @@ export default function MateriPage() {
                       Org: {item.orgCode}
                     </span>
                   )}
-                  {item.kategori !== 'umum' && !isAuthenticated && (
+                  {(normalizeTrainingKey(item.kategori) !== 'umum') && !isAuthenticated && (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8px] font-black bg-amber-50 text-amber-600 border border-amber-200">
                       <Lock size={9} /> Perlu Login
                     </span>
                   )}
-                  {item.kategori !== 'umum' && isAuthenticated && !isAccountActive && (
+                  {(normalizeTrainingKey(item.kategori) !== 'umum') && isAuthenticated && !hasAccess(item.kategori) && (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-50 text-rose-600 border border-rose-200">
-                      <Lock size={9} /> Perlu Aktivasi
+                      <Lock size={9} /> Khusus Role {ROLE_DISPLAY[normalizeTrainingKey(item.kategori)] || item.kategori}
                     </span>
                   )}
                 </div>
@@ -622,31 +639,19 @@ export default function MateriPage() {
                       <Lock size={18} />
                       <span className="text-[8px] font-black uppercase tracking-tighter">Log In</span>
                     </button>
-                  ) : !isAccountActive ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate('/upgrade');
-                      }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 bg-rose-50 text-rose-600 rounded-2xl hover:bg-rose-100 transition-all border border-rose-200 min-w-[76px] active:scale-95 cursor-pointer"
-                      title="Aktivasi Akun untuk membuka materi ini"
-                    >
-                      <Lock size={18} />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Aktivasi</span>
-                    </button>
                   ) : (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setFilter(item.kategori);
+                        const normCat = normalizeTrainingKey(item.kategori) || String(item.kategori || '').toLowerCase().trim();
+                        setFilter(normCat === 'ptma' ? 'kwarda' : normCat);
                       }}
                       className="flex flex-col items-center justify-center gap-1 p-2.5 bg-amber-50 text-amber-700 rounded-2xl hover:bg-amber-100 transition-all border border-amber-200 min-w-[76px] active:scale-95 cursor-pointer"
-                      title="Pelatihan Khusus / Buka Kategori"
+                      title={`Memerlukan role ${ROLE_DISPLAY[normalizeTrainingKey(item.kategori)] || item.kategori}`}
                     >
                       <Lock size={18} />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Upgrade</span>
+                      <span className="text-[8px] font-black uppercase tracking-tighter">Terkunci</span>
                     </button>
                   )
                 ) : (
@@ -713,13 +718,13 @@ export default function MateriPage() {
 
               <div className="space-y-2">
                 <span className="inline-block px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-widest bg-teal-100 text-teal-700">
-                  Kategori: Umum Pandu
+                  Kategori: {ROLE_DISPLAY[normalizeTrainingKey(showLoginPromptModal.kategori)] || showLoginPromptModal.kategori}
                 </span>
                 <h3 className="text-base font-display font-bold text-gray-900 leading-snug">
                   {showLoginPromptModal.judul}
                 </h3>
                 <p className="text-xs text-gray-600 leading-relaxed pt-1">
-                  Materi <span className="font-bold text-teal-700">Umum Pandu</span> hanya dapat dibuka dan dibaca setelah Anda melakukan login sebagai Anggota SATU HW JATENG.
+                  Materi <span className="font-bold text-teal-700">{ROLE_DISPLAY[normalizeTrainingKey(showLoginPromptModal.kategori)] || 'Khusus Anggota'}</span> hanya dapat dibuka setelah Anda melakukan login sebagai anggota dengan hak akses yang sesuai.
                 </p>
               </div>
 

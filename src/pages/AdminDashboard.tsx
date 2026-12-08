@@ -23,9 +23,13 @@ import {
   getAppTasksList, 
   getAppAttendanceMap,
   isJayaMatahari1Member,
-  isJayaMelati2Member
+  isJayaMelati2Member,
+  recordStructuredAttendance,
+  getAttendanceStatsForApp,
+  computeConsolidatedEvaluation,
+  extractAttendanceStatus
 } from '../utils/trainingUtils';
-import { DEFAULT_50_QUESTIONS } from '../data/trainingQuestions';
+import { DEFAULT_50_QUESTIONS, getQuestionsForTarget } from '../data/trainingQuestions';
 import { 
   getReadNotificationIds, 
   markNotificationAsRead, 
@@ -91,15 +95,16 @@ const formatIndonesianDate = (dateStr?: string, fallbackToCurrent: boolean = fal
 
   return cleanStr;
 };
-import { TRAINING_PROGRAMS, DEFAULT_JATI1_36_MATERI } from '../data/trainingData';
+import {
+  TRAINING_PROGRAMS,
+  DEFAULT_JATI1_36_MATERI,
+  DEFAULT_JENJANG_CONFIGS,
+  resolveJenjangKey,
+  resolveProgramAndCurriculum
+} from '../data/trainingData';
 
-const getNormalizedLevelKey = (str?: string): 'jati1' | 'jati2' | 'jari1' => {
-  if (!str) return 'jati1';
-  const clean = str.toLowerCase().trim();
-  if (clean.includes('jati 2') || clean.includes('jati2') || clean.includes('jaya melati 2')) return 'jati2';
-  if (clean.includes('jari 1') || clean.includes('jari1') || clean.includes('jaya rintisan 1') || clean.includes('jaya matahari 1')) return 'jari1';
-  if (clean.includes('jati 1') || clean.includes('jati1') || clean.includes('jaya melati 1')) return 'jati1';
-  return 'jati1';
+const getNormalizedLevelKey = (str?: string): string => {
+  return resolveJenjangKey(str);
 };
 
 const isApprovedParticipant = (app: any): boolean => {
@@ -229,8 +234,21 @@ import { codeGsText } from '../services/codeGsText';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { DEFAULT_JM1_SOLO_ACTIVITY } from '../utils/trainingUtils';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
+import { exportRowsToXlsx } from '../utils/trainingExcelUtils';
 import { TestManagementPanel } from '../components/training/TestManagementPanel';
 import { TestSubmissionViewerModal } from '../components/training/TestSubmissionViewerModal';
+import { DataPesertaPelatihanPanel } from '../components/training/DataPesertaPelatihanPanel';
+import { RekapPresensiPanel } from '../components/training/RekapPresensiPanel';
+import { RekapEvaluasiPanel } from '../components/training/RekapEvaluasiPanel';
+import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
+import {
+  SOSMED_PLATFORM_OPTIONS,
+  SosmedLinkItem,
+  parseSosmedList,
+  parseKontakData,
+  buildWaDigits,
+  formatPlatformLink
+} from '../utils/contentUtils';
 
 const KABUPATEN_KOTA_JATENG = KWARDA_QABILAH_JATENG.map(item => item.name);
 
@@ -448,18 +466,28 @@ export default function AdminDashboard() {
   const isPelatihOnly = isAppointedJayaMatahariTrainer;
   const isPelatihUser = isRealAdmin || isAppointedJayaMatahariTrainer;
 
+  const isSuperAdminAccount = user?.role === 'superadmin';
+
   const [activeTab, setActiveTabState] = useState(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'akun') return 'akun';
     if (isDiklatAdmin || isPelatihOnly) return 'pelatihan';
     if (tabParam === 'tugas') return 'pelatihan';
-    if (['materi', 'konten', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
+    if ((tabParam === 'admin' || tabParam === 'pengaturan') && user?.role !== 'superadmin') {
+      return 'anggota';
+    }
+    if (['anggota', 'materi', 'konten', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
       return tabParam!;
     }
-    return 'pelatihan';
+    return 'anggota';
   });
 
   const setActiveTab = (tab: string) => {
+    if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
+      setActiveTabState('anggota');
+      setSearchParams({ tab: 'anggota' });
+      return;
+    }
     setActiveTabState(tab);
     setSearchParams({ tab });
   };
@@ -476,20 +504,31 @@ export default function AdminDashboard() {
       setActiveTabState('pelatihan');
       return;
     }
+    if (!isSuperAdminAccount && (activeTab === 'admin' || activeTab === 'pengaturan')) {
+      setActiveTabState('anggota');
+      setSearchParams({ tab: 'anggota' }, { replace: true });
+      return;
+    }
 
     if (!tab) return;
 
-    if (tab === 'pelatihan' || tab === 'tugas') {
+    if (tab === 'anggota') {
+      setActiveTabState('anggota');
+      if (search) setMemberSearchQuery(search);
+    } else if (tab === 'pelatihan' || tab === 'tugas') {
       setActiveTabState('pelatihan');
+      if (tab === 'tugas') setTrainingSubTab('ujian');
       if (search) setTrainingSearchQuery(search);
+    } else if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
+      setActiveTabState('anggota');
     } else if (['materi', 'konten', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
       if (activeTab !== tab) {
         setActiveTabState(tab);
       }
     } else {
-      setActiveTabState('pelatihan');
+      setActiveTabState('anggota');
     }
-  }, [searchParams, isDiklatAdmin, isPelatihOnly, activeTab]);
+  }, [searchParams, isDiklatAdmin, isPelatihOnly, isSuperAdminAccount, activeTab]);
   const [loading, setLoading] = useState(false);
   const [backgroundProcessingText, setBackgroundProcessingText] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
@@ -613,6 +652,14 @@ export default function AdminDashboard() {
     return sortActivityAppsByDate(filtered, true);
   }, [activityApplicationsList, selectedActivityForParticipants, activitiesList]);
 
+  // Registered Members Tab Filters & Pagination
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
+  const [memberFilterRole, setMemberFilterRole] = useState('semua');
+  const [memberFilterStatus, setMemberFilterStatus] = useState<'semua' | 'aktif' | 'menunggu' | 'upgrade'>('semua');
+  const [memberFilterGender, setMemberFilterGender] = useState<'semua' | 'L' | 'P'>('semua');
+  const [memberPage, setMemberPage] = useState(1);
+  const [memberPageSize] = useState(25);
+
   const [selectedContentSection, setSelectedContentSection] = useState<string | null>(null);
   const [contents, setContents] = useState<Content[]>([]);
   const [contentList, setContentList] = useState<Content[]>([]);
@@ -620,6 +667,7 @@ export default function AdminDashboard() {
   const [editingContent, setEditingContent] = useState<Content | null>(null);
   const [selectedLyricsTrack, setSelectedLyricsTrack] = useState<{ title: string; lyrics: string; creator?: string; vocalist?: string } | null>(null);
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState('');
+  const [sosmedRows, setSosmedRows] = useState<SosmedLinkItem[]>([]);
   const [contentFormData, setContentFormData] = useState({
     field1: '',
     field2: '',
@@ -764,12 +812,14 @@ export default function AdminDashboard() {
   const [trainingRejectId, setTrainingRejectId] = useState<string | null>(null);
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
-  const [trainingMainTab, setTrainingMainTab] = useState<'manajemen' | 'kelola_jenis'>('manajemen');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'penugasan' | 'penilaian' | 'piagam'>('peserta');
+  const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'evaluasi'>(() =>
+    searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta'
+  );
 
   useEffect(() => {
-    if (isPelatihOnly && trainingMainTab !== 'manajemen') {
-      setTrainingMainTab('manajemen');
+    if (isPelatihOnly && trainingMainTab !== 'peserta_evaluasi') {
+      setTrainingMainTab('peserta_evaluasi');
     }
   }, [isPelatihOnly, trainingMainTab]);
 
@@ -899,9 +949,10 @@ export default function AdminDashboard() {
   const [penilaianStatusFilter, setPenilaianStatusFilter] = useState<'all' | 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'belum'>('all');
   const [selectedPiagamProg, setSelectedPiagamProg] = useState<'Jati 1' | 'Jati 2' | 'Jari 1'>('Jati 1');
 
-  // Piagam Certificate Preview Modal
+  // Piagam Certificate Preview Modal & WA Tagihan Modal
   const [isPiagamModalOpen, setIsPiagamModalOpen] = useState(false);
   const [piagamParticipant, setPiagamParticipant] = useState<any>(null);
+  const [waTagihanApp, setWaTagihanApp] = useState<any | null>(null);
 
   const handleAssignTask = async (task: any) => {
     try {
@@ -916,19 +967,18 @@ export default function AdminDashboard() {
       
       await sheetsService.saveSettings(payload);
       setSettings(prev => ({ ...prev, assignedTasks: updatedTasks }));
-      alert('Tugas berhasil diberikan!');
+      showToast('success', 'Tugas berhasil diberikan!');
       setShowAssignTaskModal(false);
       setAssigningMateri(null);
       setAssignTaskInstruksi('');
       setAssignTaskDeadline('');
     } catch (error) {
       console.error('Gagal memberikan tugas:', error);
-      alert('Gagal memberikan tugas.');
+      showToast('error', 'Gagal memberikan tugas.');
     }
   };
 
   const handleUnassignTask = async (level: string, materiId: string) => {
-    if (!confirm('Apakah Anda yakin ingin menarik penugasan ini?')) return;
     try {
       const currentTasks = Array.isArray(settings.assignedTasks) ? settings.assignedTasks : [];
       const updatedTasks = currentTasks.filter(t => !(t.level === level && t.materiId === materiId));
@@ -940,14 +990,14 @@ export default function AdminDashboard() {
       
       await sheetsService.saveSettings(payload);
       setSettings(prev => ({ ...prev, assignedTasks: updatedTasks }));
-      alert('Penugasan berhasil ditarik.');
+      showToast('success', 'Penugasan berhasil ditarik.');
       setShowAssignTaskModal(false);
       setAssigningMateri(null);
       setAssignTaskInstruksi('');
       setAssignTaskDeadline('');
     } catch (error) {
       console.error('Gagal menarik tugas:', error);
-      alert('Gagal menarik tugas.');
+      showToast('error', 'Gagal menarik tugas.');
     }
   };
 
@@ -1096,13 +1146,13 @@ export default function AdminDashboard() {
     let member = members.find(m => String(m.id) === String(addParticipantSelectedMemberId));
     
     if (addParticipantMode === 'select' && !member) {
-      alert('Silakan pilih anggota dari daftar terlebih dahulu.');
+      showToast('error', 'Silakan pilih anggota dari daftar terlebih dahulu.');
       return;
     }
 
     const nama = addParticipantMode === 'select' ? (member?.namaLengkap || member?.nama || addParticipantForm.nama) : addParticipantForm.nama;
     if (!nama.trim()) {
-      alert('Nama lengkap peserta wajib diisi.');
+      showToast('error', 'Nama lengkap peserta wajib diisi.');
       return;
     }
 
@@ -1208,7 +1258,7 @@ export default function AdminDashboard() {
           }
         });
 
-        alert('Berhasil mendaftarkan peserta ke pelatihan!');
+        showToast('success', 'Berhasil mendaftarkan peserta ke pelatihan!');
         setIsAddParticipantModalOpen(false);
         setAddParticipantSelectedMemberId('');
         setAddParticipantForm({
@@ -1250,11 +1300,11 @@ export default function AdminDashboard() {
           console.warn('Background sync error after adding participant:', e);
         }
       } else {
-        alert(res.message || 'Gagal mendaftarkan peserta.');
+        showToast('error', res.message || 'Gagal mendaftarkan peserta.');
       }
     } catch (err: any) {
       console.error(err);
-      alert(err.message || 'Gagal mendaftarkan peserta.');
+      showToast('error', err.message || 'Gagal mendaftarkan peserta.');
     } finally {
       setIsSubmittingAddParticipant(false);
     }
@@ -1289,7 +1339,7 @@ export default function AdminDashboard() {
         }));
       }
 
-      alert('Pendaftaran pelatihan berhasil disetujui!');
+      showToast('success', 'Pendaftaran pelatihan berhasil disetujui!');
 
       // 2. Background save
       (async () => {
@@ -1304,7 +1354,7 @@ export default function AdminDashboard() {
 
     } catch (e: any) {
       console.error(e);
-      alert('Gagal menyetujui pendaftaran: ' + (e.message || 'Cek koneksi'));
+      showToast('error', 'Gagal menyetujui pendaftaran: ' + (e.message || 'Cek koneksi'));
     }
   };
 
@@ -1312,7 +1362,7 @@ export default function AdminDashboard() {
     try {
       // 1. Optimistic update
       setTrainingApps(prev => prev.map(t => String(t.id) === String(appId) ? { ...t, status: 'pending' } : t));
-      alert('Status pendaftaran dikembalikan ke Menunggu!');
+      showToast('info', 'Status pendaftaran dikembalikan ke Menunggu.');
 
       // 2. Background sync
       (async () => {
@@ -1323,7 +1373,7 @@ export default function AdminDashboard() {
 
     } catch (e: any) {
       console.error(e);
-      alert('Gagal mengubah status pendaftaran ke Menunggu: ' + (e.message || 'Cek koneksi'));
+      showToast('error', 'Gagal mengubah status pendaftaran ke Menunggu: ' + (e.message || 'Cek koneksi'));
     }
   };
 
@@ -1385,9 +1435,6 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteTrainingParticipant = async (appId: string, participantName?: string) => {
-    const confirmMsg = `Hapus pendaftaran peserta pelatihan ${participantName ? `"${participantName}"` : 'ini'}?\n\nCatatan: Data pelatihan ini akan dihapus dari daftar pelatihan, namun data anggota tetap aman.`;
-    if (!window.confirm(confirmMsg)) return;
-
     try {
       // 1. Optimistic UI update
       setTrainingApps(prev => prev.filter(t => String(t.id) !== String(appId)));
@@ -1416,8 +1463,7 @@ export default function AdminDashboard() {
     const acts = allTrainingActivitiesList || [];
     let act = targetAct;
     if (!act) {
-      // Find Jaya Melati 1 activity from settings / allTrainingActivitiesList (Kelola Jenis Pelatihan)
-      act = acts.find((a: any) => 
+      act = acts.find((a: any) =>
         (a?.jenisPelatihan && a.jenisPelatihan.toLowerCase().includes('jaya melati 1')) ||
         (a?.namaKegiatan && a.namaKegiatan.toLowerCase().includes('jaya melati 1'))
       );
@@ -1436,12 +1482,6 @@ export default function AdminDashboard() {
     const activityPelatih = act?.namaPelatih || act?.pelatih || 'Muhammad Dzikron, Eni Winarti, Wahyu Dewayanto, Dwi Suparwanto, Agus Dwi Setiawan, Puryadi';
     const activityAsisten = act?.asistenPelatih || 'Retiana Maharani';
     const activityId = act?.id || 'act-jm1-solo';
-
-    const count = trainingApps.length;
-
-    if (!window.confirm(`Ubah SEMUA data ${count} peserta pelatihan yang ada saat ini menjadi Peserta Pelatihan:\n\n• Nama Kegiatan: ${activityName}\n• Jenis: ${activityJenis}\n• Lokasi: ${activityLokasi}\n• Tanggal: ${activityTanggal}\n• Biaya: ${activityBiaya}\n• Rekening: ${activityRekening}\n• Pelatih: ${activityPelatih}\n• Asisten Pelatih: ${activityAsisten}\n\n(Catatan: Jenis/kegiatan pelatihan lain yang tidak sesuai akan dibersihkan agar sinkron).\n\nLanjutkan pembaruan ke semua peserta?`)) {
-      return;
-    }
 
     try {
       setLoading(true);
@@ -1671,7 +1711,7 @@ export default function AdminDashboard() {
       setIsTrainingRejectModalOpen(false);
       setTrainingRejectId(null);
       setTrainingRejectReason('');
-      alert('Pendaftaran pelatihan berhasil ditolak.');
+      showToast('info', 'Pendaftaran pelatihan ditolak.');
 
       // 2. Background sync
       (async () => {
@@ -1682,7 +1722,7 @@ export default function AdminDashboard() {
 
     } catch (e: any) {
       console.error(e);
-      alert('Gagal menolak pendaftaran: ' + (e.message || 'Cek koneksi'));
+      showToast('error', 'Gagal menolak pendaftaran: ' + (e.message || 'Cek koneksi'));
     }
   };
 
@@ -2137,96 +2177,84 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleUpdateAttendance = async (appId: string, dayKey: string, isPresent: boolean) => {
+  const handleStructuredAttendanceUpdate = async (
+    app: any,
+    sessionId: string,
+    newStatus: 'hadir' | 'izin' | 'absen' | null,
+    note?: string
+  ) => {
     try {
-      const app = trainingApps.find(a => String(a.id) === String(appId));
-      if (!app) {
-        throw new Error('Pendaftaran tidak ditemukan.');
-      }
-      
-      let attObj: Record<string, any> = {};
-      if (app.kehadiran) {
-        attObj = safeJsonParse<Record<string, any>>(app.kehadiran, {});
-      }
-      
-      const now = new Date();
-      const dateStr = now.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
-      const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      const appId = String(app?.id || '').trim();
+      if (!appId) throw new Error('Pendaftaran tidak ditemukan.');
 
-      if (isPresent) {
-        attObj[dayKey] = {
-          status: 'hadir',
-          timestamp: `${dateStr} pukul ${timeStr} (Admin/Pelatih)`
-        };
-      } else {
-        attObj[dayKey] = {
-          status: 'absen',
-          timestamp: `${dateStr} pukul ${timeStr} (Admin/Pelatih)`
-        };
-      }
-      
-      const kehadiranStr = JSON.stringify(attObj);
-
-      // Instant optimistic UI update
-      setTrainingApps(prev => prev.map(a => (String(a.id) === String(appId) || isSameTrainingParticipant(a, app)) ? { ...a, kehadiran: kehadiranStr } : a));
-      
-      await sheetsService.updateAttendance(appId, kehadiranStr, app);
+      const resolvedProg = resolveProgramAndCurriculum(
+        settings,
+        app?.activityId || app?.pelatihanAkanDiikuti || app?.jenisPelatihan
+      );
+      const result = recordStructuredAttendance(
+        app.kehadiran,
+        {
+          memberId: String(app.userId || app.id || ''),
+          registrationId: appId,
+          trainingId: String(app.activityId || resolvedProg.jenjangKey || ''),
+          curriculumId: resolvedProg.jenjangKey,
+          sessionId,
+          status: newStatus,
+          note
+        },
+        true
+      );
+      const nextKehadiranStr = JSON.stringify(result.updatedMap);
+      setTrainingApps(prev =>
+        prev.map(a =>
+          String(a.id) === appId || isSameTrainingParticipant(a, app)
+            ? { ...a, kehadiran: nextKehadiranStr }
+            : a
+        )
+      );
+      await sheetsService.updateAttendance(appId, nextKehadiranStr, app);
     } catch (err: any) {
-      alert('Gagal update kehadiran: ' + err.message);
+      showToast('error', 'Gagal update kehadiran: ' + (err?.message || 'Error'));
     }
   };
 
+  const handleUpdateAttendance = async (appId: string, dayKey: string, isPresent: boolean) => {
+    const app = trainingApps.find(a => String(a.id) === String(appId));
+    if (!app) {
+      showToast('error', 'Pendaftaran tidak ditemukan.');
+      return;
+    }
+    await handleStructuredAttendanceUpdate(app, dayKey, isPresent ? 'hadir' : 'absen');
+  };
+
   const getCalculatedGrading = (app: any) => {
-    const targetKey = getNormalizedLevelKey(app.pelatihanAkanDiikuti || app.jenisPelatihan);
-    const prog = TRAINING_PROGRAMS.find(p => getNormalizedLevelKey(p.id) === targetKey) || TRAINING_PROGRAMS[0];
-    const sessions = prog ? prog.sessions.map(s => s.id) : ['Sesi 1', 'Sesi 2', 'Sesi 3'];
-
-    const attObj = getAppAttendanceMap(app);
-    const totalSessions = sessions.length;
-    const attendedSessions = sessions.filter(sesi => isSessionPresent(attObj, sesi)).length;
-    const attendancePercentage = totalSessions > 0 
-      ? Math.round((attendedSessions / totalSessions) * 100) 
-      : 0;
-
-    const assignedTasksForLevel = settings.assignedTasks?.filter((t: any) => t.level === app.pelatihanAkanDiikuti) || [];
-    const submittedTasks = getAppTasksList(app);
-
-    const totalAssignedTasks = assignedTasksForLevel.length;
-    const submittedAssignedCount = assignedTasksForLevel.filter((t: any) => 
-      submittedTasks.some((sub: any) => String(sub.materiId) === String(t.materiId))
-    ).length;
-
-    const assignmentPercentage = totalAssignedTasks > 0 
-      ? Math.round((submittedAssignedCount / totalAssignedTasks) * 100) 
-      : (submittedTasks.length > 0 ? 100 : attendancePercentage);
-
-    const preTestScore = getAppPreTestScore(app);
-    const postTestScore = getAppPostTestScore(app);
-
-    // Calculate final grade factoring in Post Test if available
-    let finalPercentage = Math.round((attendancePercentage + assignmentPercentage) / 2);
-    if (postTestScore !== null) {
-      finalPercentage = Math.round((attendancePercentage * 0.3) + (assignmentPercentage * 0.3) + (postTestScore * 0.4));
-    }
-
-    let calculatedStatus = 'Tidak Lulus';
-    if (finalPercentage >= 80) {
-      calculatedStatus = 'Lulus';
-    } else if (finalPercentage >= 51) {
-      calculatedStatus = 'Lulus Bersyarat';
-    }
+    const resolved = resolveProgramAndCurriculum(
+      settings,
+      app?.activityId || app?.pelatihanAkanDiikuti || app?.jenisPelatihan
+    );
+    const assignedTasksForLevel =
+      settings.assignedTasks?.filter(
+        (t: any) => getNormalizedLevelKey(t.level) === resolved.jenjangKey || t.level === app?.pelatihanAkanDiikuti
+      ) || [];
+    const summary = computeConsolidatedEvaluation(
+      app,
+      resolved.sessions,
+      assignedTasksForLevel.length,
+      resolved.defaultKkm,
+      resolved.minAttendancePercent
+    );
 
     return {
-      attendancePercentage,
-      assignmentPercentage,
-      preTestScore,
-      postTestScore,
-      finalPercentage,
-      calculatedStatus,
-      totalSessions,
-      attendedSessions,
-      totalAssignedTasks,
-      submittedAssignedCount
+      attendancePercentage: summary.attendancePct,
+      assignmentPercentage: summary.postScore ?? summary.attendancePct,
+      preTestScore: summary.preScore,
+      postTestScore: summary.postScore,
+      finalPercentage: summary.finalScore,
+      calculatedStatus: summary.displayStatus,
+      totalSessions: summary.totalSessions,
+      attendedSessions: summary.attendanceHadir,
+      totalAssignedTasks: assignedTasksForLevel.length,
+      submittedAssignedCount: getAppTasksList(app).length
     };
   };
 
@@ -2608,6 +2636,9 @@ export default function AdminDashboard() {
   };
 
   const handleOpenContentModal = (content?: Content) => {
+    const isSosmed = selectedContentSection === 'sosmed' || content?.section === 'sosmed';
+    const isKontak = selectedContentSection === 'kontak' || content?.section === 'kontak';
+
     if (content) {
       setEditingContent(content);
       const isPl = selectedContentSection === 'playlist' || content.section === 'playlist';
@@ -2637,6 +2668,29 @@ export default function AdminDashboard() {
           field4: resolved.date || content.field4 || '',
           field5: resolved.description || content.field5 || ''
         });
+      } else if (isSosmed) {
+        const parsedRows = parseSosmedList(content);
+        setSosmedRows(parsedRows.length > 0 ? parsedRows : [
+          { id: `sm-${Date.now()}-1`, platform: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
+          { id: `sm-${Date.now()}-2`, platform: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
+          { id: `sm-${Date.now()}-3`, platform: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
+        ]);
+        setContentFormData({
+          field1: content.field1 || 'https://www.instagram.com/hwjateng',
+          field2: content.field2 || 'https://www.tiktok.com/@hwjateng',
+          field3: content.field3 || 'https://www.youtube.com/@hwjateng',
+          field4: content.field4 || 'https://chat.whatsapp.com/',
+          field5: content.field5 || ''
+        });
+      } else if (isKontak) {
+        const parsedKontak = parseKontakData(content);
+        setContentFormData({
+          field1: parsedKontak.namaKontak,
+          field2: parsedKontak.noWa,
+          field3: parsedKontak.website,
+          field4: parsedKontak.alamatKantor,
+          field5: content.field5 || parsedKontak.mapsUrl
+        });
       } else {
         setContentFormData({
           field1: content.field1 || '',
@@ -2648,13 +2702,36 @@ export default function AdminDashboard() {
       }
     } else {
       setEditingContent(null);
-      setContentFormData({
-        field1: '',
-        field2: '',
-        field3: selectedContentSection === 'galeri' ? 'Galeri HW' : (selectedContentSection === 'playlist' ? 'Pandu Hizbul Wathan' : ''),
-        field4: selectedContentSection === 'playlist' ? 'Paduan Suara HW' : '',
-        field5: ''
-      });
+      if (isSosmed) {
+        setSosmedRows([
+          { id: `sm-${Date.now()}-1`, platform: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
+          { id: `sm-${Date.now()}-2`, platform: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
+          { id: `sm-${Date.now()}-3`, platform: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
+        ]);
+        setContentFormData({
+          field1: 'https://www.instagram.com/hwjateng',
+          field2: 'https://www.tiktok.com/@hwjateng',
+          field3: 'https://www.youtube.com/@hwjateng',
+          field4: 'https://chat.whatsapp.com/',
+          field5: ''
+        });
+      } else if (isKontak) {
+        setContentFormData({
+          field1: 'Kwartir Wilayah HW Jawa Tengah',
+          field2: '6289688754000',
+          field3: 'https://hwjateng.com',
+          field4: 'Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242',
+          field5: 'https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang'
+        });
+      } else {
+        setContentFormData({
+          field1: '',
+          field2: '',
+          field3: selectedContentSection === 'galeri' ? 'Galeri HW' : (selectedContentSection === 'playlist' ? 'Pandu Hizbul Wathan' : ''),
+          field4: selectedContentSection === 'playlist' ? 'Paduan Suara HW' : '',
+          field5: ''
+        });
+      }
     }
     setIsContentModalOpen(true);
   };
@@ -2664,6 +2741,8 @@ export default function AdminDashboard() {
       
       const isGal = selectedContentSection === 'galeri';
       const isPl = selectedContentSection === 'playlist';
+      const isSosmed = selectedContentSection === 'sosmed';
+      const isKontak = selectedContentSection === 'kontak';
 
       // Validation for list types
       if (isGal) {
@@ -2682,22 +2761,60 @@ export default function AdminDashboard() {
           return;
         }
       }
+      if (isSosmed) {
+        const validRows = sosmedRows.filter(r => r.url.trim() !== '');
+        if (validRows.length === 0) {
+          showToast('error', 'Minimal tambahkan satu link media sosial');
+          return;
+        }
+      }
+      if (isKontak) {
+        if (!contentFormData.field2.trim() && !contentFormData.field4.trim()) {
+          showToast('error', 'Nomor WhatsApp atau Alamat Kantor harus diisi');
+          return;
+        }
+      }
       
       try {
-        const isList = ['galeri', 'playlist'].includes(selectedContentSection);
+        const isList = ['galeri', 'playlist', 'doa'].includes(selectedContentSection);
         let f1 = (contentFormData.field1 || '').trim();
         let f2 = (contentFormData.field2 || '').trim();
-        const f3 = (contentFormData.field3 || '').trim();
-        const f4 = (contentFormData.field4 || '').trim();
-        const f5 = (contentFormData.field5 || '').trim();
+        let f3 = (contentFormData.field3 || '').trim();
+        let f4 = (contentFormData.field4 || '').trim();
+        let f5 = (contentFormData.field5 || '').trim();
 
-        // Detect swapped URL and Title
-        const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
-        const isUrl2 = f2.startsWith('http') || f2.includes('youtube.com') || f2.includes('youtu.be') || f2.endsWith('.mp3');
-        if (!isUrl1 && isUrl2) {
-          const temp = f1;
-          f1 = f2;
-          f2 = temp;
+        if (isSosmed) {
+          const cleanedRows = sosmedRows
+            .filter(r => r.url.trim() !== '')
+            .map(r => ({
+              id: r.id,
+              platform: r.platform,
+              customLabel: r.platform === 'Lainnya' ? (r.customLabel || 'Lainnya').trim() : undefined,
+              url: r.url.trim()
+            }));
+          const igRow = cleanedRows.find(r => r.platform.toLowerCase().includes('instagram'));
+          const ttRow = cleanedRows.find(r => r.platform.toLowerCase().includes('tiktok'));
+          const ytRow = cleanedRows.find(r => r.platform.toLowerCase().includes('youtube'));
+          f1 = igRow ? igRow.url : (cleanedRows[0]?.url || f1);
+          f2 = ttRow ? ttRow.url : (cleanedRows[1]?.url || f2);
+          f3 = ytRow ? ytRow.url : (cleanedRows[2]?.url || f3);
+          f4 = (contentFormData.field4 || '').trim();
+          f5 = JSON.stringify(cleanedRows);
+        } else if (isKontak) {
+          f1 = (contentFormData.field1 || 'Kwartir Wilayah HW Jawa Tengah').trim();
+          f2 = (contentFormData.field2 || '').trim();
+          f3 = (contentFormData.field3 || '').trim();
+          f4 = (contentFormData.field4 || '').trim();
+          f5 = (contentFormData.field5 || '').trim();
+        } else if (isPl || isGal) {
+          // Detect swapped URL and Title ONLY for playlist and galeri
+          const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
+          const isUrl2 = f2.startsWith('http') || f2.includes('youtube.com') || f2.includes('youtu.be') || f2.endsWith('.mp3');
+          if (!isUrl1 && isUrl2) {
+            const temp = f1;
+            f1 = f2;
+            f2 = temp;
+          }
         }
       
         const payload: any = {
@@ -2708,8 +2825,8 @@ export default function AdminDashboard() {
           field3: f3,
           field4: f4,
           field5: f5,
-          judul: f2,
-          title: f2
+          judul: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : f2),
+          title: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : f2)
         };
 
         if (isPl) {
@@ -2744,7 +2861,15 @@ export default function AdminDashboard() {
           if (!isList && contentList.length > 0) {
             payload.id = contentList[0].id;
           } else {
-            payload.id = isPl ? `playlist-${Date.now()}` : (isGal ? `galeri-${Date.now()}` : Date.now().toString());
+            payload.id = isPl
+              ? `playlist-${Date.now()}`
+              : isGal
+              ? `galeri-${Date.now()}`
+              : isSosmed
+              ? 'sosmed-1'
+              : isKontak
+              ? 'kontak-1'
+              : Date.now().toString();
           }
         }
 
@@ -3321,12 +3446,15 @@ export default function AdminDashboard() {
         useAuthStore.getState().updateUser(payload as Partial<User>);
       }
 
+      const isStaffModal = activeTab === 'admin';
       setIsModalOpen(false);
-      showToast('success', editingMember ? 'Data staff admin berhasil diperbarui!' : 'Staff admin baru berhasil ditambahkan!');
+      showToast('success', editingMember
+        ? (isStaffModal ? 'Data staff admin berhasil diperbarui!' : 'Data anggota berhasil diperbarui!')
+        : (isStaffModal ? 'Staff admin baru berhasil ditambahkan!' : 'Anggota baru berhasil ditambahkan!'));
 
       // Background save & sync
       (async () => {
-        setBackgroundProcessingText('Menyimpan data staff admin...');
+        setBackgroundProcessingText(isStaffModal ? 'Menyimpan data staff admin...' : 'Menyimpan data anggota...');
         try {
           await sheetsService.saveMember(payload).catch(e => console.warn("Sheets saveMember warning:", e));
           const data = await sheetsService.getMembers();
@@ -3338,18 +3466,19 @@ export default function AdminDashboard() {
 
     } catch (error: any) {
       console.error('Save member error:', error);
-      showToast('error', 'Gagal menyimpan staff admin: ' + (error.message || 'Error tidak diketahui'));
+      showToast('error', 'Gagal menyimpan data: ' + (error.message || 'Error tidak diketahui'));
     }
   };
 
   const handleDeleteMember = async (id: string) => {
-    if (confirm('Yakin ingin menghapus staff admin ini?')) {
+    const label = activeTab === 'admin' ? 'staff admin' : 'anggota';
+    if (confirm(`Yakin ingin menghapus data ${label} ini?`)) {
       try {
         setMembers(prev => prev.filter(m => m.id !== id));
-        showToast('success', 'Staff admin berhasil dihapus!');
+        showToast('success', `Data ${label} berhasil dihapus!`);
 
         (async () => {
-          setBackgroundProcessingText('Menghapus staff admin...');
+          setBackgroundProcessingText(`Menghapus ${label}...`);
           try {
             await sheetsService.deleteMember(id);
             const data = await sheetsService.getMembers();
@@ -3360,9 +3489,141 @@ export default function AdminDashboard() {
         })().catch(err => console.warn('Background delete member warning:', err));
 
       } catch (error: any) {
-        showToast('error', 'Gagal menghapus staff admin: ' + (error?.message || 'Error'));
+        showToast('error', `Gagal menghapus ${label}: ` + (error?.message || 'Error'));
       }
     }
+  };
+
+  const handleToggleVerifyMember = async (member: any) => {
+    if (!member) return;
+    const nextVerified = !member.isVerified;
+    const updatedMember = {
+      ...member,
+      isVerified: nextVerified,
+      statusAktivasi: nextVerified ? 'Aktif' : 'Belum Aktif',
+      statusPembayaran: nextVerified ? 'Lunas' : 'Belum Bayar',
+      status: nextVerified ? 'approved' : 'pending'
+    };
+
+    setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
+    showToast('success', nextVerified ? `${member.namaLengkap} berhasil diaktifkan!` : `Status ${member.namaLengkap} diubah ke Menunggu.`);
+
+    try {
+      await sheetsService.saveMember(updatedMember);
+    } catch (e) {
+      console.warn('Toggle verify sync warning:', e);
+    }
+  };
+
+  const handleApproveUpgradeMember = async (member: any, roleKey: string) => {
+    if (!member || !roleKey) return;
+    const currentRoles = parseRolesField(member.roles, member.role);
+    const updatedRoles = Array.from(new Set([...currentRoles, roleKey]));
+    const synced = syncRolesAndPelatihan(updatedRoles, member.pelatihan || [], member.role, true);
+    const currentReqs: string[] = Array.isArray(member.upgradeRequests)
+      ? member.upgradeRequests
+      : safeJsonParse(member.upgradeRequests, []);
+    const remainingReqs = currentReqs.filter(r => r !== roleKey);
+
+    const updatedMember = {
+      ...member,
+      roles: synced.roles,
+      role: member.role === 'umum' ? synced.primaryRole : (member.role || synced.primaryRole),
+      pelatihan: synced.pelatihan,
+      upgradeRequests: remainingReqs,
+      isVerified: true,
+      statusAktivasi: 'Aktif',
+      status: 'approved'
+    };
+
+    setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
+    showToast('success', `Pengajuan upgrade ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} disetujui!`);
+
+    try {
+      await sheetsService.saveMember(updatedMember);
+    } catch (e) {
+      console.warn('Approve upgrade sync warning:', e);
+    }
+  };
+
+  const handleRejectUpgradeMember = async (member: any, roleKey: string) => {
+    if (!member || !roleKey) return;
+    const currentReqs: string[] = Array.isArray(member.upgradeRequests)
+      ? member.upgradeRequests
+      : safeJsonParse(member.upgradeRequests, []);
+    const updatedMember = {
+      ...member,
+      upgradeRequests: currentReqs.filter(r => r !== roleKey)
+    };
+
+    setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
+    showToast('info', `Pengajuan upgrade ${ROLE_LABELS[roleKey] || roleKey} ditolak.`);
+
+    try {
+      await sheetsService.saveMember(updatedMember);
+    } catch (e) {
+      console.warn('Reject upgrade sync warning:', e);
+    }
+  };
+
+  const exportMembersToCSV = () => {
+    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'L/P', 'Golongan', 'Asal Kwarda', 'Qabilah', 'Role / Hak Akses', 'Status'];
+    const rows = filteredRegisteredMembers.map((m, idx) => {
+      const rolesArr = parseRolesField(m.roles, m.role);
+      return [
+        idx + 1,
+        m.namaLengkap || '-',
+        m.email || '-',
+        m.noHp ? `'${m.noHp}` : '-',
+        m.jenisKelamin || '-',
+        m.golongan || '-',
+        m.asalKwarda || '-',
+        m.qabilah || '-',
+        rolesArr.map((r: string) => ROLE_LABELS[r] || r).join(', '),
+        m.isVerified ? 'Aktif' : 'Menunggu Verifikasi'
+      ];
+    });
+
+    const csvContent = "\ufeff" + headers.join(",") + "\n" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Data_Anggota_HW_Jateng_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const exportMembersToPDF = () => {
+    const doc = new jsPDF({ orientation: 'landscape' });
+    doc.setFontSize(14);
+    doc.text('Daftar Anggota Terdaftar — SATU HW JATENG', 14, 16);
+    doc.setFontSize(9);
+    doc.text(`Dicetak pada: ${getCurrentIndonesianDate()} • Total: ${filteredRegisteredMembers.length} anggota`, 14, 22);
+
+    autoTable(doc, {
+      startY: 28,
+      head: [['No', 'Nama Lengkap', 'Email', 'No. WA', 'L/P', 'Golongan', 'Kwarda / Qabilah', 'Hak Akses', 'Status']],
+      body: filteredRegisteredMembers.map((m, idx) => {
+        const rolesArr = parseRolesField(m.roles, m.role);
+        return [
+          idx + 1,
+          m.namaLengkap || '-',
+          m.email || '-',
+          m.noHp || '-',
+          m.jenisKelamin || '-',
+          m.golongan || '-',
+          [m.asalKwarda, m.qabilah].filter(Boolean).join(' / ') || '-',
+          rolesArr.map((r: string) => ROLE_LABELS[r] || r).join(', '),
+          m.isVerified ? 'Aktif' : 'Menunggu'
+        ];
+      }),
+      styles: { fontSize: 8, cellPadding: 2.5 },
+      headStyles: { fillColor: [4, 120, 87] }
+    });
+    doc.save(`Data_Anggota_HW_Jateng_${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
 
@@ -3429,11 +3690,11 @@ export default function AdminDashboard() {
         setSettings(updatedSettings);
         safeStorageSet('hw_settings', updatedSettings);
       } else {
-        setSettings(prev => ({ ...prev, ...payload }));
+      setSettings(prev => ({ ...prev, ...payload }));
       }
-      alert('Pengaturan berhasil disimpan');
+      showToast('success', 'Pengaturan berhasil disimpan.');
     } catch (error) {
-      alert('Gagal menyimpan pengaturan');
+      showToast('error', 'Gagal menyimpan pengaturan.');
     } finally {
       setIsSavingSettings(false);
     }
@@ -3575,15 +3836,19 @@ export default function AdminDashboard() {
     return matchProg && matchLoc && matchDt;
   };
 
+  const mapMatrixToXlsxRows = (headers: string[], matrix: any[][]): Record<string, any>[] =>
+    matrix.map(row =>
+      headers.reduce<Record<string, any>>((acc, header, idx) => {
+        acc[header] = row[idx] ?? '';
+        return acc;
+      }, {})
+    );
+
   // 1. Export Data Pelatihan (Kegiatan / Program Pelatihan)
   const exportTrainingActivitiesToExcel = () => {
     const rawActs = settings.trainingActivities || [];
     const acts = Array.isArray(rawActs) ? rawActs : (typeof rawActs === 'string' ? safeJsonParse(rawActs, []) : []);
-    const list = acts.length > 0 ? acts : [
-      { namaKegiatan: 'Pelatihan Jaya Melati 1 (Jati 1)', jenisPelatihan: 'Jaya Melati 1', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Reguler', status: 'Buka', biayaPelatihan: 'Rp 50.000', noWhatsappPanitia: '089688754000' },
-      { namaKegiatan: 'Pelatihan Jaya Melati 2 (Jati 2)', jenisPelatihan: 'Jaya Melati 2', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Lanjutan', status: 'Buka', biayaPelatihan: 'Rp 75.000', noWhatsappPanitia: '089688754000' },
-      { namaKegiatan: 'Pelatihan Jaya Rintisan 1 (Jari 1)', jenisPelatihan: 'Jaya Rintisan 1', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Spesialis', status: 'Buka', biayaPelatihan: 'Rp 100.000', noWhatsappPanitia: '089688754000' }
-    ];
+    const list = acts.length > 0 ? acts : allTrainingActivitiesList;
 
     const headers = ['No', 'Nama Kegiatan / Program', 'Jenis Pelatihan', 'Lokasi Pelatihan', 'Tanggal Pelatihan', 'Pelatih (Jaya Matahari 1+)', 'Asisten Pelatih (Jaya Melati 2)', 'Status', 'Biaya Pelatihan', 'Rekening Pembiayaan', 'No. WA Panitia'];
     const data = list.map((a: any, idx: number) => [
@@ -3597,33 +3862,17 @@ export default function AdminDashboard() {
       a.status || 'Buka',
       a.biayaPelatihan || 'Rp 50.000',
       a.rekeningPembiayaan || '-',
-      a.noWhatsappPanitia ? `'${a.noWhatsappPanitia}` : '-'
+      a.noWhatsappPanitia || '-'
     ]);
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute("download", `Data_Kegiatan_Pelatihan_HW_Jateng_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    exportRowsToXlsx(mapMatrixToXlsxRows(headers, data), 'Kegiatan Pelatihan', `Data_Kegiatan_Pelatihan_HW_Jateng_${dateStr}.xlsx`);
   };
 
   const exportTrainingActivitiesToPDF = () => {
     const rawActs = settings.trainingActivities || [];
     const acts = Array.isArray(rawActs) ? rawActs : (typeof rawActs === 'string' ? safeJsonParse(rawActs, []) : []);
-    const list = acts.length > 0 ? acts : [
-      { namaKegiatan: 'Pelatihan Jaya Melati 1 (Jati 1)', jenisPelatihan: 'Jaya Melati 1', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Reguler', status: 'Buka', biayaPelatihan: 'Rp 50.000', noWhatsappPanitia: '089688754000' },
-      { namaKegiatan: 'Pelatihan Jaya Melati 2 (Jati 2)', jenisPelatihan: 'Jaya Melati 2', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Lanjutan', status: 'Buka', biayaPelatihan: 'Rp 75.000', noWhatsappPanitia: '089688754000' },
-      { namaKegiatan: 'Pelatihan Jaya Rintisan 1 (Jari 1)', jenisPelatihan: 'Jaya Rintisan 1', lokasiPelatihan: 'Pusdiklat HW Jateng', tanggalPelatihan: 'Spesialis', status: 'Buka', biayaPelatihan: 'Rp 100.000', noWhatsappPanitia: '089688754000' }
-    ];
+    const list = acts.length > 0 ? acts : allTrainingActivitiesList;
 
     const doc = new jsPDF() as any;
     const headers = [['No', 'Nama Kegiatan / Program', 'Jenis', 'Lokasi', 'Tanggal', 'Biaya', 'Status']];
@@ -3657,12 +3906,12 @@ export default function AdminDashboard() {
   };
 
   // 2. Export Data Peserta Pelatihan
-  const exportTrainingParticipantsToExcel = () => {
-    const list = filteredTrainingAppsList;
+  const exportTrainingParticipantsToExcel = (customRows?: any[]) => {
+    const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
     const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'NBM', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
     const data = list.map((app, idx) => {
-      const matchMember = members.find(m => 
+      const matchMember = members.find(m =>
         (m.id && app.userId && String(m.id) === String(app.userId)) ||
         (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()) ||
         (m.namaLengkap && app.nama && String(m.namaLengkap).toLowerCase().trim() === String(app.nama).toLowerCase().trim())
@@ -3678,7 +3927,7 @@ export default function AdminDashboard() {
         idx + 1,
         app.nama || app.namaLengkap || '-',
         app.email || '-',
-        app.noWa ? `'${app.noWa}` : '-',
+        app.noWa || matchMember?.noHp || '-',
         dispNbm,
         dispTempat,
         dispTanggal,
@@ -3693,25 +3942,12 @@ export default function AdminDashboard() {
       ];
     });
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    const statusSuffix = trainingFilterStatus !== 'Semua' ? `_${trainingFilterStatus}` : '';
-    link.setAttribute("download", `Data_Peserta_Pelatihan_HW_Jateng${statusSuffix}_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    exportRowsToXlsx(mapMatrixToXlsxRows(headers, data), 'Data Peserta', `Data_Peserta_Pelatihan_HW_Jateng_${dateStr}.xlsx`);
   };
 
-  const exportTrainingParticipantsToPDF = () => {
-    const list = filteredTrainingAppsList;
+  const exportTrainingParticipantsToPDF = (customRows?: any[]) => {
+    const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
     const doc = new jsPDF() as any;
     const headers = [['No', 'Nama Peserta', 'NBM / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
@@ -3732,7 +3968,7 @@ export default function AdminDashboard() {
     doc.text('LAPORAN DATA PESERTA PELATIHAN HW JATENG', 14, 15);
     doc.setFontSize(9);
     doc.text(`Kwartir Wilayah Hizbul Wathan Jawa Tengah - Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 21);
-    doc.text(`Total Filter: ${list.length} Peserta (Status: ${trainingFilterStatus === 'Semua' ? 'Semua Status' : trainingFilterStatus})`, 14, 26);
+    doc.text(`Total Peserta: ${list.length} Orang`, 14, 26);
 
     autoTable(doc, {
       head: headers,
@@ -3748,41 +3984,30 @@ export default function AdminDashboard() {
   };
 
   // 3. Export Data Presensi Pelatihan
-  const exportTrainingAttendanceToExcel = () => {
-    const sessionList = TRAINING_PROGRAMS[0]?.sessions || [];
+  const exportTrainingAttendanceToExcel = (customRows?: any[], levelLabel?: string) => {
+    const resolved = resolveProgramAndCurriculum(settings, levelLabel || 'jati1');
+    const sessionList = resolved.sessions;
     const sessions = sessionList.map(s => s.id);
 
-    const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const enrolled = trainingApps.filter(app => {
-      const name = (app?.nama || app?.namaLengkap || '').trim();
-      const email = (app?.email || '').toLowerCase().trim();
-      if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-      return isApprovedParticipant(app);
-    }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
+    const enrolled = Array.isArray(customRows)
+      ? customRows
+      : trainingApps.filter(app => isApprovedParticipant(app));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
     const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
 
     const data = enrolled.map((app, idx) => {
-      let attObj: Record<string, any> = {};
-      if (app.kehadiran) {
-        attObj = safeJsonParse<Record<string, any>>(app.kehadiran, {});
-      }
+      const attObj = getAppAttendanceMap(app);
       const totalSessions = sessions.length;
-      const attendedSessions = sessions.filter(sesi => isSessionPresent(attObj, sesi)).length;
+      const attendedSessions = sessions.filter(sesi => extractAttendanceStatus(attObj[sesi]) === 'hadir').length;
       const attendancePercentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 0;
 
       const sessionStatuses = sessions.map(sesi => {
-        const isPresent = isSessionPresent(attObj, sesi);
-        const rawItem = attObj[sesi];
-        if (isPresent) {
-          const ts = typeof rawItem === 'object' && rawItem?.timestamp ? ` (${rawItem.timestamp})` : '';
-          return `Hadir${ts}`;
-        }
-        if ((typeof rawItem === 'object' && rawItem?.status === 'izin') || (typeof rawItem === 'string' && rawItem === 'izin')) {
-          return 'Izin';
-        }
-        return 'Absen';
+        const status = extractAttendanceStatus(attObj[sesi]);
+        if (status === 'hadir') return 'Hadir';
+        if (status === 'izin') return 'Izin';
+        if (status === 'absen') return 'Tidak Hadir';
+        return 'Belum';
       });
 
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
@@ -3802,43 +4027,26 @@ export default function AdminDashboard() {
       ];
     });
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute("download", `Data_Presensi_Pelatihan_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    const safeLevel = (levelLabel || resolved.subtitle || 'Pelatihan').replace(/[^a-zA-Z0-9_-]/g, '_');
+    exportRowsToXlsx(mapMatrixToXlsxRows(headers, data), 'Rekap Presensi', `Data_Presensi_${safeLevel}_${dateStr}.xlsx`);
   };
 
-  const exportTrainingAttendanceToPDF = () => {
-    const sessionList = TRAINING_PROGRAMS[0]?.sessions || [];
+  const exportTrainingAttendanceToPDF = (customRows?: any[], levelLabel?: string) => {
+    const resolved = resolveProgramAndCurriculum(settings, levelLabel || 'jati1');
+    const sessionList = resolved.sessions;
     const sessions = sessionList.map(s => s.id);
 
-    const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const enrolled = trainingApps.filter(app => {
-      const name = (app?.nama || app?.namaLengkap || '').trim();
-      const email = (app?.email || '').toLowerCase().trim();
-      if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-      return isApprovedParticipant(app);
-    }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
+    const enrolled = Array.isArray(customRows)
+      ? customRows
+      : trainingApps.filter(app => isApprovedParticipant(app));
 
     const doc = new jsPDF() as any;
     const headers = [['No', 'Nama Peserta', 'Pelatihan', 'Asal Daerah / Qabilah', 'Jumlah Hadir', 'Total Sesi', '% Kehadiran']];
     const data = enrolled.map((app, idx) => {
-      let attObj: Record<string, any> = {};
-      if (app.kehadiran) {
-        attObj = safeJsonParse<Record<string, any>>(app.kehadiran, {});
-      }
+      const attObj = getAppAttendanceMap(app);
       const totalSessions = sessions.length;
-      const attendedSessions = sessions.filter(sesi => isSessionPresent(attObj, sesi)).length;
+      const attendedSessions = sessions.filter(sesi => extractAttendanceStatus(attObj[sesi]) === 'hadir').length;
       const attendancePercentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 0;
 
       return [
@@ -3853,7 +4061,7 @@ export default function AdminDashboard() {
     });
 
     doc.setFontSize(14);
-    doc.text(`REKAPITULASI PRESENSI PELATIHAN HW JATENG`, 14, 15);
+    doc.text(`REKAPITULASI PRESENSI PELATIHAN HW JATENG (${resolved.subtitle})`, 14, 15);
     doc.setFontSize(9);
     doc.text(`Kwartir Wilayah Hizbul Wathan Jawa Tengah - Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 21);
     doc.text(`Total Peserta: ${enrolled.length} Orang | Jumlah Sesi Kurikulum: ${sessions.length}`, 14, 26);
@@ -3872,16 +4080,12 @@ export default function AdminDashboard() {
   };
 
   // 4. Export Data Kelulusan Pelatihan
-  const exportTrainingGraduationToExcel = () => {
-    const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const enrolled = trainingApps.filter(app => {
-      const name = (app?.nama || app?.namaLengkap || '').trim();
-      const email = (app?.email || '').toLowerCase().trim();
-      if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-      return isApprovedParticipant(app);
-    }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
+  const exportTrainingGraduationToExcel = (customRows?: any[]) => {
+    const enrolled = Array.isArray(customRows)
+      ? customRows
+      : trainingApps.filter(app => isApprovedParticipant(app));
 
-    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Nilai / Predikat', 'Kehadiran (%)', 'Tugas (%)', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
+    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Presensi (%)', 'Pre-Test', 'Post-Test', 'Nilai Akhir', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
@@ -3895,51 +4099,36 @@ export default function AdminDashboard() {
         progName,
         app.asalDaerah || '-',
         app.qabilah || '-',
-        app.nilai || `${calc.finalPercentage}%`,
         `${calc.attendancePercentage}%`,
-        `${calc.assignmentPercentage}%`,
-        app.statusKelulusan || calc.calculatedStatus || 'Belum Diproses',
+        calc.preTestScore !== null ? calc.preTestScore : '-',
+        calc.postTestScore !== null ? calc.postTestScore : '-',
+        app.nilai || `${calc.finalPercentage}`,
+        app.statusKelulusan || calc.calculatedStatus || 'Proses',
         app.remark || '-'
       ];
     });
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute("download", `Data_Kelulusan_Pelatihan_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    exportRowsToXlsx(mapMatrixToXlsxRows(headers, data), 'Rekap Evaluasi', `Rekap_Evaluasi_Kelulusan_Pelatihan_${dateStr}.xlsx`);
   };
 
-  const exportTrainingGraduationToPDF = () => {
-    const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const enrolled = trainingApps.filter(app => {
-      const name = (app?.nama || app?.namaLengkap || '').trim();
-      const email = (app?.email || '').toLowerCase().trim();
-      if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-      return isApprovedParticipant(app);
-    }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
+  const exportTrainingGraduationToPDF = (customRows?: any[]) => {
+    const enrolled = Array.isArray(customRows)
+      ? customRows
+      : trainingApps.filter(app => isApprovedParticipant(app));
 
     const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'Asal Daerah / Qabilah', 'Nilai / Predikat', '% Presensi', '% Tugas', 'Status Kelulusan']];
+    const headers = [['No', 'Nama Peserta', 'Asal Daerah / Qabilah', 'Presensi', 'Pre / Post', 'Nilai Akhir', 'Status Kelulusan']];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
         `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
-        app.nilai || `${calc.finalPercentage}%`,
         `${calc.attendancePercentage}%`,
-        `${calc.assignmentPercentage}%`,
-        app.statusKelulusan || calc.calculatedStatus || 'Belum Diproses'
+        `${calc.preTestScore ?? '-'} / ${calc.postTestScore ?? '-'}`,
+        app.nilai || `${calc.finalPercentage}`,
+        app.statusKelulusan || calc.calculatedStatus || 'Proses'
       ];
     });
 
@@ -3977,9 +4166,9 @@ export default function AdminDashboard() {
     const data = graduates.map((app, idx) => {
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
       const dispNbm = app.nbm || matchMember?.nbm || '-';
-      const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${app.id.slice(0, 4).toUpperCase()}`;
+      const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(app.id || idx).slice(0, 4).toUpperCase()}`;
       const verifyUrl = `${window.location.origin}/pelatihan?verify=${app.id}`;
-      const progName = app.trainingTitle || app.program || app.tingkat || 'Pelatihan HW';
+      const progName = app.pelatihanAkanDiikuti || app.trainingTitle || app.program || app.tingkat || 'Pelatihan HW';
 
       return [
         idx + 1,
@@ -3996,20 +4185,8 @@ export default function AdminDashboard() {
       ];
     });
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute("download", `Data_Piagam_Tervalidasi_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    exportRowsToXlsx(mapMatrixToXlsxRows(headers, data), 'Piagam Tervalidasi', `Data_Piagam_Tervalidasi_${dateStr}.xlsx`);
   };
 
   const exportValidatedCertificatesToPDF = () => {
@@ -4025,7 +4202,7 @@ export default function AdminDashboard() {
     const doc = new jsPDF() as any;
     const headers = [['No', 'No. Seri Piagam', 'Nama Peserta', 'Predikat', 'Asal Daerah / Qabilah', 'Status Validasi']];
     const data = graduates.map((app, idx) => {
-      const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${app.id.slice(0, 4).toUpperCase()}`;
+      const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(app.id || idx).slice(0, 4).toUpperCase()}`;
       return [
         idx + 1,
         serialNo,
@@ -4076,6 +4253,19 @@ export default function AdminDashboard() {
       if (m.id) map.set(String(m.id), m);
       if (m.email) map.set(String(m.email).toLowerCase().trim(), m);
       if (m.namaLengkap) map.set(String(m.namaLengkap).toLowerCase().trim(), m);
+    }
+    return map;
+  }, [members]);
+
+  const trainingMemberLookupMap = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const m of members) {
+      if (m.id) map.set(`id:${String(m.id)}`, m);
+      if (m.email) map.set(`email:${String(m.email).toLowerCase().trim()}`, m);
+      const cleanWa = String(m.noHp || m.noWa || '').replace(/[^0-9]/g, '');
+      if (cleanWa) map.set(`wa:${cleanWa}`, m);
+      const cleanName = String(m.namaLengkap || m.nama || '').toLowerCase().trim();
+      if (cleanName) map.set(`name:${cleanName}`, m);
     }
     return map;
   }, [members]);
@@ -4163,6 +4353,117 @@ export default function AdminDashboard() {
     return new Set(getReadNotificationIds(user?.email || user?.id));
   }, [user?.email, user?.id]);
 
+  // Registered Members (excluding pure demo superadmin account & obsolete CSV KTA-only seeds)
+  const deduplicatedMembers = useMemo(() => {
+    const seen = new Map<string, any>();
+    (members || []).forEach((m: any) => {
+      if (!m || !isValidName(m.namaLengkap || m.nama)) return;
+      if (m.id === 'super-admin' || m.email === 'admin@hw.org') return;
+      if (String(m.id || '').startsWith('user-csv-') || (m as any).isOfficialCsv) return;
+
+      const emailKey = String(m.email || '').trim().toLowerCase();
+      const phoneKey = String(m.noHp || '').replace(/[^0-9]/g, '');
+      const key = emailKey || (phoneKey.length >= 7 ? phoneKey : String(m.id || m.namaLengkap).toLowerCase());
+      if (!seen.has(key)) {
+        seen.set(key, m);
+      } else {
+        const existing = seen.get(key);
+        seen.set(key, {
+          ...existing,
+          ...m,
+          roles: Array.from(new Set([...parseRolesField(existing.roles, existing.role), ...parseRolesField(m.roles, m.role)]))
+        });
+      }
+    });
+    return Array.from(seen.values());
+  }, [members]);
+
+  const membersWithUpgradeRequests = useMemo(() => {
+    return deduplicatedMembers.filter(m => {
+      const reqs = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+      if (!Array.isArray(reqs) || reqs.length === 0) return false;
+      const safeId = m.id || m.email || m.namaLengkap;
+      if (readNotificationIds.has(`admin-upgrade-app-${safeId}`) || readNotificationIds.has('admin-member-all')) return false;
+      return true;
+    });
+  }, [deduplicatedMembers, readNotificationIds]);
+
+  const pendingMembersList = useMemo(() => {
+    return deduplicatedMembers.filter(m => {
+      if (m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved') return false;
+      const safeId = m.id || m.email || m.namaLengkap;
+      if (readNotificationIds.has(`admin-mem-app-${safeId}`) || readNotificationIds.has('admin-member-all')) return false;
+      return true;
+    });
+  }, [deduplicatedMembers, readNotificationIds]);
+
+  const memberStats = useMemo(() => {
+    let aktif = 0;
+    let menunggu = 0;
+    let upgrade = 0;
+    let laki = 0;
+    let perempuan = 0;
+    deduplicatedMembers.forEach(m => {
+      if (m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved') aktif++;
+      else menunggu++;
+      const reqs = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+      if (Array.isArray(reqs) && reqs.length > 0) upgrade++;
+      if (String(m.jenisKelamin || '').toUpperCase().startsWith('P')) perempuan++;
+      else laki++;
+    });
+    return {
+      total: deduplicatedMembers.length,
+      aktif,
+      menunggu,
+      upgrade,
+      laki,
+      perempuan
+    };
+  }, [deduplicatedMembers]);
+
+  const filteredRegisteredMembers = useMemo(() => {
+    const q = safeLower(memberSearchQuery).trim();
+    return deduplicatedMembers.filter(m => {
+      const rolesArr = parseRolesField(m.roles, m.role).map(r => normalizeTrainingKey(r) || safeLower(r));
+      if (memberFilterRole !== 'semua') {
+        const targetNorm = normalizeTrainingKey(memberFilterRole) || safeLower(memberFilterRole);
+        const matchRole = targetNorm === 'kwarda'
+          ? (rolesArr.includes('kwarda') || rolesArr.includes('ptma') || rolesArr.includes('admin_kwarda'))
+          : rolesArr.includes(targetNorm);
+        if (!matchRole) return false;
+      }
+
+      const isAct = Boolean(m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved');
+      const reqs = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+      if (memberFilterStatus === 'aktif' && !isAct) return false;
+      if (memberFilterStatus === 'menunggu' && isAct) return false;
+      if (memberFilterStatus === 'upgrade' && (!Array.isArray(reqs) || reqs.length === 0)) return false;
+
+      if (memberFilterGender !== 'semua') {
+        const jk = String(m.jenisKelamin || 'L').toUpperCase().startsWith('P') ? 'P' : 'L';
+        if (jk !== memberFilterGender) return false;
+      }
+
+      if (q) {
+        const matchSearch =
+          safeLower(m.namaLengkap).includes(q) ||
+          safeLower(m.email).includes(q) ||
+          safeLower(m.noHp).includes(q) ||
+          safeLower(m.asalKwarda).includes(q) ||
+          safeLower(m.qabilah).includes(q) ||
+          safeLower(m.nbm).includes(q);
+        if (!matchSearch) return false;
+      }
+      return true;
+    });
+  }, [deduplicatedMembers, memberSearchQuery, memberFilterRole, memberFilterStatus, memberFilterGender]);
+
+  const totalMemberPages = Math.max(1, Math.ceil(filteredRegisteredMembers.length / memberPageSize));
+  const paginatedRegisteredMembers = useMemo(() => {
+    const start = (memberPage - 1) * memberPageSize;
+    return filteredRegisteredMembers.slice(start, start + memberPageSize);
+  }, [filteredRegisteredMembers, memberPage, memberPageSize]);
+
   const pendingTrainingApps = trainingApps.filter(t => {
     if (!t || !isValidName(t.nama || t.namaLengkap)) return false;
     const s = (t.status || '').toString().trim().toLowerCase();
@@ -4201,10 +4502,10 @@ export default function AdminDashboard() {
     return hasUngraded;
   });
 
-  // When admin views Pelatihan tab, automatically mark admin training notifications as read
+  // When admin views Pelatihan or Anggota tab, automatically mark relevant admin notifications as read
   useEffect(() => {
+    const userKey = (user?.email || user?.id || '').toLowerCase().trim();
     if (activeTab === 'pelatihan') {
-      const userKey = (user?.email || user?.id || '').toLowerCase().trim();
       const allNotifs = buildAllNotifications({ user });
       const trainingAdminNotifs = allNotifs.filter(n => n.id.startsWith('admin-training-app-') || n.id.startsWith('admin-task-app-'));
       if (trainingAdminNotifs.length > 0) {
@@ -4212,6 +4513,19 @@ export default function AdminDashboard() {
       }
       markNotificationAsRead('admin-training-all', userKey);
       markNotificationAsRead('admin-task-all', userKey);
+    } else if (activeTab === 'anggota') {
+      const allNotifs = buildAllNotifications({
+        user,
+        adminData: {
+          pendingMembers: pendingMembersList,
+          membersWithUpgradeRequests
+        }
+      });
+      const memNotifs = allNotifs.filter(n => n.id.startsWith('admin-mem-app-') || n.id.startsWith('admin-upgrade-app-'));
+      if (memNotifs.length > 0) {
+        markAllNotificationsAsRead(memNotifs.map(n => n.id), userKey);
+      }
+      markNotificationAsRead('admin-member-all', userKey);
     }
   }, [activeTab, user?.email, user?.id]);
 
@@ -4283,6 +4597,7 @@ export default function AdminDashboard() {
         <div className="w-full pb-3 sticky top-0 bg-gray-50/95 backdrop-blur-xs z-10 -mx-4 px-4 pt-2 border-b border-gray-200/60">
           <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 max-w-7xl mx-auto overflow-x-auto scrollbar-none py-1 px-1 touch-pan-x justify-start xl:justify-center">
             {[
+              (!isDiklatAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
               { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
               (!isDiklatAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
               { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
@@ -4325,6 +4640,374 @@ export default function AdminDashboard() {
           exit={{ opacity: 0, y: -10 }}
           className="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm overflow-hidden min-h-[400px]"
         >
+          {/* ANGGOTA TAB (Pendaftar Aplikasi - Tanpa KTA) */}
+          {activeTab === 'anggota' && !isDiklatAdmin && !isPelatihOnly && (
+            <div className="flex flex-col h-full">
+              <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gray-50/40">
+                <div>
+                  <h3 className="text-lg font-display font-black text-gray-800">Data Anggota Terdaftar</h3>
+                  <p className="text-[11px] text-gray-500 font-medium mt-0.5">
+                    Anggota yang mendaftar melalui aplikasi SATU HW JATENG (Tanpa data keanggotaan KTA)
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={exportMembersToCSV}
+                    className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <FileSpreadsheet size={14} /> Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={exportMembersToPDF}
+                    className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Download size={14} /> Export PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenModal(null, 'umum')}
+                    className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl shadow-md shadow-emerald-600/20 flex items-center gap-1.5 text-xs font-bold hover:opacity-95 transition-all cursor-pointer"
+                  >
+                    <Plus size={15} /> Tambah Anggota
+                  </button>
+                </div>
+              </div>
+
+              {/* Stats Grid */}
+              <div className="p-5 sm:p-6 border-b border-gray-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 bg-white">
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender('semua'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterStatus === 'semua' && memberFilterGender === 'semua'
+                      ? "bg-emerald-50 border-emerald-300 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-emerald-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider block">Total Anggota</span>
+                  <span className="text-xl font-black text-gray-900 mt-0.5 block">{memberStats.total}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('aktif'); setMemberFilterGender('semua'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterStatus === 'aktif'
+                      ? "bg-emerald-50 border-emerald-400 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-emerald-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-emerald-600 uppercase tracking-wider block">Aktif / Terverifikasi</span>
+                  <span className="text-xl font-black text-emerald-800 mt-0.5 block">{memberStats.aktif}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('menunggu'); setMemberFilterGender('semua'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterStatus === 'menunggu'
+                      ? "bg-amber-50 border-amber-400 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-amber-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-amber-600 uppercase tracking-wider block">Menunggu Verif</span>
+                  <span className="text-xl font-black text-amber-800 mt-0.5 block">{memberStats.menunggu}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('upgrade'); setMemberFilterGender('semua'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterStatus === 'upgrade'
+                      ? "bg-purple-50 border-purple-400 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-purple-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider block">Ajuan Upgrade</span>
+                  <span className="text-xl font-black text-purple-800 mt-0.5 block">{memberStats.upgrade}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender(memberFilterGender === 'L' ? 'semua' : 'L'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterGender === 'L'
+                      ? "bg-sky-50 border-sky-400 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-sky-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-sky-600 uppercase tracking-wider block">Pandu Putra (L)</span>
+                  <span className="text-xl font-black text-sky-900 mt-0.5 block">{memberStats.laki}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender(memberFilterGender === 'P' ? 'semua' : 'P'); setMemberPage(1); }}
+                  className={cn(
+                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    memberFilterGender === 'P'
+                      ? "bg-rose-50 border-rose-400 shadow-xs"
+                      : "bg-gray-50/70 border-gray-100 hover:border-rose-200"
+                  )}
+                >
+                  <span className="text-[10px] font-black text-rose-600 uppercase tracking-wider block">Pandu Putri (P)</span>
+                  <span className="text-xl font-black text-rose-900 mt-0.5 block">{memberStats.perempuan}</span>
+                </button>
+              </div>
+
+              {/* Filter & Search Bar */}
+              <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                  <input
+                    type="text"
+                    placeholder="Cari nama anggota, email, no WhatsApp, kwarda, atau qabilah..."
+                    value={memberSearchQuery}
+                    onChange={(e) => { setMemberSearchQuery(e.target.value); setMemberPage(1); }}
+                    className="w-full pl-10 pr-9 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:border-emerald-500 outline-none"
+                  />
+                  {memberSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => { setMemberSearchQuery(''); setMemberPage(1); }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={memberFilterRole}
+                    onChange={(e) => { setMemberFilterRole(e.target.value); setMemberPage(1); }}
+                    className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                  >
+                    <option value="semua">Semua Role</option>
+                    <option value="umum">Umum</option>
+                    <option value="jati1">Jaya Melati 1 (Jati 1)</option>
+                    <option value="jati2">Jaya Melati 2 (Jati 2)</option>
+                    <option value="jari1">Jaya Matahari 1 (Jari 1)</option>
+                    <option value="jawi">Jaya Pertiwi (Jawi)</option>
+                    <option value="sugli">Dewan Sugli</option>
+                    <option value="kwarda">Kwarda / PTMA</option>
+                  </select>
+
+                  <select
+                    value={memberFilterStatus}
+                    onChange={(e) => { setMemberFilterStatus(e.target.value as any); setMemberPage(1); }}
+                    className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                  >
+                    <option value="semua">Semua Status</option>
+                    <option value="aktif">Aktif / Terverifikasi</option>
+                    <option value="menunggu">Menunggu Verifikasi</option>
+                    <option value="upgrade">Ajuan Upgrade</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Members Table & Responsive Cards */}
+              <div className="p-5 sm:p-6">
+                {paginatedRegisteredMembers.length === 0 ? (
+                  <div className="py-12 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200 space-y-2">
+                    <Users size={36} className="mx-auto text-gray-300" />
+                    <p className="text-xs font-bold text-gray-500">Tidak ada data anggota yang sesuai dengan filter.</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-gray-100 text-[10px] font-black text-gray-400 uppercase tracking-wider">
+                          <th className="py-3 px-3">Anggota</th>
+                          <th className="py-3 px-3">WhatsApp &amp; Asal</th>
+                          <th className="py-3 px-3">Golongan</th>
+                          <th className="py-3 px-3">Hak Akses / Role</th>
+                          <th className="py-3 px-3">Status &amp; Ajuan</th>
+                          <th className="py-3 px-3 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 text-xs">
+                        {paginatedRegisteredMembers.map((m, idx) => {
+                          const rolesArr = parseRolesField(m.roles, m.role);
+                          const upgradeReqs: string[] = Array.isArray(m.upgradeRequests)
+                            ? m.upgradeRequests
+                            : safeJsonParse(m.upgradeRequests, []);
+                          const isAct = Boolean(m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved');
+                          const waDigits = buildWaDigits(m.noHp);
+
+                          return (
+                            <tr key={`mem-row-${m.id || idx}`} className="hover:bg-emerald-50/30 transition-colors">
+                              <td className="py-3.5 px-3">
+                                <div className="flex items-center gap-3 min-w-[180px]">
+                                  <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black shrink-0 overflow-hidden border border-emerald-200/60">
+                                    {m.photo ? (
+                                      <img src={getCorsSafeUrl(m.photo)} alt={m.namaLengkap} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                    ) : (
+                                      (m.namaLengkap || 'A').charAt(0).toUpperCase()
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-gray-900 truncate max-w-[200px]">{m.namaLengkap}</p>
+                                    <p className="text-[11px] text-gray-500 truncate max-w-[200px]">{m.email || '-'}</p>
+                                    {m.nbm && (
+                                      <span className="text-[10px] font-mono text-gray-400">NBM: {m.nbm}</span>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="space-y-0.5 min-w-[160px]">
+                                  {waDigits ? (
+                                    <a
+                                      href={`https://wa.me/${waDigits}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-semibold"
+                                    >
+                                      <MessageCircle size={12} /> {m.noHp}
+                                    </a>
+                                  ) : (
+                                    <span className="text-gray-400">-</span>
+                                  )}
+                                  <p className="text-[11px] text-gray-600 truncate max-w-[190px]">
+                                    {m.asalKwarda || '-'}
+                                  </p>
+                                  {m.qabilah && (
+                                    <p className="text-[10px] text-gray-400 truncate max-w-[190px]">
+                                      {m.qabilah}
+                                    </p>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="space-y-1">
+                                  <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[10px] font-bold">
+                                    {m.golongan || '-'}
+                                  </span>
+                                  <span className="block text-[10px] text-gray-400">
+                                    {String(m.jenisKelamin || 'L').toUpperCase().startsWith('P') ? 'Putri (P)' : 'Putra (L)'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="flex flex-wrap gap-1 max-w-[200px]">
+                                  {rolesArr.map((r: string) => (
+                                    <span key={`${m.id}-role-${r}`} className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200/70 rounded-md text-[10px] font-bold">
+                                      {ROLE_LABELS[r] || r}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <div className="space-y-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleVerifyMember(m)}
+                                    className={cn(
+                                      "px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer",
+                                      isAct
+                                        ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                                        : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                                    )}
+                                    title="Klik untuk ubah status aktif"
+                                  >
+                                    {isAct ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
+                                    {isAct ? 'Aktif' : 'Menunggu'}
+                                  </button>
+
+                                  {Array.isArray(upgradeReqs) && upgradeReqs.length > 0 && (
+                                    <div className="flex flex-col gap-1">
+                                      {upgradeReqs.map((reqKey: string) => (
+                                        <div key={`${m.id}-upg-${reqKey}`} className="flex items-center gap-1 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
+                                          <span className="text-[10px] font-bold text-purple-800">
+                                            Ajuan: {ROLE_LABELS[reqKey] || reqKey}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleApproveUpgradeMember(m, reqKey)}
+                                            className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
+                                            title="Setujui Upgrade"
+                                          >
+                                            <Check size={10} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleRejectUpgradeMember(m, reqKey)}
+                                            className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
+                                            title="Tolak Upgrade"
+                                          >
+                                            <X size={10} />
+                                          </button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenModal(m)}
+                                    className="p-2 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Edit Anggota"
+                                  >
+                                    <Edit2 size={15} />
+                                  </button>
+                                  {m.id !== user?.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteMember(m.id)}
+                                      className="p-2 text-gray-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                                      title="Hapus Anggota"
+                                    >
+                                      <Trash2 size={15} />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {totalMemberPages > 1 && (
+                  <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between text-xs">
+                    <span className="text-gray-500 font-medium">
+                      Menampilkan {(memberPage - 1) * memberPageSize + 1} - {Math.min(memberPage * memberPageSize, filteredRegisteredMembers.length)} dari {filteredRegisteredMembers.length} anggota
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={memberPage <= 1}
+                        onClick={() => setMemberPage(p => Math.max(1, p - 1))}
+                        className="p-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      <span className="px-3 py-1.5 bg-gray-100 rounded-xl font-bold text-gray-700">
+                        {memberPage} / {totalMemberPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={memberPage >= totalMemberPages}
+                        onClick={() => setMemberPage(p => Math.min(totalMemberPages, p + 1))}
+                        className="p-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* MATERI TAB */}
           {activeTab === 'materi' && (
             <div className="flex flex-col h-full">
@@ -4369,18 +5052,28 @@ export default function AdminDashboard() {
               {/* Materi Filter & Search */}
               <div className="px-6 py-4 border-b border-gray-50 space-y-4">
                 <div className="flex flex-wrap gap-2 pb-2">
-                  {['semua', 'umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'].map((k) => (
+                  {[
+                    { key: 'semua', label: 'Semua' },
+                    { key: 'umum', label: 'Umum' },
+                    { key: 'umum_pandu', label: 'Umum Pandu' },
+                    { key: 'jati1', label: 'Jati 1' },
+                    { key: 'jati2', label: 'Jati 2' },
+                    { key: 'jari1', label: 'Jari 1' },
+                    { key: 'jawi', label: 'Jawi' },
+                    { key: 'sugli', label: 'Dewan Sugli' },
+                    { key: 'kwarda', label: 'Kwarda/ PTMA' }
+                  ].map((tab) => (
                     <button
-                      key={k}
+                      key={tab.key}
                       type="button"
-                      onClick={() => setMateriFilter(k)}
+                      onClick={() => setMateriFilter(tab.key)}
                       className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                        materiFilter === k 
+                        materiFilter === tab.key 
                         ? 'bg-hw-green text-white shadow-lg shadow-hw-green/20' 
-                        : 'bg-white text-gray-400 border border-gray-100 hover:border-gray-200'
+                        : 'bg-white text-gray-500 border border-gray-200/80 hover:border-emerald-300 hover:text-emerald-700'
                       }`}
                     >
-                      {k === 'semua' ? 'Semua' : (k === 'umum_pandu' ? 'Umum Pandu' : (k === 'jati1' ? 'Jati 1' : k === 'jati2' ? 'Jati 2' : k === 'jari1' ? 'Jari 1' : k === 'jari2' ? 'Jari 2' : k === 'jawi' ? 'Jaya Pertiwi' : k === 'sugli' ? 'Sugli' : k === 'kwarda' ? 'Kwarda' : k === 'ptma' ? 'PTMA' : k))}
+                      {tab.label}
                     </button>
                   ))}
                 </div>
@@ -4409,9 +5102,11 @@ export default function AdminDashboard() {
           <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
             {materiList
               .filter(m => {
-                const matchFilter = materiFilter === 'semua' || 
-                  safeLower(m.kategori).replace(/\s+/g, '') === safeLower(materiFilter).replace(/\s+/g, '') ||
-                  (materiFilter === 'umum' && safeLower(m.kategori).includes('umum'));
+                const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
+                const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
+                const matchFilter =
+                  f === 'semua' ||
+                  (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
                 const q = safeLower(materiSearch).trim();
                 const matchSearch = !q || 
                   safeLower(m.judul).includes(q) || 
@@ -4429,7 +5124,19 @@ export default function AdminDashboard() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1 flex-wrap">
                         <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[8px] font-black uppercase rounded-lg">
-                          {m.kategori === 'umum_pandu' ? 'Umum Pandu' : m.kategori === 'jati1' ? 'Jati 1' : m.kategori === 'jati2' ? 'Jati 2' : m.kategori === 'jari1' ? 'Jari 1' : m.kategori === 'jari2' ? 'Jari 2' : m.kategori === 'jawi' ? 'Jaya Pertiwi' : m.kategori === 'ptma' ? 'PTMA' : m.kategori}
+                          {(() => {
+                            const nk = normalizeTrainingKey(m.kategori) || safeLower(m.kategori);
+                            if (nk === 'umum') return 'Umum';
+                            if (nk === 'umum_pandu') return 'Umum Pandu';
+                            if (nk === 'jati1') return 'Jati 1';
+                            if (nk === 'jati2') return 'Jati 2';
+                            if (nk === 'jari1') return 'Jari 1';
+                            if (nk === 'jari2') return 'Jari 2';
+                            if (nk === 'jawi') return 'Jawi';
+                            if (nk === 'sugli') return 'Dewan Sugli';
+                            if (nk === 'kwarda' || nk === 'ptma') return 'Kwarda/ PTMA';
+                            return m.kategori;
+                          })()}
                         </span>
                         {m.orgCode && (
                           <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 text-[8px] font-bold rounded-lg border border-indigo-200">
@@ -4471,9 +5178,11 @@ export default function AdminDashboard() {
                   </div>
                 ))}
                 {materiList.filter(m => {
-                    const matchFilter = materiFilter === 'semua' || 
-                      safeLower(m.kategori).replace(/\s+/g, '') === safeLower(materiFilter).replace(/\s+/g, '') ||
-                      (materiFilter === 'umum' && safeLower(m.kategori).includes('umum'));
+                    const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
+                    const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
+                    const matchFilter =
+                      f === 'semua' ||
+                      (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
                     const q = safeLower(materiSearch).trim();
                     const matchSearch = !q || safeLower(m.judul).includes(q) || safeLower(m.konten).includes(q);
                     return matchFilter && matchSearch;
@@ -4872,41 +5581,118 @@ export default function AdminDashboard() {
                               );
                             })}
                           </div>
+                        ) : selectedContentSection === 'sosmed' ? (
+                          <div className="space-y-4">
+                            {(Array.isArray(contentList) ? contentList : []).map((item, i) => {
+                              const links = parseSosmedList(item);
+                              return (
+                                <div key={`section-content-sosmed-${item.id || i}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                      <h4 className="text-sm font-black text-gray-900">Daftar Media Sosial Resmi</h4>
+                                      <p className="text-[11px] text-gray-500">{links.length} saluran aktif • Grup WA: {item.field4 || '-'}</p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenContentModal(item)}
+                                      className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <Edit2 size={14} /> Edit Sosmed
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                    {links.map((sm) => (
+                                      <a
+                                        key={sm.id}
+                                        href={formatPlatformLink(sm.customLabel || sm.platform, sm.url)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="bg-white p-3.5 rounded-2xl border border-gray-200/80 hover:border-teal-400 transition-all flex items-center justify-between gap-2"
+                                      >
+                                        <div className="min-w-0">
+                                          <span className="text-[10px] font-black uppercase text-teal-700 tracking-wider block">
+                                            {sm.platform === 'Lainnya' && sm.customLabel ? sm.customLabel : sm.platform}
+                                          </span>
+                                          <span className="text-xs font-semibold text-gray-700 truncate block">{sm.url}</span>
+                                        </div>
+                                        <ExternalLink size={14} className="text-gray-400 shrink-0" />
+                                      </a>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : selectedContentSection === 'kontak' ? (
+                          <div className="space-y-4">
+                            {(Array.isArray(contentList) ? contentList : []).map((item, i) => {
+                              const kData = parseKontakData(item);
+                              return (
+                                <div key={`section-content-kontak-${item.id || i}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                      <h4 className="text-sm font-black text-gray-900">{kData.namaKontak}</h4>
+                                      <p className="text-[11px] text-gray-500">Informasi kontak, WhatsApp chat otomatis, alamat, dan Google Maps kantor</p>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenContentModal(item)}
+                                      className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                      <Edit2 size={14} /> Edit Kontak
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80">
+                                      <span className="text-[10px] font-black uppercase text-emerald-700 block mb-0.5">Nomor WhatsApp (Otomatis Chat WA)</span>
+                                      <a href={kData.waLink} target="_blank" rel="noopener noreferrer" className="font-bold text-gray-800 hover:text-emerald-700 underline">
+                                        {kData.noWa} ({kData.waLink})
+                                      </a>
+                                    </div>
+                                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80">
+                                      <span className="text-[10px] font-black uppercase text-sky-700 block mb-0.5">Website Resmi</span>
+                                      <span className="font-semibold text-gray-800">{kData.website}</span>
+                                    </div>
+                                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80 md:col-span-2">
+                                      <span className="text-[10px] font-black uppercase text-gray-500 block mb-0.5">Alamat Kantor</span>
+                                      <p className="font-medium text-gray-800">{kData.alamatKantor}</p>
+                                    </div>
+                                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/80 md:col-span-2">
+                                      <span className="text-[10px] font-black uppercase text-teal-700 block mb-0.5">Maps Kantor</span>
+                                      <a href={kData.mapsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline truncate block">
+                                        {kData.mapsUrl}
+                                      </a>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
                         ) : (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {(Array.isArray(contentList) ? contentList : []).map((item, i) => (
                               <div key={`section-content-${selectedContentSection}-${item.id || i}`} className="bg-gray-50 p-4 rounded-3xl border border-gray-100 flex items-center gap-4 group hover:bg-white hover:shadow-xl transition-all">
-                                {selectedContentSection === 'galeri' ? (
-                                  <div className="w-20 h-14 rounded-xl bg-gray-200 overflow-hidden relative shrink-0">
-                                    <img src={`https://img.youtube.com/vi/${extractYoutubeId(item.field1 || (item as any).url || '') || '0'}/mqdefault.jpg`} 
-                                         alt="Youtube" className="w-full h-full object-cover" />
-                                    <div className="absolute inset-0 bg-black/20 flex items-center justify-center text-white">
-                                      <Youtube size={20} />
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="w-12 h-12 rounded-2xl bg-hw-green/10 text-hw-green flex items-center justify-center font-black shrink-0 uppercase">
-                                    {(item.field2 || item.field1 || item.section).charAt(0)}
-                                  </div>
-                                )}
+                                <div className="w-12 h-12 rounded-2xl bg-hw-green/10 text-hw-green flex items-center justify-center font-black shrink-0 uppercase">
+                                  {(item.field2 || item.field1 || item.section).charAt(0)}
+                                </div>
                                 <div className="flex-1 min-w-0">
                                   <h4 className="text-xs font-bold text-gray-800 truncate uppercase">
-                                    {selectedContentSection === 'running-text' ? 'Teks Berjalan' : (selectedContentSection === 'galeri' ? (item.field2 || 'Video Youtube') : (item.field2 || item.field1 || item.section))}
+                                    {selectedContentSection === 'running-text' ? 'Teks Berjalan' : (item.field2 || item.field1 || item.section)}
                                   </h4>
                                   <p className="text-[9px] text-gray-400 truncate font-black tracking-widest uppercase">{item.field1 || item.section}</p>
                                 </div>
-                  <div className="flex gap-1">
-                    <button 
-                      onClick={() => handleOpenContentModal(item)}
-                      className="p-2 text-gray-400 hover:text-hw-green transition-colors"
-                    ><Edit2 size={16} /></button>
-                    {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
-                      <button 
-                        onClick={() => handleDeleteContent(item.id)}
-                        className="p-2 text-gray-400 hover:text-red-500 transition-colors"
-                      ><Trash2 size={16} /></button>
-                    )}
-                  </div>
+                                <div className="flex gap-1">
+                                  <button 
+                                    onClick={() => handleOpenContentModal(item)}
+                                    className="p-2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
+                                  ><Edit2 size={16} /></button>
+                                  {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
+                                    <button 
+                                      onClick={() => handleDeleteContent(item.id)}
+                                      className="p-2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
+                                    ><Trash2 size={16} /></button>
+                                  )}
+                                </div>
                               </div>
                             ))}
                           </div>
@@ -4919,13 +5705,13 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* ADMIN TAB */}
-          {activeTab === 'admin' && (
+          {/* ADMIN TAB (SUPER ADMIN ONLY) */}
+          {activeTab === 'admin' && user?.role === 'superadmin' && (
             <div className="p-4 sm:p-8">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
                 <div>
                   <h3 className="text-lg font-display font-black text-gray-800">Manajemen Admin</h3>
-                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Kelola hak akses administrator</p>
+                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Khusus Super Admin • Tambah/hapus pengelola sesuai role akses</p>
                 </div>
                 <button 
                   onClick={() => handleOpenModal(null, 'admin')}
@@ -4937,7 +5723,11 @@ export default function AdminDashboard() {
 
               <div className="space-y-3 sm:space-y-4">
                 {members
-                  .filter(m => m.role === 'admin' || m.role === 'superadmin' || m.role === 'kwarda' || m.role === 'admin_kwarda')
+                  .filter(m => {
+                    const rArr = parseRolesField(m.roles, m.role);
+                    return ['admin', 'superadmin', 'kwarda', 'admin_kwarda', 'diklat', 'admin_diklat', 'sugli', 'sugli_daerah', 'sugli_wilayah'].includes(m.role) ||
+                      rArr.some(r => ['admin', 'superadmin'].includes(r));
+                  })
                   .map((adm, idx) => (
                     <div key={`admin-row-${adm.id || idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
                       <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
@@ -4978,7 +5768,11 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                   ))}
-                  {members.filter(m => m.role === 'admin' || m.role === 'superadmin' || m.role === 'kwarda' || m.role === 'admin_kwarda').length === 0 && (
+                  {members.filter(m => {
+                    const rArr = parseRolesField(m.roles, m.role);
+                    return ['admin', 'superadmin', 'kwarda', 'admin_kwarda', 'diklat', 'admin_diklat', 'sugli', 'sugli_daerah', 'sugli_wilayah'].includes(m.role) ||
+                      rArr.some(r => ['admin', 'superadmin'].includes(r));
+                  }).length === 0 && (
                     <div className="text-center py-12 bg-gray-50 rounded-3xl border border-dashed border-gray-200">
                       <Shield size={32} className="mx-auto text-gray-200 mb-3" />
                       <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Tidak ada staff admin ditemukan</p>
@@ -5326,2187 +6120,211 @@ export default function AdminDashboard() {
           )}
           {/* KELOLA PELATIHAN TAB */}
           {activeTab === 'pelatihan' && (
-            <div className="flex flex-col h-full">
-              <div className="p-6 border-b border-gray-100 bg-gray-50/50 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex flex-col gap-1">
-                    <h3 className="text-base font-black text-gray-800 uppercase tracking-wider font-display flex items-center gap-2">
-                      <span className="p-1.5 bg-hw-green text-white rounded-xl text-xs shadow-xs">🎖️</span>
-                      Pengelolaan Pelatihan HW Jateng
-                    </h3>
-                    <p className="text-xs text-gray-500 font-medium">
-                      Kelola data peserta, presensi, penugasan, penilaian, cetak piagam, dan pengaturan jenis pelatihan
-                    </p>
-                  </div>
-                  
-                  {/* Stats Counter */}
-                  <div className="flex gap-2.5">
-                    <div className="px-3.5 py-1.5 bg-yellow-50 text-yellow-700 rounded-2xl border border-yellow-200/80 flex flex-col items-center">
-                      <span className="text-[9px] font-black text-yellow-600 uppercase tracking-wider">Menunggu</span>
-                      <span className="text-xs font-black">{trainingApps.filter(t => t.status === 'pending').length}</span>
-                    </div>
-                    <div className="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-200/80 flex flex-col items-center">
-                      <span className="text-[9px] font-black text-emerald-600 uppercase tracking-wider">Disetujui</span>
-                      <span className="text-xs font-black">{trainingApps.filter(t => t.status === 'approved').length}</span>
-                    </div>
-                    <div className="px-3.5 py-1.5 bg-rose-50 text-rose-700 rounded-2xl border border-rose-200/80 flex flex-col items-center">
-                      <span className="text-[9px] font-black text-rose-600 uppercase tracking-wider">Ditolak</span>
-                      <span className="text-xs font-black">{trainingApps.filter(t => t.status === 'rejected').length}</span>
-                    </div>
-                  </div>
+            <div className="p-4 sm:p-6 space-y-5 bg-slate-50/40 min-h-full">
+              {/* Top Module Header & Live Counters */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 font-display">
+                    Sistem Manajemen Pelatihan HW Jawa Tengah
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Pusat kendali peserta, presensi materi, pre/post test, evaluasi kelulusan, kurikulum, pelatih, dan pembiayaan
+                  </p>
                 </div>
 
-                {/* 2 UTAMA TAB MENU PELATIHAN */}
-                <div className={cn(
-                  "grid gap-3 bg-gray-200/70 p-1.5 rounded-3xl border border-gray-200/90 shadow-xs",
-                  isPelatihOnly ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
-                )}>
-                  {/* MENU 1: MANAJEMEN PELATIHAN */}
-                  <button
-                    type="button"
-                    onClick={() => setTrainingMainTab('manajemen')}
-                    className={cn(
-                      "flex items-center gap-3.5 py-3 px-4.5 rounded-2xl font-black text-xs uppercase tracking-wider transition-all duration-200 cursor-pointer text-left",
-                      trainingMainTab === 'manajemen'
-                        ? "bg-gradient-to-r from-hw-dark to-slate-900 text-white shadow-md shadow-hw-dark/20 scale-[1.01]"
-                        : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
-                    )}
-                  >
-                    <div className={cn(
-                      "w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 transition-all font-black",
-                      trainingMainTab === 'manajemen' ? "bg-hw-green text-white shadow-sm" : "bg-gray-300/80 text-gray-600"
-                    )}>
-                      📊
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span className="text-xs font-black tracking-wider truncate">Menu 1: Manajemen Pelatihan</span>
-                      <span className={cn("text-[10px] font-semibold lowercase tracking-normal truncate opacity-90", trainingMainTab === 'manajemen' ? "text-emerald-300" : "text-gray-500")}>
-                        Data Peserta, Presensi, Penugasan, Penilaian & Piagam
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* MENU 2: KELOLA PELATIHAN (Sembunyikan untuk Pelatih / Jaya Matahari 1) */}
-                  {!isPelatihOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setTrainingMainTab('kelola_jenis')}
-                      className={cn(
-                        "flex items-center gap-3.5 py-3 px-4.5 rounded-2xl font-black text-xs uppercase tracking-wider transition-all duration-200 cursor-pointer text-left",
-                        trainingMainTab === 'kelola_jenis'
-                          ? "bg-gradient-to-r from-emerald-800 to-teal-900 text-white shadow-md shadow-emerald-800/20 scale-[1.01]"
-                          : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
-                      )}
-                    >
-                      <div className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 transition-all font-black",
-                        trainingMainTab === 'kelola_jenis' ? "bg-amber-400 text-slate-950 shadow-sm" : "bg-gray-300/80 text-gray-600"
-                      )}>
-                        ⚙️
-                      </div>
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-black tracking-wider truncate">Menu 2: Kelola Pelatihan</span>
-                        <span className={cn("text-[10px] font-semibold lowercase tracking-normal truncate opacity-90", trainingMainTab === 'kelola_jenis' ? "text-amber-200" : "text-gray-500")}>
-                          Pengaturan program pelatihan, kuota, instruktur & jadwal diklat
-                        </span>
-                      </div>
-                    </button>
-                  )}
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <div className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold tabular-nums">
+                    Menunggu: {trainingApps.filter(t => !t.status || t.status === 'pending').length}
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold tabular-nums">
+                    Terverifikasi: {trainingApps.filter(t => t.status === 'approved').length}
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold tabular-nums">
+                    Program Aktif: {allTrainingActivitiesList.length}
+                  </div>
                 </div>
               </div>
 
-              {/* MAIN TAB 1: MANAJEMEN PELATIHAN */}
-              {trainingMainTab === 'manajemen' && (
-                <div className="space-y-4 p-6 flex-1">
-                  {/* GLOBAL FILTER JENIS PELATIHAN */}
-                  <div className="bg-gradient-to-r from-emerald-50 via-teal-50/60 to-emerald-100/50 border-2 border-emerald-200/90 p-4 rounded-3xl shadow-2xs space-y-2">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <label className="text-[11px] font-black text-emerald-950 uppercase tracking-wider flex items-center gap-2">
-                        <span className="p-1 bg-emerald-600 text-white rounded-lg text-xs">🏅</span>
-                        <span>Filter Kegiatan Pelatihan Aktif (Filter Utama)</span>
-                      </label>
-                      <span className="text-[9.5px] font-extrabold text-emerald-800 bg-emerald-100/90 px-2.5 py-0.5 rounded-full border border-emerald-200/80 self-start sm:self-auto">
-                        ⚡ Mempengaruhi Semua Data: Peserta, Presensi, Penugasan, Penilaian & Piagam
-                      </span>
-                    </div>
-                    
-                    <div className="relative">
-                      <select
-                        value={trainingFilterActivity || 'Semua'}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setTrainingFilterActivity(val);
-                          setTrainingPage(1);
-                          if (val !== 'Semua') {
-                            let progMatch = 'Jaya Melati 1';
-                            if (val.startsWith('jenis:')) {
-                              progMatch = val.replace('jenis:', '').trim();
-                            } else {
-                              const selAct = allTrainingActivitiesList.find((a: any) => String(a.id) === val || a.namaKegiatan === val);
-                              if (selAct && (selAct.jenisPelatihan || selAct.namaKegiatan)) {
-                                progMatch = selAct.jenisPelatihan || selAct.namaKegiatan;
-                              }
-                            }
-                            const normalizedProg = progMatch.includes('Jaya Matahari 2') ? 'Jaya Matahari 2'
-                              : progMatch.includes('Jaya Matahari 1') ? 'Jaya Matahari 1'
-                              : progMatch.includes('Jaya Melati 2') ? 'Jaya Melati 2'
-                              : progMatch.includes('Jati 2') ? 'Jati 2'
-                              : progMatch.includes('Jari 1') ? 'Jari 1'
-                              : progMatch.includes('Jari 2') ? 'Jari 2'
-                              : 'Jaya Melati 1';
-                            setSelectedPresensiProg(normalizedProg as any);
-                            setSelectedTugasProg(normalizedProg as any);
-                            setSelectedGradeProg(normalizedProg as any);
-                            setSelectedPiagamProg(normalizedProg as any);
-                          }
-                        }}
-                        className="w-full bg-white border-2 border-emerald-300/80 text-emerald-950 rounded-2xl py-2.5 px-3.5 font-black text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-400 cursor-pointer shadow-2xs truncate"
-                      >
-                        <option value="Semua">🌐 SEMUA KEGIATAN PELATIHAN (Semua Data)</option>
-
-                        {/* DAFTAR KEGIATAN PELATIHAN AKTIF */}
-                        {allTrainingActivitiesList.length > 0 ? (
-                          <optgroup label="📍 KEGIATAN PELATIHAN AKTIF (Lokasi & Tanggal)">
-                            {[...allTrainingActivitiesList].reverse().map((act: any, idx: number) => {
-                              const title = act.namaKegiatan || act.jenisPelatihan || `Kegiatan ${idx + 1}`;
-                              const loc = act.lokasiPelatihan || act.lokasi || 'Lokasi Belum Ditentukan';
-                              const dt = act.tanggalPelatihan || act.tanggal || 'Tanggal Belum Ditentukan';
-                              return (
-                                <option key={act.id || `act-${idx}`} value={act.id || title}>
-                                  📍 {title} • {loc} (📅 {dt})
-                                </option>
-                              );
-                            })}
-                          </optgroup>
-                        ) : (
-                          <option value="" disabled>
-                            (Belum ada kegiatan pelatihan aktif yang terdaftar)
-                          </option>
-                        )}
-                      </select>
-                    </div>
+              {/* 2 MAIN TABS */}
+              <div className="bg-white border border-slate-200 rounded-xl p-1.5 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTrainingMainTab('peserta_evaluasi')}
+                  className={cn(
+                    "px-4 py-3 rounded-lg text-left transition-colors cursor-pointer",
+                    trainingMainTab === 'peserta_evaluasi'
+                      ? "bg-emerald-700 text-white"
+                      : "text-slate-600 hover:bg-slate-50"
+                  )}
+                >
+                  <div className="text-xs font-bold uppercase tracking-wider">TAB 1 · Peserta &amp; Evaluasi</div>
+                  <div className={cn("text-[11px] mt-0.5", trainingMainTab === 'peserta_evaluasi' ? "text-emerald-100" : "text-slate-500")}>
+                    Data Peserta, Rekap Presensi, Pre/Post Test &amp; Hasil Evaluasi
                   </div>
+                </button>
 
-                  {/* 5 SUB-TAB NAVIGATION PILLS */}
-                  <div className="flex border-b border-gray-150/80 overflow-x-auto scrollbar-none gap-2 px-1 pt-1">
+                {!isPelatihOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setTrainingMainTab('manajemen_pelatihan')}
+                    className={cn(
+                      "px-4 py-3 rounded-lg text-left transition-colors cursor-pointer",
+                      trainingMainTab === 'manajemen_pelatihan'
+                        ? "bg-emerald-700 text-white"
+                        : "text-slate-600 hover:bg-slate-50"
+                    )}
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider">TAB 2 · Manajemen Pelatihan</div>
+                    <div className={cn("text-[11px] mt-0.5", trainingMainTab === 'manajemen_pelatihan' ? "text-emerald-100" : "text-slate-500")}>
+                      Jenis Pelatihan, Jenjang, Kurikulum, Tim Pelatih &amp; Biaya
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              {/* TAB 1: PESERTA & EVALUASI */}
+              {trainingMainTab === 'peserta_evaluasi' && (
+                <div className="space-y-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs flex flex-wrap gap-1.5">
                     {[
-                      { id: 'peserta', label: '1. Data Peserta Pelatihan', desc: 'Verifikasi & Biodata', icon: '📋', activeClass: 'border-blue-600 text-blue-700 bg-blue-50 font-black shadow-xs' },
-                      { id: 'presensi', label: '2. Presensi', desc: 'Absensi per Materi', icon: '📝', activeClass: 'border-emerald-600 text-emerald-700 bg-emerald-50 font-black shadow-xs' },
-                      { id: 'penugasan', label: '3. Penugasan', desc: 'Ulasan Tugas', icon: '📚', activeClass: 'border-amber-500 text-amber-700 bg-amber-50 font-black shadow-xs' },
-                      { id: 'penilaian', label: '4. Penilaian & Kelulusan', desc: 'Status Kelulusan', icon: '🎓', activeClass: 'border-purple-600 text-purple-700 bg-purple-50 font-black shadow-xs' },
-                      { id: 'piagam', label: '5. Cetak Piagam', desc: 'Unduh Sertifikat', icon: '🏆', activeClass: 'border-rose-500 text-rose-700 bg-rose-50 font-black shadow-xs' },
-                    ].map(sub => (
+                      { id: 'peserta', label: '1. Data Peserta Pelatihan' },
+                      { id: 'presensi', label: '2. Rekap Presensi Peserta' },
+                      { id: 'ujian', label: '3. Pre Test & Post Test' },
+                      { id: 'evaluasi', label: '4. Rekap Hasil Evaluasi' }
+                    ].map((sub) => (
                       <button
                         key={sub.id}
+                        type="button"
                         onClick={() => setTrainingSubTab(sub.id as any)}
                         className={cn(
-                          "flex flex-col items-start px-4 py-2.5 rounded-t-2xl text-xs transition-all border-b-2 font-bold whitespace-nowrap min-w-[160px] text-left cursor-pointer",
-                          trainingSubTab === sub.id 
-                            ? sub.activeClass
-                            : "border-transparent text-gray-400 hover:text-gray-700 hover:bg-gray-50"
+                          "px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+                          trainingSubTab === sub.id
+                            ? "bg-slate-900 text-white"
+                            : "text-slate-600 hover:bg-slate-100"
                         )}
                       >
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs">{sub.icon}</span>
-                          <span className="tracking-tight">{sub.label}</span>
-                        </div>
-                        <span className="text-[9px] font-bold opacity-75 mt-0.5 tracking-wider uppercase">{sub.desc}</span>
+                        {sub.label}
                       </button>
                     ))}
                   </div>
 
-                  {/* SUB-TAB CONTENTS */}
-                  <div className="pt-2">
-                    {/* 1. DATA PESERTA PELATIHAN SUB-TAB */}
-                {trainingSubTab === 'peserta' && (
-                  <div className="space-y-4">
-                    {/* Search & Filter Bar */}
-                    <div className="bg-white p-4 sm:p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4 w-full box-border">
-                      {/* Top Row: Full-width Search Input */}
-                      <div className="w-full">
-                        {/* Search Query Input */}
-                        <div className="relative w-full">
-                          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" size={20} />
-                          <input 
-                            type="text" 
-                            placeholder="Cari nama peserta, nomor WhatsApp, NBM, atau asal daerah..." 
-                            value={trainingSearchQuery || ''}
-                            onChange={(e) => setTrainingSearchQuery(e.target.value)}
-                            className="w-full bg-gray-50/90 border border-gray-200 focus:border-hw-green focus:bg-white rounded-2xl py-3.5 pl-12 pr-12 focus:ring-4 focus:ring-hw-green/15 outline-none text-xs sm:text-sm font-bold text-gray-800 transition-all placeholder:text-gray-400 placeholder:font-normal shadow-2xs"
-                          />
-                          {trainingSearchQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setTrainingSearchQuery('')}
-                              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 bg-gray-200/70 hover:bg-gray-300 p-1.5 rounded-full transition-colors cursor-pointer"
-                              title="Hapus pencarian"
-                            >
-                              <X size={14} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                  {trainingSubTab === 'peserta' && (
+                    <DataPesertaPelatihanPanel
+                      trainingApps={trainingApps}
+                      memberLookupMap={trainingMemberLookupMap}
+                      settings={settings}
+                      onOpenAddModal={() => {
+                        setAddParticipantMode('select');
+                        setIsAddParticipantModalOpen(true);
+                      }}
+                      onOpenEditModal={(app) => {
+                        setEditingTrainingApp(app);
+                        setIsEditTrainingModalOpen(true);
+                      }}
+                      onApprove={(app) => handleApproveTraining(app.id)}
+                      onSetPending={(app) => handlePendingTraining(app.id)}
+                      onReject={(app) => handleOpenRejectTraining(app.id)}
+                      onTogglePayment={async (app) => {
+                        const isCurrentlyLunas = String(app.statusPembayaran || '').toLowerCase() === 'lunas';
+                        const nextPay = isCurrentlyLunas ? 'Belum Lunas' : 'Lunas';
+                        const updatedApp = { ...app, statusPembayaran: nextPay };
+                        setTrainingApps(prev =>
+                          prev.map(x => (String(x.id) === String(app.id) ? updatedApp : x))
+                        );
+                        await sheetsService.saveTrainingApplicationAndSyncMember(updatedApp);
+                        showToast('success', `Status pembayaran diubah menjadi ${nextPay}.`);
+                      }}
+                      onDelete={(app) => handleDeleteTrainingParticipant(app.id, app.nama || app.namaLengkap)}
+                      onSendWaTagihan={(app) => setWaTagihanApp(app)}
+                      onExportExcel={(rows) => exportTrainingParticipantsToExcel(rows)}
+                      onExportPdf={(rows) => exportTrainingParticipantsToPDF(rows)}
+                    />
+                  )}
 
-                      {/* Bottom Row: Status Filter Tabs & Action Buttons */}
-                      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-3 border-t border-gray-100/90">
-                        {/* Filter Status Pendaftaran */}
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {['Semua', 'pending', 'approved', 'rejected'].map((st) => (
-                            <button
-                              key={st}
-                              onClick={() => setTrainingFilterStatus(st)}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-black capitalize whitespace-nowrap transition-all border cursor-pointer ${
-                                trainingFilterStatus === st 
-                                ? 'bg-hw-dark text-white border-hw-dark shadow-xs' 
-                                : 'bg-gray-50/80 text-gray-600 border-gray-200 hover:bg-gray-100 hover:text-gray-800'
-                              }`}
-                            >
-                              {st === 'pending' ? 'Menunggu' : st === 'approved' ? 'Disetujui' : st === 'rejected' ? 'Ditolak' : 'Semua Status'}
-                            </button>
-                          ))}
-                        </div>
+                  {trainingSubTab === 'presensi' && (
+                    <RekapPresensiPanel
+                      trainingApps={trainingApps}
+                      memberLookupMap={trainingMemberLookupMap}
+                      settings={settings}
+                      onUpdateAttendance={handleStructuredAttendanceUpdate}
+                      onExportExcel={(rows, label) => exportTrainingAttendanceToExcel(rows, label)}
+                      onExportPdf={(rows, label) => exportTrainingAttendanceToPDF(rows, label)}
+                    />
+                  )}
 
-                        {/* Action Buttons */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            onClick={exportTrainingParticipantsToExcel}
-                            className="px-3.5 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                            title="Eksport Excel (CSV)"
-                          >
-                            <FileSpreadsheet size={14} /> Export Excel
-                          </button>
-                          <button
-                            onClick={exportTrainingParticipantsToPDF}
-                            className="px-3.5 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                            title="Eksport PDF"
-                          >
-                            <Download size={14} /> Export PDF
-                          </button>
-                          <button
-                            onClick={() => {
-                              setAddParticipantSelectedMemberId('');
-                              setAddParticipantSearchQuery('');
-                              setAddParticipantMode('select');
-
-                              // Auto-detect training program, location, date, and fee from active activities/settings
-                              const activeActs = settings.trainingActivities || [];
-                              const firstAct = activeActs.find((a: any) => a.status !== 'Tutup') || activeActs[0];
-
-                              const prefillTraining = firstAct?.namaKegiatan || firstAct?.jenisPelatihan || (settings.trainingTypes || [])[0] || 'Jaya Melati 1';
-                              const prefillLocation = firstAct?.lokasiPelatihan || (settings.trainingLocations || [])[0] || 'Pusdiklat HW Jateng';
-                              const prefillDate = firstAct?.tanggalPelatihan || (settings.trainingDates || [])[0] || 'Jadwal Reguler';
-                              const prefillBiaya = firstAct?.biayaPelatihan || 'Rp 50.000';
-                              const prefillRekening = firstAct?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng';
-
-                              setAddParticipantLokasi(prefillLocation);
-                              setAddParticipantTanggal(prefillDate);
-
-                              setAddParticipantForm({
-                                nama: '', nbm: '', email: '', noWa: '', tempatLahir: '', tanggalLahir: '',
-                                jenisKelamin: 'L', asalDaerah: '', qabilah: '', pendidikan: '', photo: '',
-                                pelatihanAkanDiikuti: prefillTraining,
-                                pelatihGolongan: 'Tunas Athfal',
-                                golonganAnggota: 'Pengenal',
-                                lokasiPelatihan: prefillLocation,
-                                tanggalPelatihan: prefillDate,
-                                biayaPelatihan: prefillBiaya,
-                                rekeningPembiayaan: prefillRekening,
-                                status: 'approved',
-                                statusPembayaran: 'Lunas'
-                              });
-
-                              setIsAddParticipantModalOpen(true);
-                            }}
-                            className="px-4 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-hw-green/15 flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <UserPlus size={14} /> Tambah Peserta
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Participant Table */}
-                    <div className="overflow-x-auto bg-white rounded-3xl border border-gray-100 shadow-sm">
-                      <table className="w-full text-left border-collapse min-w-[1100px]">
-                        <thead>
-                          <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                            <th className="p-4 pl-6">Foto</th>
-                            <th className="p-4">Peserta & Kontak</th>
-                            <th className="p-4">Detail Anggota</th>
-                            <th className="p-4">Program Pelatihan</th>
-                            <th className="p-4">Asal Daerah / Qabilah</th>
-                            <th className="p-4">Status</th>
-                            <th className="p-4 text-right pr-6">Aksi</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                          {paginatedTrainingApps.length === 0 ? (
-                            <tr>
-                              <td colSpan={7} className="p-12 text-center text-gray-400 font-bold uppercase tracking-wider">
-                                Belum ada pendaftaran peserta yang sesuai kriteria
-                              </td>
-                            </tr>
-                          ) : (
-                            paginatedTrainingApps.map((app, idx) => {
-                              const itemIndex = (trainingPage - 1) * trainingPageSize + idx;
-                              const emailKey = String(app.email || '').toLowerCase().trim();
-                              const nameKey = String(app.nama || app.namaLengkap || '').toLowerCase().trim();
-                              const userIdKey = app.userId ? String(app.userId) : '';
-
-                              const matchMember = userIdKey ? memberLookupMap.get(userIdKey) : (emailKey ? memberLookupMap.get(emailKey) : (nameKey ? memberLookupMap.get(nameKey) : null));
-
-                              const dispTempat = app.tempatLahir || matchMember?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '';
-                              const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || '';
-                              const dispNbm = app.nbm || matchMember?.nbm || '-';
-                              const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || 'L';
-                              const dispJk = (dispJkRaw === 'P' || dispJkRaw === 'Perempuan') ? 'Perempuan' : 'Laki-Laki';
-                              const dispPhoto = app.photo || matchMember?.photo || '';
-
-                              return (
-                                <tr key={app.id} className="hover:bg-gray-50/50 transition-colors">
-                                  <td className="p-4 pl-6">
-                                    <div className="w-10 h-12 bg-gray-50 rounded-lg overflow-hidden border border-gray-200">
-                                      {dispPhoto ? (
-                                        <img src={dispPhoto} alt="Foto" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                      ) : (
-                                        <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                          <UserIcon size={20} className="text-gray-400" />
-                                        </div>
-                                      )}
-                                    </div>
-                                  </td>
-
-                                  <td className="p-4">
-                                    <div className="font-extrabold text-sm text-gray-800"><span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{itemIndex + 1}.</span>{app.nama}</div>
-                                    <div className="text-[10px] text-gray-400 lowercase">{app.email}</div>
-                                    <div className="text-[10px] text-gray-500">Jenis Kelamin: <span className="font-bold">{dispJk}</span></div>
-                                    <div className="text-[10px] text-hw-green font-mono flex items-center gap-1 mt-1">
-                                      <a 
-                                        href={`https://wa.me/${String(app.noWa || '').replace(/[^0-9]/g, '')}`} 
-                                        target="_blank" 
-                                        rel="noopener noreferrer"
-                                        className="underline font-bold hover:text-emerald-700"
-                                      >
-                                        WhatsApp: {app.noWa}
-                                      </a>
-                                    </div>
-                                  </td>
-
-                                <td className="p-4">
-                                  <div className="font-bold text-gray-800">{app.golonganAnggota || app.tingkatan || 'Golongan Tidak Ada'}</div>
-                                  <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider mt-0.5">Pelatih Golongan:</div>
-                                  <span className="px-1.5 py-0.5 bg-gray-100 text-gray-600 rounded text-[9px] font-black uppercase tracking-wider">
-                                    {app.pelatihGolongan || 'Tunas Athfal'}
-                                  </span>
-                                </td>
-
-                                <td className="p-4">
-                                  <span className="px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-100 block w-fit">
-                                    {app.pelatihanAkanDiikuti}
-                                  </span>
-                                  {editingScheduleAppId === app.id ? (
-                                    <div className="space-y-2 mt-2 bg-indigo-50/80 p-2.5 rounded-2xl border border-indigo-200/80 shadow-xs max-w-[260px]">
-                                      <div className="space-y-0.5">
-                                        <label className="text-[8px] font-black uppercase text-indigo-900 tracking-wider">🏷️ Jenis / Program Pelatihan</label>
-                                        <select
-                                          value={editPelatihan || app.pelatihanAkanDiikuti || ''}
-                                          onChange={(e) => handleInlineScheduleTrainingChange(e.target.value)}
-                                          className="w-full text-[10px] p-1.5 bg-white border border-indigo-200 rounded-lg outline-none font-bold text-gray-800 shadow-2xs cursor-pointer"
-                                        >
-                                          {allTrainingActivitiesList.length > 0 && (
-                                            <optgroup label="📋 Kegiatan Pelatihan (Kelola Jenis Pelatihan)">
-                                              {allTrainingActivitiesList.map((act: any) => {
-                                                const actName = act.namaKegiatan || act.jenisPelatihan;
-                                                return (
-                                                  <option key={act.id || actName} value={actName}>
-                                                    {actName} {act.lokasiPelatihan ? `📍 ${act.lokasiPelatihan}` : ''}
-                                                  </option>
-                                                );
-                                              })}
-                                            </optgroup>
-                                          )}
-                                          <optgroup label="🏷️ Jenis Pelatihan">
-                                            {(settings.trainingTypes || ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2', 'Jati 1', 'Jati 2', 'Jari 1', 'Jari 2']).map((typ: string) => (
-                                              <option key={typ} value={typ}>{typ}</option>
-                                            ))}
-                                          </optgroup>
-                                        </select>
-                                      </div>
-                                      <div className="space-y-0.5">
-                                        <label className="text-[8px] font-black uppercase text-gray-600 tracking-wider">📍 Lokasi Pelatihan</label>
-                                        <div className="relative">
-                                          <input
-                                            type="text"
-                                            list={`inline-loc-list-${app.id}`}
-                                            value={editLokasi}
-                                            onChange={(e) => handleInlineScheduleLocationChange(e.target.value)}
-                                            placeholder="Pilih / ketik lokasi..."
-                                            className="w-full text-[10px] p-1.5 bg-white border border-gray-200 rounded-lg outline-none font-bold text-gray-700 shadow-2xs"
-                                          />
-                                          <datalist id={`inline-loc-list-${app.id}`}>
-                                            {Array.from(new Set([
-                                              ...(allTrainingActivitiesList.map((a: any) => a.lokasiPelatihan || a.lokasi).filter(Boolean)),
-                                              ...(settings.trainingLocations || ['Kwarda HW Solo', 'Pusdiklat HW Jateng'])
-                                            ])).map((loc: string, idx: number) => (
-                                              <option key={idx} value={loc} />
-                                            ))}
-                                          </datalist>
-                                        </div>
-                                      </div>
-                                      <div className="space-y-0.5">
-                                        <label className="text-[8px] font-black uppercase text-gray-600 tracking-wider">📅 Tanggal Pelaksanaan</label>
-                                        <div className="relative">
-                                          <input
-                                            type="text"
-                                            list={`inline-dt-list-${app.id}`}
-                                            value={editTanggal}
-                                            onChange={(e) => setEditTanggal(e.target.value)}
-                                            placeholder="Otomatis terisi dari kegiatan..."
-                                            className="w-full text-[10px] p-1.5 bg-white border border-gray-200 rounded-lg outline-none font-bold text-gray-700 shadow-2xs"
-                                          />
-                                          <datalist id={`inline-dt-list-${app.id}`}>
-                                            {Array.from(new Set([
-                                              ...(allTrainingActivitiesList.map((a: any) => a.tanggalPelatihan || a.tanggal).filter(Boolean)),
-                                              ...(settings.trainingDates || ['Jadwal Reguler'])
-                                            ])).map((dt: string, idx: number) => (
-                                              <option key={idx} value={dt} />
-                                            ))}
-                                          </datalist>
-                                        </div>
-                                      </div>
-                                      <div className="flex gap-1.5 pt-1">
-                                        <button
-                                          onClick={() => handleSaveSchedule(app.id)}
-                                          className="flex-1 py-1.5 bg-hw-green text-white text-[9px] font-black rounded-lg hover:bg-emerald-700 uppercase tracking-wider transition-all shadow-xs"
-                                        >
-                                          Simpan
-                                        </button>
-                                        <button
-                                          onClick={() => setEditingScheduleAppId(null)}
-                                          className="px-2.5 py-1.5 bg-gray-200 text-gray-700 text-[9px] font-black rounded-lg hover:bg-gray-300 uppercase tracking-wider transition-all"
-                                        >
-                                          Batal
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      {app.lokasiPelatihan ? (
-                                        <div className="text-[10px] text-gray-550 font-bold mt-1.5 flex items-center gap-1">
-                                          <span>📍</span> <span className="text-gray-700 leading-tight">{app.lokasiPelatihan}</span>
-                                        </div>
-                                      ) : (
-                                        <div className="text-[10px] text-gray-400 italic mt-1.5 flex items-center gap-1">
-                                          <span>📍</span> <span className="leading-tight">Lokasi belum diatur</span>
-                                        </div>
-                                      )}
-                                      {app.tanggalPelatihan ? (
-                                        <div className="text-[10px] text-gray-550 font-bold flex items-center gap-1 mt-0.5">
-                                          <span>📅</span> <span className="text-gray-600 leading-tight">{app.tanggalPelatihan}</span>
-                                        </div>
-                                      ) : (
-                                        <div className="text-[10px] text-gray-400 italic flex items-center gap-1 mt-0.5">
-                                          <span>📅</span> <span className="leading-tight">Tanggal belum diatur</span>
-                                        </div>
-                                      )}
-                                      <button 
-                                        onClick={() => {
-                                          setEditingScheduleAppId(app.id);
-                                          setEditPelatihan(app.pelatihanAkanDiikuti || '');
-                                          setEditLokasi(app.lokasiPelatihan || '');
-                                          setEditTanggal(app.tanggalPelatihan || '');
-                                        }}
-                                        className="text-[8px] text-indigo-600 hover:text-indigo-800 font-extrabold mt-1.5 flex items-center gap-0.5 uppercase tracking-wider hover:underline"
-                                      >
-                                        ✏️ Edit Jadwal & Lokasi
-                                      </button>
-                                    </>
-                                  )}
-                                </td>
-
-                                <td className="p-4">
-                                  <div className="font-bold text-gray-850">{app.asalDaerah || '-'}</div>
-                                  <div className="text-[10px] text-gray-400 font-bold uppercase mt-0.5">Qabilah: {app.qabilah || '-'}</div>
-                                </td>
-
-                                <td className="p-4 space-y-1.5">
-                                  {/* Status Verifikasi */}
-                                  <div>
-                                    <div className="text-[8px] font-black uppercase text-gray-400 tracking-wider mb-0.5">Verifikasi:</div>
-                                    {app.status === 'pending' ? (
-                                      <span className="inline-flex items-center gap-1 bg-yellow-50 text-yellow-700 px-2 py-0.5 rounded-full text-[9px] font-black border border-yellow-200 uppercase tracking-wider">
-                                        Menunggu
-                                      </span>
-                                    ) : app.status === 'approved' ? (
-                                      <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full text-[9px] font-black border border-emerald-200 uppercase tracking-wider">
-                                        Disetujui
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 px-2 py-0.5 rounded-full text-[9px] font-black border border-rose-200 uppercase tracking-wider">
-                                        Ditolak
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  {/* Status Pembayaran (Manual Toggle by Admin) */}
-                                  <div>
-                                    <div className="text-[8px] font-black uppercase text-gray-400 tracking-wider mb-0.5">Pembayaran:</div>
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const newStatusPembayaran = app.statusPembayaran === 'Lunas' ? 'Belum Lunas' : 'Lunas';
-                                        const updatedApp = { ...app, statusPembayaran: newStatusPembayaran };
-                                        setLoading(true);
-                                        await sheetsService.saveTrainingApplicationAndSyncMember(updatedApp);
-                                        const tApps = await sheetsService.getTrainingApplications();
-                                        setTrainingApps(tApps || []);
-                                        setLoading(false);
-                                      }}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black border transition-all cursor-pointer shadow-2xs hover:scale-105 active:scale-95 ${
-                                        app.statusPembayaran === 'Lunas'
-                                          ? 'bg-emerald-100/80 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
-                                          : 'bg-amber-100/80 text-amber-800 border-amber-300 hover:bg-amber-200'
-                                      }`}
-                                      title="Klik untuk ubah status Lunas / Belum Lunas"
-                                    >
-                                      <span>{app.statusPembayaran === 'Lunas' ? '💰 LUNAS' : '⏳ BELUM LUNAS'}</span>
-                                    </button>
-                                  </div>
-                                </td>
-
-                                <td className="p-4 text-right pr-6">
-                                  <div className="flex flex-wrap gap-1.5 justify-end">
-                                    {/* WhatsApp Tagihan Button */}
-                                    {app.noWa && (
-                                      <a
-                                        href={`https://wa.me/${String(app.noWa || '').replace(/[^0-9]/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(
-                                          `Assalamu'alaikum Sdr/i ${app.nama}, konfirmasi tagihan pendaftaran pelatihan ${app.pelatihanAkanDiikuti} HW Jateng.\n\n📍 Lokasi: ${app.lokasiPelatihan || 'Pusdiklat HW Jateng'}\n📅 Tanggal: ${app.tanggalPelatihan || 'Jadwal Reguler'}\n💰 Biaya: ${app.biayaPelatihan || 'Rp 50.000'}\n💳 Status Pembayaran: ${app.statusPembayaran || (app.status === 'approved' ? 'Lunas' : 'Belum Lunas')}\n🏦 Rekening Transfer: ${app.rekeningPembiayaan || 'Bank BSI 7307427448 a.n. Kwarwil HW Jateng'}\n\nMohon informasi/konfirmasi pembayarannya. Terima kasih.`
-                                        )}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-lg font-black text-[9px] uppercase tracking-wider transition-all flex items-center gap-1 shrink-0"
-                                        title="Kirim Chat WA Tagihan Pembayaran"
-                                      >
-                                        <MessageCircle size={11} className="text-emerald-600" />
-                                        <span>WA Tagihan</span>
-                                      </a>
-                                    )}
-                                    {app.status !== 'approved' && (
-                                      <button
-                                        onClick={() => handleApproveTraining(app.id)}
-                                        className="px-2 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-100 rounded-lg font-black text-[9px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95"
-                                      >
-                                        Setujui
-                                      </button>
-                                    )}
-                                    {app.status !== 'rejected' && (
-                                      <button
-                                        onClick={() => handleOpenRejectTraining(app.id)}
-                                        className="px-2 py-1 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-100 rounded-lg font-black text-[9px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95"
-                                      >
-                                        Ditolak
-                                      </button>
-                                    )}
-                                    {app.status !== 'pending' && (
-                                      <button
-                                        onClick={() => handlePendingTraining(app.id)}
-                                        className="px-2 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-100 rounded-lg font-black text-[9px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95"
-                                      >
-                                        Menunggu
-                                      </button>
-                                    )}
-                                    <button
-                                      onClick={() => {
-                                        setEditingTrainingApp({ ...app });
-                                        setIsEditTrainingModalOpen(true);
-                                      }}
-                                      className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-100 rounded-lg font-black text-[9px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        alert(`Detail Pendaftaran Pelatihan:\n\nNama Lengkap: ${app.nama}\nEmail: ${app.email}\nWhatsApp: ${app.noWa}\nTempat, Tgl Lahir: ${app.tempatLahir || '-'}, ${app.tanggalLahir || '-'}\nJenis Kelamin: ${app.jenisKelamin === 'L' ? 'Laki-laki' : 'Perempuan'}\nAsal Kabupaten: ${app.asalDaerah || '-'}\nQabilah: ${app.qabilah || '-'}\nGolongan: ${app.golonganAnggota || '-'}\nPelatih Golongan: ${app.pelatihGolongan || '-'}\nPelatihan Yang Diikuti: ${app.pelatihanAkanDiikuti}\nStatus: ${app.status.toUpperCase()}`);
-                                      }}
-                                      className="px-2 py-1 bg-gray-50 text-gray-550 border border-gray-150 rounded-lg font-black text-[9px] uppercase tracking-wider hover:bg-gray-100"
-                                    >
-                                      Detail
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteTrainingParticipant(app.id, app.nama)}
-                                      className="p-1 px-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg border border-rose-100 shrink-0 flex items-center justify-center"
-                                      title="Hapus Data"
-                                    >
-                                      <Trash2 size={12} />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Training Participant Pagination Footer */}
-                    <div className="p-4 sm:p-5 border-t border-gray-150 flex flex-col sm:flex-row items-center justify-between gap-3 text-gray-500 bg-gray-50/50 rounded-2xl">
-                      <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
-                        <span>
-                          Menampilkan <strong className="text-gray-800 font-bold">{filteredTrainingAppsList.length > 0 ? (trainingPage - 1) * trainingPageSize + 1 : 0}</strong> - <strong className="text-gray-800 font-bold">{Math.min(trainingPage * trainingPageSize, filteredTrainingAppsList.length)}</strong> dari <strong className="text-gray-800 font-bold">{filteredTrainingAppsList.length}</strong> peserta pelatihan (Total: {trainingApps.length})
-                        </span>
-                        <div className="flex items-center gap-1.5 ml-2">
-                          <span className="text-[11px] text-gray-400">Per hal:</span>
-                          <select
-                            value={trainingPageSize || 100}
-                            onChange={(e) => {
-                              setTrainingPageSize(Number(e.target.value));
-                              setTrainingPage(1);
-                            }}
-                            className="bg-white border border-gray-200 rounded-lg px-2.5 py-1 text-xs font-bold text-gray-700 outline-none cursor-pointer hover:border-gray-300 shadow-2xs"
-                          >
-                            <option value={100}>100</option>
-                            <option value={200}>200</option>
-                            <option value={500}>500</option>
-                            <option value={1000}>1000</option>
-                          </select>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          disabled={trainingPage <= 1}
-                          onClick={() => setTrainingPage(prev => Math.max(1, prev - 1))}
-                          className="px-3 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          Prev
-                        </button>
-                        <span className="text-xs font-bold text-gray-600 px-2">
-                          Halaman <strong>{trainingPage}</strong> dari <strong>{totalTrainingPages}</strong>
-                        </span>
-                        <button
-                          disabled={trainingPage >= totalTrainingPages}
-                          onClick={() => setTrainingPage(prev => Math.min(totalTrainingPages, prev + 1))}
-                          className="px-3 py-1.5 rounded-xl text-xs font-black border border-gray-200 bg-white hover:bg-gray-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          Next
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* 2. PRESENSI SUB-TAB */}
-                {trainingSubTab === 'presensi' && (
-                  <div className="space-y-6">
-                    {/* Presensi Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-hw-green/10 text-hw-green flex items-center justify-center font-black">
-                          <CheckCircle2 size={18} />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider">
-                            Presensi Kehadiran Pelatihan
-                          </h4>
-                          <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                            Rekapitulasi absensi sesi materi peserta pelatihan HW Jateng
-                          </p>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center gap-3">
-                        <div className="text-right border-r border-gray-100 pr-3 hidden sm:block">
-                          <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Total Peserta Disetujui</span>
-                          <span className="text-sm font-black text-hw-green">
-                            {trainingApps.filter(app => isApprovedParticipant(app)).length} Orang
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={exportTrainingAttendanceToExcel}
-                            className="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                            title="Eksport Excel (CSV)"
-                          >
-                            <FileSpreadsheet size={14} /> Export Excel
-                          </button>
-                          <button
-                            onClick={exportTrainingAttendanceToPDF}
-                            className="px-3 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                            title="Eksport PDF"
-                          >
-                            <Download size={14} /> Export PDF
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Presensi Grid Table */}
-                    {(() => {
-                      const matchedProg = TRAINING_PROGRAMS.find(p => getNormalizedLevelKey(p.id) === getNormalizedLevelKey(selectedPresensiProg)) || TRAINING_PROGRAMS[0];
-                      const sessionList = matchedProg?.sessions || TRAINING_PROGRAMS[0]?.sessions || [];
-                      const sessions = sessionList.map(s => s.id);
-
-                      const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-                      const enrolled = trainingApps.filter(app => {
-                        const name = (app?.nama || app?.namaLengkap || '').trim();
-                        const email = (app?.email || '').toLowerCase().trim();
-                        if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-                        if (!isApprovedParticipant(app)) return false;
-                        if (trainingFilterActivity && trainingFilterActivity !== 'Semua') {
-                          const rawFilter = trainingFilterActivity.startsWith('jenis:') ? trainingFilterActivity.replace('jenis:', '').trim() : trainingFilterActivity.trim();
-                          const prog = (app?.pelatihanAkanDiikuti || app?.jenisPelatihan || '').toLowerCase().trim();
-                          const targetKey = getNormalizedLevelKey(rawFilter);
-                          const appKey = getNormalizedLevelKey(prog);
-                          if (targetKey && appKey && targetKey === appKey) return true;
-                          if (prog.includes(rawFilter.toLowerCase()) || rawFilter.toLowerCase().includes(prog)) return true;
-                          const selAct = allTrainingActivitiesList.find((a: any) => String(a.id) === trainingFilterActivity || a.namaKegiatan === trainingFilterActivity);
-                          if (selAct && ((selAct.id && String(app?.activityId || app?.activity_id) === String(selAct.id)) || (selAct.namaKegiatan && prog.includes(selAct.namaKegiatan.toLowerCase())))) return true;
-                          return false;
-                        }
-                        return true;
-                      }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
-
-                      return enrolled.length === 0 ? (
-                        <div className="bg-white p-12 text-center rounded-3xl border border-gray-100 text-gray-400 font-bold uppercase tracking-wider">
-                          Belum ada peserta yang disetujui untuk pelatihan.
-                        </div>
-                      ) : (
-                        <div className="overflow-x-auto bg-white rounded-3xl border border-gray-100 shadow-sm">
-                          <table className="w-full text-left border-collapse min-w-max">
-                            <thead>
-                              <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                                <th className="p-4 pl-6 w-[260px] min-w-[260px] sticky left-0 bg-gray-50 z-20 border-r border-gray-100 shadow-[2px_0_5px_rgba(0,0,0,0.03)]">
-                                  Nama Peserta
-                                </th>
-                                {sessionList.map((s, idx) => (
-                                  <th key={s.id || idx} className="p-3 text-center min-w-[130px] max-w-[170px] border-r border-gray-100 last:border-r-0" title={s.title}>
-                                    <div className="font-extrabold text-hw-green text-[10px] uppercase tracking-wider">{s.id || `Sesi ${idx + 1}`}</div>
-                                    <div className="text-[9px] text-gray-600 font-semibold leading-tight mt-0.5 line-clamp-2">{s.title}</div>
-                                  </th>
-                                ))}
-                                <th className="p-4 pr-6 text-center w-[120px] min-w-[120px] border-l border-gray-100">% Kehadiran</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                              {enrolled.map((app, idx) => {
-                                let attObj: Record<string, any> = {};
-                                if (app.kehadiran) {
-                                  attObj = safeJsonParse<Record<string, any>>(app.kehadiran, {});
-                                }
-
-                                const totalSessions = sessions.length;
-                                const attendedSessions = sessions.filter(sesi => isSessionPresent(attObj, sesi)).length;
-                                const attendancePercentage = totalSessions > 0 
-                                  ? Math.round((attendedSessions / totalSessions) * 100) 
-                                  : 0;
-
-                                return (
-                                  <tr key={app.id} className="hover:bg-gray-50/50 transition-colors">
-                                    <td className="p-4 pl-6 sticky left-0 bg-white z-10 border-r border-gray-100 shadow-[2px_0_5px_rgba(0,0,0,0.03)]">
-                                      <div className="flex items-center gap-3">
-                                        <div className="w-8 h-8 rounded-lg bg-gray-50 border border-gray-200 overflow-hidden shrink-0">
-                                          {app.photo ? (
-                                            <img src={app.photo} alt="" className="w-full h-full object-cover" />
-                                          ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                              <UserIcon size={16} className="text-gray-400" />
-                                            </div>
-                                          )}
-                                        </div>
-                                        <div>
-                                          <div className="font-extrabold text-gray-800 leading-snug"><span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{idx + 1}.</span>{app.nama}</div>
-                                          <div className="text-[9px] text-gray-400 uppercase tracking-tighter">{app.asalDaerah || 'Jawa Tengah'}</div>
-                                        </div>
-                                      </div>
-                                    </td>
-                                    
-                                    {sessions.map((sesi) => {
-                                      const isPresent = isSessionPresent(attObj, sesi);
-                                      const rawItem = attObj[sesi];
-                                      let statusText = 'Absen';
-                                      let statusColor = 'text-gray-300 font-medium';
-                                      if (isPresent) {
-                                        statusText = 'Hadir';
-                                        statusColor = 'text-hw-green font-extrabold';
-                                      } else if (typeof rawItem === 'object' && rawItem?.status === 'izin') {
-                                        statusText = 'Izin';
-                                        statusColor = 'text-blue-500 font-bold';
-                                      } else if (typeof rawItem === 'string' && rawItem === 'izin') {
-                                        statusText = 'Izin';
-                                        statusColor = 'text-blue-500 font-bold';
-                                      }
-
-                                      const timestamp = typeof rawItem === 'object' && rawItem?.timestamp ? rawItem.timestamp : null;
-
-                                      return (
-                                        <td key={sesi} className="p-3 text-center border-r border-gray-50 last:border-r-0 min-w-[85px]">
-                                          <div className="flex flex-col items-center justify-center">
-                                            <input 
-                                              type="checkbox" 
-                                              checked={isPresent}
-                                              onChange={(e) => handleUpdateAttendance(app.id, sesi, e.target.checked)}
-                                              className="w-5 h-5 rounded-lg border-gray-300 text-hw-green focus:ring-hw-green/20 cursor-pointer accent-hw-green"
-                                            />
-                                            <span className={`text-[9px] uppercase mt-1 ${statusColor}`}>
-                                              {statusText}
-                                            </span>
-                                            {timestamp && (
-                                              <span className="text-[7.5px] text-gray-400 font-mono mt-0.5 max-w-[90px] truncate" title={timestamp}>
-                                                {timestamp}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </td>
-                                      );
-                                    })}
-
-                                    <td className="p-4 pr-6 text-center border-l border-gray-100 bg-gray-50/30">
-                                      <div className="inline-flex flex-col items-center">
-                                        <div className={`text-xs font-black px-2.5 py-1 rounded-full ${
-                                          attendancePercentage >= 80 
-                                            ? 'bg-emerald-50 text-hw-green' 
-                                            : attendancePercentage >= 50 
-                                              ? 'bg-amber-50 text-amber-600' 
-                                              : 'bg-rose-50 text-rose-600'
-                                        }`}>
-                                          {attendancePercentage}%
-                                        </div>
-                                        <span className="text-[9px] font-bold text-gray-400 mt-1 uppercase tracking-tighter">
-                                          {attendedSessions} / {totalSessions} Sesi
-                                        </span>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-
-                {/* 3. PENUGASAN SUB-TAB */}
-                {trainingSubTab === 'penugasan' && (
-                  <div className="space-y-6">
-                    {/* PANEL PENGATURAN PRE TEST & POST TEST & BANK SOAL */}
+                  {trainingSubTab === 'ujian' && (
                     <TestManagementPanel
                       settings={settings}
                       applications={trainingApps}
                       onViewTestApp={(app) => setViewingTestApp(app)}
-                      onGenerateSamplePreTest={handleSyncAndGenerateTrainingSubmissions}
-                      onSyncSubmissions={handleSyncAndGenerateTrainingSubmissions}
                       onSaveSettings={async (updatedSettings) => {
                         await sheetsService.saveSettings(updatedSettings);
                         setSettings(updatedSettings);
                       }}
+                      showToast={showToast}
                     />
+                  )}
 
-                    {/* Task Giving Button Panel */}
-                    {(() => {
-                      const progCatMap: Record<string, string> = {
-                        'Jati 1': 'jati1',
-                        'Jati 2': 'jati2',
-                        'Jari 1': 'jari1'
-                      };
-                      const cat = progCatMap[selectedTugasProg] || 'jati1';
-                      let categoryMaterials = materiList.filter(m => m.kategori === cat || (cat === 'jati1' && (m.kategori === 'Jati 1' || m.kategori === 'jati 1')));
-                      if (cat === 'jati1' && categoryMaterials.length < 36) {
-                        categoryMaterials = DEFAULT_JATI1_36_MATERI.map((defM, idx) => {
-                          const matched = categoryMaterials.find(m => 
-                            m.judul && (
-                              m.judul.toLowerCase().includes(`materi ${idx + 1}:`) || 
-                              m.judul.toLowerCase().includes(`sesi ${idx + 1}:`) ||
-                              m.judul.toLowerCase().trim() === defM.judul.toLowerCase().trim()
-                            )
-                          );
-                          return matched || defM;
-                        });
-                      }
+                  {trainingSubTab === 'evaluasi' && (
+                    <RekapEvaluasiPanel
+                      trainingApps={trainingApps}
+                      memberLookupMap={trainingMemberLookupMap}
+                      settings={settings}
+                      onOpenSubmissionViewer={(app) => setViewingTestApp(app)}
+                      onOpenGradingModal={(app) => handleOpenGradingModal(app)}
+                      onOpenPiagamModal={(app) => {
+                        setPiagamParticipant(app);
+                        setIsPiagamModalOpen(true);
+                      }}
+                      onExportExcel={(rows) => exportTrainingGraduationToExcel(rows)}
+                      onExportPdf={(rows) => exportTrainingGraduationToPDF(rows)}
+                    />
+                  )}
+                </div>
+              )}
 
-                      return (
-                        <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
-                            <div className="flex items-center gap-2">
-                              <div className="w-8 h-8 rounded-lg bg-hw-green/10 flex items-center justify-center text-hw-green">
-                                <BookOpen size={18} />
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-black text-gray-800 uppercase tracking-wider">Panel Pemberian Tugas Kurikulum</h3>
-                                <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Pilih materi untuk memberikan/mengedit penugasan peserta</p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 self-start sm:self-auto">
-                              <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider mr-1">Tingkat:</span>
-                              {['Jati 1', 'Jati 2', 'Jari 1'].map((prog) => (
-                                <button
-                                  key={prog}
-                                  onClick={() => {
-                                    setSelectedTugasProg(prog as any);
-                                    setSelectedTugasMateriId('all');
-                                  }}
-                                  className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all border ${
-                                    selectedTugasProg === prog 
-                                      ? 'bg-hw-green text-white border-hw-green shadow-xs' 
-                                      : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                                  }`}
-                                >
-                                  {prog}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                            {categoryMaterials.length === 0 ? (
-                              <div className="text-xs text-gray-400 italic p-4 col-span-full border border-dashed border-gray-200 rounded-2xl text-center">
-                                Belum ada data materi untuk tingkat {selectedTugasProg}. Silakan tambahkan materi kurikulum terlebih dahulu di menu Kelola Materi.
-                              </div>
-                            ) : (
-                              categoryMaterials.map((mat) => {
-                                const assignedTasks = Array.isArray(settings.assignedTasks) ? settings.assignedTasks : [];
-                                const activeAssignment = assignedTasks.find(t => t.level === selectedTugasProg && String(t.materiId) === String(mat.id));
-                                
-                                return (
-                                  <button
-                                    key={mat.id}
-                                    onClick={() => {
-                                      setAssigningMateri(mat);
-                                      setAssignTaskInstruksi(activeAssignment?.instruksi || '');
-                                      setAssignTaskDeadline(activeAssignment?.deadline || '');
-                                      setShowAssignTaskModal(true);
-                                    }}
-                                    className={`flex flex-col text-left p-4 rounded-2xl border transition-all hover:scale-[1.02] active:scale-[0.98] relative ${
-                                      activeAssignment 
-                                        ? 'bg-emerald-50/50 border-emerald-200 hover:bg-emerald-50' 
-                                        : 'bg-gray-50/50 border-gray-150/60 hover:bg-gray-50'
-                                    }`}
-                                  >
-                                    {activeAssignment && (
-                                      <span className="absolute top-3 right-3 bg-emerald-500 text-white font-black text-[8px] uppercase tracking-wider px-2 py-0.5 rounded-full">
-                                        DIBERIKAN
-                                      </span>
-                                    )}
-                                    <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Materi Kurikulum</span>
-                                    <span className="text-xs font-black text-gray-800 leading-tight pr-12 line-clamp-2">{mat.judul}</span>
-                                    {activeAssignment && (
-                                      <div className="mt-2 text-[10px] text-emerald-700 font-bold space-y-0.5">
-                                        <span className="block truncate">📌 {activeAssignment.instruksi || 'Tanpa instruksi khusus'}</span>
-                                        {activeAssignment.deadline && <span className="block text-[9px] text-emerald-600/80">🕒 Batas: {activeAssignment.deadline}</span>}
-                                      </div>
-                                    )}
-                                  </button>
-                                );
-                              })
-                            )}
-                          </div>
-                        </div>
+              {/* TAB 2: MANAJEMEN PELATIHAN */}
+              {trainingMainTab === 'manajemen_pelatihan' && !isPelatihOnly && (
+                <ManajemenPelatihanPanel
+                  settings={settings}
+                  allTrainingActivities={allTrainingActivitiesList}
+                  detectedJari1Members={detectedJayaMatahari1Members}
+                  detectedJati2Members={detectedJayaMelati2Members}
+                  onSaveSettings={async (updatedSettings) => {
+                    await sheetsService.saveSettings(updatedSettings);
+                    setSettings(updatedSettings);
+                  }}
+                  onOpenNewActivityModal={() => handleOpenPelatihanModal()}
+                  onOpenEditActivityModal={(act) => handleOpenPelatihanModal(act)}
+                  onDeleteActivity={async (act) => {
+                    const filtered = (settings.trainingActivities || []).filter((item: any) => item?.id !== act?.id);
+                    const updatedSettings = { ...settings, trainingActivities: filtered };
+                    setSettings(updatedSettings);
+                    try {
+                      setLoading(true);
+                      await sheetsService.saveSettings(updatedSettings);
+                      await sheetsService.deleteActivity(
+                        act.id || '',
+                        act.namaPelatihan || act.namaKegiatan || act.title || act.jenisPelatihan
                       );
-                    })()}
-
-                    {/* Rekap Penugasan, Pre-Test & Post-Test */}
-                    {(() => {
-                      const progCatMap: Record<string, string> = {
-                        'Jati 1': 'jati1',
-                        'Jati 2': 'jati2',
-                        'Jari 1': 'jari1'
-                      };
-                      const cat = progCatMap[selectedTugasProg] || 'jati1';
-                      let categoryMaterials = materiList.filter(m => m.kategori === cat || (cat === 'jati1' && (m.kategori === 'Jati 1' || m.kategori === 'jati 1')));
-                      if (cat === 'jati1' && categoryMaterials.length < 36) {
-                        categoryMaterials = DEFAULT_JATI1_36_MATERI.map((defM, idx) => {
-                          const matched = categoryMaterials.find(m => 
-                            m.judul && (
-                              m.judul.toLowerCase().includes(`materi ${idx + 1}:`) || 
-                              m.judul.toLowerCase().includes(`sesi ${idx + 1}:`) ||
-                              m.judul.toLowerCase().trim() === defM.judul.toLowerCase().trim()
-                            )
-                          );
-                          return matched || defM;
-                        });
-                      }
-                      const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-                      const allEnrolled = trainingApps.filter(app => {
-                        const name = (app?.nama || app?.namaLengkap || '').trim();
-                        const email = (app?.email || '').toLowerCase().trim();
-                        if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-                        return isApprovedParticipant(app) && isMatchTrainingLevel(app, selectedTugasProg);
-                      }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
-
-                      // Aggregate Statistics for Pre Test, Post Test, and Assignments
-                      const totalEnrolled = allEnrolled.length;
-                      let preDoneCount = 0;
-                      let preScoreSum = 0;
-                      let postDoneCount = 0;
-                      let postScoreSum = 0;
-                      let tugasDoneCount = 0;
-
-                      allEnrolled.forEach(app => {
-                        const preS = getAppPreTestScore(app);
-                        if (preS !== null) {
-                          preDoneCount++;
-                          preScoreSum += preS;
-                        }
-                        const postS = getAppPostTestScore(app);
-                        if (postS !== null) {
-                          postDoneCount++;
-                          postScoreSum += postS;
-                        }
-                        const tasks = getAppTasksList(app);
-                        if (tasks.length > 0) {
-                          tugasDoneCount++;
-                        }
-                      });
-
-                      const avgPre = preDoneCount > 0 ? (preScoreSum / preDoneCount).toFixed(1) : '-';
-                      const avgPost = postDoneCount > 0 ? (postScoreSum / postDoneCount).toFixed(1) : '-';
-                      const incompleteCount = allEnrolled.filter(app => {
-                        const preS = getAppPreTestScore(app);
-                        const postS = getAppPostTestScore(app);
-                        const tasks = getAppTasksList(app);
-                        return preS === null || postS === null || tasks.length === 0;
-                      }).length;
-
-                      // Filter according to searchQuery and tugasFilterType
-                      const filteredEnrolled = allEnrolled.filter(app => {
-                        // 1. Search Query
-                        if (tugasSearchQuery.trim()) {
-                          const q = safeLower(tugasSearchQuery).trim();
-                          const n = safeLower(app.nama || app.namaLengkap);
-                          const em = safeLower(app.email);
-                          const nbm = safeLower(app.nbm);
-                          const reg = safeLower(app.asalDaerah);
-                          const qab = safeLower(app.qabilah);
-                          if (!n.includes(q) && !em.includes(q) && !nbm.includes(q) && !reg.includes(q) && !qab.includes(q)) {
-                            return false;
-                          }
-                        }
-
-                        // 2. Filter Type
-                        const preS = getAppPreTestScore(app);
-                        const postS = getAppPostTestScore(app);
-                        const tasks = getAppTasksList(app);
-
-                        if (tugasFilterType === 'pre_done') return preS !== null;
-                        if (tugasFilterType === 'post_done') return postS !== null;
-                        if (tugasFilterType === 'tugas_done') return tasks.length > 0;
-                        if (tugasFilterType === 'incomplete') return preS === null || postS === null || tasks.length === 0;
-
-                        return true;
-                      });
-
-                      return totalEnrolled === 0 ? (
-                        <div className="bg-white p-12 text-center rounded-3xl border border-gray-100 text-gray-400 font-bold uppercase tracking-wider">
-                          Belum ada peserta yang disetujui untuk tingkat {selectedTugasProg}.
-                        </div>
-                      ) : (
-                        <div className="space-y-4">
-                          {/* Summary Stats Cards */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Total Peserta</span>
-                                <span className="p-1.5 bg-gray-50 text-gray-600 rounded-lg"><UserIcon size={14} /></span>
-                              </div>
-                              <div className="mt-2">
-                                <div className="text-xl font-black text-gray-800">{totalEnrolled}</div>
-                                <div className="text-[9.5px] text-gray-500 font-semibold">Tingkat {selectedTugasProg}</div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">Telah Pre-Test</span>
-                                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg"><CheckCircle2 size={14} /></span>
-                              </div>
-                              <div className="mt-2">
-                                <div className="text-xl font-black text-emerald-700">{preDoneCount} <span className="text-xs font-normal text-gray-400">/ {totalEnrolled}</span></div>
-                                <div className="text-[9.5px] text-emerald-600 font-semibold">Rata-rata: <span className="font-black">{avgPre}</span></div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black text-teal-600 uppercase tracking-widest">Telah Post-Test</span>
-                                <span className="p-1.5 bg-teal-50 text-teal-600 rounded-lg"><Award size={14} /></span>
-                              </div>
-                              <div className="mt-2">
-                                <div className="text-xl font-black text-teal-700">{postDoneCount} <span className="text-xs font-normal text-gray-400">/ {totalEnrolled}</span></div>
-                                <div className="text-[9.5px] text-teal-600 font-semibold">Rata-rata: <span className="font-black">{avgPost}</span></div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs flex flex-col justify-between">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Kumpul Berkas</span>
-                                <span className="p-1.5 bg-blue-50 text-blue-600 rounded-lg"><FileText size={14} /></span>
-                              </div>
-                              <div className="mt-2">
-                                <div className="text-xl font-black text-blue-700">{tugasDoneCount} <span className="text-xs font-normal text-gray-400">/ {totalEnrolled}</span></div>
-                                <div className="text-[9.5px] text-blue-600 font-semibold">Tugas Materi Kurikulum</div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Title & Filter Rekap Tugas */}
-                          <div className="flex flex-col gap-3 bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-2xl bg-hw-green/10 flex items-center justify-center text-hw-green shrink-0">
-                                  <FileText size={20} />
-                                </div>
-                                <div>
-                                  <h3 className="text-base font-black text-gray-800 uppercase tracking-wider">Rekap Tugas & Pengerjaan Ujian</h3>
-                                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Sinkronisasi Pre-Test, Post-Test, dan Pengumpulan Tugas Peserta {selectedTugasProg}</p>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <div className="relative">
-                                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                                  <input
-                                    type="text"
-                                    placeholder="Cari peserta, NBM, qabilah..."
-                                    value={tugasSearchQuery}
-                                    onChange={(e) => setTugasSearchQuery(e.target.value)}
-                                    className="pl-8 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none focus:border-hw-green focus:bg-white w-48 sm:w-64 transition-all"
-                                  />
-                                </div>
-
-                                <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-100 shrink-0">
-                                  <Filter size={14} className="text-gray-400 shrink-0" />
-                                  <div className="flex flex-col">
-                                    <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Filter Materi</span>
-                                    <select
-                                      value={selectedTugasMateriId || 'all'}
-                                      onChange={(e) => setSelectedTugasMateriId(e.target.value)}
-                                      className="bg-transparent text-xs font-bold text-gray-700 outline-none cursor-pointer"
-                                    >
-                                      <option value="all">Semua Penugasan ({categoryMaterials.length})</option>
-                                      {categoryMaterials.map(m => (
-                                        <option key={m.id} value={m.id}>{m.judul}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Quick Filter Status Tabs */}
-                            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-100">
-                              <button
-                                onClick={() => setTugasFilterType('all')}
-                                className={`px-3 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                                  tugasFilterType === 'all'
-                                    ? 'bg-gray-900 text-white shadow-xs'
-                                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                                }`}
-                              >
-                                Semua ({totalEnrolled})
-                              </button>
-                              <button
-                                onClick={() => setTugasFilterType('pre_done')}
-                                className={`px-3 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                                  tugasFilterType === 'pre_done'
-                                    ? 'bg-emerald-600 text-white shadow-xs'
-                                    : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                }`}
-                              >
-                                <CheckCircle2 size={11} /> Sudah Pre-Test ({preDoneCount})
-                              </button>
-                              <button
-                                onClick={() => setTugasFilterType('post_done')}
-                                className={`px-3 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                                  tugasFilterType === 'post_done'
-                                    ? 'bg-teal-600 text-white shadow-xs'
-                                    : 'bg-teal-50 text-teal-700 hover:bg-teal-100'
-                                }`}
-                              >
-                                <Award size={11} /> Sudah Post-Test ({postDoneCount})
-                              </button>
-                              <button
-                                onClick={() => setTugasFilterType('tugas_done')}
-                                className={`px-3 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                                  tugasFilterType === 'tugas_done'
-                                    ? 'bg-blue-600 text-white shadow-xs'
-                                    : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
-                                }`}
-                              >
-                                <FileText size={11} /> Sudah Kumpul Berkas ({tugasDoneCount})
-                              </button>
-                              <button
-                                onClick={() => setTugasFilterType('incomplete')}
-                                className={`px-3 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1 ${
-                                  tugasFilterType === 'incomplete'
-                                    ? 'bg-amber-600 text-white shadow-xs'
-                                    : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
-                                }`}
-                              >
-                                Belum Lengkap ({incompleteCount})
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="overflow-x-auto bg-white rounded-3xl border border-gray-100 shadow-sm">
-                            <table className="w-full text-left border-collapse min-w-[960px]">
-                              <thead>
-                                <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                                  <th className="p-4 pl-6 w-[220px]">Nama Peserta</th>
-                                  <th className="p-4 text-center w-[130px]">Nilai Pre Test</th>
-                                  <th className="p-4 text-center w-[130px]">Nilai Post Test</th>
-                                  <th className="p-4">Daftar Penugasan Berkas</th>
-                                  <th className="p-4 text-center w-[130px]">Status Evaluasi</th>
-                                  <th className="p-4 text-right pr-6 w-[170px]">Tindakan</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                                {filteredEnrolled.map((app, idx) => {
-                                  const preScore = getAppPreTestScore(app);
-                                  const postScore = getAppPostTestScore(app);
-                                  const tasks = getAppTasksList(app);
-
-                                  const isSpecificMaterial = selectedTugasMateriId !== 'all';
-                                  const targetMaterial = categoryMaterials.find(m => String(m.id) === String(selectedTugasMateriId));
-                                  const matchingTargetTasks = isSpecificMaterial ? tasks.filter(t => 
-                                    String(t.materiId) === String(selectedTugasMateriId) || 
-                                    t.title === ("Tugas: " + (targetMaterial ? targetMaterial.judul : "")) ||
-                                    (targetMaterial?.judul && t.title && t.title.toLowerCase().includes(targetMaterial.judul.toLowerCase()))
-                                  ) : [];
-                                  const hasSubmittedTarget = isSpecificMaterial && matchingTargetTasks.length > 0;
-
-                                  const calc = getCalculatedGrading(app);
-
-                                  return (
-                                    <tr key={app.id || idx} className="hover:bg-gray-50/50 transition-colors">
-                                      {/* 1. Nama Peserta */}
-                                      <td className="p-4 pl-6">
-                                        <div className="flex items-center gap-3">
-                                          <div className="w-9 h-9 rounded-xl bg-gray-50 border border-gray-200 overflow-hidden shrink-0 shadow-xs">
-                                            {app.photo ? (
-                                              <img src={app.photo} alt="" className="w-full h-full object-cover" />
-                                            ) : (
-                                              <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                                <UserIcon size={16} className="text-gray-400" />
-                                              </div>
-                                            )}
-                                          </div>
-                                          <div>
-                                            <div className="font-extrabold text-gray-800 leading-snug">
-                                              <span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{idx + 1}.</span>
-                                              {app.nama || app.namaLengkap}
-                                            </div>
-                                            <div className="text-[9px] text-gray-400 uppercase tracking-tight">
-                                              {app.qabilah ? `${app.qabilah} • ` : ''}{app.asalDaerah || 'Jawa Tengah'}
-                                            </div>
-                                            {app.nbm && (
-                                              <div className="text-[8.5px] text-emerald-700 font-mono font-bold mt-0.5">
-                                                NBM: {app.nbm}
-                                              </div>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </td>
-
-                                      {/* 2. Pre Test */}
-                                      <td className="p-4 text-center">
-                                        {preScore !== null ? (
-                                          <div className="inline-flex flex-col items-center gap-1">
-                                            <span className="px-2.5 py-1 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-black border border-emerald-200/80 shadow-2xs">
-                                              {preScore} <span className="text-[9px] font-normal text-emerald-600">/ 100</span>
-                                            </span>
-                                            <span className="text-[8.5px] font-bold text-emerald-600 uppercase tracking-widest flex items-center gap-0.5">
-                                              <Check size={9} /> Selesai
-                                            </span>
-                                          </div>
-                                        ) : (
-                                          <span className="px-2 py-0.5 bg-gray-100 text-gray-400 rounded-md text-[9.5px] font-bold uppercase tracking-wider">
-                                            Belum Tes
-                                          </span>
-                                        )}
-                                      </td>
-
-                                      {/* 3. Post Test */}
-                                      <td className="p-4 text-center">
-                                        {postScore !== null ? (
-                                          <div className="inline-flex flex-col items-center gap-1">
-                                            <span className="px-2.5 py-1 bg-teal-50 text-teal-800 rounded-lg text-xs font-black border border-teal-200/80 shadow-2xs">
-                                              {postScore} <span className="text-[9px] font-normal text-teal-600">/ 100</span>
-                                            </span>
-                                            <span className={`text-[8.5px] font-bold uppercase tracking-wider ${
-                                              postScore >= 70 ? 'text-teal-700' : 'text-amber-600'
-                                            }`}>
-                                              {postScore >= 70 ? '✓ Lulus KKM' : 'Remedial'}
-                                            </span>
-                                          </div>
-                                        ) : (
-                                          <span className="px-2 py-0.5 bg-gray-100 text-gray-400 rounded-md text-[9.5px] font-bold uppercase tracking-wider">
-                                            Belum Tes
-                                          </span>
-                                        )}
-                                      </td>
-
-                                      {/* 4. Daftar Penugasan Berkas */}
-                                      <td className="p-4">
-                                        {isSpecificMaterial ? (
-                                          hasSubmittedTarget ? (
-                                            <div className="space-y-1 max-w-md">
-                                              {matchingTargetTasks.map((t, tIdx) => (
-                                                <div key={tIdx} className="flex items-center justify-between p-2 rounded-xl bg-emerald-50/70 border border-emerald-100 text-[10px] font-bold">
-                                                  <span className="text-emerald-800 font-extrabold truncate mr-2">✅ {t.title || targetMaterial?.judul}</span>
-                                                  {t.link && (
-                                                    <a 
-                                                      href={t.link} 
-                                                      target="_blank" 
-                                                      rel="noopener noreferrer" 
-                                                      className="text-hw-green hover:underline flex items-center gap-1 shrink-0 font-black bg-white px-2 py-0.5 rounded-md border border-emerald-200"
-                                                    >
-                                                      Lihat Tugas <ArrowUpRight size={10} />
-                                                    </a>
-                                                  )}
-                                                </div>
-                                              ))}
-                                            </div>
-                                          ) : (
-                                            <span className="text-rose-500 font-extrabold text-[10px] uppercase tracking-wider bg-rose-50 px-2.5 py-1 rounded-full inline-block">
-                                              ❌ Belum Mengumpulkan {targetMaterial?.judul}
-                                            </span>
-                                          )
-                                        ) : (
-                                          tasks.length === 0 ? (
-                                            <span className="text-gray-400 italic text-[11px] font-medium">Belum mengumpulkan berkas</span>
-                                          ) : (
-                                            <div className="space-y-1.5 max-w-md">
-                                              {tasks.map((t, tIdx) => (
-                                                <div key={tIdx} className="p-2 rounded-xl bg-gray-50 border border-gray-100 text-[10px] space-y-1">
-                                                  <div className="flex items-center justify-between font-bold gap-2">
-                                                    <div className="flex flex-col truncate">
-                                                      <span className="text-gray-800 font-black truncate">{t.title}</span>
-                                                      {t.submittedAt && (
-                                                        <span className="text-[8px] text-gray-400">Dikirim: {new Date(t.submittedAt).toLocaleDateString('id-ID')}</span>
-                                                      )}
-                                                    </div>
-                                                    {t.link && (
-                                                      <a 
-                                                        href={t.link} 
-                                                        target="_blank" 
-                                                        rel="noopener noreferrer" 
-                                                        className="text-hw-green hover:underline flex items-center gap-1 shrink-0 font-extrabold bg-white px-2 py-0.5 rounded-md border border-gray-200"
-                                                      >
-                                                        Lihat Tugas <ArrowUpRight size={10} />
-                                                      </a>
-                                                    )}
-                                                  </div>
-                                                  {(t.pesan || t.message) && (
-                                                    <div className="bg-white p-1.5 rounded-lg border border-gray-200 text-[9px] text-gray-600 font-medium italic">
-                                                      💬 "{t.pesan || t.message}"
-                                                    </div>
-                                                  )}
-                                                </div>
-                                              ))}
-                                            </div>
-                                          )
-                                        )}
-                                      </td>
-
-                                      {/* 5. Status Evaluasi */}
-                                      <td className="p-4 text-center">
-                                        {app.nilai ? (
-                                          <div className="inline-flex flex-col items-center">
-                                            <span className="px-2.5 py-0.5 bg-yellow-50 text-yellow-800 rounded-md text-[10px] font-black border border-yellow-200 uppercase tracking-wider">
-                                              Nilai: {app.nilai}
-                                            </span>
-                                            {app.statusKelulusan && (
-                                              <span className={`text-[9px] font-black uppercase mt-1 ${
-                                                app.statusKelulusan === 'Lulus' 
-                                                  ? 'text-green-600' 
-                                                  : app.statusKelulusan === 'Lulus Bersyarat'
-                                                    ? 'text-amber-600'
-                                                    : 'text-rose-600'
-                                              }`}>
-                                                ({app.statusKelulusan})
-                                              </span>
-                                            )}
-                                          </div>
-                                        ) : (
-                                          <div className="inline-flex flex-col items-center">
-                                            <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-md text-[9.5px] font-bold">
-                                              Capaian: {calc.finalPercentage}%
-                                            </span>
-                                            <span className="text-[8.5px] text-gray-400 italic mt-0.5">
-                                              ({calc.calculatedStatus})
-                                            </span>
-                                          </div>
-                                        )}
-                                      </td>
-
-                                      {/* 6. Tindakan */}
-                                      <td className="p-4 text-right pr-6">
-                                        <div className="flex items-center justify-end gap-1.5">
-                                          <button
-                                            onClick={() => setViewingTestApp(app)}
-                                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg border border-emerald-200 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 transition-all cursor-pointer shadow-2xs active:scale-95"
-                                            title="Lihat Rincian Jawaban Pre/Post Test & Tugas"
-                                          >
-                                            <FileText size={12} className="text-emerald-700" />
-                                            <span>View Pengerjaan</span>
-                                          </button>
-                                          <button
-                                            onClick={() => handleOpenGradingModal(app)}
-                                            className="px-3 py-1.5 bg-hw-green text-white rounded-lg hover:bg-emerald-700 font-black text-[10px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-2xs"
-                                          >
-                                            Beri Nilai
-                                          </button>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                  </div>
-                )}
-
-                {/* 4. PENILAIAN & KELULUSAN SUB-TAB */}
-                {trainingSubTab === 'penilaian' && (
-                  <div className="space-y-6">
-                    {/* Penilaian Header Toolbar & Search Filter */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                      <div className="flex flex-wrap items-center gap-3 flex-1">
-                        <div className="relative min-w-[240px] max-w-sm flex-1">
-                          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                          <input
-                            type="text"
-                            placeholder="Cari nama peserta, NBM, qabilah, daerah..."
-                            value={penilaianSearchQuery}
-                            onChange={(e) => setPenilaianSearchQuery(e.target.value)}
-                            className="w-full pl-9 pr-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none focus:border-hw-green focus:bg-white transition-all"
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-2 bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-100 shrink-0">
-                          <Filter size={14} className="text-gray-400 shrink-0" />
-                          <div className="flex flex-col">
-                            <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">Status Kelulusan</span>
-                            <select
-                              value={penilaianStatusFilter}
-                              onChange={(e) => setPenilaianStatusFilter(e.target.value as any)}
-                              className="bg-transparent text-xs font-bold text-gray-700 outline-none cursor-pointer"
-                            >
-                              <option value="all">Semua Status</option>
-                              <option value="Lulus">Lulus</option>
-                              <option value="Lulus Bersyarat">Lulus Bersyarat</option>
-                              <option value="Tidak Lulus">Tidak Lulus</option>
-                              <option value="belum">Belum Diproses</option>
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={exportTrainingGraduationToExcel}
-                          className="px-3.5 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport Excel (CSV)"
-                        >
-                          <FileSpreadsheet size={14} /> Export Excel
-                        </button>
-                        <button
-                          onClick={exportTrainingGraduationToPDF}
-                          className="px-3.5 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport PDF"
-                        >
-                          <Download size={14} /> Export PDF
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Grading Table */}
-                    {(() => {
-                      const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-                      const q = penilaianSearchQuery.toLowerCase().trim();
-                      const enrolled = trainingApps.filter(app => {
-                        const name = (app?.nama || app?.namaLengkap || '').trim();
-                        const email = (app?.email || '').toLowerCase().trim();
-                        if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-                        if (!isApprovedParticipant(app)) return false;
-
-                        if (penilaianStatusFilter === 'belum') {
-                          if (app.statusKelulusan) return false;
-                        } else if (penilaianStatusFilter !== 'all') {
-                          if (app.statusKelulusan !== penilaianStatusFilter) return false;
-                        }
-
-                        if (q) {
-                          const nbm = safeLower(app.nbm);
-                          const asal = safeLower(app.asalDaerah);
-                          const qab = safeLower(app.qabilah);
-                          if (!safeLower(name).includes(q) && !safeLower(email).includes(q) && !nbm.includes(q) && !asal.includes(q) && !qab.includes(q)) {
-                            return false;
-                          }
-                        }
-
-                        return true;
-                      }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
-
-                      return enrolled.length === 0 ? (
-                        <div className="bg-white p-12 text-center rounded-3xl border border-gray-100 text-gray-400 font-bold uppercase tracking-wider">
-                          {q || penilaianStatusFilter !== 'all' ? 'Tidak ada peserta yang cocok dengan pencarian / filter.' : 'Belum ada data peserta pelatihan yang disetujui.'}
-                        </div>
-                      ) : (
-                        <div className="overflow-x-auto bg-white rounded-3xl border border-gray-100 shadow-sm">
-                          <table className="w-full text-left border-collapse min-w-[980px]">
-                            <thead>
-                              <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                                <th className="p-4 pl-6 w-[220px]">Peserta</th>
-                                <th className="p-4 w-[120px]">Pre Test</th>
-                                <th className="p-4 w-[120px]">Post Test</th>
-                                <th className="p-4 w-[140px]">Nilai Akhir</th>
-                                <th className="p-4 w-[160px]">Status Kelulusan</th>
-                                <th className="p-4 w-[160px]">Lembar Pengerjaan & Tugas</th>
-                                <th className="p-4 min-w-[180px]">Catatan Pelatih</th>
-                                <th className="p-4 text-right pr-6 w-[120px]">Tindakan</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                              {enrolled.map((app, idx) => {
-                                const calc = getCalculatedGrading(app);
-                                const preScore = getAppPreTestScore(app);
-                                const postScore = getAppPostTestScore(app);
-                                return (
-                                  <tr key={app.id} className="hover:bg-gray-50/50 transition-colors">
-                                    <td className="p-4 pl-6">
-                                      <div className="flex items-center gap-3">
-                                        <div className="w-8 h-8 rounded-lg bg-gray-55 border border-gray-200 overflow-hidden shrink-0">
-                                          {app.photo ? (
-                                            <img src={app.photo} alt="" className="w-full h-full object-cover" />
-                                          ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                              <UserIcon size={16} className="text-gray-400" />
-                                            </div>
-                                          )}
-                                        </div>
-                                        <div>
-                                          <div className="font-extrabold text-gray-800 leading-snug"><span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{idx + 1}.</span>{app.nama}</div>
-                                          <div className="text-[9px] text-gray-400 uppercase tracking-tighter">{app.asalDaerah || 'Jawa Tengah'}</div>
-                                        </div>
-                                      </div>
-                                    </td>
-
-                                    {/* PRE TEST SCORE DIRECT INPUT */}
-                                    <td className="p-4">
-                                      <div className="flex items-center gap-1.5">
-                                        <input
-                                          type="number"
-                                          min="0"
-                                          max="100"
-                                          key={`pre-${app.id}-${preScore}`}
-                                          defaultValue={preScore !== null ? preScore : ''}
-                                          placeholder="0"
-                                          onBlur={(e) => {
-                                            const val = e.target.value === '' ? null : Math.min(100, Math.max(0, parseInt(e.target.value) || 0));
-                                            if (val !== preScore) {
-                                              handleDirectParticipantGradeUpdate(app.id, { preTestScore: val }, true);
-                                            }
-                                          }}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              (e.target as HTMLInputElement).blur();
-                                            }
-                                          }}
-                                          className="w-16 px-2 py-1 text-xs font-black text-center bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
-                                          title="Masukkan nilai Pre-Test peserta (0-100)"
-                                        />
-                                        <span className="text-[10px] text-gray-400 font-bold">/100</span>
-                                      </div>
-                                    </td>
-
-                                    {/* POST TEST SCORE DIRECT INPUT */}
-                                    <td className="p-4">
-                                      <div className="flex items-center gap-1.5">
-                                        <input
-                                          type="number"
-                                          min="0"
-                                          max="100"
-                                          key={`post-${app.id}-${postScore}`}
-                                          defaultValue={postScore !== null ? postScore : ''}
-                                          placeholder="0"
-                                          onBlur={(e) => {
-                                            const val = e.target.value === '' ? null : Math.min(100, Math.max(0, parseInt(e.target.value) || 0));
-                                            if (val !== postScore) {
-                                              handleDirectParticipantGradeUpdate(app.id, { postTestScore: val }, true);
-                                            }
-                                          }}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              (e.target as HTMLInputElement).blur();
-                                            }
-                                          }}
-                                          className="w-16 px-2 py-1 text-xs font-black text-center bg-gray-50 border border-gray-200 rounded-lg focus:bg-white focus:border-teal-500 focus:ring-1 focus:ring-teal-500 outline-none"
-                                          title="Masukkan nilai Post-Test peserta (0-100)"
-                                        />
-                                        <span className="text-[10px] text-gray-400 font-bold">/100</span>
-                                      </div>
-                                    </td>
-                                    
-                                    {/* NILAI AKHIR DIRECT INPUT */}
-                                    <td className="p-4">
-                                      <div className="space-y-1">
-                                        <input
-                                          type="text"
-                                          key={`nilai-${app.id}-${app.nilai}`}
-                                          defaultValue={app.nilai || `${calc.finalPercentage}%`}
-                                          placeholder="Contoh: 85%"
-                                          onBlur={(e) => {
-                                            const val = e.target.value.trim();
-                                            if (val && val !== app.nilai) {
-                                              handleDirectParticipantGradeUpdate(app.id, { nilai: val }, true);
-                                            }
-                                          }}
-                                          onKeyDown={(e) => {
-                                            if (e.key === 'Enter') {
-                                              (e.target as HTMLInputElement).blur();
-                                            }
-                                          }}
-                                          className="w-20 px-2 py-1 text-xs font-black text-center bg-yellow-50 text-yellow-900 border border-yellow-200 rounded-lg focus:bg-white focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500 outline-none shadow-2xs"
-                                          title="Nilai Akhir peserta"
-                                        />
-                                        <div className="text-[9px] text-gray-400 font-bold uppercase tracking-tight leading-none pt-0.5">
-                                          Presensi: {calc.attendancePercentage}% | Tugas: {calc.assignmentPercentage}%
-                                        </div>
-                                      </div>
-                                    </td>
-
-                                    {/* STATUS KELULUSAN DIRECT DROPDOWN */}
-                                    <td className="p-4">
-                                      <select
-                                        value={app.statusKelulusan || ''}
-                                        onChange={(e) => {
-                                          handleDirectParticipantGradeUpdate(app.id, { statusKelulusan: e.target.value }, true);
-                                        }}
-                                        className={cn(
-                                          "px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border cursor-pointer outline-none shadow-2xs transition-all",
-                                          app.statusKelulusan === 'Lulus'
-                                            ? "bg-green-50 border-green-200 text-green-800"
-                                            : app.statusKelulusan === 'Lulus Bersyarat'
-                                              ? "bg-amber-50 border-amber-200 text-amber-800"
-                                              : app.statusKelulusan === 'Tidak Lulus'
-                                                ? "bg-rose-50 border-rose-200 text-rose-800"
-                                                : "bg-gray-50 border-gray-200 text-gray-500"
-                                        )}
-                                      >
-                                        <option value="">Belum Diproses</option>
-                                        <option value="Lulus">✓ Lulus</option>
-                                        <option value="Lulus Bersyarat">⚡ Lulus Bersyarat</option>
-                                        <option value="Tidak Lulus">✗ Tidak Lulus</option>
-                                      </select>
-                                    </td>
-
-                                    {/* VIEW PENGERJAAN TUGAS */}
-                                    <td className="p-4">
-                                      <button
-                                        onClick={() => setViewingTestApp(app)}
-                                        className="px-3 py-1.5 bg-gray-100 hover:bg-emerald-50 text-gray-700 hover:text-emerald-800 rounded-xl border border-gray-200 hover:border-emerald-300 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
-                                        title="Lihat & Nilai Rincian Jawaban Pre Test, Post Test & Berkas Tugas"
-                                      >
-                                        <FileText size={13} className="text-emerald-700" />
-                                        <span>View Pengerjaan</span>
-                                      </button>
-                                    </td>
-
-                                    {/* CATATAN PELATIH DIRECT INPUT */}
-                                    <td className="p-4">
-                                      <input
-                                        type="text"
-                                        key={`remark-${app.id}-${app.remark}`}
-                                        defaultValue={app.remark || ''}
-                                        placeholder="Catatan evaluasi pelatih..."
-                                        onBlur={(e) => {
-                                          const val = e.target.value.trim();
-                                          if (val !== (app.remark || '')) {
-                                            handleDirectParticipantGradeUpdate(app.id, { remark: val }, true);
-                                          }
-                                        }}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') {
-                                            (e.target as HTMLInputElement).blur();
-                                          }
-                                        }}
-                                        className="w-full min-w-[150px] max-w-xs px-2.5 py-1 text-[11px] bg-gray-50 border border-gray-200 rounded-lg text-gray-700 font-medium focus:bg-white focus:border-hw-green focus:ring-1 focus:ring-hw-green outline-none"
-                                        title="Catatan evaluasi atau feedback pelatih"
-                                      />
-                                    </td>
-
-                                    <td className="p-4 text-right pr-6">
-                                      <button
-                                        onClick={() => handleOpenGradingModal(app)}
-                                        className="px-3 py-1.5 bg-hw-green text-white rounded-lg hover:bg-emerald-700 font-black text-[10px] uppercase tracking-wider transition-all hover:scale-105 active:scale-95 cursor-pointer shadow-2xs whitespace-nowrap"
-                                        title="Buka form dialog penilaian lengkap"
-                                      >
-                                        Beri Nilai
-                                      </button>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-
-                {/* 5. CETAK PIAGAM SUB-TAB */}
-                {trainingSubTab === 'piagam' && (
-                  <div className="space-y-6">
-                    {/* Piagam Header Toolbar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
-                      <div className="flex items-center gap-2.5">
-                        <Award size={18} className="text-hw-green" />
-                        <span className="text-xs font-black text-gray-700 uppercase tracking-wider">Daftar Piagam Kelulusan Tervalidasi</span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={exportValidatedCertificatesToExcel}
-                          className="px-3 py-2 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport Excel (CSV)"
-                        >
-                          <FileSpreadsheet size={14} /> Export Excel
-                        </button>
-                        <button
-                          onClick={exportValidatedCertificatesToPDF}
-                          className="px-3 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport PDF"
-                        >
-                          <Download size={14} /> Export PDF
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Piagam Table */}
-                    {(() => {
-                      const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-                      const graduates = trainingApps.filter(app => {
-                        const name = (app?.nama || app?.namaLengkap || '').trim();
-                        const email = (app?.email || '').toLowerCase().trim();
-                        if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
-                        const isGrad = app.statusKelulusan === 'Lulus' || app.statusKelulusan === 'Lulus Bersyarat' || getCalculatedGrading(app).calculatedStatus !== 'Tidak Lulus';
-                        return isApprovedParticipant(app) && isGrad;
-                      }).sort((a, b) => (a.nama || a.namaLengkap || '').localeCompare(b.nama || b.namaLengkap || '', 'id', { sensitivity: 'base' }));
-
-                      return graduates.length === 0 ? (
-                        <div className="bg-white p-12 text-center rounded-3xl border border-gray-100 text-gray-400 font-bold uppercase tracking-wider">
-                          Belum ada peserta yang dinyatakan "Lulus" atau "Lulus Bersyarat". Silakan proses penilaian & kelulusan terlebih dahulu pada sub-tab Kelulusan.
-                        </div>
-                      ) : (
-                        <div className="overflow-x-auto bg-white rounded-3xl border border-gray-100 shadow-sm">
-                          <table className="w-full text-left border-collapse min-w-[800px]">
-                            <thead>
-                              <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                                <th className="p-4 pl-6">Peserta</th>
-                                <th className="p-4">Predikat Nilai</th>
-                                <th className="p-4">No. Seri Piagam</th>
-                                <th className="p-4">Asal Daerah / Qabilah</th>
-                                <th className="p-4 text-right pr-6">Piagam Penghargaan</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                              {graduates.map((app, idx) => (
-                                <tr key={app.id} className="hover:bg-gray-50/50 transition-colors">
-                                  <td className="p-4 pl-6">
-                                    <div className="flex items-center gap-3">
-                                      <div className="w-8 h-8 rounded-lg bg-gray-50 border border-gray-200 overflow-hidden shrink-0">
-                                        {app.photo ? (
-                                          <img src={app.photo} alt="" className="w-full h-full object-cover" />
-                                        ) : (
-                                          <div className="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
-                                            <UserIcon size={16} className="text-gray-400" />
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div>
-                                        <div className="font-extrabold text-gray-800 leading-snug"><span className="text-gray-400 font-mono text-xs font-bold mr-1.5">{idx + 1}.</span>{app.nama}</div>
-                                        <div className="text-[9px] text-gray-400 uppercase tracking-tighter">{app.email}</div>
-                                      </div>
-                                    </div>
-                                  </td>
-
-                                  <td className="p-4">
-                                    <span className="px-2 py-0.5 bg-yellow-50 text-yellow-700 border border-yellow-100 rounded text-[10px] font-black uppercase">
-                                      {app.nilai || 'A'}
-                                    </span>
-                                  </td>
-
-                                  <td className="p-4 font-mono text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                                    HW-JT/PLT/{new Date().getFullYear()}/{app.id.slice(0, 4).toUpperCase()}
-                                  </td>
-
-                                  <td className="p-4">
-                                    <div className="font-bold text-gray-800">{app.asalDaerah || '-'}</div>
-                                    <div className="text-[9px] text-gray-400 uppercase">Qabilah: {app.qabilah || '-'}</div>
-                                  </td>
-
-                                  <td className="p-4 text-right pr-6">
-                                    <button
-                                      onClick={() => {
-                                        setPiagamParticipant(app);
-                                        setIsPiagamModalOpen(true);
-                                      }}
-                                      className="px-4 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 justify-end ml-auto shadow-md shadow-hw-green/10"
-                                    >
-                                      <Award size={12} /> Lihat & Cetak Piagam
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* MAIN TAB 2: KELOLA JENIS PELATIHAN */}
-          {trainingMainTab === 'kelola_jenis' && !isPelatihOnly && (
-            <div className="p-6 flex-1 space-y-6">
-                    <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div className="space-y-1">
-                        <h4 className="text-sm font-black text-gray-800 uppercase tracking-wider flex items-center gap-2 font-display">
-                          <Settings className="text-hw-green" size={18} /> Kelola Pelatihan HW Jateng
-                        </h4>
-                        <p className="text-xs text-gray-400 font-medium">
-                          Kelola program pelatihan kepanduan, tim pelatih/instruktur, jadwal dan lokasi diklat, kuota, serta persyaratan pendaftaran peserta.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-                        <button
-                          type="button"
-                          onClick={exportTrainingActivitiesToExcel}
-                          className="px-3.5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-2xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport Excel (CSV)"
-                        >
-                          <FileSpreadsheet size={15} /> Export Excel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={exportTrainingActivitiesToPDF}
-                          className="px-3.5 py-2.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-2xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Eksport PDF"
-                        >
-                          <Download size={15} /> Export PDF
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPelatihanModal()}
-                          className="px-4 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-emerald-900/10 flex items-center gap-2 cursor-pointer"
-                        >
-                          <Plus size={16} /> Tambah Pelatihan
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* DAFTAR PROGRAM PELATIHAN HW JATENG */}
-                    <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <h5 className="text-xs font-black text-gray-800 uppercase tracking-widest flex items-center gap-2">
-                            <span>🗓️</span> Daftar Program Pelatihan HW Jateng
-                          </h5>
-                          <p className="text-[10px] text-gray-400 font-medium mt-0.5">
-                            Program pelatihan ini tampil di portal pelatihan dan menentukan opsi waktu, tempat, dan persyaratan pada formulir pendaftaran.
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {allTrainingActivitiesList.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (confirm('Hapus semua jenis kegiatan pelatihan selain "Pelatihan Jaya Melati 1 Solo"?')) {
-                                  const jm1 = allTrainingActivitiesList.find((a: any) => 
-                                    (a?.jenisPelatihan && a.jenisPelatihan.toLowerCase().includes('jaya melati 1')) ||
-                                    (a?.namaKegiatan && a.namaKegiatan.toLowerCase().includes('jaya melati 1'))
-                                  ) || DEFAULT_JM1_SOLO_ACTIVITY;
-                                  const updatedSettings = {
-                                    ...settings,
-                                    trainingActivities: [jm1],
-                                    trainingTypes: ['Jaya Melati 1'],
-                                    trainingLocations: [jm1.lokasiPelatihan || 'Kwarda HW Solo'],
-                                    trainingDates: [jm1.tanggalPelatihan || '22 - 23 Agustus dan 11 - 13 September 2026']
-                                  };
-                                  setSettings(updatedSettings);
-                                  try {
-                                    setLoading(true);
-                                    await sheetsService.saveSettings(updatedSettings);
-                                    showToast('success', 'Berhasil menyisakan hanya kegiatan Jaya Melati 1 Solo');
-                                  } catch (e: any) {
-                                    showToast('error', e.message);
-                                  } finally {
-                                    setLoading(false);
-                                  }
-                                }
-                              }}
-                              className="text-[10px] bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 px-2.5 py-1 rounded-xl font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1"
-                              title="Hapus semua kegiatan lain dan hanya simpan Jaya Melati 1 Solo"
-                            >
-                              <Trash2 size={12} /> Hapus Kegiatan Lain
-                            </button>
-                          )}
-                          <span className="text-[10px] bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full font-black">
-                            {allTrainingActivitiesList.length} Kegiatan
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {allTrainingActivitiesList.length === 0 ? (
-                          <div className="col-span-full py-8 text-center bg-gray-50 rounded-2xl border border-dashed border-gray-200">
-                            <p className="text-xs font-bold text-gray-400">Belum ada Program Pelatihan terdaftar.</p>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenPelatihanModal()}
-                              className="mt-2 text-xs text-hw-green font-black underline hover:text-emerald-700 cursor-pointer"
-                            >
-                              + Buat Program Pelatihan Pertama
-                            </button>
-                          </div>
-                        ) : (
-                          allTrainingActivitiesList.map((act: any, idx: number) => {
-                            const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
-                            const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
-
-                            return (
-                            <div key={act.id || idx} className="p-4 bg-gray-50/80 rounded-2xl border border-gray-100 hover:border-emerald-200 transition-all space-y-3 overflow-hidden">
-                              {img && (
-                                <div className="relative h-36 sm:h-40 bg-gray-100 rounded-xl overflow-hidden -mx-4 -mt-4 mb-3 border-b border-gray-100">
-                                  <img 
-                                    src={getCorsSafeUrl(img, act.updatedAt || act.id) || img} 
-                                    alt={act.namaPelatihan || act.namaKegiatan} 
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                    onError={(e) => {
-                                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800';
-                                    }}
-                                  />
-                                  <div className="absolute top-2.5 left-2.5 bg-black/60 backdrop-blur-md text-white text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-white/20">
-                                    {act.jenisPelatihan || 'Pelatihan'}
-                                  </div>
-                                  <span className={cn(
-                                    "absolute top-2.5 right-2.5 text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-xs",
-                                    act.status === 'Tutup' ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-white'
-                                  )}>
-                                    {act.status || 'Buka'}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  {!img && (
-                                    <span className={cn(
-                                      "inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider mb-1",
-                                      act.status === 'Buka' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                                    )}>
-                                      {act.jenisPelatihan || 'Jaya Melati 1'} • {act.status === 'Buka' ? 'Pendaftaran Buka' : 'Tutup'}
-                                    </span>
-                                  )}
-                                  <h6 className="text-xs font-black text-gray-800 font-display">{act.namaPelatihan || act.namaKegiatan}</h6>
-                                  {(act.proposalUrl || act.proposal || act.linkProposal || act.silabusUrl) && (
-                                    <div className="mt-1.5">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDownloadDocument(act.proposalUrl || act.proposal || act.linkProposal || act.silabusUrl, act.namaPelatihan || act.namaKegiatan)}
-                                        className="inline-flex items-center gap-1.5 text-[10px] font-black text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 transition-all cursor-pointer shadow-xs active:scale-95"
-                                        title="Unduh Proposal / Silabus Diklat"
-                                      >
-                                        <FileText size={12} /> Unduh Proposal / Silabus
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenPelatihanModal(act)}
-                                    className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                                    title="Edit Pelatihan"
-                                  >
-                                    <Pencil size={14} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      if (confirm(`Hapus program pelatihan "${act.namaPelatihan || act.namaKegiatan}"?`)) {
-                                        const filtered = (settings.trainingActivities || []).filter((_: any, i: number) => i !== idx && _.id !== act.id);
-                                        const updatedSettings = { ...settings, trainingActivities: filtered };
-                                        setSettings(updatedSettings);
-                                        try {
-                                          setLoading(true);
-                                          await sheetsService.saveSettings(updatedSettings);
-                                          await sheetsService.deleteActivity(act.id || '', act.namaPelatihan || act.namaKegiatan || act.title || act.jenisPelatihan);
-                                          alert('Program pelatihan berhasil dihapus dari cloud!');
-                                        } catch (e: any) {
-                                          alert('Gagal menghapus program pelatihan: ' + e.message);
-                                        } finally {
-                                          setLoading(false);
-                                        }
-                                      }
-                                    }}
-                                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                    title="Hapus Pelatihan"
-                                  >
-                                    <X size={14} />
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="space-y-1 text-[11px] text-gray-600">
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">📍 Tempat:</span>
-                                  <strong className="text-gray-800">{act.lokasiPelatihan || '-'}</strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">📅 Tanggal:</span>
-                                  <strong className="text-gray-800">{act.tanggalPelatihan || '-'}</strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">👨‍🏫 Pelatih:</span>
-                                  <strong className="text-emerald-800 font-black">
-                                    {Array.isArray(act.pelatih) ? (act.pelatih.length > 0 ? act.pelatih.join(', ') : '-') : (act.pelatih || '-')}
-                                  </strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">🤝 Asisten Pelatih:</span>
-                                  <strong className="text-blue-800 font-black">
-                                    {Array.isArray(act.asistenPelatih) ? (act.asistenPelatih.length > 0 ? act.asistenPelatih.join(', ') : '-') : (act.asistenPelatih || '-')}
-                                  </strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">💰 Biaya:</span>
-                                  <strong className="text-emerald-700">{act.biayaPelatihan || 'Rp 50.000'}</strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">🏦 Rekening:</span>
-                                  <strong className="text-gray-800">{act.rekeningPembiayaan || 'Bank BSI 7307427448 a.n. Kwarwil HW Jateng'}</strong>
-                                </p>
-                                <p className="flex items-center gap-1.5 font-semibold">
-                                  <span className="text-gray-400">📱 WA Panitia:</span>
-                                  <strong className="text-gray-800">{act.noWhatsappPanitia || '089688754000'}</strong>
-                                </p>
-                                {act.deskripsi && (
-                                  <p className="text-[10px] text-gray-500 italic pt-1 border-t border-gray-100">
-                                    "{act.deskripsi}"
-                                  </p>
-                                )}
-
-                                <div className="pt-2 border-t border-gray-100/80 flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSetAllToActivity(act)}
-                                    className="w-full py-2 px-3 bg-amber-500/10 hover:bg-amber-500 text-amber-900 hover:text-white border border-amber-300/80 hover:border-amber-500 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs group"
-                                    title={`Terapkan "${act.namaKegiatan}" ke SEMUA data peserta pelatihan`}
-                                  >
-                                    <Sparkles size={13} className="text-amber-600 group-hover:text-white transition-colors" />
-                                    <span>Set Semua Peserta ke Pelatihan Ini</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-
-                    <div className="grid grid-cols-1 gap-6">
-                      {/* JENIS PELATIHAN CARD */}
-                      <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
-                        <div className="flex items-center justify-between">
-                          <h5 className="text-xs font-black text-gray-800 uppercase tracking-widest">
-                            🏅 Jenis Pelatihan
-                          </h5>
-                          <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full font-black">
-                            {(settings.trainingTypes || []).length} Jenis
-                          </span>
-                        </div>
-
-                        <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                          {(settings.trainingTypes || []).length === 0 ? (
-                            <p className="text-xs font-bold text-gray-400 py-6 text-center">
-                              Belum ada jenis pelatihan.
-                            </p>
-                          ) : (
-                            (settings.trainingTypes || []).map((typ, idx) => (
-                              <div key={idx} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-2xl border border-gray-100">
-                                <span className="text-xs font-bold text-gray-750">{typ}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const filtered = (settings.trainingTypes || []).filter((_, i) => i !== idx);
-                                    setSettings(prev => ({ ...prev, trainingTypes: filtered }));
-                                  }}
-                                  className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                                >
-                                  <X size={14} />
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-
-                        <div className="pt-2 border-t border-gray-100 flex gap-2 max-w-md">
-                          <input
-                            type="text"
-                            placeholder="Contoh: Jaya Melati 3..."
-                            value={newTypeInput || ''}
-                            onChange={(e) => setNewTypeInput(e.target.value)}
-                            className="flex-1 bg-gray-50 border border-gray-150 rounded-xl px-3 py-2 font-bold text-xs outline-none focus:ring-4 focus:ring-hw-green/10 text-gray-700"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!newTypeInput.trim()) return;
-                              if ((settings.trainingTypes || []).includes(newTypeInput.trim())) {
-                                alert('Jenis pelatihan sudah terdaftar.');
-                                return;
-                              }
-                              setSettings(prev => ({
-                                ...prev,
-                                trainingTypes: [...(prev.trainingTypes || []), newTypeInput.trim()]
-                              }));
-                              setNewTypeInput('');
-                            }}
-                            className="px-3 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
-                          >
-                            Tambah
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* SAVE BUTTON */}
-                    <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateSettings()}
-                        disabled={isSavingSettings}
-                        className="px-6 py-3 bg-hw-green hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition-all shadow-md shadow-hw-green/10 flex items-center gap-2 cursor-pointer"
-                      >
-                        {isSavingSettings ? 'Menyimpan...' : 'Simpan Semua Pengaturan Pelatihan'}
-                      </button>
-                    </div>
-                  </div>
-                )}
+                      showToast('success', 'Program pelatihan berhasil dihapus.');
+                    } catch (e: any) {
+                      showToast('error', 'Gagal menghapus program pelatihan: ' + (e?.message || 'Error'));
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                  onBulkAssignActivity={async (actName) => {
+                    const target = allTrainingActivitiesList.find(
+                      (a: any) => a.namaKegiatan === actName || a.namaPelatihan === actName
+                    );
+                    await handleSetAllToActivity(target);
+                  }}
+                  onExportActivitiesExcel={exportTrainingActivitiesToExcel}
+                  onExportActivitiesPdf={exportTrainingActivitiesToPDF}
+                  showToast={showToast}
+                />
+              )}
             </div>
           )}
 
@@ -8003,7 +6821,12 @@ export default function AdminDashboard() {
           isOpen={true}
           onClose={() => setViewingTestApp(null)}
           application={viewingTestApp}
-          questions={Array.isArray(settings?.trainingQuestions) && settings.trainingQuestions.length > 0 ? settings.trainingQuestions : DEFAULT_50_QUESTIONS}
+          settings={settings}
+          questions={getQuestionsForTarget(
+            settings,
+            viewingTestApp.activityId || viewingTestApp.pelatihanAkanDiikuti || viewingTestApp.jenisPelatihan || 'global',
+            'pre_test'
+          )}
           onUpdateApplication={(updatedApp) => {
             setTrainingApps(prev => {
               const updated = prev.map(a => a.id === updatedApp.id ? updatedApp : a);
@@ -8014,6 +6837,185 @@ export default function AdminDashboard() {
           }}
         />
       )}
+
+      {/* 1.5 PIAGAM CERTIFICATE PREVIEW & PRINT MODAL */}
+      {isPiagamModalOpen && piagamParticipant && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 space-y-5 my-8">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Award size={18} className="text-emerald-700" />
+                  Pratinjau Piagam Penghargaan Pelatihan
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Dokumen resmi kelulusan Kwartir Wilayah Hizbul Wathan Jawa Tengah
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPiagamModalOpen(false);
+                  setPiagamParticipant(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {(() => {
+              const evalSummary = getCalculatedGrading(piagamParticipant);
+              const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(piagamParticipant.id || '0000').slice(-4).toUpperCase()}`;
+              const progTitle = piagamParticipant.pelatihanAkanDiikuti || piagamParticipant.jenisPelatihan || 'Pelatihan Kepanduan Hizbul Wathan';
+              const gradStatus = piagamParticipant.statusKelulusan || evalSummary.calculatedStatus;
+              return (
+                <div className="border-2 border-emerald-800/30 rounded-xl p-6 sm:p-8 bg-slate-50/50 space-y-5 text-center">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-700">
+                      Gerakan Kepanduan Hizbul Wathan · Kwartir Wilayah Jawa Tengah
+                    </div>
+                    <h4 className="text-2xl font-display font-bold text-slate-900 tracking-tight">
+                      PIAGAM KELULUSAN
+                    </h4>
+                    <div className="text-xs font-mono text-slate-500">No. Seri: {serialNo}</div>
+                  </div>
+
+                  <div className="space-y-2 py-2">
+                    <div className="text-xs text-slate-500">Diberikan kepada:</div>
+                    <div className="text-xl font-bold text-slate-900">
+                      {piagamParticipant.nama || piagamParticipant.namaLengkap || '-'}
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      NBM: <span className="font-mono font-semibold">{piagamParticipant.nbm || '-'}</span> · Kwarda:{' '}
+                      <span className="font-semibold">{piagamParticipant.asalDaerah || '-'}</span>
+                      {piagamParticipant.qabilah ? ` · Qabilah: ${piagamParticipant.qabilah}` : ''}
+                    </div>
+                  </div>
+
+                  <div className="max-w-lg mx-auto text-xs text-slate-700 leading-relaxed">
+                    Telah mengikuti dan menyelesaikan seluruh rangkaian{' '}
+                    <span className="font-bold text-slate-900">{progTitle}</span>{' '}
+                    {piagamParticipant.lokasiPelatihan ? `di ${piagamParticipant.lokasiPelatihan} ` : ''}
+                    {piagamParticipant.tanggalPelatihan ? `pada ${piagamParticipant.tanggalPelatihan} ` : ''}
+                    dengan hasil <span className="font-bold text-emerald-800">{gradStatus}</span> (Nilai Akhir:{' '}
+                    <span className="font-mono font-bold tabular-nums">{piagamParticipant.nilai || evalSummary.finalPercentage}</span>).
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2 text-[11px]">
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                      <div className="text-slate-500">Presensi</div>
+                      <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.attendancePercentage}%</div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                      <div className="text-slate-500">Pre / Post</div>
+                      <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+                        {evalSummary.preTestScore ?? '-'} / {evalSummary.postTestScore ?? '-'}
+                      </div>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                      <div className="text-slate-500">Status</div>
+                      <div className="font-bold text-emerald-700 mt-0.5">{gradStatus}</div>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-left text-[11px] text-slate-600">
+                    <div>
+                      <div className="font-semibold text-slate-800">Semarang, {formatIndonesianDate(piagamParticipant.updatedAt, true)}</div>
+                      <div>Kwartir Wilayah HW Jawa Tengah</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold text-slate-900">Ketua Kwarwil HW Jateng</div>
+                      <div className="text-slate-500 mt-3">Tertanda secara elektronik</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPiagamModalOpen(false);
+                  setPiagamParticipant(null);
+                }}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && typeof window.print === 'function') {
+                    window.print();
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Cetak Piagam
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 1.6 WHATSAPP TAGIHAN / KONFIRMASI PREVIEW MODAL */}
+      {waTagihanApp && (() => {
+        const waDigits = String(waTagihanApp.noWa || waTagihanApp.noHp || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+        const msgText = `Assalamu'alaikum Sdr/i ${waTagihanApp.nama || waTagihanApp.namaLengkap || ''}, konfirmasi pendaftaran pelatihan ${waTagihanApp.pelatihanAkanDiikuti || 'HW Jateng'}.\n\nLokasi: ${waTagihanApp.lokasiPelatihan || 'Pusdiklat HW Jateng'}\nTanggal: ${waTagihanApp.tanggalPelatihan || 'Jadwal Reguler'}\nBiaya: ${waTagihanApp.biayaPelatihan || 'Rp 50.000'}\nStatus Pembayaran: ${waTagihanApp.statusPembayaran || (waTagihanApp.status === 'approved' ? 'Lunas' : 'Belum Lunas')}\nRekening: ${waTagihanApp.rekeningPembiayaan || 'Bank BSI 7307427448 a.n. Kwarwil HW Jateng'}\n\nMohon konfirmasi pembayarannya. Terima kasih.`;
+        const waHref = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent(msgText)}` : '';
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <h3 className="text-sm font-bold text-slate-900">Konfirmasi WhatsApp Peserta</h3>
+                <button
+                  type="button"
+                  onClick={() => setWaTagihanApp(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="text-xs text-slate-600 space-y-2">
+                <div>
+                  Penerima: <span className="font-semibold text-slate-900">{waTagihanApp.nama || waTagihanApp.namaLengkap}</span> ({waTagihanApp.noWa || waTagihanApp.noHp || 'No. WA belum diisi'})
+                </div>
+                <textarea
+                  readOnly
+                  rows={7}
+                  value={msgText}
+                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(msgText);
+                    showToast('success', 'Pesan tagihan berhasil disalin.');
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  Salin Pesan
+                </button>
+                {waHref && (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setWaTagihanApp(null)}
+                    className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    Buka WhatsApp
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 2. GRADING MODAL */}
       {isGradingModalOpen && selectedTrainingApp && (
@@ -8212,15 +7214,21 @@ export default function AdminDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Jenjang Pelatihan</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Program / Jenjang Pelatihan</label>
                   <select
                     value={addParticipantForm.pelatihanAkanDiikuti}
-                    onChange={(e) => setAddParticipantForm(f => ({ ...f, pelatihanAkanDiikuti: e.target.value }))}
+                    onChange={(e) => handleAddParticipantTrainingChange(e.target.value)}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
                   >
-                    <option value="Jati 1">Jaya Melati 1 (Jati 1)</option>
-                    <option value="Jati 2">Jaya Melati 2 (Jati 2)</option>
-                    <option value="Jari 1">Jaya Pandu Mandiri 1 (Jari 1)</option>
+                    {getAvailableTrainingOptions().map((opt) => (
+                      <option key={opt.id} value={opt.name}>{opt.label}</option>
+                    ))}
+                    {(Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+                      ? settings.trainingJenjangs
+                      : DEFAULT_JENJANG_CONFIGS
+                    ).map((j: any) => (
+                      <option key={`j-${j.id}`} value={j.code}>{j.name} ({j.code})</option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -8484,7 +7492,9 @@ export default function AdminDashboard() {
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-base font-black text-gray-900">
-                {editingMember ? 'Edit Data Staff Admin' : 'Tambah Staff Admin Baru'}
+                {activeTab === 'admin'
+                  ? (editingMember ? 'Edit Data Staff Admin' : 'Tambah Staff Admin Baru')
+                  : (editingMember ? 'Edit Data Anggota' : 'Tambah Anggota Baru')}
               </h3>
               <button onClick={() => setIsModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
                 <X size={18} />
@@ -8623,7 +7633,7 @@ export default function AdminDashboard() {
                       }}
                       className="w-full p-2 bg-white border border-emerald-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
                     >
-                      {ROLE_OPTIONS.map((opt) => (
+                      {ROLE_OPTIONS.filter(opt => user?.role === 'superadmin' || opt.value !== 'superadmin').map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -8650,10 +7660,10 @@ export default function AdminDashboard() {
 
                 <div>
                   <label className="text-[11px] font-bold text-gray-700 block mb-1.5">
-                    Pilihan Hak Akses & Kualifikasi (Multi-Role):
+                    Pilihan Hak Akses &amp; Kualifikasi (Multi-Role):
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {ROLE_OPTIONS.map((opt) => {
+                    {ROLE_OPTIONS.filter(opt => user?.role === 'superadmin' || opt.value !== 'superadmin').map((opt) => {
                       const isChecked = Array.isArray(formData.roles)
                         ? formData.roles.includes(opt.value)
                         : formData.role === opt.value;
@@ -8767,12 +7777,13 @@ export default function AdminDashboard() {
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-hw-green cursor-pointer"
                   >
                     <option value="umum">Umum (Semua Tingkat)</option>
-                    <option value="umum_pandu">Umum Pandu</option>
+                    <option value="umum_pandu">Umum Pandu (Hanya anggota yang login)</option>
                     <option value="jati1">Jaya Melati 1 (Jati 1)</option>
                     <option value="jati2">Jaya Melati 2 (Jati 2)</option>
-                    <option value="jari1">Jaya Pandu Mandiri 1 (Jari 1)</option>
+                    <option value="jari1">Jaya Matahari 1 (Jari 1)</option>
+                    <option value="jawi">Jaya Pertiwi (Jawi)</option>
                     <option value="sugli">Dewan Sugli</option>
-                    <option value="kwarda">Pimpinan Kwarda</option>
+                    <option value="kwarda">Kwarda / PTMA</option>
                   </select>
                 </div>
                 <div>
@@ -9336,7 +8347,17 @@ export default function AdminDashboard() {
                     onChange={(e) => setPelatihanForm(f => ({ ...f, jenisPelatihan: e.target.value }))}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-800"
                   >
-                    {(settings.trainingTypes || ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2', 'Pelatihan Kepemimpinan', 'Diklat Instruktur']).map((typ: string, i: number) => (
+                    {Array.from(
+                      new Set([
+                        ...(Array.isArray(settings?.trainingTypes) ? settings.trainingTypes : []),
+                        ...(Array.isArray(settings?.trainingJenjangs) ? settings.trainingJenjangs : DEFAULT_JENJANG_CONFIGS).map((j: any) => j.name),
+                        'Jaya Melati 1',
+                        'Jaya Melati 2',
+                        'Jaya Pertiwi',
+                        'Jaya Matahari 1',
+                        'Jaya Matahari 2'
+                      ])
+                    ).filter(Boolean).map((typ: string, i: number) => (
                       <option key={i} value={typ}>{typ}</option>
                     ))}
                   </select>
@@ -10280,21 +9301,25 @@ export default function AdminDashboard() {
 
       {/* 13. CONTENT MODAL */}
       {isContentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className={`bg-white rounded-3xl ${selectedContentSection === 'playlist' ? 'max-w-lg' : 'max-w-md'} w-full p-6 shadow-2xl border border-gray-100 space-y-4`}>
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className={`bg-white rounded-3xl ${['playlist', 'sosmed', 'kontak'].includes(selectedContentSection || '') ? 'max-w-lg' : 'max-w-md'} w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8`}>
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-base font-black text-gray-900">
                 {selectedContentSection === 'playlist'
                   ? (editingContent ? 'Edit Data & Lirik Lagu Playlist' : 'Tambah Lagu Baru ke Playlist')
                   : selectedContentSection === 'galeri'
                   ? (editingContent ? 'Edit Video Galeri' : 'Tambah Video Baru ke Galeri')
+                  : selectedContentSection === 'sosmed'
+                  ? 'Kelola Media Sosial Resmi'
+                  : selectedContentSection === 'kontak'
+                  ? 'Kelola Info Kontak & Sekretariat'
                   : (editingContent ? 'Edit Konten' : 'Tambah Konten Baru')}
               </h3>
               <button onClick={() => setIsContentModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
                 <X size={18} />
               </button>
             </div>
-            <div className="space-y-3">
+            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
               {selectedContentSection === 'playlist' ? (
                 <>
                   <div>
@@ -10423,6 +9448,155 @@ export default function AdminDashboard() {
                       onChange={(e) => setContentFormData(f => ({ ...f, field5: e.target.value }))}
                       className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none leading-relaxed font-sans"
                     />
+                  </div>
+                </>
+              ) : selectedContentSection === 'sosmed' ? (
+                <>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-gray-700">Daftar Platform &amp; Link Media Sosial</label>
+                      <button
+                        type="button"
+                        onClick={() => setSosmedRows(prev => [...prev, { id: `sm-${Date.now()}-${prev.length}`, platform: 'Instagram', url: '' }])}
+                        className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus size={13} /> Tambah Sosmed
+                      </button>
+                    </div>
+
+                    {sosmedRows.map((row, idx) => (
+                      <div key={row.id} className="p-3 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={row.platform}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, platform: val } : r));
+                            }}
+                            className="px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 outline-none cursor-pointer"
+                          >
+                            {SOSMED_PLATFORM_OPTIONS.map(opt => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                          {row.platform === 'Lainnya' && (
+                            <input
+                              type="text"
+                              placeholder="Nama Platform..."
+                              value={row.customLabel || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, customLabel: val } : r));
+                              }}
+                              className="flex-1 p-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold outline-none"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSosmedRows(prev => prev.filter((_, rIdx) => rIdx !== idx))}
+                            disabled={sosmedRows.length <= 1}
+                            className="p-2 text-gray-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer ml-auto"
+                            title="Hapus Baris"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Masukkan URL atau @username (contoh: https://www.instagram.com/hwjateng)"
+                          value={row.url}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, url: val } : r));
+                          }}
+                          className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium focus:border-emerald-500 outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-2 border-t border-gray-100">
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Link Grup / Komunitas WhatsApp
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://chat.whatsapp.com/..."
+                      value={contentFormData.field4}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field4: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                </>
+              ) : selectedContentSection === 'kontak' ? (
+                <>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Nama Kontak / Sekretariat
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Kwartir Wilayah HW Jawa Tengah"
+                      value={contentFormData.field1}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field1: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Nomor WhatsApp (Otomatis Link Chat WA) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: 6289688754000 atau 089688754000"
+                      value={contentFormData.field2}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field2: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold focus:bg-white focus:border-hw-green outline-none"
+                    />
+                    {buildWaDigits(contentFormData.field2) && (
+                      <p className="text-[10px] text-emerald-700 font-semibold mt-1">
+                        Link WA Otomatis: https://wa.me/{buildWaDigits(contentFormData.field2)}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Website Resmi
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://hwjateng.com"
+                      value={contentFormData.field3}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field3: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Alamat Kantor <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242"
+                      value={contentFormData.field4}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field4: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">
+                      Maps Kantor (Link Google Maps)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="https://maps.google.com/?q=..."
+                      value={contentFormData.field5}
+                      onChange={(e) => setContentFormData(f => ({ ...f, field5: e.target.value }))}
+                      className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:border-hw-green outline-none"
+                    />
+                    <p className="text-[10px] text-gray-400 mt-1">
+                      Jika dikosongkan, sistem akan otomatis membuat tautan pencarian Google Maps berdasarkan Alamat Kantor.
+                    </p>
                   </div>
                 </>
               ) : selectedContentSection === 'doa' ? (

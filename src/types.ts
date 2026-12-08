@@ -147,6 +147,71 @@ export interface TrainingActivity {
   updatedAt?: string;
 }
 
+export type QuestionType = 'multiple_choice' | 'true_false';
+export type TestLifecycleStatus = 'Draft' | 'Scheduled' | 'Open' | 'Closed';
+
+export interface TrainingJenjangConfig {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+  minAttendancePercent?: number;
+  defaultKkm?: number;
+  defaultFee?: string;
+}
+
+export interface TrainingCurriculumItem {
+  id: string;
+  code?: string;
+  title: string;
+  description: string;
+  materiUrl?: string;
+  durationMinutes?: number;
+  required?: boolean;
+}
+
+export interface TrainingTrainerConfig {
+  targetKey: string;
+  pelatih: string[];
+  asistenPelatih: string[];
+}
+
+export interface TrainingPaymentConfig {
+  targetKey: string;
+  biayaPelatihan: string;
+  rekeningPembayaran: string;
+  noWhatsappPanitia: string;
+  catatanPembayaran?: string;
+}
+
+export interface StructuredAttendanceRecord {
+  memberId: string;
+  registrationId: string;
+  trainingId: string;
+  curriculumId: string;
+  sessionId: string;
+  date: string;
+  time: string;
+  status: 'hadir' | 'izin' | 'absen';
+  note?: string;
+}
+
+export interface TestTargetConfig {
+  targetKey: string;
+  preTest?: any;
+  postTest?: any;
+  preTestQuestions?: any[];
+  postTestQuestions?: any[];
+}
+
+export interface ParticipantSafeQuestion {
+  id: number;
+  type: QuestionType;
+  question: string;
+  options: { key: 'a' | 'b' | 'c' | 'd'; label: string }[];
+  weight: number;
+}
+
 export interface SystemSettings {
   [key: string]: any;
 }

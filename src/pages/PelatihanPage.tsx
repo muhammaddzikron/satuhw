@@ -46,12 +46,16 @@ import {
   DEFAULT_POST_TEST_SETTINGS, 
   DEFAULT_50_QUESTIONS,
   parseTestScheduleSettings,
-  isTestCurrentlyOpen 
+  isTestCurrentlyOpen,
+  getTestConfigForTarget,
+  getQuestionsForTarget
 } from '../data/trainingQuestions';
 import { 
   normalizeTrainingKey, 
   isSameTrainingParticipant, 
-  normalizeParticipantName 
+  normalizeParticipantName,
+  recordStructuredAttendance,
+  extractAttendanceStatus
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -64,8 +68,11 @@ import {
   JATI1_36_SESSIONS,
   JATI1_36_ASSIGNMENTS,
   DEFAULT_JATI1_36_MATERI,
+  DEFAULT_JENJANG_CONFIGS,
   TRAINING_PROGRAMS,
-  DEFAULT_TRAINING_ACTIVITIES
+  DEFAULT_TRAINING_ACTIVITIES,
+  resolveJenjangKey,
+  resolveProgramAndCurriculum
 } from '../data/trainingData';
 
 export default function PelatihanPage() {
@@ -74,13 +81,22 @@ export default function PelatihanPage() {
   
   const [trainingActivities, setTrainingActivities] = useState<TrainingActivityItem[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<TrainingActivityItem | null>(null);
-  const [selectedLevel, setSelectedLevel] = useState<'Jati 1' | 'Jati 2' | 'Jari 1'>('Jati 1');
+  const [selectedLevel, setSelectedLevel] = useState<string>('Jati 1');
   const [perspective, setPerspective] = useState<'peserta' | 'admin'>('peserta');
   const [viewOtherTrainings, setViewOtherTrainings] = useState(false);
   
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<any[]>([]);
   const [userApp, setUserApp] = useState<any | null>(null);
+  const [portalBanner, setPortalBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; onConfirm: () => Promise<void> | void } | null>(null);
+
+  const showPortalBanner = (type: 'success' | 'error' | 'info', message: string) => {
+    setPortalBanner({ type, message });
+    setTimeout(() => {
+      setPortalBanner(prev => (prev?.message === message ? null : prev));
+    }, 5500);
+  };
   
   // Tab within verified participant portal
   const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'piagam'>('materi');
@@ -108,7 +124,7 @@ export default function PelatihanPage() {
   const [savingAttendance, setSavingAttendance] = useState<Record<string, boolean>>({});
 
   // Pre Test & Post Test states
-  const [activeTestModal, setActiveTestModal] = useState<'pre_test' | 'post_test' | null>(null);
+  const [activeTestModal, setActiveTestModal] = useState<{ type: 'pre_test' | 'post_test'; mode: 'take' | 'review' } | null>(null);
   const [trainingSettings, setTrainingSettings] = useState<any>(null);
 
   const loadData = async () => {
@@ -117,6 +133,7 @@ export default function PelatihanPage() {
       const apps = await sheetsService.getTrainingApplications();
       setApplications(apps || []);
 
+      let latestSettings: any = trainingSettings;
       // Fetch dynamic training activities from Settings & Realtime Activities
       try {
         const [settingsData, generalActs] = await Promise.all([
@@ -125,6 +142,7 @@ export default function PelatihanPage() {
         ]);
 
         if (settingsData) {
+          latestSettings = settingsData;
           setTrainingSettings(settingsData);
         }
 
@@ -159,11 +177,13 @@ export default function PelatihanPage() {
       }
 
       // Find user app for selected level or activity
+      let resolvedAppForMateri: any = null;
       if (user) {
         const myApp = findUserAppForLevel(apps || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
+        resolvedAppForMateri = myApp;
         setUserApp(myApp || null);
 
-        // Auto-grant jati1 role if registered as Jaya Melati 1
+        // Auto-grant role if registered in training
         const hasJati1App = (apps || []).some((a: any) => {
           if (!isUserAppMatch(a, user)) return false;
           const norm = normalizeLevelCode(a.pelatihanAkanDiikuti);
@@ -182,39 +202,57 @@ export default function PelatihanPage() {
         setUserApp(null);
       }
 
-      // Fetch materials specifically for Jaya Melati 1 (Jati 1) as required for member dashboard
+      // Fetch materials dynamically according to active training jenjang (Jati 1, Jati 2, Jawi, Jari 1, Jari 2)
+      const activeJenjangLabel = selectedActivity?.jenisPelatihan || resolvedAppForMateri?.pelatihanAkanDiikuti || selectedLevel;
+      const activeJenjangKey = resolveJenjangKey(activeJenjangLabel);
       setLoadingMateri(true);
       try {
-        const mats = await sheetsService.getMateri('jati1');
-        const adminMats = await sheetsService.getMateri('admin');
+        const [mats, adminMats] = await Promise.all([
+          sheetsService.getMateri(activeJenjangKey).catch(() => []),
+          sheetsService.getMateri('admin').catch(() => [])
+        ]);
         const combined = [...(mats || []), ...(adminMats || [])];
         const map = new Map<string, any>();
         combined.forEach(m => { if (m && m.id) map.set(String(m.id), m); });
         const allMats = Array.from(map.values());
 
-        const j1Mats = allMats.filter(m => {
-          const k = (m.kategori || '').toLowerCase().trim();
-          return k === 'jati1' || k === 'jati 1' || k.includes('jati 1') || k.includes('jaya melati 1');
+        const levelMats = allMats.filter(m => {
+          const k = resolveJenjangKey(m.kategori || '');
+          return k === activeJenjangKey;
         });
 
-        if (j1Mats.length >= 36) {
-          setMateriList(j1Mats);
+        if (activeJenjangKey === 'jati1') {
+          if (levelMats.length >= 36) {
+            setMateriList(levelMats);
+          } else {
+            const merged36 = DEFAULT_JATI1_36_MATERI.map((defM, idx) => {
+              const matched = levelMats.find(m => 
+                m.judul && (
+                  m.judul.toLowerCase().includes(`materi ${idx + 1}:`) || 
+                  m.judul.toLowerCase().includes(`sesi ${idx + 1}:`) ||
+                  m.judul.toLowerCase().trim() === defM.judul.toLowerCase().trim()
+                )
+              );
+              return matched || defM;
+            });
+            setMateriList(merged36);
+          }
+        } else if (levelMats.length > 0) {
+          setMateriList(levelMats);
         } else {
-          // Merge uploaded materials with DEFAULT_JATI1_36_MATERI to ensure all 36 materials are available
-          const merged36 = DEFAULT_JATI1_36_MATERI.map((defM, idx) => {
-            const matched = j1Mats.find(m => 
-              m.judul && (
-                m.judul.toLowerCase().includes(`materi ${idx + 1}:`) || 
-                m.judul.toLowerCase().includes(`sesi ${idx + 1}:`) ||
-                m.judul.toLowerCase().trim() === defM.judul.toLowerCase().trim()
-              )
-            );
-            return matched || defM;
-          });
-          setMateriList(merged36);
+          const resolvedMeta = resolveProgramAndCurriculum(latestSettings, selectedActivity?.id || activeJenjangLabel);
+          const sessionAsMateri = resolvedMeta.sessions.map((ses, idx) => ({
+            id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
+            judul: `${ses.id || `Sesi ${idx + 1}`}: ${ses.title}`,
+            kategori: activeJenjangKey,
+            deskripsi: ses.description || '',
+            tanggal: '',
+            driveUrl: ''
+          }));
+          setMateriList(sessionAsMateri);
         }
       } catch (err) {
-        console.error('Failed to load materials for Jati 1:', err);
+        console.error('Failed to load materials for training jenjang:', err);
       } finally {
         setLoadingMateri(false);
       }
@@ -301,7 +339,7 @@ export default function PelatihanPage() {
 
   useEffect(() => {
     loadData();
-  }, [selectedLevel, isAuthenticated, user?.id, user?.role, (user as any)?.adminType]);
+  }, [selectedLevel, selectedActivity?.id, selectedActivity?.jenisPelatihan, isAuthenticated, user?.id, user?.role, (user as any)?.adminType]);
 
   // Keep userApp reactive whenever applications list, user, or selected level/activity updates
   useEffect(() => {
@@ -357,20 +395,23 @@ export default function PelatihanPage() {
     }
   }, [user?.email, user?.id]);
 
-  const program = perspective === 'peserta' 
-    ? (TRAINING_PROGRAMS.find(p => p.id === 'Jati 1') || TRAINING_PROGRAMS[0])
-    : (TRAINING_PROGRAMS.find(p => p.id === selectedLevel) || TRAINING_PROGRAMS[0]);
+  const activeTargetKey =
+    perspective === 'peserta'
+      ? (selectedActivity?.id || userApp?.activityId || userApp?.pelatihanAkanDiikuti || selectedActivity?.jenisPelatihan || selectedLevel)
+      : (selectedActivity?.id || selectedLevel);
+  const resolvedProgramMeta = resolveProgramAndCurriculum(trainingSettings, activeTargetKey);
+  const baseProgram =
+    TRAINING_PROGRAMS.find(p => resolveJenjangKey(p.id) === resolvedProgramMeta.jenjangKey) || TRAINING_PROGRAMS[0];
+  const program: TrainingProgram = {
+    ...baseProgram,
+    id: resolvedProgramMeta.id || baseProgram.id,
+    title: resolvedProgramMeta.subtitle || baseProgram.title,
+    sessions: resolvedProgramMeta.sessions.length > 0 ? resolvedProgramMeta.sessions : baseProgram.sessions
+  };
 
   const normalizeLevelCode = (str?: string): string => {
     if (!str) return 'jati1';
-    const key = normalizeTrainingKey(str);
-    if (key) return key;
-    const clean = str.toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-    if (clean.includes('jati2') || clean.includes('melati2')) return 'jati2';
-    if (clean.includes('jari1') || clean.includes('matahari1')) return 'jari1';
-    if (clean.includes('jari2') || clean.includes('matahari2')) return 'jari2';
-    if (clean.includes('jati1') || clean.includes('melati1') || clean.includes('pelatihan')) return 'jati1';
-    return clean || 'jati1';
+    return resolveJenjangKey(str) || 'jati1';
   };
 
   const isUserAppMatch = (a: any, u: any): boolean => {
@@ -453,9 +494,9 @@ export default function PelatihanPage() {
     };
 
     setSelectedActivity(matchedAct);
-    if (['jati1', 'jati2', 'jari1'].includes(normLevel)) {
-      const levelName = normLevel === 'jati2' ? 'Jati 2' : normLevel === 'jari1' ? 'Jari 1' : 'Jati 1';
-      setSelectedLevel(levelName as any);
+    const resolvedJenjang = DEFAULT_JENJANG_CONFIGS.find(j => j.id === normLevel);
+    if (resolvedJenjang) {
+      setSelectedLevel(resolvedJenjang.code);
     }
     setUserApp(app);
     setActiveTab(targetTab);
@@ -553,7 +594,7 @@ export default function PelatihanPage() {
     return null;
   };
 
-  // Participant attendance submission
+  // Participant attendance submission with duplicate guard
   const handleUserSubmitAttendance = async (sessionId: string, status: string) => {
     try {
       setSavingAttendance(prev => ({ ...prev, [sessionId]: true }));
@@ -588,29 +629,27 @@ export default function PelatihanPage() {
       }
 
       if (!currentApp) {
-        alert('Data pendaftaran Anda tidak ditemukan. Silakan login atau pilih pelatihan yang diikuti.');
+        showPortalBanner('error', 'Data pendaftaran Anda tidak ditemukan. Silakan login atau pilih pelatihan yang diikuti.');
         return;
       }
 
-      let attendanceMap: Record<string, any> = {};
-      try {
-        attendanceMap = currentApp.kehadiran ? (typeof currentApp.kehadiran === 'string' ? JSON.parse(currentApp.kehadiran) : currentApp.kehadiran) : {};
-        if (typeof attendanceMap !== 'object' || attendanceMap === null) attendanceMap = {};
-      } catch (err) {
-        attendanceMap = {};
+      const normalizedStatus = (status === 'izin' || status === 'absen') ? status : 'hadir';
+      const attResult = recordStructuredAttendance(
+        currentApp.kehadiran,
+        {
+          memberId: String(currentApp.userId || user?.id || ''),
+          registrationId: String(currentApp.id || ''),
+          trainingId: String(selectedActivity?.id || currentApp.activityId || resolvedProgramMeta.jenjangKey || ''),
+          curriculumId: resolvedProgramMeta.jenjangKey,
+          sessionId,
+          status: normalizedStatus
+        },
+        false
+      );
+      if (attResult.duplicateBlocked) {
+        throw new Error('Presensi untuk sesi ini sudah tercatat sebelumnya dan tidak dapat diisi ulang.');
       }
-
-      const now = new Date();
-      const dateStr = now.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
-      const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      const timestamp = `${dateStr} pukul ${timeStr}`;
-
-      attendanceMap[sessionId] = {
-        status: status,
-        timestamp: timestamp
-      };
-
-      const updatedKehadiranStr = JSON.stringify(attendanceMap);
+      const updatedKehadiranStr = JSON.stringify(attResult.updatedMap);
       const updatedUserApp = { ...currentApp, kehadiran: updatedKehadiranStr };
 
       // Instant optimistic state update
@@ -638,9 +677,10 @@ export default function PelatihanPage() {
       await sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr, currentApp);
 
       setActiveEditSession(null);
-      alert(`Presensi ${status === 'hadir' ? 'Hadir' : status === 'izin' ? 'Izin' : 'Tidak Hadir'} berhasil disimpan! Data presensi otomatis terekap.`);
+      showPortalBanner('success', `Presensi ${normalizedStatus === 'hadir' ? 'Hadir' : normalizedStatus === 'izin' ? 'Izin' : 'Tidak Hadir'} berhasil disimpan dan terekap otomatis.`);
     } catch (err: any) {
-      alert('Gagal menyimpan presensi: ' + err.message);
+      setActiveEditSession(null);
+      showPortalBanner('error', err?.message || 'Gagal menyimpan presensi.');
     } finally {
       setSavingAttendance(prev => ({ ...prev, [sessionId]: false }));
     }
@@ -656,11 +696,11 @@ export default function PelatihanPage() {
         || approvedUserApps[0];
     }
     if (!currentApp) {
-      alert('Anda belum terdaftar atau pendaftaran belum disetujui untuk kegiatan ini.');
+      showPortalBanner('error', 'Anda belum terdaftar atau pendaftaran belum disetujui untuk kegiatan ini.');
       return;
     }
     if (!taskTitle || !taskLink) {
-      alert('Mohon lengkapi nama tugas dan tautan (link) tugas Anda.');
+      showPortalBanner('error', 'Mohon lengkapi nama tugas dan tautan (link) tugas Anda.');
       return;
     }
 
@@ -709,20 +749,20 @@ export default function PelatihanPage() {
       setUserApp(updatedUserApp);
       setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
       window.dispatchEvent(new Event('training_applications_updated'));
-      alert('Tugas berhasil dikumpulkan & disimpan!');
+      showPortalBanner('success', 'Tugas berhasil dikumpulkan dan disimpan!');
       setTaskTitle('');
       setTaskMateriId('');
       setTaskLink('');
       setTaskMessage('');
       loadData();
     } catch (err: any) {
-      alert('Gagal mengumpulkan tugas: ' + err.message);
+      showPortalBanner('error', 'Gagal mengumpulkan tugas: ' + (err?.message || 'Terjadi kesalahan'));
     } finally {
       setSubmittingTask(false);
     }
   };
 
-  const handleUserDeleteTask = async (taskIndex: number) => {
+  const handleUserDeleteTask = (taskIndex: number) => {
     let currentApp = userApp;
     if (!currentApp) {
       currentApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
@@ -730,77 +770,86 @@ export default function PelatihanPage() {
         || approvedUserApps[0];
     }
     if (!currentApp) return;
-    if (!window.confirm('Apakah Anda yakin ingin menghapus berkas pengumpulan tugas ini?')) return;
 
-    try {
-      let currentTasks: any[] = [];
-      try {
-        currentTasks = currentApp.tugas ? (typeof currentApp.tugas === 'string' ? JSON.parse(currentApp.tugas) : currentApp.tugas) : [];
-        if (!Array.isArray(currentTasks)) currentTasks = [];
-      } catch (err) {
-        currentTasks = [];
+    setConfirmDialog({
+      title: 'Hapus Berkas Tugas?',
+      message: 'Apakah Anda yakin ingin menghapus berkas pengumpulan tugas ini?',
+      onConfirm: async () => {
+        try {
+          let currentTasks: any[] = [];
+          try {
+            currentTasks = currentApp.tugas ? (typeof currentApp.tugas === 'string' ? JSON.parse(currentApp.tugas) : currentApp.tugas) : [];
+            if (!Array.isArray(currentTasks)) currentTasks = [];
+          } catch (err) {
+            currentTasks = [];
+          }
+
+          const updatedTasks = currentTasks.filter((_, idx) => idx !== taskIndex);
+          const updatedTasksStr = JSON.stringify(updatedTasks);
+
+          await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
+          const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
+          setUserApp(updatedUserApp);
+          setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
+          window.dispatchEvent(new Event('training_applications_updated'));
+          showPortalBanner('success', 'Pengumpulan tugas berhasil dihapus.');
+          loadData();
+        } catch (err: any) {
+          showPortalBanner('error', 'Gagal menghapus tugas: ' + (err?.message || 'Terjadi kesalahan'));
+        }
       }
-
-      const updatedTasks = currentTasks.filter((_, idx) => idx !== taskIndex);
-      const updatedTasksStr = JSON.stringify(updatedTasks);
-
-      await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
-      const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
-      setUserApp(updatedUserApp);
-      setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
-      window.dispatchEvent(new Event('training_applications_updated'));
-      alert('Pengumpulan tugas berhasil dihapus.');
-      loadData();
-    } catch (err: any) {
-      alert('Gagal menghapus tugas: ' + err.message);
-    }
+    });
   };
 
   // Admin approval
-  const handleUpdateStatus = async (appId: string, status: 'approved' | 'rejected') => {
-    if (!window.confirm(`Apakah Anda yakin ingin ${status === 'approved' ? 'menyetujui & memverifikasi' : 'menolak'} pendaftaran ini?`)) return;
-    try {
-      // 1. Optimistic state updates
-      setApplications(prev => prev.map(a => String(a.id) === String(appId) ? { ...a, status } : a));
-      if (userApp && String(userApp.id) === String(appId)) {
-        setUserApp((prev: any) => ({ ...prev, status }));
+  const handleUpdateStatus = (appId: string, status: 'approved' | 'rejected') => {
+    setConfirmDialog({
+      title: status === 'approved' ? 'Setujui Pendaftaran?' : 'Tolak Pendaftaran?',
+      message: `Apakah Anda yakin ingin ${status === 'approved' ? 'menyetujui & memverifikasi' : 'menolak'} pendaftaran ini?`,
+      onConfirm: async () => {
+        try {
+          setApplications(prev => prev.map(a => String(a.id) === String(appId) ? { ...a, status } : a));
+          if (userApp && String(userApp.id) === String(appId)) {
+            setUserApp((prev: any) => ({ ...prev, status }));
+          }
+          showPortalBanner('success', `Pendaftaran berhasil ${status === 'approved' ? 'disetujui' : 'ditolak'}!`);
+
+          (async () => {
+            await sheetsService.updateTrainingStatus(appId, status, status === 'approved' ? 'Pendaftaran disetujui oleh admin' : 'Pendaftaran ditolak');
+            loadData();
+          })().catch(err => console.warn('Background update training status warning:', err));
+        } catch (err: any) {
+          showPortalBanner('error', 'Gagal mengupdate status: ' + (err?.message || 'Terjadi kesalahan'));
+        }
       }
-      alert(`Pendaftaran berhasil ${status === 'approved' ? 'disetujui' : 'ditolak'}!`);
-
-      // 2. Background sync
-      (async () => {
-        await sheetsService.updateTrainingStatus(appId, status, status === 'approved' ? 'Pendaftaran disetujui oleh admin' : 'Pendaftaran ditolak');
-        loadData();
-      })().catch(err => console.warn('Background update training status warning:', err));
-
-    } catch (err: any) {
-      alert('Gagal mengupdate status: ' + err.message);
-    }
+    });
   };
 
   // Admin attendance control
   const handleToggleAttendance = async (app: any, sessionId: string, status: string) => {
     try {
-      let attendanceMap: Record<string, any> = {};
-      try {
-        attendanceMap = app.kehadiran ? (typeof app.kehadiran === 'string' ? JSON.parse(app.kehadiran) : app.kehadiran) : {};
-        if (typeof attendanceMap !== 'object') attendanceMap = {};
-      } catch (err) {
-        attendanceMap = {};
-      }
-
-      const now = new Date();
-      const dateStr = now.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
-      const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      const timestamp = `${dateStr} pukul ${timeStr} (oleh Admin)`;
-
-      attendanceMap[sessionId] = { status, timestamp };
-      const attendanceStr = JSON.stringify(attendanceMap);
+      const normalizedStatus = (status === 'izin' || status === 'absen') ? status : 'hadir';
+      const appLevelKey = normalizeLevelCode(app.pelatihanAkanDiikuti || app.jenisPelatihan);
+      const attResult = recordStructuredAttendance(
+        app.kehadiran,
+        {
+          memberId: String(app.userId || app.id || ''),
+          registrationId: String(app.id || ''),
+          trainingId: String(app.activityId || appLevelKey || ''),
+          curriculumId: appLevelKey,
+          sessionId,
+          status: normalizedStatus,
+          note: 'oleh Admin'
+        },
+        true
+      );
+      const attendanceStr = JSON.stringify(attResult.updatedMap);
 
       await sheetsService.updateAttendance(app.id, attendanceStr, app);
       loadData();
+      showPortalBanner('success', `Kehadiran ${sessionId} diperbarui ke ${normalizedStatus.toUpperCase()}.`);
     } catch (err: any) {
-      alert('Gagal mengupdate kehadiran: ' + err.message);
+      showPortalBanner('error', 'Gagal mengupdate kehadiran: ' + (err?.message || 'Terjadi kesalahan'));
     }
   };
 
@@ -820,11 +869,11 @@ export default function PelatihanPage() {
         remark: remarkInput,
         statusKelulusan: passingStatus
       });
-      alert('Penilaian & Status Kelulusan berhasil disimpan!');
+      showPortalBanner('success', 'Penilaian & Status Kelulusan berhasil disimpan!');
       setGradingApp(null);
       loadData();
     } catch (err: any) {
-      alert('Gagal menyimpan penilaian: ' + err.message);
+      showPortalBanner('error', 'Gagal menyimpan penilaian: ' + (err?.message || 'Terjadi kesalahan'));
     } finally {
       setActionLoading(false);
     }
@@ -950,6 +999,31 @@ export default function PelatihanPage() {
           </div>
         )}
       </div>
+
+      {portalBanner && (
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-xs font-bold shadow-xs ${
+            portalBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : portalBanner.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-sky-50 border-sky-200 text-sky-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {portalBanner.type === 'success' ? <CheckCircle2 size={16} className="shrink-0" /> : <AlertCircle size={16} className="shrink-0" />}
+            <span>{portalBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPortalBanner(null)}
+            className="p-1 rounded-lg hover:bg-black/5 cursor-pointer"
+            aria-label="Tutup notifikasi"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Horizontal Hero Header Card */}
       <div className="bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 p-6 sm:p-7 rounded-3xl text-white shadow-lg relative overflow-hidden border border-emerald-600/30">
@@ -1227,7 +1301,7 @@ export default function PelatihanPage() {
 
                             {isVerified && (
                               <div className="flex items-center justify-end">
-                                <span className="text-[9.5px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1 animate-pulse">
+                                <span className="text-[9.5px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
                                   <CheckCircle2 size={12} /> Peserta Terverifikasi
                                 </span>
                               </div>
@@ -1318,8 +1392,9 @@ export default function PelatihanPage() {
                                     onClick={() => {
                                       setViewOtherTrainings(false);
                                       setSelectedActivity(act);
-                                      if (['Jati 1', 'Jati 2', 'Jari 1'].includes(act.jenisPelatihan)) {
-                                        setSelectedLevel(act.jenisPelatihan as any);
+                                      const matchedJenjang = DEFAULT_JENJANG_CONFIGS.find(j => j.id === resolveJenjangKey(act.jenisPelatihan));
+                                      if (matchedJenjang) {
+                                        setSelectedLevel(matchedJenjang.code);
                                       }
                                       setActiveTab('materi');
                                     }}
@@ -1470,7 +1545,7 @@ export default function PelatihanPage() {
                 const postScore = hasPostScore ? Number(userApp.postTestScore) : null;
 
                 return (
-                  <div className="bg-white p-4 sm:p-5 md:p-6 rounded-3xl border border-gray-150 shadow-xs space-y-4 text-left w-full overflow-hidden">
+                  <div className="bg-white p-4 sm:p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4 text-left w-full overflow-hidden">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3.5">
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1587,7 +1662,10 @@ export default function PelatihanPage() {
                             {hasPostScore ? `${postScore} / 100` : 'Belum Tes'}
                           </div>
                           <p className="text-[11px] sm:text-xs font-semibold text-blue-850/90 mt-1 leading-snug truncate">
-                            {hasPostScore ? (postScore! >= 70 ? '✓ Lulus KKM (≥70)' : '⚠️ Di Bawah KKM (≥70)') : 'Syarat Kelulusan Akhir'}
+                            {(() => {
+                              const kkmTarget = Number(getTestConfigForTarget(trainingSettings, activeTargetKey, 'post_test').passingScore ?? 70);
+                              return hasPostScore ? (postScore! >= kkmTarget ? `✓ Lulus KKM (≥${kkmTarget})` : `⚠️ Di Bawah KKM (≥${kkmTarget})`) : 'Syarat Kelulusan Akhir';
+                            })()}
                           </p>
                         </div>
 
@@ -1730,7 +1808,7 @@ export default function PelatihanPage() {
                           {loadingMateri ? (
                             <div className="flex flex-col items-center justify-center py-10 space-y-2 bg-white rounded-3xl border border-gray-100 shadow-sm">
                               <Loader2 className="animate-spin text-hw-green" size={24} />
-                              <p className="text-xs text-gray-400 font-bold uppercase tracking-widest animate-pulse">Memuat berkas materi...</p>
+                              <p className="text-xs text-gray-400 font-bold uppercase tracking-widest">Memuat berkas materi...</p>
                             </div>
                           ) : materiList.length === 0 ? (
                             <div className="bg-white p-8 rounded-3xl border border-gray-100 text-center text-gray-400 shadow-sm">
@@ -1927,24 +2005,14 @@ export default function PelatihanPage() {
                                           <span className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-rose-600 text-white uppercase flex items-center gap-1.5 shadow-xs">
                                             <X size={13} /> TIDAK HADIR
                                           </span>
-                                        ) : (
+                                        ) : !isEditing ? (
                                           <button
                                             onClick={() => setActiveEditSession(ses.id)}
-                                            className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white uppercase flex items-center gap-1.5 shadow-xs transition-all cursor-pointer hover:scale-105"
+                                            className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white uppercase flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                                           >
                                             <AlertCircle size={13} /> Isi Presensi Sesi Ini
                                           </button>
-                                        )}
-
-                                        {!isEditing && status !== 'belum' && (
-                                          <button
-                                            onClick={() => setActiveEditSession(ses.id)}
-                                            className="p-1.5 text-gray-400 hover:text-hw-green hover:bg-gray-100 rounded-lg transition-all cursor-pointer"
-                                            title="Ubah Presensi"
-                                          >
-                                            <Pencil size={12} />
-                                          </button>
-                                        )}
+                                        ) : null}
                                       </div>
                                     </div>
 
@@ -2009,8 +2077,14 @@ export default function PelatihanPage() {
                           normalizeLevelCode(t.level) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel) ||
                           (userApp?.pelatihanAkanDiikuti && normalizeLevelCode(t.level) === normalizeLevelCode(userApp.pelatihanAkanDiikuti))
                         );
-                        const preSettings = parseTestScheduleSettings(trainingSettings?.preTestSettings, DEFAULT_PRE_TEST_SETTINGS);
-                        const postSettings = parseTestScheduleSettings(trainingSettings?.postTestSettings, DEFAULT_POST_TEST_SETTINGS);
+                        const testTargetKey =
+                          selectedActivity?.id ||
+                          userApp?.activityId ||
+                          normalizeLevelCode(userApp?.pelatihanAkanDiikuti || selectedActivity?.jenisPelatihan || selectedLevel);
+                        const preSettings = getTestConfigForTarget(trainingSettings, testTargetKey, 'pre_test');
+                        const postSettings = getTestConfigForTarget(trainingSettings, testTargetKey, 'post_test');
+                        const preQuestionsList = getQuestionsForTarget(trainingSettings, testTargetKey, 'pre_test');
+                        const postQuestionsList = getQuestionsForTarget(trainingSettings, testTargetKey, 'post_test');
 
                         const preTestStatus = isTestCurrentlyOpen(preSettings, DEFAULT_PRE_TEST_SETTINGS);
                         const postTestStatus = isTestCurrentlyOpen(postSettings, DEFAULT_POST_TEST_SETTINGS);
@@ -2018,15 +2092,29 @@ export default function PelatihanPage() {
                         const isPreOpen = !!preTestStatus.isOpen;
                         const isPostOpen = !!postTestStatus.isOpen;
 
+                        const parsedPreData = (() => {
+                          if (!userApp?.preTestData) return null;
+                          try {
+                            return typeof userApp.preTestData === 'string' ? JSON.parse(userApp.preTestData) : userApp.preTestData;
+                          } catch {
+                            return null;
+                          }
+                        })();
+                        const parsedPostData = (() => {
+                          if (!userApp?.postTestData) return null;
+                          try {
+                            return typeof userApp.postTestData === 'string' ? JSON.parse(userApp.postTestData) : userApp.postTestData;
+                          } catch {
+                            return null;
+                          }
+                        })();
+
                         const displayPreScore = (() => {
                           if (userApp?.preTestScore !== undefined && userApp?.preTestScore !== null && userApp?.preTestScore !== '') {
                             return Number(userApp.preTestScore);
                           }
-                          if (userApp?.preTestData) {
-                            try {
-                              const p = typeof userApp.preTestData === 'string' ? JSON.parse(userApp.preTestData) : userApp.preTestData;
-                              if (p && p.score !== undefined && p.score !== null && p.score !== '') return Number(p.score);
-                            } catch(e) {}
+                          if (parsedPreData && parsedPreData.score !== undefined && parsedPreData.score !== null && parsedPreData.score !== '') {
+                            return Number(parsedPreData.score);
                           }
                           return null;
                         })();
@@ -2035,17 +2123,22 @@ export default function PelatihanPage() {
                           if (userApp?.postTestScore !== undefined && userApp?.postTestScore !== null && userApp?.postTestScore !== '') {
                             return Number(userApp.postTestScore);
                           }
-                          if (userApp?.postTestData) {
-                            try {
-                              const p = typeof userApp.postTestData === 'string' ? JSON.parse(userApp.postTestData) : userApp.postTestData;
-                              if (p && p.score !== undefined && p.score !== null && p.score !== '') return Number(p.score);
-                            } catch(e) {}
+                          if (parsedPostData && parsedPostData.score !== undefined && parsedPostData.score !== null && parsedPostData.score !== '') {
+                            return Number(parsedPostData.score);
                           }
                           return null;
                         })();
 
                         const hasDonePre = displayPreScore !== null;
                         const hasDonePost = displayPostScore !== null;
+                        const preAttemptsUsed = Number(parsedPreData?.attemptNumber || (hasDonePre ? 1 : 0));
+                        const postAttemptsUsed = Number(parsedPostData?.attemptNumber || (hasDonePost ? 1 : 0));
+                        const preMaxAttempts = Math.max(1, Number(preSettings.maxAttempts || 1));
+                        const postMaxAttempts = Math.max(1, Number(postSettings.maxAttempts || 1));
+                        const canRetakePre = isPreOpen && preAttemptsUsed < preMaxAttempts;
+                        const canRetakePost = isPostOpen && postAttemptsUsed < postMaxAttempts;
+                        const preQuestionDisplayCount = preSettings.questionCount && preSettings.questionCount > 0 ? Math.min(preSettings.questionCount, preQuestionsList.length) : preQuestionsList.length;
+                        const postQuestionDisplayCount = postSettings.questionCount && postSettings.questionCount > 0 ? Math.min(postSettings.questionCount, postQuestionsList.length) : postQuestionsList.length;
 
                         return (
                           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5 text-left">
@@ -2078,13 +2171,19 @@ export default function PelatihanPage() {
                                         1. Pre Test (Awal)
                                       </span>
                                       <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
-                                        hasDonePre 
+                                        hasDonePre && !canRetakePre
                                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
                                           : isPreOpen 
-                                            ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' 
+                                            ? 'bg-amber-50 text-amber-700 border border-amber-200' 
                                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                                       }`}>
-                                        {hasDonePre ? 'Selesai (Akses Ditutup) ✓' : isPreOpen ? 'Sedang Dibuka' : 'Akses Ditutup Panitia'}
+                                        {hasDonePre && !canRetakePre
+                                          ? 'Selesai ✓'
+                                          : hasDonePre && canRetakePre
+                                            ? `Percobaan ${preAttemptsUsed}/${preMaxAttempts}`
+                                            : isPreOpen
+                                              ? 'Sedang Dibuka'
+                                              : 'Akses Ditutup Panitia'}
                                       </span>
                                     </div>
 
@@ -2095,9 +2194,9 @@ export default function PelatihanPage() {
                                       {preSettings.description || 'Tes awal untuk mengukur pemahaman materi dasar Kepanduan Hizbul Wathan dan Kemuhammadiyahan.'}
                                     </p>
 
-                                    <div className="bg-gray-50 p-2.5 rounded-xl text-[11px] text-gray-600 space-y-1 font-medium border border-gray-150">
+                                    <div className="bg-gray-50 p-2.5 rounded-xl text-[11px] text-gray-600 space-y-1 font-medium border border-slate-200">
                                       <div className="flex items-center gap-1.5 text-emerald-800 font-bold">
-                                        <Clock size={12} /> Durasi: {preSettings.durationMinutes || 60} Menit • 50 Butir Soal
+                                        <Clock size={12} /> Durasi: {preSettings.durationMinutes || 60} Menit • {preQuestionDisplayCount} Butir Soal
                                       </div>
                                       <div className="flex items-center gap-1.5 text-gray-500 text-[10px]">
                                         <Calendar size={11} /> 
@@ -2110,10 +2209,15 @@ export default function PelatihanPage() {
                                     </div>
 
                                     {/* STATUS NOTICE BOX */}
-                                    {hasDonePre ? (
+                                    {hasDonePre && !canRetakePre ? (
                                       <div className="bg-emerald-50/80 p-2.5 rounded-xl text-[11px] text-emerald-800 flex items-center gap-2 border border-emerald-200 font-medium">
                                         <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                                        <span>Pre Test telah selesai dikerjakan. Akses pengerjaan ulang otomatis ditutup.</span>
+                                        <span>Pre Test telah selesai dikerjakan ({preAttemptsUsed}/{preMaxAttempts} percobaan).</span>
+                                      </div>
+                                    ) : hasDonePre && canRetakePre ? (
+                                      <div className="bg-sky-50/80 p-2.5 rounded-xl text-[11px] text-sky-800 flex items-center gap-2 border border-sky-200 font-medium">
+                                        <Info size={14} className="text-sky-600 shrink-0" />
+                                        <span>Anda masih memiliki kesempatan mengerjakan ulang ({preAttemptsUsed}/{preMaxAttempts} percobaan).</span>
                                       </div>
                                     ) : !isPreOpen ? (
                                       <div className="bg-rose-50/80 p-2.5 rounded-xl text-[11px] text-rose-800 flex items-center gap-2 border border-rose-200 font-medium">
@@ -2124,7 +2228,7 @@ export default function PelatihanPage() {
                                   </div>
 
                                   {/* PRE TEST ACTION & SCORE */}
-                                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
+                                  <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                                     {hasDonePre ? (
                                       <>
                                         <div>
@@ -2133,29 +2237,40 @@ export default function PelatihanPage() {
                                             {displayPreScore} / 100
                                           </div>
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => setActiveTestModal('pre_test')}
-                                          className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-black uppercase tracking-wider border border-emerald-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
-                                        >
-                                          <FileText size={14} /> Tinjau Lembar Hasil
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                          {canRetakePre && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setActiveTestModal({ type: 'pre_test', mode: 'take' })}
+                                              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                            >
+                                              <RefreshCw size={13} /> Kerjakan Ulang
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => setActiveTestModal({ type: 'pre_test', mode: 'review' })}
+                                            className="px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-black uppercase tracking-wider border border-emerald-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                          >
+                                            <FileText size={14} /> Tinjau Hasil
+                                          </button>
+                                        </div>
                                       </>
                                     ) : (
                                       <button
                                         type="button"
                                         onClick={() => {
                                           if (!isPreOpen) {
-                                            alert(preTestStatus.statusMessage || 'Akses Pre Test sedang ditutup oleh Panitia / Tim Pelatih.');
+                                            showPortalBanner('error', preTestStatus.statusMessage || 'Akses Pre Test sedang ditutup oleh Panitia / Tim Pelatih.');
                                             return;
                                           }
-                                          setActiveTestModal('pre_test');
+                                          setActiveTestModal({ type: 'pre_test', mode: 'take' });
                                         }}
                                         disabled={!isPreOpen}
                                         className={`w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
                                           isPreOpen
                                             ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-md hover:scale-[1.01] cursor-pointer font-black'
-                                            : 'bg-gray-150 text-gray-400 border border-gray-200 cursor-not-allowed font-bold'
+                                            : 'bg-slate-100 text-gray-400 border border-gray-200 cursor-not-allowed font-bold'
                                         }`}
                                       >
                                         <ClipboardList size={15} />
@@ -2173,13 +2288,19 @@ export default function PelatihanPage() {
                                         2. Post Test (Akhir)
                                       </span>
                                       <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
-                                        hasDonePost 
+                                        hasDonePost && !canRetakePost
                                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
                                           : isPostOpen 
-                                            ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' 
+                                            ? 'bg-amber-50 text-amber-700 border border-amber-200' 
                                             : 'bg-rose-50 text-rose-700 border border-rose-200'
                                       }`}>
-                                        {hasDonePost ? 'Selesai (Akses Ditutup) ✓' : isPostOpen ? 'Sedang Dibuka' : 'Akses Ditutup Panitia'}
+                                        {hasDonePost && !canRetakePost
+                                          ? 'Selesai ✓'
+                                          : hasDonePost && canRetakePost
+                                            ? `Percobaan ${postAttemptsUsed}/${postMaxAttempts}`
+                                            : isPostOpen
+                                              ? 'Sedang Dibuka'
+                                              : 'Akses Ditutup Panitia'}
                                       </span>
                                     </div>
 
@@ -2187,12 +2308,12 @@ export default function PelatihanPage() {
                                       {postSettings.title || 'Post Test Kelulusan Pelatihan HW'}
                                     </h4>
                                     <p className="text-[11px] text-gray-500 line-clamp-2">
-                                      {postSettings.description || 'Evaluasi akhir materi pelatihan Jaya Melati untuk syarat kelulusan dan penerbitan sertifikat piagam.'}
+                                      {postSettings.description || 'Evaluasi akhir materi pelatihan untuk syarat kelulusan dan penerbitan sertifikat piagam.'}
                                     </p>
 
-                                    <div className="bg-gray-50 p-2.5 rounded-xl text-[11px] text-gray-600 space-y-1 font-medium border border-gray-150">
+                                    <div className="bg-gray-50 p-2.5 rounded-xl text-[11px] text-gray-600 space-y-1 font-medium border border-slate-200">
                                       <div className="flex items-center gap-1.5 text-teal-800 font-bold">
-                                        <Clock size={12} /> Durasi: {postSettings.durationMinutes || 60} Menit • 50 Butir Soal
+                                        <Clock size={12} /> Durasi: {postSettings.durationMinutes || 60} Menit • {postQuestionDisplayCount} Butir Soal (KKM ≥ {postSettings.passingScore ?? 70})
                                       </div>
                                       <div className="flex items-center gap-1.5 text-gray-500 text-[10px]">
                                         <Calendar size={11} /> 
@@ -2205,10 +2326,15 @@ export default function PelatihanPage() {
                                     </div>
 
                                     {/* STATUS NOTICE BOX */}
-                                    {hasDonePost ? (
+                                    {hasDonePost && !canRetakePost ? (
                                       <div className="bg-emerald-50/80 p-2.5 rounded-xl text-[11px] text-emerald-800 flex items-center gap-2 border border-emerald-200 font-medium">
                                         <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                                        <span>Post Test telah selesai dikerjakan. Akses pengerjaan ulang otomatis ditutup.</span>
+                                        <span>Post Test telah selesai dikerjakan ({postAttemptsUsed}/{postMaxAttempts} percobaan).</span>
+                                      </div>
+                                    ) : hasDonePost && canRetakePost ? (
+                                      <div className="bg-sky-50/80 p-2.5 rounded-xl text-[11px] text-sky-800 flex items-center gap-2 border border-sky-200 font-medium">
+                                        <Info size={14} className="text-sky-600 shrink-0" />
+                                        <span>Anda masih memiliki kesempatan mengerjakan ulang ({postAttemptsUsed}/{postMaxAttempts} percobaan).</span>
                                       </div>
                                     ) : !isPostOpen ? (
                                       <div className="bg-rose-50/80 p-2.5 rounded-xl text-[11px] text-rose-800 flex items-center gap-2 border border-rose-200 font-medium">
@@ -2219,7 +2345,7 @@ export default function PelatihanPage() {
                                   </div>
 
                                   {/* POST TEST ACTION & SCORE */}
-                                  <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-3">
+                                  <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                                     {hasDonePost ? (
                                       <>
                                         <div>
@@ -2228,29 +2354,40 @@ export default function PelatihanPage() {
                                             {displayPostScore} / 100
                                           </div>
                                         </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => setActiveTestModal('post_test')}
-                                          className="px-4 py-2 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-xl text-xs font-black uppercase tracking-wider border border-teal-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
-                                        >
-                                          <FileText size={14} /> Tinjau Lembar Hasil
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                          {canRetakePost && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setActiveTestModal({ type: 'post_test', mode: 'take' })}
+                                              className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                            >
+                                              <RefreshCw size={13} /> Kerjakan Ulang
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => setActiveTestModal({ type: 'post_test', mode: 'review' })}
+                                            className="px-4 py-2 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-xl text-xs font-black uppercase tracking-wider border border-teal-200 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs"
+                                          >
+                                            <FileText size={14} /> Tinjau Hasil
+                                          </button>
+                                        </div>
                                       </>
                                     ) : (
                                       <button
                                         type="button"
                                         onClick={() => {
                                           if (!isPostOpen) {
-                                            alert(postTestStatus.statusMessage || 'Akses Post Test sedang ditutup oleh Panitia / Tim Pelatih.');
+                                            showPortalBanner('error', postTestStatus.statusMessage || 'Akses Post Test sedang ditutup oleh Panitia / Tim Pelatih.');
                                             return;
                                           }
-                                          setActiveTestModal('post_test');
+                                          setActiveTestModal({ type: 'post_test', mode: 'take' });
                                         }}
                                         disabled={!isPostOpen}
                                         className={`w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 ${
                                           isPostOpen
                                             ? 'bg-teal-700 hover:bg-teal-800 text-white shadow-md hover:scale-[1.01] cursor-pointer font-black'
-                                            : 'bg-gray-150 text-gray-400 border border-gray-200 cursor-not-allowed font-bold'
+                                            : 'bg-slate-100 text-gray-400 border border-gray-200 cursor-not-allowed font-bold'
                                         }`}
                                       >
                                         <ClipboardList size={15} />
@@ -2513,7 +2650,7 @@ export default function PelatihanPage() {
                                 ) : (
                                   <div className="space-y-2.5">
                                     {parseTasks(userApp).map((t: any, idx: number) => (
-                                      <div key={idx} className="bg-gray-50 p-4 rounded-2xl border border-gray-150 flex flex-col gap-2.5">
+                                      <div key={idx} className="bg-gray-50 p-4 rounded-2xl border border-slate-200 flex flex-col gap-2.5">
                                         <div className="flex items-start justify-between gap-2 flex-wrap">
                                           <div>
                                             <div className="flex items-center gap-1.5">
@@ -2719,7 +2856,7 @@ export default function PelatihanPage() {
                               </div>
 
                               {/* Checklist Persyaratan Kelulusan */}
-                              <div className="max-w-md mx-auto bg-gray-50 rounded-2xl p-4 border border-gray-150 text-left space-y-2.5 text-xs">
+                              <div className="max-w-md mx-auto bg-gray-50 rounded-2xl p-4 border border-slate-200 text-left space-y-2.5 text-xs">
                                 <span className="text-[10px] font-black text-gray-500 uppercase tracking-wider block">
                                   Status Persyaratan Kelulusan:
                                 </span>
@@ -3026,13 +3163,13 @@ export default function PelatihanPage() {
 
       {/* PARTICIPANT PRE TEST / POST TEST MODAL */}
       {activeTestModal && (() => {
-        const testSettings = activeTestModal === 'pre_test'
-          ? parseTestScheduleSettings(trainingSettings?.preTestSettings, DEFAULT_PRE_TEST_SETTINGS)
-          : parseTestScheduleSettings(trainingSettings?.postTestSettings, DEFAULT_POST_TEST_SETTINGS);
+        const testTargetKey =
+          selectedActivity?.id ||
+          userApp?.activityId ||
+          normalizeLevelCode(userApp?.pelatihanAkanDiikuti || selectedActivity?.jenisPelatihan || selectedLevel);
 
-        const testQuestions = Array.isArray(trainingSettings?.trainingQuestions) && trainingSettings.trainingQuestions.length > 0
-          ? trainingSettings.trainingQuestions
-          : (typeof trainingSettings?.trainingQuestions === 'string' ? (() => { try { return JSON.parse(trainingSettings.trainingQuestions); } catch(e) { return DEFAULT_50_QUESTIONS; } })() : DEFAULT_50_QUESTIONS);
+        const testSettings = getTestConfigForTarget(trainingSettings, testTargetKey, activeTestModal.type);
+        const testQuestions = getQuestionsForTarget(trainingSettings, testTargetKey, activeTestModal.type);
 
         const participantData = {
           id: userApp?.id || `app-${user?.id || Date.now()}`,
@@ -3042,38 +3179,49 @@ export default function PelatihanPage() {
           asalDaerah: userApp?.asalDaerah || user?.asalKwarda || 'Jawa Tengah'
         };
 
-        let existingSubmission = undefined;
-        if (activeTestModal === 'pre_test') {
+        let existingSubmission: any = undefined;
+        let prevAttemptCount = 0;
+        if (activeTestModal.type === 'pre_test') {
           if (userApp?.preTestData) {
             try {
-              existingSubmission = typeof userApp.preTestData === 'string' ? JSON.parse(userApp.preTestData) : userApp.preTestData;
-            } catch (e) {
-              existingSubmission = undefined;
+              const parsed = typeof userApp.preTestData === 'string' ? JSON.parse(userApp.preTestData) : userApp.preTestData;
+              prevAttemptCount = Number(parsed?.attemptNumber || 1);
+              if (activeTestModal.mode === 'review') existingSubmission = parsed;
+            } catch {
+              prevAttemptCount = userApp?.preTestScore !== undefined && userApp?.preTestScore !== null && userApp?.preTestScore !== '' ? 1 : 0;
+            }
+          } else if (userApp && userApp.preTestScore !== undefined && userApp.preTestScore !== null && userApp.preTestScore !== '') {
+            prevAttemptCount = 1;
+            if (activeTestModal.mode === 'review') {
+              existingSubmission = {
+                testType: 'pre_test',
+                score: Number(userApp.preTestScore) || 0,
+                answers: {},
+                submittedAt: userApp.preTestSubmittedAt || 'Selesai',
+                attemptNumber: 1
+              };
             }
           }
-          if (!existingSubmission && userApp && userApp.preTestScore !== undefined && userApp.preTestScore !== null && userApp.preTestScore !== '') {
-            existingSubmission = {
-              testType: 'pre_test',
-              score: Number(userApp.preTestScore) || 0,
-              answers: {},
-              submittedAt: userApp.preTestSubmittedAt || 'Selesai'
-            };
-          }
-        } else if (activeTestModal === 'post_test') {
+        } else if (activeTestModal.type === 'post_test') {
           if (userApp?.postTestData) {
             try {
-              existingSubmission = typeof userApp.postTestData === 'string' ? JSON.parse(userApp.postTestData) : userApp.postTestData;
-            } catch (e) {
-              existingSubmission = undefined;
+              const parsed = typeof userApp.postTestData === 'string' ? JSON.parse(userApp.postTestData) : userApp.postTestData;
+              prevAttemptCount = Number(parsed?.attemptNumber || 1);
+              if (activeTestModal.mode === 'review') existingSubmission = parsed;
+            } catch {
+              prevAttemptCount = userApp?.postTestScore !== undefined && userApp?.postTestScore !== null && userApp?.postTestScore !== '' ? 1 : 0;
             }
-          }
-          if (!existingSubmission && userApp && userApp.postTestScore !== undefined && userApp.postTestScore !== null && userApp.postTestScore !== '') {
-            existingSubmission = {
-              testType: 'post_test',
-              score: Number(userApp.postTestScore) || 0,
-              answers: {},
-              submittedAt: userApp.postTestSubmittedAt || 'Selesai'
-            };
+          } else if (userApp && userApp.postTestScore !== undefined && userApp.postTestScore !== null && userApp.postTestScore !== '') {
+            prevAttemptCount = 1;
+            if (activeTestModal.mode === 'review') {
+              existingSubmission = {
+                testType: 'post_test',
+                score: Number(userApp.postTestScore) || 0,
+                answers: {},
+                submittedAt: userApp.postTestSubmittedAt || 'Selesai',
+                attemptNumber: 1
+              };
+            }
           }
         }
 
@@ -3081,7 +3229,7 @@ export default function PelatihanPage() {
           <ParticipantTestModal
             isOpen={activeTestModal !== null}
             onClose={() => setActiveTestModal(null)}
-            testType={activeTestModal}
+            testType={activeTestModal.type}
             testSettings={testSettings}
             questions={testQuestions}
             participantData={participantData}
@@ -3114,24 +3262,74 @@ export default function PelatihanPage() {
                 setUserApp(targetApp);
               }
 
+              const finalSubmission = {
+                ...submission,
+                attemptNumber: prevAttemptCount + 1
+              };
+
               if (targetApp) {
-                await sheetsService.submitTestSubmission(targetApp.id, submission, targetApp);
+                await sheetsService.submitTestSubmission(targetApp.id, finalSubmission, targetApp);
 
                 const updatedApp = {
                   ...targetApp,
-                  [`${submission.testType === 'pre_test' ? 'preTest' : 'postTest'}Score`]: submission.score,
-                  [`${submission.testType === 'pre_test' ? 'preTest' : 'postTest'}Data`]: JSON.stringify(submission),
-                  [`${submission.testType === 'pre_test' ? 'preTest' : 'postTest'}SubmittedAt`]: submission.submittedAt
+                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}Score`]: finalSubmission.score,
+                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}Data`]: JSON.stringify(finalSubmission),
+                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}SubmittedAt`]: finalSubmission.submittedAt
                 };
                 setUserApp(updatedApp);
                 setApplications(prev => prev.map(a => a.id === targetApp.id ? updatedApp : a));
                 window.dispatchEvent(new Event('training_applications_updated'));
               }
+              showPortalBanner('success', `${finalSubmission.testType === 'pre_test' ? 'Pre Test' : 'Post Test'} selesai dikirim. Skor Anda: ${finalSubmission.score}.`);
               await loadData();
             }}
           />
         );
       })()}
+
+      {/* Inline Confirmation Dialog */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl border border-slate-200 space-y-4 text-left">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertCircle size={18} />
+                </div>
+                <h4 className="text-sm font-black text-slate-900 font-display">{confirmDialog.title}</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">{confirmDialog.message}</p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  await fn();
+                }}
+                className="px-4 py-2 rounded-xl bg-hw-green hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+              >
+                Ya, Lanjutkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

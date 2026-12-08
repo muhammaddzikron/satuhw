@@ -97,11 +97,13 @@ export const normalizeTrainingKey = (str?: string): string => {
   if (raw.includes('jaya pertiwi') || raw.includes('jayapertiwi') || raw.includes('jawi')) return 'jawi';
 
   if (raw.includes('dewan sugli') || raw.includes('sugli_daerah') || raw.includes('sugli_wilayah') || clean === 'sugli') return 'sugli';
-  if (raw.includes('admin_kwarda') || clean === 'kwarda') return 'kwarda';
+  if (raw.includes('admin_kwarda') || clean === 'kwarda' || raw.includes('kwarda / ptma') || raw.includes('kwarda/ptma')) return 'kwarda';
+  if (clean === 'ptma' || clean === 'qabilahptma' || raw.includes('qabilah ptma')) return 'ptma';
   if (raw.includes('super_admin') || clean === 'superadmin') return 'superadmin';
   if (raw.includes('admin_petugas') || clean === 'admin') return 'admin';
   if (raw.includes('admin_diklat') || clean === 'diklat') return 'diklat';
-  if (clean === 'umum_pandu' || clean === 'umum') return 'umum';
+  if (clean === 'umumpandu' || raw.includes('umum pandu')) return 'umum_pandu';
+  if (clean === 'umum') return 'umum';
 
   return clean;
 };
@@ -1152,9 +1154,9 @@ export const reconstructAnswersForScore = (
     if (!wrongIndices.has(qIdx)) {
       answers[qNum] = q.correctAnswer;
     } else {
-      const opts: ('a' | 'b' | 'c' | 'd')[] = ['a', 'b', 'c', 'd'];
+      const opts: ('a' | 'b' | 'c' | 'd')[] = q.type === 'true_false' ? ['a', 'b'] : ['a', 'b', 'c', 'd'];
       const otherOpts = opts.filter(o => o !== q.correctAnswer);
-      const wrongChoice = otherOpts[(qIdx + numSeed) % otherOpts.length];
+      const wrongChoice = otherOpts[(qIdx + numSeed) % otherOpts.length] || 'b';
       answers[qNum] = wrongChoice;
     }
   });
@@ -1247,5 +1249,206 @@ export const getAppAttendanceMap = (app: any): Record<string, any> => {
     return {};
   }
 };
+
+export const extractAttendanceStatus = (entry: any): 'hadir' | 'izin' | 'absen' | null => {
+  if (!entry) return null;
+  if (entry === true) return 'hadir';
+  if (typeof entry === 'string') {
+    const low = entry.toLowerCase().trim();
+    if (low === 'hadir' || low === 'h') return 'hadir';
+    if (low === 'izin' || low === 'sakit' || low === 'i') return 'izin';
+    if (low === 'absen' || low === 'alpa' || low === 'tidak hadir' || low === 'a') return 'absen';
+    return 'hadir';
+  }
+  if (typeof entry === 'object') {
+    const st = String(entry.status || '').toLowerCase().trim();
+    if (st === 'hadir') return 'hadir';
+    if (st === 'izin') return 'izin';
+    if (st === 'absen') return 'absen';
+    if (entry.hadir === true || entry.timestamp || entry.date) return 'hadir';
+  }
+  return null;
+};
+
+/**
+ * Records or updates a structured attendance entry with duplicate-entry protection per (curriculumId, sessionId).
+ */
+export const recordStructuredAttendance = (
+  existingKehadiran: any,
+  record: {
+    memberId: string;
+    registrationId: string;
+    trainingId: string;
+    curriculumId: string;
+    sessionId: string;
+    date?: string;
+    time?: string;
+    status: 'hadir' | 'izin' | 'absen' | null;
+    note?: string;
+  },
+  allowOverwrite: boolean = false
+): { updatedMap: Record<string, any>; duplicateBlocked: boolean } => {
+  const currentMap = getAppAttendanceMap({ kehadiran: existingKehadiran });
+  const existingEntry = currentMap[record.sessionId];
+  const existingStatus = extractAttendanceStatus(existingEntry);
+
+  if (existingStatus && !allowOverwrite) {
+    return { updatedMap: currentMap, duplicateBlocked: true };
+  }
+
+  const nextMap = { ...currentMap };
+  if (record.status === null) {
+    delete nextMap[record.sessionId];
+    return { updatedMap: nextMap, duplicateBlocked: false };
+  }
+
+  const now = new Date();
+  const dateStr = record.date || now.toISOString().split('T')[0];
+  const timeStr = record.time || now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+  nextMap[record.sessionId] = {
+    memberId: record.memberId,
+    registrationId: record.registrationId,
+    trainingId: record.trainingId,
+    curriculumId: record.curriculumId,
+    sessionId: record.sessionId,
+    date: dateStr,
+    time: timeStr,
+    timestamp: now.toISOString(),
+    status: record.status,
+    note: record.note || (typeof existingEntry === 'object' ? existingEntry?.note : '') || ''
+  };
+
+  return { updatedMap: nextMap, duplicateBlocked: false };
+};
+
+export interface AttendanceStatsResult {
+  totalSessions: number;
+  hadirCount: number;
+  izinCount: number;
+  absenCount: number;
+  unrecordedCount: number;
+  percentage: number;
+  sessionStatuses: { sessionId: string; title: string; status: 'hadir' | 'izin' | 'absen' | null; entry: any }[];
+}
+
+export const getAttendanceStatsForApp = (
+  app: any,
+  sessions: { id: string; title: string }[]
+): AttendanceStatsResult => {
+  const attMap = getAppAttendanceMap(app);
+  let hadirCount = 0;
+  let izinCount = 0;
+  let absenCount = 0;
+
+  const sessionStatuses = sessions.map((s) => {
+    const entry = attMap[s.id];
+    const status = extractAttendanceStatus(entry);
+    if (status === 'hadir') hadirCount++;
+    else if (status === 'izin') izinCount++;
+    else if (status === 'absen') absenCount++;
+    return {
+      sessionId: s.id,
+      title: s.title,
+      status,
+      entry
+    };
+  });
+
+  const totalSessions = sessions.length;
+  const unrecordedCount = Math.max(0, totalSessions - hadirCount - izinCount - absenCount);
+  const percentage = totalSessions > 0 ? Math.round((hadirCount / totalSessions) * 100) : 0;
+
+  return {
+    totalSessions,
+    hadirCount,
+    izinCount,
+    absenCount,
+    unrecordedCount,
+    percentage,
+    sessionStatuses
+  };
+};
+
+export interface ConsolidatedEvaluationResult {
+  attendancePct: number;
+  attendanceHadir: number;
+  totalSessions: number;
+  preScore: number | null;
+  postScore: number | null;
+  tasksCount: number;
+  totalAssignments: number;
+  taskPct: number;
+  finalScore: number;
+  autoStatus: 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'Proses Pelatihan';
+  displayStatus: string;
+}
+
+export const computeConsolidatedEvaluation = (
+  app: any,
+  sessions: { id: string; title: string }[],
+  assignmentsCount: number = 0,
+  kkm: number = 70,
+  minAttendancePct: number = 80
+): ConsolidatedEvaluationResult => {
+  const att = getAttendanceStatsForApp(app, sessions);
+  const preScore = getAppPreTestScore(app);
+  const postScore = getAppPostTestScore(app);
+  const tasksList = getAppTasksList(app);
+  const tasksCount = tasksList.length;
+
+  const gradedTasks = tasksList.filter((t: any) => t && t.nilai !== undefined && t.nilai !== null && t.nilai !== '');
+  let taskPct = 0;
+  if (gradedTasks.length > 0) {
+    taskPct = Math.round(gradedTasks.reduce((sum: number, t: any) => sum + Number(t.nilai || 0), 0) / gradedTasks.length);
+  } else if (assignmentsCount > 0) {
+    taskPct = Math.min(100, Math.round((tasksCount / assignmentsCount) * 100));
+  } else if (tasksCount > 0) {
+    taskPct = 100;
+  }
+
+  // Weighted final score: Attendance 25%, Pre Test 10%, Post Test 45%, Tasks 20%
+  const activePost = postScore !== null ? postScore : 0;
+  const activePre = preScore !== null ? preScore : 0;
+  const calculated = Math.round(
+    att.percentage * 0.25 +
+    activePre * 0.1 +
+    activePost * 0.45 +
+    taskPct * 0.2
+  );
+
+  const explicitNum = app?.nilai !== undefined && app?.nilai !== null && app?.nilai !== '' && !isNaN(Number(app.nilai))
+    ? Number(app.nilai)
+    : null;
+  const finalScore = explicitNum !== null ? explicitNum : calculated;
+
+  let autoStatus: 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'Proses Pelatihan' = 'Proses Pelatihan';
+  if (postScore !== null || explicitNum !== null) {
+    if (finalScore >= kkm && att.percentage >= minAttendancePct) {
+      autoStatus = 'Lulus';
+    } else if (finalScore >= Math.max(55, kkm - 10)) {
+      autoStatus = 'Lulus Bersyarat';
+    } else {
+      autoStatus = 'Tidak Lulus';
+    }
+  }
+
+  const displayStatus = app?.statusKelulusan || autoStatus;
+
+  return {
+    attendancePct: att.percentage,
+    attendanceHadir: att.hadirCount,
+    totalSessions: att.totalSessions,
+    preScore,
+    postScore,
+    tasksCount,
+    totalAssignments: assignmentsCount,
+    taskPct,
+    finalScore,
+    autoStatus,
+    displayStatus
+  };
+};
+
 
 

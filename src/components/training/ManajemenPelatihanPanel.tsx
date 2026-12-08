@@ -1,0 +1,1056 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Plus, Edit2, Trash2, FileSpreadsheet, FileText, Layers, BookOpen,
+  Users, Wallet, ArrowUp, ArrowDown, Save, RotateCcw, Check, MapPin,
+  Calendar, Search, AlertTriangle, X, ExternalLink
+} from 'lucide-react';
+import {
+  DEFAULT_JENJANG_CONFIGS,
+  resolveProgramAndCurriculum
+} from '../../data/trainingData';
+import {
+  TrainingCurriculumItem,
+  TrainingJenjangConfig
+} from '../../types';
+import { normalizeTrainingKey } from '../../utils/trainingUtils';
+
+interface ManajemenPelatihanPanelProps {
+  settings: any;
+  allTrainingActivities: any[];
+  detectedJari1Members: any[];
+  detectedJati2Members: any[];
+  onSaveSettings: (updatedSettings: any) => Promise<void>;
+  onOpenNewActivityModal: () => void;
+  onOpenEditActivityModal: (act: any) => void;
+  onDeleteActivity: (act: any) => Promise<void>;
+  onBulkAssignActivity?: (actName: string) => Promise<void>;
+  onExportActivitiesExcel: () => void;
+  onExportActivitiesPdf: () => void;
+  showToast: (type: 'success' | 'error' | 'info', msg: string) => void;
+}
+
+export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = ({
+  settings,
+  allTrainingActivities,
+  detectedJari1Members,
+  detectedJati2Members,
+  onSaveSettings,
+  onOpenNewActivityModal,
+  onOpenEditActivityModal,
+  onDeleteActivity,
+  onBulkAssignActivity,
+  onExportActivitiesExcel,
+  onExportActivitiesPdf,
+  showToast
+}) => {
+  const [subSection, setSubSection] = useState<
+    'jenis' | 'jenjang' | 'kurikulum' | 'pelatih' | 'biaya'
+  >('jenis');
+  const [isSaving, setIsSaving] = useState(false);
+
+  // 1. Jenis Pelatihan (Types)
+  const [newTypeName, setNewTypeName] = useState('');
+  const trainingTypes: string[] = Array.isArray(settings?.trainingTypes) && settings.trainingTypes.length > 0
+    ? settings.trainingTypes
+    : ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Pertiwi', 'Jaya Matahari 1', 'Jaya Matahari 2'];
+
+  // Delete confirm modal
+  const [confirmDialog, setConfirmDialog] = useState<null | {
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void> | void;
+  }>(null);
+
+  // 2. Jenjang Pelatihan State
+  const [jenjangs, setJenjangs] = useState<TrainingJenjangConfig[]>(() =>
+    Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+      ? settings.trainingJenjangs
+      : DEFAULT_JENJANG_CONFIGS
+  );
+  const [editingJenjangIdx, setEditingJenjangIdx] = useState<number | null>(null);
+  const [newJenjang, setNewJenjang] = useState<TrainingJenjangConfig>({
+    id: '',
+    code: '',
+    name: '',
+    description: '',
+    minAttendancePercent: 80,
+    defaultKkm: 70,
+    defaultFee: 'Rp 50.000'
+  });
+
+  // 3. Kurikulum Pelatihan State
+  const [selectedCurriculumTarget, setSelectedCurriculumTarget] = useState<string>('jati1');
+  const resolvedCurriculum = useMemo(
+    () => resolveProgramAndCurriculum(settings, selectedCurriculumTarget),
+    [settings, selectedCurriculumTarget]
+  );
+  const [localCurriculum, setLocalCurriculum] = useState<TrainingCurriculumItem[]>(resolvedCurriculum.sessions);
+  const [editingSessionIdx, setEditingSessionIdx] = useState<number | null>(null);
+  const [newSessionForm, setNewSessionForm] = useState<TrainingCurriculumItem>({
+    id: '',
+    code: '',
+    title: '',
+    description: '',
+    materiUrl: '',
+    durationMinutes: 60,
+    required: true
+  });
+
+  // 4. Pelatih & Asisten State
+  const [selectedTrainerActivityId, setSelectedTrainerActivityId] = useState<string>(
+    allTrainingActivities[0]?.id || ''
+  );
+  const [trainerSearch, setTrainerSearch] = useState('');
+  const [assistantSearch, setAssistantSearch] = useState('');
+
+  // 5. Biaya & Pembayaran State
+  const [selectedPaymentActivityId, setSelectedPaymentActivityId] = useState<string>(
+    allTrainingActivities[0]?.id || 'global'
+  );
+
+  React.useEffect(() => {
+    if (Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0) {
+      setJenjangs(settings.trainingJenjangs);
+    }
+  }, [settings?.trainingJenjangs]);
+
+  React.useEffect(() => {
+    setLocalCurriculum(resolvedCurriculum.sessions);
+    setEditingSessionIdx(null);
+  }, [resolvedCurriculum.jenjangKey, selectedCurriculumTarget, settings?.trainingCurricula]);
+
+  React.useEffect(() => {
+    if (!selectedTrainerActivityId && allTrainingActivities.length > 0) {
+      setSelectedTrainerActivityId(allTrainingActivities[0].id);
+    }
+    if ((!selectedPaymentActivityId || selectedPaymentActivityId === 'global') && allTrainingActivities.length > 0) {
+      setSelectedPaymentActivityId(allTrainingActivities[0].id);
+    }
+  }, [allTrainingActivities]);
+
+  // --- Handlers: Jenis Pelatihan ---
+  const handleAddTrainingType = async () => {
+    const clean = newTypeName.trim();
+    if (!clean) return;
+    if (trainingTypes.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      showToast('info', 'Jenis pelatihan tersebut sudah terdaftar.');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const updatedTypes = [...trainingTypes, clean];
+      await onSaveSettings({ ...settings, trainingTypes: updatedTypes });
+      setNewTypeName('');
+      showToast('success', `Jenis pelatihan "${clean}" berhasil ditambahkan.`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveTrainingType = async (typeName: string) => {
+    setIsSaving(true);
+    try {
+      const updatedTypes = trainingTypes.filter((t) => t !== typeName);
+      await onSaveSettings({ ...settings, trainingTypes: updatedTypes });
+      showToast('success', `Jenis pelatihan "${typeName}" dihapus.`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // --- Handlers: Jenjang Pelatihan ---
+  const handleSaveJenjangs = async (nextList: TrainingJenjangConfig[]) => {
+    setIsSaving(true);
+    try {
+      await onSaveSettings({ ...settings, trainingJenjangs: nextList });
+      setJenjangs(nextList);
+      showToast('success', 'Konfigurasi jenjang pelatihan berhasil disimpan.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAddOrUpdateJenjang = async () => {
+    if (!newJenjang.code.trim() || !newJenjang.name.trim()) {
+      showToast('error', 'Kode dan nama jenjang wajib diisi.');
+      return;
+    }
+    const normId = normalizeTrainingKey(newJenjang.id || newJenjang.code) || newJenjang.code.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const entry: TrainingJenjangConfig = {
+      ...newJenjang,
+      id: normId,
+      code: newJenjang.code.trim(),
+      name: newJenjang.name.trim(),
+      minAttendancePercent: Number(newJenjang.minAttendancePercent) || 80,
+      defaultKkm: Number(newJenjang.defaultKkm) || 70
+    };
+    const next =
+      editingJenjangIdx !== null
+        ? jenjangs.map((item, idx) => (idx === editingJenjangIdx ? entry : item))
+        : [...jenjangs.filter((j) => j.id !== entry.id), entry];
+    await handleSaveJenjangs(next);
+    setEditingJenjangIdx(null);
+    setNewJenjang({ id: '', code: '', name: '', description: '', minAttendancePercent: 80, defaultKkm: 70, defaultFee: 'Rp 50.000' });
+  };
+
+  // --- Handlers: Kurikulum Pelatihan ---
+  const handlePersistCurriculum = async (nextItems: TrainingCurriculumItem[]) => {
+    setIsSaving(true);
+    try {
+      const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
+      existingMap[selectedCurriculumTarget] = nextItems;
+      await onSaveSettings({ ...settings, trainingCurricula: existingMap });
+      setLocalCurriculum(nextItems);
+      showToast('success', `Kurikulum (${nextItems.length} sesi materi) berhasil disimpan.`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAddSession = async () => {
+    if (!newSessionForm.title.trim()) {
+      showToast('error', 'Judul materi sesi wajib diisi.');
+      return;
+    }
+    const nextNum = localCurriculum.length + 1;
+    const item: TrainingCurriculumItem = {
+      id: newSessionForm.id.trim() || `Sesi ${nextNum}`,
+      code: newSessionForm.code?.trim() || `S${nextNum}`,
+      title: newSessionForm.title.trim(),
+      description: newSessionForm.description.trim(),
+      materiUrl: newSessionForm.materiUrl?.trim() || '',
+      durationMinutes: Number(newSessionForm.durationMinutes) || 60,
+      required: newSessionForm.required !== false
+    };
+    const updated =
+      editingSessionIdx !== null
+        ? localCurriculum.map((s, idx) => (idx === editingSessionIdx ? item : s))
+        : [...localCurriculum, item];
+    await handlePersistCurriculum(updated);
+    setEditingSessionIdx(null);
+    setNewSessionForm({ id: '', code: '', title: '', description: '', materiUrl: '', durationMinutes: 60, required: true });
+  };
+
+  const handleMoveSession = async (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= localCurriculum.length) return;
+    const copy = [...localCurriculum];
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    await handlePersistCurriculum(copy);
+  };
+
+  // --- Handlers: Pelatih & Asisten ---
+  const selectedTrainerActivity = useMemo(
+    () => allTrainingActivities.find((a) => a.id === selectedTrainerActivityId) || allTrainingActivities[0] || null,
+    [allTrainingActivities, selectedTrainerActivityId]
+  );
+
+  const normalizeNameArray = (val: any): string[] => {
+    if (!val) return [];
+    if (Array.isArray(val)) return val.map((v) => String(v).trim()).filter(Boolean);
+    return String(val)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  };
+
+  const activePelatihList = useMemo(
+    () => normalizeNameArray(selectedTrainerActivity?.pelatih || selectedTrainerActivity?.namaPelatih),
+    [selectedTrainerActivity]
+  );
+  const activeAsistenList = useMemo(
+    () => normalizeNameArray(selectedTrainerActivity?.asistenPelatih),
+    [selectedTrainerActivity]
+  );
+
+  const handleToggleTrainerMember = async (roleType: 'pelatih' | 'asisten', memberName: string) => {
+    if (!selectedTrainerActivity) return;
+    setIsSaving(true);
+    try {
+      const current = roleType === 'pelatih' ? activePelatihList : activeAsistenList;
+      const exists = current.includes(memberName);
+      const nextArr = exists ? current.filter((n) => n !== memberName) : [...current, memberName];
+
+      const updatedActivities = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : allTrainingActivities).map((a: any) => {
+        if (a.id !== selectedTrainerActivity.id) return a;
+        return roleType === 'pelatih'
+          ? { ...a, pelatih: nextArr, namaPelatih: nextArr.join(', ') }
+          : { ...a, asistenPelatih: nextArr };
+      });
+
+      const trainerMap = settings?.trainingTrainerConfigs && typeof settings.trainingTrainerConfigs === 'object'
+        ? { ...settings.trainingTrainerConfigs }
+        : {};
+      trainerMap[selectedTrainerActivity.id] = {
+        targetKey: selectedTrainerActivity.id,
+        pelatih: roleType === 'pelatih' ? nextArr : activePelatihList,
+        asistenPelatih: roleType === 'asisten' ? nextArr : activeAsistenList
+      };
+
+      await onSaveSettings({
+        ...settings,
+        trainingActivities: updatedActivities,
+        trainingTrainerConfigs: trainerMap
+      });
+      showToast('success', `Tim ${roleType === 'pelatih' ? 'Pelatih Utama' : 'Asisten Pelatih'} diperbarui.`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // --- Handlers: Biaya & Pembayaran ---
+  const selectedPaymentActivity = useMemo(
+    () => allTrainingActivities.find((a) => a.id === selectedPaymentActivityId) || allTrainingActivities[0] || null,
+    [allTrainingActivities, selectedPaymentActivityId]
+  );
+  const [feeForm, setFeeForm] = useState({
+    biayaPelatihan: '',
+    rekeningPembayaran: '',
+    noWhatsappPanitia: '',
+    catatanPembayaran: ''
+  });
+
+  React.useEffect(() => {
+    if (selectedPaymentActivity) {
+      const storedPayCfg = settings?.trainingPaymentConfigs?.[selectedPaymentActivity.id];
+      setFeeForm({
+        biayaPelatihan: storedPayCfg?.biayaPelatihan || selectedPaymentActivity.biayaPelatihan || selectedPaymentActivity.biaya || 'Rp 50.000',
+        rekeningPembayaran:
+          storedPayCfg?.rekeningPembayaran ||
+          selectedPaymentActivity.rekeningPembiayaan ||
+          selectedPaymentActivity.rekeningPembayaran ||
+          'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+        noWhatsappPanitia:
+          storedPayCfg?.noWhatsappPanitia ||
+          selectedPaymentActivity.noWhatsappPanitia ||
+          '089688754000',
+        catatanPembayaran:
+          storedPayCfg?.catatanPembayaran ||
+          'Setelah transfer, konfirmasikan bukti pembayaran via WhatsApp Panitia untuk verifikasi akses.'
+      });
+    }
+  }, [selectedPaymentActivity?.id, settings?.trainingPaymentConfigs]);
+
+  const handleSavePaymentConfig = async () => {
+    if (!selectedPaymentActivity) return;
+    setIsSaving(true);
+    try {
+      const updatedActivities = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : allTrainingActivities).map((a: any) => {
+        if (a.id !== selectedPaymentActivity.id) return a;
+        return {
+          ...a,
+          biayaPelatihan: feeForm.biayaPelatihan,
+          biaya: feeForm.biayaPelatihan,
+          rekeningPembiayaan: feeForm.rekeningPembayaran,
+          rekeningPembayaran: feeForm.rekeningPembayaran,
+          noWhatsappPanitia: feeForm.noWhatsappPanitia
+        };
+      });
+
+      const payMap = settings?.trainingPaymentConfigs && typeof settings.trainingPaymentConfigs === 'object'
+        ? { ...settings.trainingPaymentConfigs }
+        : {};
+      payMap[selectedPaymentActivity.id] = {
+        targetKey: selectedPaymentActivity.id,
+        ...feeForm
+      };
+
+      await onSaveSettings({
+        ...settings,
+        trainingActivities: updatedActivities,
+        trainingPaymentConfigs: payMap
+      });
+      showToast('success', 'Pengaturan biaya & rekening pembayaran berhasil disimpan.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4 text-left">
+      {/* Sub-navigation for Tab 2 */}
+      <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs flex flex-wrap gap-1.5">
+        {[
+          { id: 'jenis', label: '1. Kelola Jenis Pelatihan', icon: Layers },
+          { id: 'jenjang', label: '2. Kelola Jenjang', icon: BookOpen },
+          { id: 'kurikulum', label: '3. Kelola Kurikulum', icon: FileText },
+          { id: 'pelatih', label: '4. Pelatih & Asisten', icon: Users },
+          { id: 'biaya', label: '5. Biaya & Pembayaran', icon: Wallet }
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = subSection === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSubSection(item.id as any)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                active ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Icon size={14} /> {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SECTION 1: KELOLA JENIS & KEGIATAN PELATIHAN */}
+      {subSection === 'jenis' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Jenis / Kategori Pelatihan</h3>
+                <p className="text-xs text-slate-500">Daftar kategori pelatihan yang tersedia pada formulir pendaftaran</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newTypeName}
+                  onChange={(e) => setNewTypeName(e.target.value)}
+                  placeholder="Tambah jenis pelatihan baru..."
+                  className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                />
+                <button
+                  type="button"
+                  disabled={isSaving || !newTypeName.trim()}
+                  onClick={handleAddTrainingType}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40"
+                >
+                  <Plus size={14} className="inline mr-1" /> Tambah
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              {trainingTypes.map((typeName) => (
+                <div
+                  key={typeName}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800"
+                >
+                  <span>{typeName}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDialog({
+                        title: `Hapus Jenis "${typeName}"?`,
+                        message: 'Kategori ini akan dihapus dari daftar pilihan pelatihan baru.',
+                        onConfirm: () => handleRemoveTrainingType(typeName)
+                      })
+                    }
+                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Daftar Kegiatan Pelatihan Aktif */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Agenda &amp; Program Pelatihan ({allTrainingActivities.length})</h3>
+                <p className="text-xs text-slate-500">Kelola kegiatan pelatihan yang ditampilkan kepada peserta &amp; pendaftaran publik</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenNewActivityModal}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Plus size={14} /> Buat Program Pelatihan
+                </button>
+                <button
+                  type="button"
+                  onClick={onExportActivitiesExcel}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={onExportActivitiesPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText size={14} className="text-rose-600" /> Export PDF
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {allTrainingActivities.map((act) => (
+                <div key={act.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-semibold text-emerald-700">
+                        {act.jenisPelatihan || 'Pelatihan'} · {act.status === 'Tutup' ? 'Tutup' : 'Buka'}
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-900 mt-0.5">{act.namaKegiatan}</h4>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditActivityModal(act)}
+                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-emerald-700 border border-transparent hover:border-slate-200 cursor-pointer"
+                        title="Edit Program"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDialog({
+                            title: `Hapus "${act.namaKegiatan}"?`,
+                            message: 'Program pelatihan ini akan dihapus dari daftar jadwal aktif.',
+                            onConfirm: () => onDeleteActivity(act)
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Hapus Program"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-xs text-slate-600 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <MapPin size={13} className="text-slate-400 shrink-0" /> {act.lokasiPelatihan || '-'}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Calendar size={13} className="text-slate-400 shrink-0" /> {act.tanggalPelatihan || '-'}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Biaya: <span className="font-semibold text-slate-800">{act.biayaPelatihan || act.biaya || 'Rp 50.000'}</span>
+                    </div>
+                  </div>
+                  {onBulkAssignActivity && (
+                    <div className="pt-2 border-t border-slate-200/70 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDialog({
+                            title: `Terapkan "${act.namaKegiatan}" ke Peserta?`,
+                            message: 'Seluruh peserta aktif akan disinkronkan ke jadwal dan lokasi kegiatan ini.',
+                            onConfirm: () => onBulkAssignActivity(act.namaKegiatan)
+                          })
+                        }
+                        className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        Sinkronkan ke Semua Peserta Aktif
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 2: KELOLA JENJANG PELATIHAN */}
+      {subSection === 'jenjang' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Kelola Jenjang Pelatihan</h3>
+            <p className="text-xs text-slate-500">Atur parameter kode jenjang, batas minimal presensi (%), dan KKM default per jenjang</p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+            <input
+              type="text"
+              placeholder="Kode (mis. Jati 1)"
+              value={newJenjang.code}
+              onChange={(e) => setNewJenjang((p) => ({ ...p, code: e.target.value }))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Nama Jenjang (mis. Jaya Melati 1)"
+              value={newJenjang.name}
+              onChange={(e) => setNewJenjang((p) => ({ ...p, name: e.target.value }))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-lg lg:col-span-2"
+            />
+            <input
+              type="number"
+              min={0}
+              max={100}
+              placeholder="Min Hadir %"
+              value={newJenjang.minAttendancePercent}
+              onChange={(e) => setNewJenjang((p) => ({ ...p, minAttendancePercent: Number(e.target.value) || 80 }))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+            />
+            <input
+              type="number"
+              min={0}
+              max={100}
+              placeholder="KKM Default"
+              value={newJenjang.defaultKkm}
+              onChange={(e) => setNewJenjang((p) => ({ ...p, defaultKkm: Number(e.target.value) || 70 }))}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+            />
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleAddOrUpdateJenjang}
+              className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {editingJenjangIdx !== null ? 'Simpan Perubahan' : '+ Tambah Jenjang'}
+            </button>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                  <th className="py-2.5 px-3">Kode</th>
+                  <th className="py-2.5 px-3">Nama Jenjang</th>
+                  <th className="py-2.5 px-3 text-center">Min. Presensi</th>
+                  <th className="py-2.5 px-3 text-center">KKM Default</th>
+                  <th className="py-2.5 px-3">Biaya Standar</th>
+                  <th className="py-2.5 px-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {jenjangs.map((j, idx) => (
+                  <tr key={j.id} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-900">{j.code}</td>
+                    <td className="py-2.5 px-3 font-medium text-slate-800">{j.name}</td>
+                    <td className="py-2.5 px-3 text-center font-mono tabular-nums">{j.minAttendancePercent || 80}%</td>
+                    <td className="py-2.5 px-3 text-center font-mono tabular-nums">{j.defaultKkm || 70}</td>
+                    <td className="py-2.5 px-3 text-slate-600">{j.defaultFee || 'Rp 50.000'}</td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingJenjangIdx(idx);
+                          setNewJenjang({ ...j });
+                        }}
+                        className="p-1.5 text-slate-600 hover:text-emerald-700 cursor-pointer"
+                      >
+                        <Edit2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDialog({
+                            title: `Hapus Jenjang "${j.name}"?`,
+                            message: 'Jenjang akan dihapus dari daftar pilihan konfigurasi.',
+                            onConfirm: () => handleSaveJenjangs(jenjangs.filter((_, i) => i !== idx))
+                          })
+                        }
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 3: KELOLA KURIKULUM PELATIHAN */}
+      {subSection === 'kurikulum' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Kurikulum &amp; Sesi Materi ({resolvedCurriculum.subtitle})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Total {localCurriculum.length} sesi materi · Perubahan langsung diterapkan pada presensi dan silabus peserta
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedCurriculumTarget}
+                onChange={(e) => setSelectedCurriculumTarget(e.target.value)}
+                className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800"
+              >
+                {jenjangs.map((j) => (
+                  <option key={j.id} value={j.id}>Jenjang: {j.name} ({j.code})</option>
+                ))}
+                {allTrainingActivities.map((a) => (
+                  <option key={a.id} value={a.id}>Kegiatan: {a.namaKegiatan}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmDialog({
+                    title: 'Reset Kurikulum ke Default?',
+                    message: 'Sesi kustom untuk target ini akan dihapus dan dikembalikan ke silabus bawaan sistem.',
+                    onConfirm: async () => {
+                      const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
+                      delete existingMap[selectedCurriculumTarget];
+                      await onSaveSettings({ ...settings, trainingCurricula: existingMap });
+                      showToast('success', 'Kurikulum dikembalikan ke standar default.');
+                    }
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <RotateCcw size={13} /> Reset Default
+              </button>
+            </div>
+          </div>
+
+          {/* Add / Edit Session Form */}
+          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                placeholder="ID Sesi (mis. Sesi 1)"
+                value={newSessionForm.id}
+                onChange={(e) => setNewSessionForm((p) => ({ ...p, id: e.target.value }))}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
+              />
+              <input
+                type="text"
+                placeholder="Judul Materi Sesi *"
+                value={newSessionForm.title}
+                onChange={(e) => setNewSessionForm((p) => ({ ...p, title: e.target.value }))}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg sm:col-span-2"
+              />
+              <input
+                type="number"
+                min={10}
+                placeholder="Durasi (Menit)"
+                value={newSessionForm.durationMinutes}
+                onChange={(e) => setNewSessionForm((p) => ({ ...p, durationMinutes: Number(e.target.value) || 60 }))}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <input
+                type="text"
+                placeholder="Deskripsi singkat materi..."
+                value={newSessionForm.description}
+                onChange={(e) => setNewSessionForm((p) => ({ ...p, description: e.target.value }))}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg sm:col-span-2"
+              />
+              <input
+                type="url"
+                placeholder="Link Materi / Drive (Opsional)"
+                value={newSessionForm.materiUrl || ''}
+                onChange={(e) => setNewSessionForm((p) => ({ ...p, materiUrl: e.target.value }))}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg"
+              />
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleAddSession}
+                className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer whitespace-nowrap"
+              >
+                {editingSessionIdx !== null ? 'Simpan Sesi' : '+ Tambah Sesi Materi'}
+              </button>
+            </div>
+          </div>
+
+          {/* Sessions List */}
+          <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
+            {localCurriculum.map((ses, idx) => (
+              <div key={`${ses.id}-${idx}`} className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 tabular-nums">
+                      {ses.id}
+                    </span>
+                    <span className="font-semibold text-slate-900 truncate">{ses.title}</span>
+                    {ses.durationMinutes && (
+                      <span className="text-[11px] text-slate-400 tabular-nums">{ses.durationMinutes} mnt</span>
+                    )}
+                  </div>
+                  {ses.description && <p className="text-[11px] text-slate-500 mt-0.5 truncate">{ses.description}</p>}
+                  {ses.materiUrl && (
+                    <a
+                      href={ses.materiUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:underline mt-0.5"
+                    >
+                      <ExternalLink size={11} /> Materi Tautan
+                    </a>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => handleMoveSession(idx, -1)}
+                    className="p-1.5 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                    title="Naikkan"
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === localCurriculum.length - 1}
+                    onClick={() => handleMoveSession(idx, 1)}
+                    className="p-1.5 rounded text-slate-500 hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                    title="Turunkan"
+                  >
+                    <ArrowDown size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingSessionIdx(idx);
+                      setNewSessionForm({ ...ses });
+                    }}
+                    className="p-1.5 rounded text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                    title="Edit Sesi"
+                  >
+                    <Edit2 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfirmDialog({
+                        title: `Hapus "${ses.title}"?`,
+                        message: 'Sesi ini akan dihapus dari kurikulum target aktif.',
+                        onConfirm: () => handlePersistCurriculum(localCurriculum.filter((_, i) => i !== idx))
+                      })
+                    }
+                    className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    title="Hapus Sesi"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 4: PENGATURAN PELATIH & ASISTEN PELATIH */}
+      {subSection === 'pelatih' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Pengaturan Pelatih &amp; Asisten Pelatih</h3>
+              <p className="text-xs text-slate-500">
+                Terhubung langsung ke master Anggota: Pelatih Utama (Jaya Matahari 1) dan Asisten Pelatih (Jaya Melati 2)
+              </p>
+            </div>
+            <select
+              value={selectedTrainerActivityId}
+              onChange={(e) => setSelectedTrainerActivityId(e.target.value)}
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800 max-w-xs"
+            >
+              {allTrainingActivities.map((a) => (
+                <option key={a.id} value={a.id}>{a.namaKegiatan}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Pelatih Utama (Jari 1) */}
+            <div className="border border-slate-200 rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-900">Tim Pelatih Utama (Jaya Matahari 1)</div>
+                <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">{activePelatihList.length} Dipilih</span>
+              </div>
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={trainerSearch}
+                  onChange={(e) => setTrainerSearch(e.target.value)}
+                  placeholder="Cari anggota ber-role Jari 1..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                {detectedJari1Members
+                  .filter((m) => {
+                    const name = String(m.namaLengkap || m.nama || '').toLowerCase();
+                    return !trainerSearch.trim() || name.includes(trainerSearch.toLowerCase().trim());
+                  })
+                  .map((m) => {
+                    const name = (m.namaLengkap || m.nama || '').trim();
+                    const checked = activePelatihList.includes(name);
+                    return (
+                      <button
+                        key={m.id || name}
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => handleToggleTrainerMember('pelatih', name)}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
+                          checked ? 'bg-emerald-50 font-semibold text-emerald-900' : 'hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span>{name} · <span className="text-slate-400 font-normal">{m.asalKwarda || '-'}</span></span>
+                        {checked && <Check size={14} className="text-emerald-700 shrink-0" />}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Asisten Pelatih (Jati 2) */}
+            <div className="border border-slate-200 rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold text-slate-900">Asisten Pelatih (Jaya Melati 2)</div>
+                <span className="text-[11px] font-semibold text-teal-700 tabular-nums">{activeAsistenList.length} Dipilih</span>
+              </div>
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={assistantSearch}
+                  onChange={(e) => setAssistantSearch(e.target.value)}
+                  placeholder="Cari anggota ber-role Jati 2..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                {detectedJati2Members
+                  .filter((m) => {
+                    const name = String(m.namaLengkap || m.nama || '').toLowerCase();
+                    return !assistantSearch.trim() || name.includes(assistantSearch.toLowerCase().trim());
+                  })
+                  .map((m) => {
+                    const name = (m.namaLengkap || m.nama || '').trim();
+                    const checked = activeAsistenList.includes(name);
+                    return (
+                      <button
+                        key={m.id || name}
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => handleToggleTrainerMember('asisten', name)}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between cursor-pointer ${
+                          checked ? 'bg-teal-50 font-semibold text-teal-900' : 'hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span>{name} · <span className="text-slate-400 font-normal">{m.asalKwarda || '-'}</span></span>
+                        {checked && <Check size={14} className="text-teal-700 shrink-0" />}
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION 5: PENGATURAN BIAYA & INFORMASI PEMBAYARAN */}
+      {subSection === 'biaya' && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Pengaturan Biaya &amp; Informasi Pembayaran</h3>
+              <p className="text-xs text-slate-500">
+                Otomatis ditampilkan pada formulir pendaftaran dan tagihan WhatsApp peserta
+              </p>
+            </div>
+            <select
+              value={selectedPaymentActivityId}
+              onChange={(e) => setSelectedPaymentActivityId(e.target.value)}
+              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800 max-w-xs"
+            >
+              {allTrainingActivities.map((a) => (
+                <option key={a.id} value={a.id}>{a.namaKegiatan}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Biaya Pendaftaran / Kontribusi</label>
+              <input
+                type="text"
+                value={feeForm.biayaPelatihan}
+                onChange={(e) => setFeeForm((p) => ({ ...p, biayaPelatihan: e.target.value }))}
+                placeholder="Rp 50.000"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nomor WhatsApp Konfirmasi Panitia</label>
+              <input
+                type="text"
+                value={feeForm.noWhatsappPanitia}
+                onChange={(e) => setFeeForm((p) => ({ ...p, noWhatsappPanitia: e.target.value }))}
+                placeholder="089688754000"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nomor Rekening &amp; Atas Nama Bank</label>
+              <input
+                type="text"
+                value={feeForm.rekeningPembayaran}
+                onChange={(e) => setFeeForm((p) => ({ ...p, rekeningPembayaran: e.target.value }))}
+                placeholder="Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Catatan / Instruksi Pembayaran</label>
+              <textarea
+                rows={2}
+                value={feeForm.catatanPembayaran}
+                onChange={(e) => setFeeForm((p) => ({ ...p, catatanPembayaran: e.target.value }))}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={isSaving || !selectedPaymentActivity}
+              onClick={handleSavePaymentConfig}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-40"
+            >
+              <Save size={14} /> {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan Biaya'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRM DIALOG */}
+      {confirmDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle size={18} />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">{confirmDialog.title}</h4>
+                <p className="text-xs text-slate-600 mt-1">{confirmDialog.message}</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await confirmDialog.onConfirm();
+                  setConfirmDialog(null);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                Ya, Lanjutkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

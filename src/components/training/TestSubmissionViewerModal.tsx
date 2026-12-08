@@ -8,12 +8,13 @@ import {
   TestQuestion, 
   DEFAULT_50_QUESTIONS 
 } from '../../data/trainingQuestions';
-import { JATI1_36_SESSIONS } from '../../data/trainingData';
+import { resolveProgramAndCurriculum } from '../../data/trainingData';
 import { 
   getAppPreTestScore, 
   getAppPostTestScore, 
   getAppTasksList, 
   getAppAttendanceMap,
+  extractAttendanceStatus,
   reconstructAnswersForScore,
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
@@ -23,6 +24,7 @@ interface TestSubmissionViewerModalProps {
   isOpen: boolean;
   onClose: () => void;
   application: any;
+  settings?: any;
   questions?: TestQuestion[];
   onUpdateApplication?: (updatedApp: any) => void;
 }
@@ -31,6 +33,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   isOpen,
   onClose,
   application,
+  settings,
   questions = DEFAULT_50_QUESTIONS,
   onUpdateApplication
 }) => {
@@ -186,25 +189,25 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   const displayCorrectTotal = actualScore !== null && actualScore !== undefined ? Math.round((actualScore / 100) * activeQuestions.length) : correctTotal;
   const displayWrongTotal = actualScore !== null && actualScore !== undefined ? Math.max(0, activeQuestions.length - displayCorrectTotal) : wrongTotal;
 
-  // Attendance stats
-  const sessionList = JATI1_36_SESSIONS;
+  // Attendance stats resolved dynamically per participant's jenjang curriculum
+  const resolvedSettings = settings || (() => {
+    try {
+      const s = localStorage.getItem('hw_settings');
+      return s ? JSON.parse(s) : {};
+    } catch {
+      return {};
+    }
+  })();
+  const resolvedProgram = resolveProgramAndCurriculum(
+    resolvedSettings,
+    currentApp.activityId || currentApp.pelatihanAkanDiikuti || currentApp.jenisPelatihan || currentApp.tingkatan
+  );
+  const sessionList = resolvedProgram.sessions;
   const totalSessions = sessionList.length;
-  const attendedCount = sessionList.filter(s => {
-    const record = attendanceMap[s.id];
-    const status = typeof record === 'object' && record !== null ? record.status : record;
-    return status === 'hadir';
-  }).length;
-  const izinCount = sessionList.filter(s => {
-    const record = attendanceMap[s.id];
-    const status = typeof record === 'object' && record !== null ? record.status : record;
-    return status === 'izin';
-  }).length;
-  const absenCount = sessionList.filter(s => {
-    const record = attendanceMap[s.id];
-    const status = typeof record === 'object' && record !== null ? record.status : record;
-    return status === 'absen';
-  }).length;
-  const unrecordedCount = totalSessions - (attendedCount + izinCount + absenCount);
+  const attendedCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'hadir').length;
+  const izinCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'izin').length;
+  const absenCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'absen').length;
+  const unrecordedCount = Math.max(0, totalSessions - (attendedCount + izinCount + absenCount));
   const attendanceRate = totalSessions > 0 ? Math.round((attendedCount / totalSessions) * 100) : 0;
 
   const handleSaveTabScore = async (e?: React.FormEvent) => {
@@ -376,7 +379,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         </div>
 
         {/* TABS NAVIGATION: 4 TABS */}
-        <div className="flex flex-wrap bg-gray-50 border-b border-gray-150 px-4 sm:px-6 gap-2 pt-3">
+        <div className="flex flex-wrap bg-gray-50 border-b border-slate-200 px-4 sm:px-6 gap-2 pt-3">
           <button
             onClick={() => { setActiveTab('pre_test'); setFilterStatus('all'); }}
             className={`pb-3 px-3.5 font-black text-xs uppercase tracking-wider transition-all border-b-2 flex items-center gap-2 cursor-pointer ${
@@ -618,12 +621,14 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                           </div>
 
                           {/* Options grid with participant selection highlight */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3 pt-2 border-t border-gray-150/70 text-xs">
-                            {(['a', 'b', 'c', 'd'] as const).map((opt) => {
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3 pt-2 border-t border-slate-200 text-xs">
+                            {((q.type === 'true_false' ? ['a', 'b'] : ['a', 'b', 'c', 'd']) as ('a' | 'b' | 'c' | 'd')[]).map((opt) => {
+                              const optText = q.options?.[opt] || (q.type === 'true_false' ? (opt === 'a' ? 'Benar' : 'Salah') : '');
+                              if (!optText) return null;
                               const isUserChoice = userChoice === opt;
                               const isKey = correctChoice === opt;
 
-                              let optClass = 'bg-white/80 border-gray-200 text-gray-600';
+                              let optClass = 'bg-white border-slate-200 text-slate-600';
                               if (isKey) {
                                 optClass = 'bg-green-100/90 border-green-300 text-green-900 font-bold ring-1 ring-green-400';
                               }
@@ -635,7 +640,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                                 <div key={opt} className={`p-2.5 rounded-xl border text-[11px] flex items-center justify-between ${optClass}`}>
                                   <span>
                                     <strong className="uppercase mr-1.5 font-black">{opt}.</strong>
-                                    {q.options[opt]}
+                                    {optText}
                                   </span>
                                   {isUserChoice && (
                                     <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
@@ -648,6 +653,12 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                               );
                             })}
                           </div>
+                          {q.explanation && (
+                            <div className="mt-2 text-[11px] text-slate-600 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+                              <span className="font-semibold text-slate-700">Pembahasan: </span>
+                              {q.explanation}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -730,7 +741,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                       </div>
 
                       {(t.pesan || t.message) && (
-                        <div className="bg-gray-50 p-2.5 rounded-xl border border-gray-150 text-[11px] text-gray-700 italic">
+                        <div className="bg-gray-50 p-2.5 rounded-xl border border-slate-200 text-[11px] text-gray-700 italic">
                           "{t.pesan || t.message}"
                         </div>
                       )}
@@ -744,10 +755,10 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
           {/* TAB 4: REKAP PRESENSI & KEHADIRAN */}
           {activeTab === 'presensi' && (
             <div className="space-y-4">
-              <div className="bg-gradient-to-r from-teal-50 to-emerald-50 p-4.5 rounded-2xl border border-teal-200 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-gradient-to-r from-teal-50 to-emerald-50 p-4 rounded-2xl border border-teal-200 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h4 className="text-sm font-black text-teal-900 uppercase tracking-wider">
-                    Rekapitulasi Kehadiran Sesi ({attendanceRate}%)
+                    Rekapitulasi Kehadiran ({resolvedProgram.subtitle} · {attendanceRate}%)
                   </h4>
                   <p className="text-[11px] text-teal-700 font-medium">
                     {attendedCount} dari {totalSessions} Sesi Materi Kurikulum Telah Dihadiri
@@ -772,8 +783,8 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
               <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
                 {sessionList.map((ses) => {
                   const record = attendanceMap[ses.id];
-                  const status = typeof record === 'object' && record !== null ? record.status : record;
-                  const timestamp = typeof record === 'object' && record !== null ? record.timestamp : '';
+                  const status = extractAttendanceStatus(record);
+                  const timestamp = typeof record === 'object' && record !== null ? (record.date ? `${record.date} ${record.time || ''}`.trim() : record.timestamp) : '';
 
                   let statusBadge = (
                     <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 uppercase">
@@ -801,16 +812,16 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                   }
 
                   return (
-                    <div key={ses.id} className="p-3 bg-white rounded-xl border border-gray-150 flex items-center justify-between gap-3 text-left">
+                    <div key={ses.id} className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-3 text-left">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-[9px] font-black uppercase text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-100">
+                          <span className="text-[9px] font-black uppercase text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
                             {ses.id}
                           </span>
-                          <span className="text-xs font-bold text-gray-800">{ses.title}</span>
+                          <span className="text-xs font-bold text-slate-800">{ses.title}</span>
                         </div>
                         {timestamp && (
-                          <span className="text-[9px] text-gray-400 flex items-center gap-1 font-medium">
+                          <span className="text-[10px] text-slate-400 flex items-center gap-1 font-medium tabular-nums">
                             <Clock size={10} /> Presensi pada: {timestamp}
                           </span>
                         )}
@@ -826,7 +837,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         </div>
 
         {/* FOOTER & EVALUATION CONTROLS */}
-        <div className="p-4 bg-gray-50 border-t border-gray-150 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="p-4 bg-gray-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-black uppercase text-gray-500">Nilai Akhir:</span>

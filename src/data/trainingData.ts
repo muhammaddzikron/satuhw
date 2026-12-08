@@ -1,3 +1,6 @@
+import { TrainingCurriculumItem, TrainingJenjangConfig } from '../types';
+import { normalizeTrainingKey } from '../utils/trainingUtils';
+
 export interface TrainingProgram {
   id: string;
   title: string;
@@ -5,14 +8,14 @@ export interface TrainingProgram {
   description: string;
   fee: string;
   requirements: string[];
-  sessions: { id: string; title: string; description: string }[];
+  sessions: (TrainingCurriculumItem & { id: string; title: string; description: string })[];
   assignments: { id: string; title: string; description: string }[];
 }
 
 export interface TrainingActivityItem {
   id: string;
   namaKegiatan: string;
-  jenisPelatihan: 'Jati 1' | 'Jati 2' | 'Jari 1' | string;
+  jenisPelatihan: 'Jati 1' | 'Jati 2' | 'Jari 1' | 'Jawi' | string;
   lokasiPelatihan?: string;
   tanggalPelatihan?: string;
   deskripsi?: string;
@@ -120,6 +123,54 @@ export const DEFAULT_JATI1_36_MATERI = JATI1_36_SESSIONS.map((s, idx) => ({
   driveUrl: ''
 }));
 
+export const DEFAULT_JENJANG_CONFIGS: TrainingJenjangConfig[] = [
+  {
+    id: 'jati1',
+    code: 'Jati 1',
+    name: 'Jaya Melati 1',
+    description: 'Pelatihan kepemimpinan tingkat dasar bagi calon Pembina Gerakan Kepanduan Hizbul Wathan.',
+    minAttendancePercent: 80,
+    defaultKkm: 70,
+    defaultFee: 'Rp 50.000'
+  },
+  {
+    id: 'jati2',
+    code: 'Jati 2',
+    name: 'Jaya Melati 2',
+    description: 'Pelatihan kepemimpinan tingkat lanjutan untuk memperdalam strategi pembinaan & metodologi instruktur.',
+    minAttendancePercent: 80,
+    defaultKkm: 75,
+    defaultFee: 'Rp 50.000'
+  },
+  {
+    id: 'jawi',
+    code: 'Jawi',
+    name: 'Jaya Pertiwi',
+    description: 'Pelatihan kepanduan khusus pembina dan kader putri Hizbul Wathan (Jaya Pertiwi).',
+    minAttendancePercent: 80,
+    defaultKkm: 70,
+    defaultFee: 'Rp 50.000'
+  },
+  {
+    id: 'jari1',
+    code: 'Jari 1',
+    name: 'Jaya Matahari 1',
+    description: 'Pelatihan kader remaja/muda dan calon pelatih teknis kepanduan Hizbul Wathan.',
+    minAttendancePercent: 80,
+    defaultKkm: 75,
+    defaultFee: 'Rp 50.000'
+  },
+  {
+    id: 'jari2',
+    code: 'Jari 2',
+    name: 'Jaya Matahari 2',
+    description: 'Pelatihan pelatih tingkat lanjut bagi instruktur utama kepanduan Hizbul Wathan.',
+    minAttendancePercent: 85,
+    defaultKkm: 80,
+    defaultFee: 'Rp 50.000'
+  }
+];
+
 export const TRAINING_PROGRAMS: TrainingProgram[] = [
   {
     id: 'Jati 1',
@@ -152,30 +203,57 @@ export const TRAINING_PROGRAMS: TrainingProgram[] = [
       { id: 'Sesi 1', title: 'Dinamika Kelompok Lanjutan & Manajemen Konflik', description: 'Metode interaktif memimpin kelompok, fasilitasi, serta penyelesaian konflik' },
       { id: 'Sesi 2', title: 'Manajemen Strategis Kwartir Daerah & Wilayah', description: 'Perencanaan strategis, kebijakan organisasi, serta tata kelola kwartir' },
       { id: 'Sesi 3', title: 'Desain Instruksional & Kurikulum Pelatihan', description: 'Metode penyusunan kurikulum pelatihan, silabus, dan teknik evaluasi' },
-      { id: 'Sesi 4', title: 'Praktik Kepelatihan (Micro-Teaching)', description: 'Simulasi menyampaikan materi kepanduan di hadapan tim pelatih' }
+      { id: 'Sesi 4', title: 'Praktik Kepelatihan (Micro-Teaching)', description: 'Simulasi menyampaikan materi kepanduan di hadapan tim pelatih' },
+      { id: 'Sesi 5', title: 'Supervisi & Pendampingan Qabilah Binaan', description: 'Teknik monitoring, evaluasi kinerja pembina qabilah, dan tindak lanjut program kerja.' },
+      { id: 'Sesi 6', title: 'Rencana Tindak Lanjut (RTL) Kepelatihan Jati 2', description: 'Penyusunan proyek penguatan kwartir dan pembinaan kader pelatih daerah.' }
     ],
     assignments: [
       { id: 'tugas-1', title: 'Analisis Kebutuhan Latihan Qabilah', description: 'Membuat dokumen analisis hambatan pembinaan di qabilah masing-masing beserta solusinya.' },
-      { id: 'tugas-2', title: 'Desain Modul Sesi Latih Micro-Teaching', description: 'Menyusun silabus lengkap beserta draf modul pembelajaran untuk salah satu sesi Jati 1.' }
+      { id: 'tugas-2', title: 'Desain Modul Sesi Latih Micro-Teaching', description: 'Menyusun silabus lengkap beserta draf modul pembelajaran untuk salah satu sesi Jati 1.' },
+      { id: 'tugas-3', title: 'Rencana Tindak Lanjut (RTL) Kwartir', description: 'Menyusun rencana pendampingan qabilah dan pengkaderan pembina daerah.' }
+    ]
+  },
+  {
+    id: 'Jawi',
+    title: 'JAWI',
+    subtitle: 'Jaya Pertiwi',
+    description: 'Pelatihan khusus pembina dan kader putri Gerakan Kepanduan Hizbul Wathan untuk memperkuat kepribadian muslimah, manajemen satuan putri, keterampilan kepanduan, dan kemandirian.',
+    fee: 'Rp 50.000',
+    requirements: [
+      'Anggota putri Muhammadiyah / Aisyiyah / Nasyiatul Aisyiyah / HW',
+      'Mendapat rekomendasi dari Pimpinan Cabang/Daerah atau Qabilah',
+      'Mengisi formulir pendaftaran resmi & melunasi biaya administrasi'
+    ],
+    sessions: [
+      { id: 'Sesi 1', title: 'Orientasi & Dinamika Kelompok Jaya Pertiwi', description: 'Pengenalan visi misi Jaya Pertiwi, kontrak belajar, dan pembentukan kelompok satuan putri.' },
+      { id: 'Sesi 2', title: 'Falsafah Kepanduan Putri & Adab Pergaulan Islami', description: 'Penguatan jati diri kader putri HW berbasis Al-Islam dan Kemuhammadiyahan.' },
+      { id: 'Sesi 3', title: 'Sistem Satuan Terpisah & Pengelolaan Qabilah Putri', description: 'Tata kelola satuan Athfal, Pengenal, dan Penghela putri secara terstruktur.' },
+      { id: 'Sesi 4', title: 'Kesehatan Remaja, Gizi Keluarga & Tata Boga Lapangan', description: 'Manajemen logistik perkemahan sehat, menu bergizi, dan edukasi kesehatan putri.' },
+      { id: 'Sesi 5', title: 'Keterampilan Pertolongan Pertama (PPGD) & Hasta Karya', description: 'Penanganan cedera ringan hingga darurat serta pengembangan kewirausahaan kader putri.' },
+      { id: 'Sesi 6', title: 'Rencana Tindak Lanjut (RTL) Pembinaan Putri', description: 'Penyusunan program aksi pembinaan kader putri di qabilah dan cabang asal.' }
+    ],
+    assignments: [
+      { id: 'tugas-1', title: 'Analisis Program Pembinaan Satuan Putri', description: 'Menyusun rancangan kegiatan latihan mingguan khusus satuan putri di qabilah.' },
+      { id: 'tugas-2', title: 'Portofolio Manajemen Logistik & PPGD Perkemahan', description: 'Menyusun daftar perbekalan sehat dan SOP PPGD kegiatan perkemahan putri.' }
     ]
   },
   {
     id: 'Jari 1',
     title: 'JARI 1',
     subtitle: 'Jaya Matahari 1',
-    description: 'Pelatihan bagi kader remaja/muda Hizbul Wathan untuk membekali kemampuan teknis memimpin regu, survival lapangan, sandi, kompas, serta pertolongan pertama.',
+    description: 'Pelatihan bagi kader remaja/muda dan calon pelatih Hizbul Wathan untuk membekali kemampuan teknis memimpin regu, survival lapangan, sandi, kompas, metodologi kepelatihan, serta pertolongan pertama.',
     fee: 'Rp 50.000',
     requirements: [
-      'Anggota aktif golongan Pengenal / Penghela',
-      'Telah lulus SKU tingkat tertinggi di golongannya',
-      'Mendapat rekomendasi tertulis dari Ketua Qabilah/Sekolah',
+      'Telah lulus Jaya Melati 1 & Jaya Melati 2 atau kader aktif yang direkomendasikan Kwarda',
+      'Memiliki dedikasi tinggi dalam kepelatihan kepanduan HW',
+      'Mendapat rekomendasi tertulis dari Kwartir Daerah setempat',
       'Mengisi formulir pendaftaran resmi & melunasi biaya administrasi'
     ],
     sessions: [
-      { id: 'Sesi 1', title: 'Kepemimpinan Dewan Pasukan & Regu', description: 'Peran Pratama, Pinru, Wapinru, serta manajemen dewan pasukan' },
-      { id: 'Sesi 2', title: 'Teknik Survival & Navigasi Kompas', description: 'Navigasi darat, membaca peta pita, kompas bidik, serta survival alam bebas' },
-      { id: 'Sesi 3', title: 'Semaphore, Morse & Sandi Lapangan', description: 'Keterampilan komunikasi visual jarak jauh menggunakan bendera, peluit, dan sandi' },
-      { id: 'Sesi 4', title: 'PPGD & Evakuasi Medis Lapangan', description: 'Pertolongan pertama gawat darurat, penanganan luka, pembidaian, serta teknik tandu' }
+      { id: 'Sesi 1', title: 'Kepemimpinan Dewan Pasukan & Metodologi Kepelatihan', description: 'Peran pelatih dalam membina Pratama, Pinru, Wapinru, serta manajemen dewan pasukan.' },
+      { id: 'Sesi 2', title: 'Teknik Survival & Navigasi Kompas', description: 'Navigasi darat, membaca peta pita, kompas bidik, serta survival alam bebas.' },
+      { id: 'Sesi 3', title: 'Semaphore, Morse & Sandi Lapangan', description: 'Keterampilan komunikasi visual jarak jauh menggunakan bendera, peluit, dan sandi.' },
+      { id: 'Sesi 4', title: 'PPGD & Evakuasi Medis Lapangan', description: 'Pertolongan pertama gawat darurat, penanganan luka, pembidaian, serta teknik tandu.' }
     ],
     assignments: [
       { id: 'tugas-1', title: 'Video Praktik Semaphore / Morse', description: 'Mengunggah video berdurasi minimal 1 menit mempraktikkan pengiriman pesan semaphore/morse.' },
@@ -195,7 +273,7 @@ export const DEFAULT_TRAINING_ACTIVITIES: TrainingActivityItem[] = [
     status: 'Buka',
     tataTertib: [
       'Kedisiplinan & Ketepatan Waktu: Peserta wajib hadir 15 menit sebelum setiap sesi materi dimulai.',
-      'Ketertiban Pakaian: Mengenakan seragam resmi Hizbul Wathan lengkap dengan atribut atribut kelengkapan.',
+      'Ketertiban Pakaian: Mengenakan seragam resmi Hizbul Wathan lengkap dengan atribut kelengkapan.',
       'Presensi Sesi Mandiri: Peserta wajib mengisi presensi pada setiap sesi materi yang diselenggarakan.',
       'Pengerjaan Tugas: Mengikuti seluruh rangkaian kegiatan dan mengumpulkan semua penugasan yang dibuat oleh Tim Pelatih.',
       'Adab Kepanduan: Menjaga adab Islami, sopan santun, serta saling menghormati sesama peserta dan pelatih.',
@@ -220,12 +298,27 @@ export const DEFAULT_TRAINING_ACTIVITIES: TrainingActivityItem[] = [
     ]
   },
   {
+    id: 'act-jawi-default',
+    namaKegiatan: 'Pelatihan Jaya Pertiwi (Jawi) HW Jawa Tengah',
+    jenisPelatihan: 'Jawi',
+    lokasiPelatihan: 'Pusdiklat HW Jawa Tengah',
+    tanggalPelatihan: 'Jadwal Periodik Kwarwil HW Jateng',
+    deskripsi: 'Pelatihan khusus pembina dan kader putri Gerakan Kepanduan Hizbul Wathan (Jaya Pertiwi).',
+    status: 'Buka',
+    tataTertib: [
+      'Peserta hadir tepat waktu dan menjaga adab kepanduan muslimah.',
+      'Mengenakan seragam resmi Hizbul Wathan putri lengkap dan rapi.',
+      'Mengisi daftar presensi digital pada setiap sesi materi.',
+      'Menyelesaikan Pre Test, Post Test, dan penugasan dari Tim Pelatih.'
+    ]
+  },
+  {
     id: 'act-jari1-default',
     namaKegiatan: 'Pelatihan Jaya Matahari 1 (Jari 1) HW Jawa Tengah',
     jenisPelatihan: 'Jari 1',
     lokasiPelatihan: 'Bumi Perkemahan HW Jawa Tengah',
     tanggalPelatihan: 'Jadwal Perkemahan Kwarwil HW Jateng',
-    deskripsi: 'Pelatihan bagi kader remaja/muda Hizbul Wathan untuk membekali kemampuan teknis memimpin regu, survival lapangan, sandi, kompas, serta pertolongan pertama.',
+    deskripsi: 'Pelatihan bagi kader remaja/muda dan calon pelatih Hizbul Wathan untuk membekali kemampuan teknis memimpin regu, survival lapangan, sandi, kompas, serta pertolongan pertama.',
     status: 'Buka',
     tataTertib: [
       'Disiplin tinggi di perkemahan dan mematuhi tata tertib instruktur lapangan.',
@@ -236,3 +329,113 @@ export const DEFAULT_TRAINING_ACTIVITIES: TrainingActivityItem[] = [
     ]
   }
 ];
+
+export const resolveJenjangKey = (levelOrActivity?: string, trainingActivities: any[] = []): string => {
+  if (!levelOrActivity) return 'jati1';
+  const raw = String(levelOrActivity).trim();
+  if (Array.isArray(trainingActivities) && trainingActivities.length > 0) {
+    const matchedAct = trainingActivities.find(
+      (a: any) =>
+        a &&
+        (String(a.id || '').toLowerCase() === raw.toLowerCase() ||
+          String(a.namaKegiatan || '').toLowerCase().trim() === raw.toLowerCase())
+    );
+    if (matchedAct && (matchedAct.jenisPelatihan || matchedAct.tingkatan)) {
+      return normalizeTrainingKey(matchedAct.jenisPelatihan || matchedAct.tingkatan) || 'jati1';
+    }
+  }
+  const norm = normalizeTrainingKey(raw);
+  return norm || 'jati1';
+};
+
+export interface ResolvedCurriculumResult extends TrainingProgram {
+  jenjangKey: string;
+  minAttendancePercent: number;
+  defaultKkm: number;
+  activity?: any;
+}
+
+export const resolveProgramAndCurriculum = (
+  settings: any = {},
+  levelOrActivity?: string
+): ResolvedCurriculumResult => {
+  const activities = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+  const raw = String(levelOrActivity || '').trim();
+  const matchedAct = activities.find(
+    (a: any) =>
+      a &&
+      (String(a.id || '').toLowerCase() === raw.toLowerCase() ||
+        String(a.namaKegiatan || '').toLowerCase().trim() === raw.toLowerCase())
+  );
+
+  const jenjangKey = resolveJenjangKey(raw, activities);
+  const jenjangList: TrainingJenjangConfig[] = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+    ? settings.trainingJenjangs
+    : DEFAULT_JENJANG_CONFIGS;
+
+  const matchedJenjang =
+    jenjangList.find(
+      (j) =>
+        normalizeTrainingKey(j.id) === jenjangKey ||
+        normalizeTrainingKey(j.code) === jenjangKey ||
+        normalizeTrainingKey(j.name) === jenjangKey
+    ) ||
+    DEFAULT_JENJANG_CONFIGS.find((j) => j.id === jenjangKey);
+
+  const matchedBaseProgram =
+    TRAINING_PROGRAMS.find((p) => normalizeTrainingKey(p.id) === jenjangKey || normalizeTrainingKey(p.subtitle) === jenjangKey) ||
+    (jenjangKey === 'jari2'
+      ? {
+          id: 'Jari 2',
+          title: 'JARI 2',
+          subtitle: 'Jaya Matahari 2',
+          description: matchedJenjang?.description || 'Pelatihan instruktur utama Hizbul Wathan.',
+          fee: matchedJenjang?.defaultFee || 'Rp 50.000',
+          requirements: ['Telah lulus Jaya Matahari 1 (Jari 1)', 'Rekomendasi Kwartir Wilayah / Pusat'],
+          sessions: [
+            { id: 'Sesi 1', title: 'Kepemimpinan Pelatih Utama HW', description: 'Peran strategis pelatih utama dalam pengembangan Pusdiklat.' },
+            { id: 'Sesi 2', title: 'Desain & Evaluasi Diklat Wilayah', description: 'Standar mutu penyelenggaraan diklat kepanduan HW.' }
+          ],
+          assignments: [
+            { id: 'tugas-1', title: 'Rancangan Standar Mutu Pusdiklat', description: 'Menyusun dokumen evaluasi penyelenggaraan pelatihan.' }
+          ]
+        }
+      : {
+          id: matchedJenjang?.code || raw || 'Jati 1',
+          title: (matchedJenjang?.code || raw || 'PELATIHAN').toUpperCase(),
+          subtitle: matchedJenjang?.name || raw || 'Pelatihan Hizbul Wathan',
+          description: matchedJenjang?.description || 'Program pelatihan kepanduan resmi Hizbul Wathan.',
+          fee: matchedJenjang?.defaultFee || 'Rp 50.000',
+          requirements: ['Anggota aktif Hizbul Wathan', 'Mengisi formulir pendaftaran resmi'],
+          sessions: TRAINING_PROGRAMS[0].sessions,
+          assignments: TRAINING_PROGRAMS[0].assignments
+        });
+
+  const curriculaMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? settings.trainingCurricula : {};
+  const customSessions =
+    (matchedAct?.id && Array.isArray(curriculaMap[matchedAct.id]) && curriculaMap[matchedAct.id].length > 0 ? curriculaMap[matchedAct.id] : null) ||
+    (Array.isArray(curriculaMap[jenjangKey]) && curriculaMap[jenjangKey].length > 0 ? curriculaMap[jenjangKey] : null) ||
+    (raw && Array.isArray(curriculaMap[raw]) && curriculaMap[raw].length > 0 ? curriculaMap[raw] : null);
+
+  const resolvedSessions = (customSessions || matchedBaseProgram.sessions).map((s: any, idx: number) => ({
+    id: s.id || `Sesi ${idx + 1}`,
+    code: s.code || `S${idx + 1}`,
+    title: s.title || `Materi ${idx + 1}`,
+    description: s.description || '',
+    materiUrl: s.materiUrl || '',
+    durationMinutes: Number(s.durationMinutes) || 60,
+    required: s.required !== false
+  }));
+
+  return {
+    ...matchedBaseProgram,
+    id: matchedJenjang?.code || matchedBaseProgram.id,
+    subtitle: matchedJenjang?.name || matchedBaseProgram.subtitle,
+    fee: matchedAct?.biayaPelatihan || matchedJenjang?.defaultFee || matchedBaseProgram.fee,
+    sessions: resolvedSessions,
+    jenjangKey,
+    minAttendancePercent: Number(matchedJenjang?.minAttendancePercent) || 80,
+    defaultKkm: Number(matchedJenjang?.defaultKkm) || 70,
+    activity: matchedAct
+  };
+};

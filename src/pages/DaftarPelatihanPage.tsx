@@ -28,6 +28,7 @@ import { CopyAccountButton } from '../components/CopyAccountButton';
 import { sheetsService } from '../services/sheetsService';
 import { isOnlyTrainingActivity } from '../utils/activityUtils';
 import { DEFAULT_TRAINING_TYPES } from '../utils/trainingUtils';
+import { DEFAULT_JENJANG_CONFIGS, resolveJenjangKey } from '../data/trainingData';
 
 export default function DaftarPelatihanPage() {
   const navigate = useNavigate();
@@ -134,16 +135,20 @@ export default function DaftarPelatihanPage() {
         });
 
         const defaultTypes = DEFAULT_TRAINING_TYPES;
+        const jenjangList = Array.isArray(s?.trainingJenjangs) && s.trainingJenjangs.length > 0 ? s.trainingJenjangs : DEFAULT_JENJANG_CONFIGS;
+        const jenjangNames = jenjangList.filter((j: any) => j.active !== false).map((j: any) => j.name || j.code);
         const activityTypes = mergedActivities.map((a: any) => a.jenisPelatihan).filter(Boolean);
-        const mergedTypes = Array.from(new Set([...types, ...activityTypes, ...defaultTypes])).filter(Boolean);
+        const mergedTypes = Array.from(new Set([...types, ...jenjangNames, ...activityTypes, ...defaultTypes])).filter(Boolean);
 
-        setSettings({
+        const resolvedSettings = {
           ...s,
           trainingLocations: locations,
           trainingDates: dates,
           trainingActivities: mergedActivities,
-          trainingTypes: mergedTypes
-        });
+          trainingTypes: mergedTypes,
+          trainingJenjangs: jenjangList
+        };
+        setSettings(resolvedSettings);
 
         unsubSettings = sheetsService.subscribeToSettings((newSettings: any) => {
           if (!newSettings) return;
@@ -218,25 +223,40 @@ export default function DaftarPelatihanPage() {
           });
         });
 
+        const getPayCfg = (act: any, jenjangLbl: string) => {
+          const payMap = s?.trainingPaymentConfigs && typeof s.trainingPaymentConfigs === 'object' ? s.trainingPaymentConfigs : {};
+          const byId = act?.id ? payMap[act.id] : null;
+          const jKey = resolveJenjangKey(jenjangLbl);
+          const byJenjang = payMap[jKey];
+          const jMeta = jenjangList.find((j: any) => (j.id || j.key) === jKey);
+          return {
+            biaya: byId?.fee || act?.biayaPelatihan || byJenjang?.fee || jMeta?.defaultFee || 'Rp 50.000',
+            rekening: byId?.accountInfo || act?.rekeningPembiayaan || byJenjang?.accountInfo || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+            wa: byId?.whatsappPanitia || act?.noWhatsappPanitia || byJenjang?.whatsappPanitia || '089688754000'
+          };
+        };
+
         let prefillLocation = activityFromState?.lokasiPelatihan || locations[0] || '';
         let prefillDate = activityFromState?.tanggalPelatihan || dates[0] || '';
         let prefillTraining = activityFromState?.jenisPelatihan || activityFromState?.namaKegiatan || mergedTypes[0] || 'Jaya Melati 1';
-        let prefillBiaya = activityFromState?.biayaPelatihan || 'Rp 50.000';
-        let prefillRekening = activityFromState?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng';
-        let prefillWa = activityFromState?.noWhatsappPanitia || '089688754000';
+        const initialPay = getPayCfg(activityFromState, prefillTraining);
+        let prefillBiaya = initialPay.biaya;
+        let prefillRekening = initialPay.rekening;
+        let prefillWa = initialPay.wa;
 
         if (activityFromState?.id) {
           setSelectedActivityId(activityFromState.id);
-        } else if (activities.length > 0) {
-          const firstOpen = activities.find((a: any) => a.status !== 'Tutup') || activities[0];
+        } else if (mergedActivities.length > 0) {
+          const firstOpen = mergedActivities.find((a: any) => a.status !== 'Tutup') || mergedActivities[0];
           if (firstOpen) {
             setSelectedActivityId(firstOpen.id);
             prefillLocation = firstOpen.lokasiPelatihan || prefillLocation;
             prefillDate = firstOpen.tanggalPelatihan || prefillDate;
             prefillTraining = firstOpen.jenisPelatihan || firstOpen.namaKegiatan || prefillTraining;
-            prefillBiaya = firstOpen.biayaPelatihan || prefillBiaya;
-            prefillRekening = firstOpen.rekeningPembiayaan || prefillRekening;
-            prefillWa = firstOpen.noWhatsappPanitia || prefillWa;
+            const actPay = getPayCfg(firstOpen, prefillTraining);
+            prefillBiaya = actPay.biaya;
+            prefillRekening = actPay.rekening;
+            prefillWa = actPay.wa;
           }
         }
 
@@ -300,16 +320,30 @@ export default function DaftarPelatihanPage() {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
+  const resolvePaymentForTarget = (act: any, jenisLabel: string) => {
+    const payMap = settings?.trainingPaymentConfigs && typeof settings.trainingPaymentConfigs === 'object' ? settings.trainingPaymentConfigs : {};
+    const jList = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0 ? settings.trainingJenjangs : DEFAULT_JENJANG_CONFIGS;
+    const jKey = resolveJenjangKey(jenisLabel);
+    const byId = act?.id ? payMap[act.id] : null;
+    const byJenjang = payMap[jKey];
+    const jMeta = jList.find((j: any) => (j.id || j.key) === jKey);
+    return {
+      biayaPelatihan: byId?.fee || act?.biayaPelatihan || byJenjang?.fee || jMeta?.defaultFee || 'Rp 50.000',
+      rekeningPembiayaan: byId?.accountInfo || act?.rekeningPembiayaan || byJenjang?.accountInfo || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+      noWhatsappPanitia: byId?.whatsappPanitia || act?.noWhatsappPanitia || byJenjang?.whatsappPanitia || '089688754000'
+    };
+  };
+
   const handleSelectActivity = (act: any) => {
+    const jenis = act.jenisPelatihan || act.namaKegiatan || formData.pelatihanAkanDiikuti;
+    const pay = resolvePaymentForTarget(act, jenis);
     setSelectedActivityId(act.id);
     setFormData(prev => ({
       ...prev,
-      pelatihanAkanDiikuti: act.jenisPelatihan || act.namaKegiatan || prev.pelatihanAkanDiikuti,
+      pelatihanAkanDiikuti: jenis,
       lokasiPelatihan: act.lokasiPelatihan || prev.lokasiPelatihan,
       tanggalPelatihan: act.tanggalPelatihan || prev.tanggalPelatihan,
-      biayaPelatihan: act.biayaPelatihan || 'Rp 50.000',
-      rekeningPembiayaan: act.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-      noWhatsappPanitia: act.noWhatsappPanitia || '089688754000'
+      ...pay
     }));
   };
 
@@ -319,6 +353,7 @@ export default function DaftarPelatihanPage() {
     ) || (settings.trainingActivities || []).find(
       (a: any) => (a.jenisPelatihan || '').toLowerCase().trim() === jenis.toLowerCase().trim()
     );
+    const pay = resolvePaymentForTarget(matchingAct, jenis);
 
     if (matchingAct) {
       setSelectedActivityId(matchingAct.id);
@@ -327,15 +362,14 @@ export default function DaftarPelatihanPage() {
         pelatihanAkanDiikuti: jenis,
         lokasiPelatihan: matchingAct.lokasiPelatihan || prev.lokasiPelatihan,
         tanggalPelatihan: matchingAct.tanggalPelatihan || prev.tanggalPelatihan,
-        biayaPelatihan: matchingAct.biayaPelatihan || 'Rp 50.000',
-        rekeningPembiayaan: matchingAct.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-        noWhatsappPanitia: matchingAct.noWhatsappPanitia || '089688754000'
+        ...pay
       }));
     } else {
       setSelectedActivityId(null);
       setFormData(prev => ({
         ...prev,
-        pelatihanAkanDiikuti: jenis
+        pelatihanAkanDiikuti: jenis,
+        ...pay
       }));
     }
   };
@@ -612,11 +646,34 @@ export default function DaftarPelatihanPage() {
               </div>
             </div>
           ) : (
-            <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-2">
-              <h3 className="font-display font-bold text-slate-800 text-xs uppercase tracking-wider">Informasi Pelatihan</h3>
+            <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+              <h3 className="font-display font-bold text-slate-800 text-xs uppercase tracking-wider">Pilih Jenjang Pelatihan</h3>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Lengkapi formulir pendaftaran di samping untuk mendaftar pelatihan resmi Kwartir Wilayah HW Jawa Tengah.
+                Pilih jenjang pelatihan yang ingin Anda ikuti lalu lengkapi formulir pendaftaran di samping.
               </p>
+              <div className="space-y-1.5">
+                {(Array.isArray(settings.trainingTypes) && settings.trainingTypes.length > 0
+                  ? settings.trainingTypes
+                  : DEFAULT_JENJANG_CONFIGS.map(j => j.name)
+                ).map((jenjangName: string) => {
+                  const isActiveJenis = resolveJenjangKey(formData.pelatihanAkanDiikuti) === resolveJenjangKey(jenjangName);
+                  return (
+                    <button
+                      key={jenjangName}
+                      type="button"
+                      onClick={() => handleSelectTraining(jenjangName)}
+                      className={`w-full text-left px-3.5 py-2.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-between ${
+                        isActiveJenis
+                          ? 'bg-emerald-50 border-teal-600 text-teal-900 shadow-xs'
+                          : 'bg-slate-50/70 border-slate-200/70 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{jenjangName}</span>
+                      {isActiveJenis && <Check size={14} className="text-teal-700" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
@@ -712,7 +769,7 @@ export default function DaftarPelatihanPage() {
               </div>
 
               {/* Statement Checklist */}
-              <div className="p-4 bg-gray-50 rounded-2xl border border-gray-150/50 flex items-start gap-3 mt-4">
+              <div className="p-4 bg-gray-50 rounded-2xl border border-slate-200 flex items-start gap-3 mt-4">
                 <input 
                   type="checkbox" 
                   id="agreeCheckedSelected"
@@ -782,7 +839,7 @@ export default function DaftarPelatihanPage() {
                   </div>
 
                   {showLookup && (
-                    <div className="space-y-2 pt-1 border-t border-gray-150/30">
+                    <div className="space-y-2 pt-1 border-t border-slate-200">
                       <div className="relative">
                         <input
                           type="text"
@@ -1123,7 +1180,7 @@ export default function DaftarPelatihanPage() {
                   </div>
 
                   {/* Statement Checklist */}
-                  <div className="p-4 bg-gray-50 rounded-2xl border border-gray-150/50 flex items-start gap-3">
+                  <div className="p-4 bg-gray-50 rounded-2xl border border-slate-200 flex items-start gap-3">
                     <input 
                       type="checkbox" 
                       id="agreeCheckedGuest"

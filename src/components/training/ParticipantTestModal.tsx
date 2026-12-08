@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  X, CheckCircle2, AlertCircle, Clock, ChevronLeft, ChevronRight, 
-  Send, HelpCircle, FileCheck, Award, Sparkles, BookOpen 
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  X, CheckCircle2, Clock, ChevronLeft, ChevronRight,
+  Send, HelpCircle, FileCheck, Award, BookOpen, AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  TestQuestion, 
-  TestScheduleSettings, 
-  calculateTestResult, 
-  DEFAULT_50_QUESTIONS 
+import {
+  TestQuestion,
+  TestScheduleSettings,
+  DEFAULT_50_QUESTIONS,
+  prepareParticipantTestSession,
+  evaluateParticipantTest
 } from '../../data/trainingQuestions';
+import { ParticipantSafeQuestion } from '../../types';
 
 interface ParticipantTestModalProps {
   isOpen: boolean;
@@ -30,8 +32,12 @@ interface ParticipantTestModalProps {
     score: number;
     correctCount: number;
     totalQuestions: number;
+    earnedWeight?: number;
+    totalWeight?: number;
+    passed?: boolean;
     answers: Record<number, string>;
     submittedAt: string;
+    attemptNumber?: number;
   }) => Promise<void>;
 }
 
@@ -45,51 +51,62 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
   existingSubmission,
   onSubmitTest
 }) => {
-  // Ensure activeQuestions is strictly a valid array
-  let activeQuestions: TestQuestion[] = Array.isArray(DEFAULT_50_QUESTIONS) ? DEFAULT_50_QUESTIONS : [];
-  if (Array.isArray(questions) && questions.length > 0) {
-    activeQuestions = questions;
-  } else if (questions && typeof questions === 'object') {
-    if (Array.isArray((questions as any).questions)) {
-      activeQuestions = (questions as any).questions;
-    } else {
-      const values = Object.values(questions).filter((v: any) => v && typeof v === 'object' && v.question);
-      if (values.length > 0) {
-        activeQuestions = values as TestQuestion[];
-      }
-    }
-  }
+  const activeRawPool = useMemo<TestQuestion[]>(() => {
+    if (Array.isArray(questions) && questions.length > 0) return questions;
+    return Array.isArray(DEFAULT_50_QUESTIONS) ? DEFAULT_50_QUESTIONS : [];
+  }, [questions]);
+
+  const [safeQuestions, setSafeQuestions] = useState<ParticipantSafeQuestion[]>([]);
+  const [sessionTokenMap, setSessionTokenMap] = useState<Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>>({});
   const [currentIdx, setCurrentIdx] = useState<number>(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [testCompletedResult, setTestCompletedResult] = useState<any>(null);
-  
-  // Timer state (seconds)
-  const durationMinutes = testSettings?.durationMinutes || 60;
+
+  const durationMinutes = testSettings?.durationMinutes ?? 60;
   const [timeLeft, setTimeLeft] = useState<number>(durationMinutes * 60);
 
-  // Initialize or reset when opened
   useEffect(() => {
-    if (isOpen) {
-      if (existingSubmission) {
-        let parsedAnswers: Record<number, string> = {};
-        try {
-          const subObj = typeof existingSubmission === 'string' ? JSON.parse(existingSubmission) : existingSubmission;
-          parsedAnswers = subObj.answers || {};
-          setTestCompletedResult(subObj);
-        } catch (e) {
-          parsedAnswers = {};
+    if (!isOpen) return;
+    setSubmitError('');
+
+    if (existingSubmission) {
+      let subObj: any = existingSubmission;
+      try {
+        if (typeof existingSubmission === 'string') {
+          subObj = JSON.parse(existingSubmission);
         }
-        setAnswers(parsedAnswers);
-      } else {
-        setAnswers({});
-        setTestCompletedResult(null);
-        setCurrentIdx(0);
-        setTimeLeft(durationMinutes * 60);
+      } catch {
+        subObj = {};
       }
+      setTestCompletedResult(subObj);
+      setAnswers(subObj?.answers || {});
+      // Prepare read-only safe view without exposing keys before submission
+      const { safeQuestions: readOnlyQs } = prepareParticipantTestSession(activeRawPool, {
+        ...testSettings,
+        shuffleQuestions: false,
+        shuffleOptions: false,
+        questionCount: 0
+      });
+      setSafeQuestions(readOnlyQs);
+      setSessionTokenMap({});
+      setCurrentIdx(0);
+    } else {
+      // Security boundary: strip correctAnswer & explanation before handing questions to interactive state
+      const { safeQuestions: freshSafe, sessionTokenMap: tokenMap } = prepareParticipantTestSession(
+        activeRawPool,
+        testSettings
+      );
+      setSafeQuestions(freshSafe);
+      setSessionTokenMap(tokenMap);
+      setAnswers({});
+      setTestCompletedResult(null);
+      setCurrentIdx(0);
+      setTimeLeft((durationMinutes || 60) * 60);
     }
-  }, [isOpen, existingSubmission, durationMinutes]);
+  }, [isOpen, existingSubmission, durationMinutes, activeRawPool, testSettings]);
 
   const autoSubmitTriggeredRef = React.useRef(false);
   const handleAutoSubmitRef = React.useRef<() => void>(() => {});
@@ -98,12 +115,11 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     autoSubmitTriggeredRef.current = false;
   }, [isOpen, existingSubmission]);
 
-  // Countdown timer when test is active and not already completed
   useEffect(() => {
-    if (!isOpen || testCompletedResult || existingSubmission) return;
+    if (!isOpen || testCompletedResult || existingSubmission || durationMinutes === 0) return;
 
     const timer = setInterval(() => {
-      setTimeLeft(prev => {
+      setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
           if (!autoSubmitTriggeredRef.current) {
@@ -117,20 +133,19 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [isOpen, testCompletedResult, existingSubmission]);
+  }, [isOpen, testCompletedResult, existingSubmission, durationMinutes]);
 
   const handleSelectOption = (questionId: number, optionKey: string) => {
     if (testCompletedResult || existingSubmission) return;
-    setAnswers(prev => ({
+    setAnswers((prev) => ({
       ...prev,
       [questionId]: optionKey
     }));
   };
 
-  const answeredCount = Object.keys(answers).length;
-  const totalCount = activeQuestions.length;
-  const currentQuestion = activeQuestions[currentIdx] || activeQuestions[0];
-  const calculatedResult = calculateTestResult(answers, activeQuestions);
+  const answeredCount = Object.keys(answers).filter((k) => Boolean(answers[Number(k)])).length;
+  const totalCount = safeQuestions.length;
+  const currentQuestion = safeQuestions[currentIdx] || safeQuestions[0];
 
   const formatTimer = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -138,375 +153,283 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const handleAutoSubmit = async () => {
-    await handleFinalSubmit();
-  };
-
-  handleAutoSubmitRef.current = handleAutoSubmit;
-
   const handleFinalSubmit = async () => {
     setIsSubmitting(true);
+    setSubmitError('');
     try {
-      const result = calculateTestResult(answers, activeQuestions);
+      // Grade ONLY on submission
+      const kkm = testSettings?.passingScore || 70;
+      const evaluation = evaluateParticipantTest(answers, activeRawPool, kkm, sessionTokenMap);
+      const prevAttempts = Number(existingSubmission?.attemptNumber || 0);
       const submissionData = {
         testType,
-        score: result.score,
-        correctCount: result.correctCount,
-        totalQuestions: result.totalQuestions,
-        answers,
-        submittedAt: new Date().toISOString()
+        score: evaluation.score,
+        correctCount: evaluation.correctCount,
+        totalQuestions: evaluation.totalQuestions,
+        earnedWeight: evaluation.earnedWeight,
+        totalWeight: evaluation.totalWeight,
+        passed: evaluation.passed,
+        answers: evaluation.canonicalAnswers,
+        submittedAt: new Date().toISOString(),
+        attemptNumber: prevAttempts + 1
       };
 
       await onSubmitTest(submissionData);
+      setAnswers(evaluation.canonicalAnswers);
       setTestCompletedResult(submissionData);
       setShowConfirmModal(false);
     } catch (err: any) {
-      alert('Gagal mengirim jawaban: ' + (err?.message || err));
+      setSubmitError('Gagal mengirim jawaban: ' + (err?.message || 'Silakan coba lagi.'));
+      setShowConfirmModal(false);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  if (!isOpen) return null;
+  handleAutoSubmitRef.current = handleFinalSubmit;
 
-  const testTitle = testType === 'pre_test' ? 'Pre Test Wajib Pelatihan' : 'Post Test Wajib Pelatihan';
-  const testBadgeColor = testType === 'pre_test' ? 'bg-teal-600' : 'bg-emerald-700';
+  if (!isOpen || !currentQuestion) return null;
+
+  const testTitle = testSettings?.title || (testType === 'pre_test' ? 'Pre Test Pelatihan' : 'Post Test Pelatihan');
+  const headerTone = testType === 'pre_test' ? 'bg-teal-700' : 'bg-emerald-800';
+  const isReviewMode = Boolean(testCompletedResult);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden text-left relative">
-        
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden text-left relative">
         {/* HEADER */}
-        <div className={`p-4 sm:p-5 text-white ${testBadgeColor} flex items-center justify-between shadow-md relative`}>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center backdrop-blur-xs border border-white/20">
-              <BookOpen size={20} className="text-white" />
+        <div className={`p-4 sm:p-5 text-white ${headerTone} flex items-center justify-between gap-3`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <BookOpen size={20} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 px-2.5 py-0.5 rounded-full">
-                  Tugas Wajib Kurikulum HW
-                </span>
-                {testCompletedResult && (
-                  <span className="text-[10px] font-black uppercase tracking-widest bg-amber-400 text-amber-950 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                    <CheckCircle2 size={12} /> Sudah Selesai
-                  </span>
-                )}
-              </div>
-              <h3 className="text-base sm:text-lg font-black tracking-tight">{testTitle}</h3>
-              <p className="text-xs text-white/80 font-medium">
-                Peserta: <span className="font-bold text-white">{participantData.nama}</span> {participantData.tingkatan ? `(${participantData.tingkatan})` : ''}
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-bold truncate">{testTitle}</h3>
+              <p className="text-xs text-white/80 truncate">
+                Peserta: <span className="font-semibold text-white">{participantData.nama}</span>
+                {participantData.tingkatan ? ` · ${participantData.tingkatan}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {!testCompletedResult && !existingSubmission && (
-              <div className="bg-black/25 px-3.5 py-1.5 rounded-xl border border-white/20 flex items-center gap-2">
-                <Clock size={16} className="text-amber-300 animate-pulse" />
-                <span className="font-mono text-sm sm:text-base font-black text-amber-200 tracking-wider">
+          <div className="flex items-center gap-3 shrink-0">
+            {!isReviewMode && durationMinutes > 0 && (
+              <div className="bg-black/25 px-3 py-1.5 rounded-lg border border-white/20 flex items-center gap-2">
+                <Clock size={15} className="text-amber-300" />
+                <span className="font-mono text-sm font-bold text-amber-200 tabular-nums">
                   {formatTimer(timeLeft)}
                 </span>
               </div>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
             >
               <X size={18} />
             </button>
           </div>
         </div>
 
-        {/* PETUNJUK BAR */}
-        <div className={`border-b px-4 sm:px-6 py-2.5 flex items-center justify-between text-xs font-medium ${
-          testCompletedResult || existingSubmission
-            ? 'bg-emerald-50/80 border-emerald-150 text-emerald-900'
-            : 'bg-amber-50/80 border-amber-150 text-amber-900'
-        }`}>
+        {/* STATUS BAR */}
+        <div className="border-b border-slate-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-xs bg-slate-50 text-slate-700">
           <div className="flex items-center gap-2">
-            {testCompletedResult || existingSubmission ? (
+            {isReviewMode ? (
               <>
-                <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
-                <span className="font-bold">MODE TINJAU HASIL:</span>
-                <span className="hidden sm:inline">Ujian telah selesai dikerjakan dan akses pengerjaan ulang ditutup. Anda sedang meninjau lembar evaluasi.</span>
-                <span className="sm:hidden">Meninjau lembar evaluasi ujian (Selesai).</span>
+                <CheckCircle2 size={15} className="text-emerald-700 shrink-0" />
+                <span>Ujian telah dikumpulkan. Anda sedang melihat ringkasan hasil pengerjaan Anda.</span>
               </>
             ) : (
               <>
                 <HelpCircle size={15} className="text-amber-600 shrink-0" />
-                <span className="font-bold">PETUNJUK:</span>
-                <span className="hidden sm:inline">Jawablah pertanyaan berikut dengan cara memilih opsi (a, b, c, atau d) yang paling tepat.</span>
-                <span className="sm:hidden">Pilihlah jawaban a, b, c, atau d yang paling tepat.</span>
+                <span>Pilih jawaban yang paling tepat sebelum waktu habis.</span>
               </>
             )}
           </div>
-          <div className={`text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full shrink-0 ${
-            testCompletedResult || existingSubmission
-              ? 'text-emerald-800 bg-emerald-100'
-              : 'text-amber-800 bg-amber-100'
-          }`}>
-            {testCompletedResult || existingSubmission ? 'Status: Terkunci Permanen' : `Terjawab: ${answeredCount} / ${totalCount}`}
+          <div className="font-semibold tabular-nums shrink-0">
+            {isReviewMode ? 'Selesai' : `Terjawab: ${answeredCount} / ${totalCount}`}
           </div>
         </div>
 
-        {/* COMPLETED RESULT BANNER IF ALREADY SUBMITTED */}
+        {submitError && (
+          <div className="mx-5 mt-3 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+            <AlertCircle size={15} /> {submitError}
+          </div>
+        )}
+
+        {/* COMPLETED SCORE SUMMARY */}
         {testCompletedResult && (
-          <div className="bg-emerald-50 border-b border-emerald-200 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm shrink-0">
-                <Award size={26} />
+          <div className="bg-emerald-50 border-b border-emerald-200 p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                <Award size={22} />
               </div>
               <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-black text-emerald-900 uppercase">Hasil Penilaian Ujian</span>
-                  <span className="text-[10px] bg-emerald-200 text-emerald-800 font-bold px-2 py-0.5 rounded-full">
-                    {(testCompletedResult.score ?? calculatedResult.score) >= (testSettings.passingScore || 70) ? 'Lulus KKM' : 'Tercatat'}
-                  </span>
-                  <span className="text-[10px] bg-rose-100 text-rose-800 font-bold px-2 py-0.5 rounded-full">
-                    Akses Ditutup (Selesai)
-                  </span>
+                <div className="text-xs font-semibold text-emerald-800">
+                  Hasil Penilaian · KKM {testSettings?.passingScore || 70}
                 </div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-800 font-display">
-                  Skor: {testCompletedResult.score ?? calculatedResult.score} / 100
+                <div className="text-xl font-bold text-slate-900 tabular-nums">
+                  Nilai: {testCompletedResult.score ?? 0} / 100
                 </div>
-                <div className="text-xs text-emerald-700 font-semibold">
-                  Jawaban Benar: <span className="font-bold">{testCompletedResult.correctCount ?? (Object.keys(answers).length > 0 ? calculatedResult.correctCount : Math.round(((testCompletedResult.score ?? calculatedResult.score) / 100) * totalCount))}</span> dari {totalCount} soal
+                <div className="text-xs text-emerald-800 tabular-nums">
+                  Benar {testCompletedResult.correctCount ?? 0} dari {testCompletedResult.totalQuestions ?? totalCount} butir soal
                 </div>
               </div>
             </div>
-            <div className="text-right text-xs text-emerald-800 font-medium">
-              <div>Waktu Pengumpulan:</div>
-              <div className="font-bold">
-                {testCompletedResult.submittedAt 
-                  ? new Date(testCompletedResult.submittedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
-                  : 'Selesai'}
-              </div>
+            <div className="text-xs text-slate-600 tabular-nums">
+              Dikumpulkan:{' '}
+              {testCompletedResult.submittedAt
+                ? new Date(testCompletedResult.submittedAt).toLocaleString('id-ID', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short'
+                  })
+                : 'Selesai'}
             </div>
           </div>
         )}
 
-        {/* MAIN BODY: 2 COLUMNS (Question Content + Number Navigation Grid) */}
+        {/* BODY */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-          
-          {/* LEFT: QUESTION CONTENT (lg:col-span-8) */}
-          <div className="lg:col-span-8 flex flex-col justify-between space-y-6">
+          <div className="lg:col-span-8 flex flex-col justify-between space-y-5">
             <div className="space-y-4">
-              
-              {/* Question Header & Index */}
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-850 font-black text-sm flex items-center justify-center shadow-xs">
-                    {currentIdx + 1}
-                  </span>
-                  <span className="text-xs font-black text-gray-500 uppercase tracking-wider">
-                    Soal No. {currentIdx + 1} dari {totalCount}
-                  </span>
-                </div>
-
-                {answers[currentQuestion.id] && (
-                  <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1">
-                    <CheckCircle2 size={13} /> Pilihan: {answers[currentQuestion.id].toUpperCase()}
-                  </span>
-                )}
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 text-xs">
+                <span className="font-bold text-slate-800 tabular-nums">
+                  Soal {currentIdx + 1} dari {totalCount}
+                </span>
+                <span className="text-slate-500 tabular-nums">
+                  {currentQuestion.type === 'true_false' ? 'Benar / Salah' : 'Pilihan Ganda'} · Bobot {currentQuestion.weight}
+                </span>
               </div>
 
-              {/* Question Text */}
-              <div className="bg-gray-50/70 p-4 sm:p-5 rounded-2xl border border-gray-150">
-                <p className="text-sm sm:text-base font-bold text-gray-800 leading-relaxed whitespace-pre-line">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <p className="text-sm sm:text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
                   {currentQuestion.question}
                 </p>
               </div>
 
-              {/* Options A, B, C, D */}
-              <div className="space-y-2.5 pt-1">
-                {(['a', 'b', 'c', 'd'] as const).map((optKey) => {
-                  const optionText = currentQuestion.options[optKey];
-                  const isSelected = (answers[currentQuestion.id] || '').toLowerCase() === optKey;
-                  
-                  // In review mode (when already completed)
-                  const isCorrectAnswer = (currentQuestion.correctAnswer || '').toLowerCase() === optKey;
-                  const isReviewMode = !!testCompletedResult;
-
-                  let optionBorder = 'border-gray-200 hover:border-emerald-300 hover:bg-emerald-50/30';
-                  let optionBg = 'bg-white';
-                  let radioBg = 'border-gray-300 text-transparent';
-
-                  if (isSelected) {
-                    optionBorder = 'border-emerald-500 ring-2 ring-emerald-400/40';
-                    optionBg = 'bg-emerald-50/80';
-                    radioBg = 'border-emerald-600 bg-emerald-600 text-white';
-                  }
-
-                  if (isReviewMode) {
-                    if (isCorrectAnswer) {
-                      optionBorder = 'border-green-500 bg-green-50/90 ring-2 ring-green-400/50';
-                      radioBg = 'border-green-600 bg-green-600 text-white';
-                    } else if (isSelected && !isCorrectAnswer) {
-                      optionBorder = 'border-rose-400 bg-rose-50/90';
-                      radioBg = 'border-rose-500 bg-rose-500 text-white';
-                    }
-                  }
-
+              <div className="space-y-2">
+                {currentQuestion.options.map((opt) => {
+                  const isSelected = (answers[currentQuestion.id] || '').toLowerCase() === opt.key;
                   return (
                     <button
-                      key={optKey}
+                      key={opt.key}
                       type="button"
                       disabled={isReviewMode}
-                      onClick={() => handleSelectOption(currentQuestion.id, optKey)}
-                      className={`w-full text-left p-3.5 sm:p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${optionBg} ${optionBorder}`}
+                      onClick={() => handleSelectOption(currentQuestion.id, opt.key)}
+                      className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start gap-3 cursor-pointer ${
+                        isSelected
+                          ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-500'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
                     >
-                      <div className={`w-7 h-7 rounded-xl border flex items-center justify-center font-black text-xs uppercase shrink-0 transition-all ${
-                        isSelected 
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' 
-                          : 'bg-gray-100 text-gray-700 border-gray-200'
-                      }`}>
-                        {optKey}
-                      </div>
-                      <div className="flex-1 pt-0.5">
-                        <p className={`text-xs sm:text-sm font-semibold leading-snug ${isSelected ? 'text-emerald-950 font-bold' : 'text-gray-700'}`}>
-                          {optionText}
-                        </p>
-                        {isReviewMode && isCorrectAnswer && (
-                          <span className="text-[10px] text-green-700 font-black uppercase mt-1 inline-block">
-                            ✓ Kunci Jawaban Benar
-                          </span>
-                        )}
-                        {isReviewMode && isSelected && !isCorrectAnswer && (
-                          <span className="text-[10px] text-rose-600 font-black uppercase mt-1 inline-block">
-                            ✗ Jawaban Anda (Kurang Tepat)
-                          </span>
-                        )}
-                      </div>
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs uppercase shrink-0 ${
+                          isSelected ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {opt.key}
+                      </span>
+                      <span className="text-xs sm:text-sm font-medium text-slate-800 pt-1">{opt.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* PREV / NEXT NAVIGATION CONTROLS */}
-            <div className="flex items-center justify-between border-t border-gray-100 pt-4 mt-4">
+            <div className="flex items-center justify-between border-t border-slate-100 pt-4">
               <button
                 type="button"
-                onClick={() => setCurrentIdx(prev => Math.max(0, prev - 1))}
+                onClick={() => setCurrentIdx((p) => Math.max(0, p - 1))}
                 disabled={currentIdx === 0}
-                className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700 font-semibold text-xs inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
               >
-                <ChevronLeft size={16} /> Sebelumnya
+                <ChevronLeft size={15} /> Sebelumnya
               </button>
 
-              <div className="text-xs font-bold text-gray-400">
+              <span className="text-xs text-slate-500 tabular-nums">
                 {currentIdx + 1} / {totalCount}
-              </div>
+              </span>
 
               {currentIdx < totalCount - 1 ? (
                 <button
                   type="button"
-                  onClick={() => setCurrentIdx(prev => Math.min(totalCount - 1, prev + 1))}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                  onClick={() => setCurrentIdx((p) => Math.min(totalCount - 1, p + 1))}
+                  className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer"
                 >
-                  Selanjutnya <ChevronRight size={16} />
+                  Selanjutnya <ChevronRight size={15} />
+                </button>
+              ) : !isReviewMode ? (
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmModal(true)}
+                  className="px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send size={14} /> Selesaikan Ujian
                 </button>
               ) : (
-                !testCompletedResult && !existingSubmission ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmModal(true)}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-md cursor-pointer animate-bounce"
-                  >
-                    <Send size={15} /> Selesaikan Ujian
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                  >
-                    <CheckCircle2 size={15} /> Tutup Lembar Hasil
-                  </button>
-                )
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 size={14} /> Tutup
+                </button>
               )}
             </div>
           </div>
 
-          {/* RIGHT: QUESTION NUMBER GRID (lg:col-span-4) */}
-          <div className="lg:col-span-4 bg-gray-50/80 p-4 sm:p-5 rounded-3xl border border-gray-200/80 flex flex-col justify-between space-y-4">
+          {/* RIGHT NAVIGATION GRID */}
+          <div className="lg:col-span-4 bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col justify-between space-y-4">
             <div>
-              <div className="flex items-center justify-between mb-3">
-                <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider">
-                  Daftar Nomor Soal
-                </h4>
-                <span className="text-[10px] font-bold text-gray-400">
-                  Total {totalCount} Butir
-                </span>
+              <div className="flex items-center justify-between mb-3 text-xs">
+                <h4 className="font-bold text-slate-900">Navigasi Nomor Soal</h4>
+                <span className="text-slate-500 tabular-nums">{totalCount} Butir</span>
               </div>
 
-              {/* Legend */}
-              <div className="flex flex-wrap gap-2 text-[10px] font-bold mb-3 pb-3 border-b border-gray-200">
-                <span className="flex items-center gap-1 text-emerald-800">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Dijawab
-                </span>
-                <span className="flex items-center gap-1 text-gray-500">
-                  <span className="w-2.5 h-2.5 rounded-full bg-gray-200"></span> Kosong
-                </span>
-                <span className="flex items-center gap-1 text-teal-800">
-                  <span className="w-2.5 h-2.5 rounded-full bg-teal-600"></span> Aktif
-                </span>
-              </div>
-
-              {/* Number Buttons Grid 1 to 50 */}
-              <div className="grid grid-cols-5 sm:grid-cols-5 gap-1.5 max-h-[340px] overflow-y-auto pr-1">
-                {activeQuestions.map((q, idx) => {
-                  const isAnswered = !!answers[q.id];
+              <div className="grid grid-cols-5 gap-1.5 max-h-[340px] overflow-y-auto pr-1">
+                {safeQuestions.map((q, idx) => {
+                  const ans = answers[q.id];
                   const isCurrent = currentIdx === idx;
-                  
-                  let btnClass = 'bg-white text-gray-600 border-gray-200 hover:border-gray-300';
-                  if (isAnswered) {
-                    btnClass = 'bg-emerald-500 text-white border-emerald-600 font-black';
-                  }
-                  if (isCurrent) {
-                    btnClass = 'bg-teal-700 text-white border-teal-900 ring-2 ring-teal-400 font-black scale-105';
-                  }
-
                   return (
                     <button
                       key={q.id}
                       type="button"
                       onClick={() => setCurrentIdx(idx)}
-                      className={`h-9 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center cursor-pointer relative ${btnClass}`}
+                      className={`h-9 rounded-lg border text-xs font-bold flex flex-col items-center justify-center cursor-pointer ${
+                        isCurrent
+                          ? 'bg-teal-700 text-white border-teal-800'
+                          : ans
+                            ? 'bg-emerald-600 text-white border-emerald-700'
+                            : 'bg-white text-slate-600 border-slate-200'
+                      }`}
                     >
-                      <span>{idx + 1}</span>
-                      {isAnswered && (
-                        <span className="text-[8px] uppercase font-black leading-none opacity-90">
-                          {answers[q.id]}
-                        </span>
-                      )}
+                      <span className="tabular-nums">{idx + 1}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Bottom Submit Action */}
-            {!testCompletedResult && (
-              <div className="pt-3 border-t border-gray-200 space-y-2">
-                <div className="text-[11px] text-gray-500 font-medium flex items-center justify-between">
-                  <span>Progres Pengerjaan:</span>
-                  <span className="font-black text-gray-800">{Math.round((answeredCount / totalCount) * 100)}%</span>
+            {!isReviewMode && (
+              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                <div className="text-xs text-slate-600 flex justify-between tabular-nums">
+                  <span>Progres:</span>
+                  <span className="font-bold text-slate-900">
+                    {totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0}%
+                  </span>
                 </div>
-                <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
-                  <div 
-                    className="bg-emerald-500 h-full transition-all duration-300"
-                    style={{ width: `${(answeredCount / totalCount) * 100}%` }}
+                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-emerald-600 h-full transition-all"
+                    style={{ width: `${totalCount > 0 ? (answeredCount / totalCount) * 100 : 0}%` }}
                   />
                 </div>
-
                 <button
                   type="button"
                   onClick={() => setShowConfirmModal(true)}
-                  className="w-full mt-2 py-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
+                  className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Send size={14} /> Selesai & Kumpulkan Jawaban
+                  <Send size={14} /> Kumpulkan Jawaban
                 </button>
               </div>
             )}
@@ -516,53 +439,49 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
         {/* CONFIRMATION MODAL */}
         <AnimatePresence>
           {showConfirmModal && (
-            <div className="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-              <motion.div 
-                initial={{ scale: 0.95, opacity: 0 }}
+            <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <motion.div
+                initial={{ scale: 0.96, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.95, opacity: 0 }}
-                className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-gray-100 text-center space-y-4"
+                exit={{ scale: 0.96, opacity: 0 }}
+                className="bg-white rounded-2xl p-5 max-w-md w-full shadow-xl border border-slate-200 text-center space-y-4"
               >
-                <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-                  <FileCheck size={28} />
+                <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+                  <FileCheck size={24} />
                 </div>
                 <div>
-                  <h4 className="text-base font-black text-gray-800 uppercase tracking-tight">
-                    Kumpulkan Jawaban {testTitle}?
-                  </h4>
-                  <p className="text-xs text-gray-500 mt-1.5">
-                    Anda telah menjawab <span className="font-black text-emerald-600">{answeredCount}</span> dari total <span className="font-bold text-gray-700">{totalCount}</span> soal.
+                  <h4 className="text-sm font-bold text-slate-900">Kumpulkan Jawaban Sekarang?</h4>
+                  <p className="text-xs text-slate-600 mt-1 tabular-nums">
+                    Anda telah menjawab {answeredCount} dari {totalCount} butir soal.
                     {answeredCount < totalCount && (
-                      <span className="block text-rose-600 font-bold mt-1">
-                        ⚠️ Terdapat {totalCount - answeredCount} butir soal yang belum Anda jawab!
+                      <span className="block text-rose-600 font-semibold mt-1">
+                        Masih ada {totalCount - answeredCount} soal yang belum terjawab.
                       </span>
                     )}
                   </p>
                 </div>
-
-                <div className="flex gap-2.5 pt-2">
+                <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowConfirmModal(false)}
                     disabled={isSubmitting}
-                    className="flex-1 py-2.5 border border-gray-200 text-gray-700 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-gray-50 cursor-pointer"
+                    onClick={() => setShowConfirmModal(false)}
+                    className="flex-1 py-2 border border-slate-200 text-slate-700 rounded-lg font-semibold text-xs cursor-pointer"
                   >
-                    Periksa Kembali
+                    Periksa Lagi
                   </button>
                   <button
                     type="button"
-                    onClick={handleFinalSubmit}
                     disabled={isSubmitting}
-                    className="flex-1 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-black text-xs uppercase tracking-wider shadow-md hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                    onClick={handleFinalSubmit}
+                    className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold text-xs cursor-pointer"
                   >
-                    {isSubmitting ? 'Mengirim...' : 'Ya, Kumpulkan!'}
+                    {isSubmitting ? 'Mengirim...' : 'Ya, Kumpulkan'}
                   </button>
                 </div>
               </motion.div>
             </div>
           )}
         </AnimatePresence>
-
       </div>
     </div>
   );

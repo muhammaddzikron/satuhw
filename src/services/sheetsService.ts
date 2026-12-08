@@ -29,6 +29,7 @@ import {
   DEFAULT_POST_TEST_SETTINGS,
   DEFAULT_50_QUESTIONS
 } from '../data/trainingQuestions';
+import { DEFAULT_JENJANG_CONFIGS } from '../data/trainingData';
 import {
   API_URL,
   IS_API_VALID,
@@ -1659,9 +1660,16 @@ export const sheetsService = {
     const existingApps = await this.getTrainingApplications();
     const duplicate = existingApps.find((item: any) => {
       if (item.status === 'rejected' || item.status === 'deleted') return false;
+      const itemActId = String(item.activityId || '').trim();
+      const dataActId = String(trainingData.activityId || '').trim();
       const samePelatihan =
-        item.pelatihanAkanDiikuti &&
-        String(item.pelatihanAkanDiikuti).toLowerCase().trim() === String(trainingData.pelatihanAkanDiikuti || '').toLowerCase().trim();
+        itemActId && dataActId
+          ? itemActId === dataActId
+          : Boolean(
+              item.pelatihanAkanDiikuti &&
+                String(item.pelatihanAkanDiikuti).toLowerCase().trim() ===
+                  String(trainingData.pelatihanAkanDiikuti || '').toLowerCase().trim()
+            );
       if (!samePelatihan) return false;
 
       const itemUserId = String(item.userId || '');
@@ -2501,6 +2509,13 @@ export const sheetsService = {
       preTestSettings: parseTestScheduleSettings(parsed.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
       postTestSettings: parseTestScheduleSettings(parsed.postTestSettings, DEFAULT_POST_TEST_SETTINGS),
       trainingQuestions: safeParse(parsed.trainingQuestions, DEFAULT_50_QUESTIONS),
+      preTestQuestions: parsed.preTestQuestions ? safeParse(parsed.preTestQuestions, {}) : undefined,
+      postTestQuestions: parsed.postTestQuestions ? safeParse(parsed.postTestQuestions, {}) : undefined,
+      testConfigsByTarget: safeParse(parsed.testConfigsByTarget, {}),
+      trainingJenjangs: safeParse(parsed.trainingJenjangs, DEFAULT_JENJANG_CONFIGS),
+      trainingCurricula: safeParse(parsed.trainingCurricula, {}),
+      trainingTrainerConfigs: safeParse(parsed.trainingTrainerConfigs, {}),
+      trainingPaymentConfigs: safeParse(parsed.trainingPaymentConfigs, {}),
       assignedTasks: safeParse(parsed.assignedTasks, [])
     };
 

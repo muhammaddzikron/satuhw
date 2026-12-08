@@ -1,0 +1,446 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle
+} from 'lucide-react';
+import {
+  DEFAULT_JENJANG_CONFIGS,
+  resolveJenjangKey,
+  resolveProgramAndCurriculum
+} from '../../data/trainingData';
+import {
+  getAttendanceStatsForApp,
+  normalizeTrainingKey
+} from '../../utils/trainingUtils';
+
+interface RekapPresensiPanelProps {
+  trainingApps: any[];
+  memberLookupMap: Map<string, any>;
+  settings: any;
+  onUpdateAttendance: (
+    app: any,
+    sessionId: string,
+    newStatus: 'hadir' | 'izin' | 'absen' | null,
+    note?: string
+  ) => Promise<void>;
+  onExportExcel: (rows: any[], levelLabel: string) => void;
+  onExportPdf: (rows: any[], levelLabel: string) => void;
+}
+
+export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
+  trainingApps,
+  memberLookupMap,
+  settings,
+  onUpdateAttendance,
+  onExportExcel,
+  onExportPdf
+}) => {
+  const jenjangList = useMemo(() => {
+    return Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+      ? settings.trainingJenjangs
+      : DEFAULT_JENJANG_CONFIGS;
+  }, [settings?.trainingJenjangs]);
+
+  const [selectedJenjang, setSelectedJenjang] = useState<string>('jati1');
+  const [selectedActivity, setSelectedActivity] = useState<string>('Semua');
+  const [statusFilter, setStatusFilter] = useState<'Semua' | 'memenuhi' | 'kurang'>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [detailAppId, setDetailAppId] = useState<string | null>(null);
+  const [updatingSessionKey, setUpdatingSessionKey] = useState<string | null>(null);
+
+  const activitiesForJenjang = useMemo(() => {
+    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    return acts.filter((a: any) => {
+      if (!a) return false;
+      const key = resolveJenjangKey(a.jenisPelatihan || a.namaKegiatan, acts);
+      return key === selectedJenjang;
+    });
+  }, [settings?.trainingActivities, selectedJenjang]);
+
+  const activeCurriculum = useMemo(() => {
+    const targetInput = selectedActivity !== 'Semua' ? selectedActivity : selectedJenjang;
+    return resolveProgramAndCurriculum(settings, targetInput);
+  }, [settings, selectedJenjang, selectedActivity]);
+
+  const approvedParticipants = useMemo(() => {
+    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    const q = searchQuery.toLowerCase().trim();
+
+    return trainingApps
+      .filter((app) => {
+        const st = String(app.status || '').toLowerCase();
+        if (st !== 'approved' && st !== 'aktif' && st !== 'terverifikasi') return false;
+
+        const appJenjang = resolveJenjangKey(
+          app.jenisPelatihan || app.pelatihanAkanDiikuti || app.tingkatan || app.activityId,
+          acts
+        );
+        if (appJenjang !== selectedJenjang) return false;
+
+        if (selectedActivity !== 'Semua' && String(app.pelatihanAkanDiikuti || '') !== selectedActivity) {
+          return false;
+        }
+
+        if (q) {
+          const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
+          const kwarda = String(app.asalDaerah || '').toLowerCase();
+          const nbm = String(app.nbm || '').toLowerCase();
+          if (!nama.includes(q) && !kwarda.includes(q) && !nbm.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((app) => {
+        const stats = getAttendanceStatsForApp(app, activeCurriculum.sessions);
+        const meetsMin = stats.percentage >= activeCurriculum.minAttendancePercent;
+        return {
+          app,
+          stats,
+          meetsMin
+        };
+      })
+      .filter((row) => {
+        if (statusFilter === 'memenuhi') return row.meetsMin;
+        if (statusFilter === 'kurang') return !row.meetsMin;
+        return true;
+      });
+  }, [trainingApps, settings, selectedJenjang, selectedActivity, searchQuery, activeCurriculum, statusFilter]);
+
+  const summaryKpi = useMemo(() => {
+    const total = approvedParticipants.length;
+    const avgPct = total > 0
+      ? Math.round(approvedParticipants.reduce((acc, r) => acc + r.stats.percentage, 0) / total)
+      : 0;
+    const meetingReq = approvedParticipants.filter((r) => r.meetsMin).length;
+    return {
+      total,
+      avgPct,
+      meetingReq,
+      needAttention: Math.max(0, total - meetingReq)
+    };
+  }, [approvedParticipants]);
+
+  const detailRow = useMemo(() => {
+    if (!detailAppId) return null;
+    return approvedParticipants.find((r) => String(r.app.id) === String(detailAppId)) || null;
+  }, [approvedParticipants, detailAppId]);
+
+  const resolveMemberPhoto = (app: any) => {
+    if (app.photo) return app.photo;
+    if (app.userId && memberLookupMap.has(`id:${app.userId}`)) {
+      return memberLookupMap.get(`id:${app.userId}`)?.photo || '';
+    }
+    if (app.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
+      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`)?.photo || '';
+    }
+    return '';
+  };
+
+  const handleToggleSessionStatus = async (
+    app: any,
+    sessionId: string,
+    newStatus: 'hadir' | 'izin' | 'absen' | null
+  ) => {
+    const key = `${app.id}:${sessionId}`;
+    setUpdatingSessionKey(key);
+    try {
+      await onUpdateAttendance(app, sessionId, newStatus);
+    } finally {
+      setUpdatingSessionKey(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Jenjang Isolation Header + Filters */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Rekap Presensi Peserta Per Jenjang</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Kurikulum aktif: <span className="font-semibold text-slate-800">{activeCurriculum.subtitle} ({activeCurriculum.id})</span> · {activeCurriculum.sessions.length} Sesi Materi · Min. Syarat {activeCurriculum.minAttendancePercent}%
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onExportExcel(approvedParticipants.map((r) => r.app), activeCurriculum.subtitle)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Presensi
+            </button>
+            <button
+              type="button"
+              onClick={() => onExportPdf(approvedParticipants.map((r) => r.app), activeCurriculum.subtitle)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText size={14} className="text-rose-600" /> Export PDF Presensi
+            </button>
+          </div>
+        </div>
+
+        {/* Jenjang Selector Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {jenjangList.map((j: any) => {
+            const normId = normalizeTrainingKey(j.id || j.code || j.name) || j.id;
+            const active = selectedJenjang === normId;
+            return (
+              <button
+                key={j.id}
+                type="button"
+                onClick={() => {
+                  setSelectedJenjang(normId);
+                  setSelectedActivity('Semua');
+                  setDetailAppId(null);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {j.name} ({j.code})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Secondary Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama peserta, NBM, Kwarda..."
+              className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          <select
+            value={selectedActivity}
+            onChange={(e) => setSelectedActivity(e.target.value)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Kegiatan ({activeCurriculum.id})</option>
+            {activitiesForJenjang.map((a: any) => (
+              <option key={a.id} value={a.namaKegiatan}>{a.namaKegiatan}</option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as any)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Status Kehadiran</option>
+            <option value="memenuhi">Memenuhi Syarat ({activeCurriculum.minAttendancePercent}%+)</option>
+            <option value="kurang">Di Bawah Syarat (&lt;{activeCurriculum.minAttendancePercent}%)</option>
+          </select>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">Peserta Aktif ({activeCurriculum.id})</div>
+          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{summaryKpi.total}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">Rata-rata Kehadiran</div>
+          <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">{summaryKpi.avgPct}%</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">Memenuhi Syarat ({activeCurriculum.minAttendancePercent}%+)</div>
+          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{summaryKpi.meetingReq}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">Perlu Perhatian</div>
+          <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">{summaryKpi.needAttention}</div>
+        </div>
+      </div>
+
+      {/* Attendance Table */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-4">Peserta</th>
+                <th className="py-3 px-4">Kegiatan &amp; Kwarda</th>
+                <th className="py-3 px-4">Hadir / Sesi</th>
+                <th className="py-3 px-4">Izin / Absen</th>
+                <th className="py-3 px-4">Persentase</th>
+                <th className="py-3 px-4">Status Syarat</th>
+                <th className="py-3 px-4 text-right">Rincian</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {approvedParticipants.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    Belum ada peserta terverifikasi pada jenjang {activeCurriculum.subtitle}.
+                  </td>
+                </tr>
+              ) : (
+                approvedParticipants.map(({ app, stats, meetsMin }) => {
+                  const photo = resolveMemberPhoto(app);
+                  const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
+                  return (
+                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                            {photo ? <img src={photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0)}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900">{nama}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">NBM: {app.nbm || '-'}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-800 max-w-[200px] truncate">{app.pelatihanAkanDiikuti}</div>
+                        <div className="text-[11px] text-slate-500">{app.asalDaerah || '-'}</div>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-900 tabular-nums">
+                        {stats.hadirCount} / {stats.totalSessions} Sesi
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 tabular-nums">
+                        Izin: {stats.izinCount} · Absen: {stats.absenCount}
+                      </td>
+                      <td className="py-3 px-4 min-w-[140px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${meetsMin ? 'bg-emerald-600' : 'bg-amber-500'}`}
+                              style={{ width: `${Math.min(100, stats.percentage)}%` }}
+                            />
+                          </div>
+                          <span className="font-bold text-slate-900 tabular-nums w-10 text-right">{stats.percentage}%</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                          meetsMin
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}>
+                          {meetsMin ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
+                          {meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDetailAppId(app.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Eye size={13} /> Detail Per Materi
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Modal Detail Per Materi */}
+      {detailRow && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden text-left">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <CalendarCheck2 size={18} />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900">
+                    Presensi Per Materi — {detailRow.app.nama || detailRow.app.namaLengkap}
+                  </h4>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    Kurikulum {activeCurriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailAppId(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+              {detailRow.stats.sessionStatuses.map((s, idx) => {
+                const key = `${detailRow.app.id}:${s.sessionId}`;
+                const isBusy = updatingSessionKey === key;
+                const entryObj = typeof s.entry === 'object' && s.entry !== null ? s.entry : null;
+                const dateLabel = entryObj?.date
+                  ? `${entryObj.date}${entryObj.time ? ` · ${entryObj.time}` : ''}`
+                  : entryObj?.timestamp
+                    ? new Date(entryObj.timestamp).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })
+                    : '';
+
+                return (
+                  <div key={s.sessionId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-slate-900">
+                        <span className="font-mono text-slate-400 mr-1.5">#{idx + 1}</span>
+                        {s.title}
+                      </div>
+                      {dateLabel && (
+                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          Tercatat: {dateLabel}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {(['hadir', 'izin', 'absen'] as const).map((statusVal) => {
+                        const active = s.status === statusVal;
+                        return (
+                          <button
+                            key={statusVal}
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleSessionStatus(detailRow.app, s.sessionId, active ? null : statusVal)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                              active
+                                ? statusVal === 'hadir'
+                                  ? 'bg-emerald-700 text-white'
+                                  : statusVal === 'izin'
+                                    ? 'bg-amber-600 text-white'
+                                    : 'bg-rose-600 text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {statusVal}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDetailAppId(null)}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

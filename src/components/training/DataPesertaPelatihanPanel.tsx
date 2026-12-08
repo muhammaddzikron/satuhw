@@ -1,0 +1,671 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Search, Plus, FileSpreadsheet, FileText, CheckCircle2, Clock, XCircle,
+  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet
+} from 'lucide-react';
+import { normalizeTrainingKey } from '../../utils/trainingUtils';
+import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
+
+interface DataPesertaPelatihanPanelProps {
+  trainingApps: any[];
+  memberLookupMap: Map<string, any>;
+  settings: any;
+  onOpenAddModal: () => void;
+  onOpenEditModal: (app: any) => void;
+  onApprove: (app: any) => Promise<void>;
+  onSetPending: (app: any) => Promise<void>;
+  onReject: (app: any) => void;
+  onTogglePayment: (app: any) => Promise<void>;
+  onDelete: (app: any) => Promise<void>;
+  onSendWaTagihan: (app: any) => void;
+  onExportExcel: (filteredRows: any[]) => void;
+  onExportPdf: (filteredRows: any[]) => void;
+}
+
+export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps> = ({
+  trainingApps,
+  memberLookupMap,
+  settings,
+  onOpenAddModal,
+  onOpenEditModal,
+  onApprove,
+  onSetPending,
+  onReject,
+  onTogglePayment,
+  onDelete,
+  onSendWaTagihan,
+  onExportExcel,
+  onExportPdf
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterActivity, setFilterActivity] = useState('Semua');
+  const [filterJenjang, setFilterJenjang] = useState('Semua');
+  const [filterYear, setFilterYear] = useState('Semua');
+  const [filterPayment, setFilterPayment] = useState('Semua');
+  const [filterStatus, setFilterStatus] = useState('Semua');
+  const [filterKwarda, setFilterKwarda] = useState('Semua');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 25;
+
+  const [detailApp, setDetailApp] = useState<any | null>(null);
+  const [confirmDeleteApp, setConfirmDeleteApp] = useState<any | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const resolveMember = (app: any) => {
+    if (!app) return null;
+    if (app.userId && memberLookupMap.has(`id:${app.userId}`)) return memberLookupMap.get(`id:${app.userId}`);
+    if (app.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
+      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`);
+    }
+    const cleanWa = String(app.noWa || app.noHp || '').replace(/[^0-9]/g, '');
+    if (cleanWa && memberLookupMap.has(`wa:${cleanWa}`)) return memberLookupMap.get(`wa:${cleanWa}`);
+    const cleanName = String(app.nama || app.namaLengkap || '').toLowerCase().trim();
+    if (cleanName && memberLookupMap.has(`name:${cleanName}`)) return memberLookupMap.get(`name:${cleanName}`);
+    return null;
+  };
+
+  const getJenjangOfApp = (app: any) => {
+    const raw = app.jenisPelatihan || app.pelatihanAkanDiikuti || app.tingkatan || '';
+    const activities = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    const matchedAct = activities.find(
+      (a: any) =>
+        a &&
+        (String(a.id || '') === String(app.activityId || '') ||
+          String(a.namaKegiatan || '').toLowerCase().trim() === String(app.pelatihanAkanDiikuti || '').toLowerCase().trim())
+    );
+    return normalizeTrainingKey(matchedAct?.jenisPelatihan || raw) || 'jati1';
+  };
+
+  const getYearOfApp = (app: any): string => {
+    const source = String(app.createdAt || app.tanggalDaftar || app.tanggalPelatihan || '');
+    const m = source.match(/\b(20\d{2})\b/);
+    return m ? m[1] : String(new Date().getFullYear());
+  };
+
+  const activityOptions = useMemo(() => {
+    const set = new Set<string>();
+    (settings?.trainingActivities || []).forEach((a: any) => {
+      if (a?.namaKegiatan) set.add(a.namaKegiatan);
+    });
+    trainingApps.forEach((app) => {
+      if (app.pelatihanAkanDiikuti) set.add(app.pelatihanAkanDiikuti);
+    });
+    return Array.from(set);
+  }, [settings?.trainingActivities, trainingApps]);
+
+  const jenjangOptions = useMemo(() => {
+    const list = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+      ? settings.trainingJenjangs
+      : DEFAULT_JENJANG_CONFIGS;
+    return list;
+  }, [settings?.trainingJenjangs]);
+
+  const yearOptions = useMemo(() => {
+    const set = new Set<string>();
+    trainingApps.forEach((app) => set.add(getYearOfApp(app)));
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [trainingApps]);
+
+  const kwardaOptions = useMemo(() => {
+    const set = new Set<string>();
+    trainingApps.forEach((app) => {
+      const m = resolveMember(app);
+      const kw = String(app.asalDaerah || m?.asalKwarda || '').trim();
+      if (kw) set.add(kw);
+    });
+    return Array.from(set).sort();
+  }, [trainingApps, memberLookupMap]);
+
+  const filteredApps = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return trainingApps.filter((app) => {
+      const m = resolveMember(app);
+      const nama = String(m?.namaLengkap || app.nama || app.namaLengkap || '').toLowerCase();
+      const nbm = String(app.nbm || m?.nbm || '').toLowerCase();
+      const wa = String(app.noWa || app.noHp || m?.noHp || '').toLowerCase();
+      const email = String(app.email || m?.email || '').toLowerCase();
+      const kwarda = String(app.asalDaerah || m?.asalKwarda || '').trim();
+      const qabilah = String(app.qabilah || m?.qabilah || '').toLowerCase();
+
+      if (q && !nama.includes(q) && !nbm.includes(q) && !wa.includes(q) && !email.includes(q) && !kwarda.toLowerCase().includes(q) && !qabilah.includes(q)) {
+        return false;
+      }
+      if (filterActivity !== 'Semua' && String(app.pelatihanAkanDiikuti || '') !== filterActivity) {
+        return false;
+      }
+      if (filterJenjang !== 'Semua' && getJenjangOfApp(app) !== filterJenjang) {
+        return false;
+      }
+      if (filterYear !== 'Semua' && getYearOfApp(app) !== filterYear) {
+        return false;
+      }
+      const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
+      if (filterPayment === 'Lunas' && !isLunas) return false;
+      if (filterPayment === 'Belum Lunas' && isLunas) return false;
+
+      const st = String(app.status || 'pending').toLowerCase();
+      if (filterStatus !== 'Semua' && st !== filterStatus) return false;
+
+      if (filterKwarda !== 'Semua' && kwarda !== filterKwarda) return false;
+      return true;
+    });
+  }, [trainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterPayment, filterStatus, filterKwarda, memberLookupMap, settings]);
+
+  const stats = useMemo(() => {
+    const total = filteredApps.length;
+    const approved = filteredApps.filter((a) => String(a.status || '').toLowerCase() === 'approved').length;
+    const pending = filteredApps.filter((a) => !a.status || String(a.status).toLowerCase() === 'pending').length;
+    const lunas = filteredApps.filter((a) => {
+      const p = String(a.statusPembayaran || '').toLowerCase();
+      return p.includes('lunas') && !p.includes('belum');
+    }).length;
+    return { total, approved, pending, lunas };
+  }, [filteredApps]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredApps.length / pageSize));
+  const paginatedRows = useMemo(() => {
+    const safePage = Math.min(currentPage, totalPages);
+    const start = (safePage - 1) * pageSize;
+    return filteredApps.slice(start, start + pageSize);
+  }, [filteredApps, currentPage, totalPages]);
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteApp) return;
+    setBusyId(confirmDeleteApp.id);
+    try {
+      await onDelete(confirmDeleteApp);
+      setConfirmDeleteApp(null);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <span>Total Peserta</span>
+            <Users size={15} className="text-slate-400" />
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{stats.total}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Terhubung ke database Anggota</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <span>Terverifikasi</span>
+            <UserCheck size={15} className="text-emerald-600" />
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">{stats.approved}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Aktif mengikuti pelatihan</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <span>Pembayaran Lunas</span>
+            <Wallet size={15} className="text-teal-600" />
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{stats.lunas}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Administrasi terkonfirmasi</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+            <span>Menunggu Verifikasi</span>
+            <Clock size={15} className="text-amber-600" />
+          </div>
+          <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">{stats.pending}</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Perlu persetujuan admin</div>
+        </div>
+      </div>
+
+      {/* Action & Filter Toolbar */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Cari nama, NBM, email, WhatsApp, Kwarda..."
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus size={14} /> Tambah Peserta
+            </button>
+            <button
+              type="button"
+              onClick={() => onExportExcel(filteredApps)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
+            </button>
+            <button
+              type="button"
+              onClick={() => onExportPdf(filteredApps)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText size={14} className="text-rose-600" /> Export PDF
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2 border-t border-slate-100">
+          <select
+            value={filterActivity}
+            onChange={(e) => { setFilterActivity(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Kegiatan</option>
+            {activityOptions.map((act) => (
+              <option key={act} value={act}>{act}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterJenjang}
+            onChange={(e) => { setFilterJenjang(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Jenjang</option>
+            {jenjangOptions.map((j: any) => (
+              <option key={j.id} value={j.id}>{j.name} ({j.code})</option>
+            ))}
+          </select>
+
+          <select
+            value={filterYear}
+            onChange={(e) => { setFilterYear(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Tahun</option>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterPayment}
+            onChange={(e) => { setFilterPayment(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Pembayaran</option>
+            <option value="Lunas">Lunas</option>
+            <option value="Belum Lunas">Belum Lunas</option>
+          </select>
+
+          <select
+            value={filterStatus}
+            onChange={(e) => { setFilterStatus(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Status</option>
+            <option value="approved">Terverifikasi</option>
+            <option value="pending">Menunggu</option>
+            <option value="rejected">Ditolak</option>
+          </select>
+
+          <select
+            value={filterKwarda}
+            onChange={(e) => { setFilterKwarda(e.target.value); setCurrentPage(1); }}
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Kwarda</option>
+            {kwardaOptions.map((kw) => (
+              <option key={kw} value={kw}>{kw}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-4">Peserta</th>
+                <th className="py-3 px-4">Kontak</th>
+                <th className="py-3 px-4">Kwarda &amp; Qabilah</th>
+                <th className="py-3 px-4">Pelatihan &amp; Jenjang</th>
+                <th className="py-3 px-4">Pembayaran</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {paginatedRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    Tidak ada data peserta pelatihan yang sesuai filter.
+                  </td>
+                </tr>
+              ) : (
+                paginatedRows.map((app) => {
+                  const m = resolveMember(app);
+                  const photo = app.photo || m?.photo || '';
+                  const displayName = m?.namaLengkap || app.nama || app.namaLengkap || 'Tanpa Nama';
+                  const displayNbm = app.nbm || m?.nbm || '-';
+                  const displayWa = app.noWa || app.noHp || m?.noHp || '-';
+                  const displayEmail = app.email || m?.email || '-';
+                  const displayKwarda = app.asalDaerah || m?.asalKwarda || '-';
+                  const displayQabilah = app.qabilah || m?.qabilah || '-';
+                  const displayJk = (app.jenisKelamin || m?.jenisKelamin || 'L') === 'P' ? 'Putri' : 'Putra';
+                  const statusStr = String(app.status || 'pending').toLowerCase();
+                  const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
+                  const regDate = app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : (app.tanggalPelatihan || '-');
+
+                  return (
+                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
+                            {photo ? (
+                              <img src={photo} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              displayName.charAt(0).toUpperCase()
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 truncate max-w-[190px]">{displayName}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              NBM: {displayNbm} · {displayJk}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-mono text-[11px] text-slate-800 tabular-nums">{displayWa}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[170px]">{displayEmail}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-800">{displayKwarda}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[160px]">{displayQabilah}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900 max-w-[200px] truncate" title={app.pelatihanAkanDiikuti}>
+                          {app.pelatihanAkanDiikuti || 'Pelatihan HW'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          {getJenjangOfApp(app).toUpperCase()} · {regDate}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePayment(app)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                            isLunas
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                          }`}
+                          title="Klik untuk ubah status pembayaran"
+                        >
+                          {isLunas ? 'Lunas' : 'Belum Lunas'}
+                        </button>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="space-y-1">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                            statusStr === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : statusStr === 'rejected'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}>
+                            {statusStr === 'approved' ? 'Terverifikasi' : statusStr === 'rejected' ? 'Ditolak' : 'Menunggu'}
+                          </span>
+                          {app.statusKelulusan && (
+                            <div className="text-[11px] font-medium text-slate-500">{app.statusKelulusan}</div>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDetailApp(app)}
+                            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
+                            title="Detail Peserta"
+                          >
+                            <Eye size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenEditModal(app)}
+                            className="p-1.5 rounded-lg text-slate-600 hover:text-teal-700 hover:bg-teal-50 cursor-pointer"
+                            title="Edit Pendaftaran"
+                          >
+                            <Edit2 size={14} />
+                          </button>
+                          {statusStr !== 'approved' ? (
+                            <button
+                              type="button"
+                              onClick={() => onApprove(app)}
+                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                              title="Setujui & Verifikasi"
+                            >
+                              <CheckCircle2 size={14} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onSetPending(app)}
+                              className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 cursor-pointer"
+                              title="Kembalikan ke Menunggu"
+                            >
+                              <Clock size={14} />
+                            </button>
+                          )}
+                          {statusStr !== 'rejected' && (
+                            <button
+                              type="button"
+                              onClick={() => onReject(app)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="Tolak Pendaftaran"
+                            >
+                              <XCircle size={14} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSendWaTagihan(app)}
+                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                            title="Kirim WhatsApp Tagihan / Info"
+                          >
+                            <MessageCircle size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteApp(app)}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Hapus Pendaftaran Pelatihan"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+            <span className="tabular-nums">
+              Menampilkan {paginatedRows.length} dari {filteredApps.length} peserta
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded border border-slate-200 bg-white disabled:opacity-40 cursor-pointer"
+              >
+                Sebelumnya
+              </button>
+              <span className="px-2 font-semibold tabular-nums">
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded border border-slate-200 bg-white disabled:opacity-40 cursor-pointer"
+              >
+                Berikutnya
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Modal Detail Peserta */}
+      {detailApp && (() => {
+        const m = resolveMember(detailApp);
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-xl overflow-hidden text-left">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Detail Peserta Pelatihan</h3>
+                  <p className="text-xs text-slate-500">Data tersinkronisasi dengan master database Anggota</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailApp(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+                <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
+                  <div className="w-14 h-14 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-slate-600">
+                    {(detailApp.photo || m?.photo) ? (
+                      <img src={detailApp.photo || m?.photo} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      (m?.namaLengkap || detailApp.nama || 'P').charAt(0)
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-base font-bold text-slate-900">{m?.namaLengkap || detailApp.nama || '-'}</div>
+                    <div className="text-slate-500 mt-0.5">
+                      NBM: <span className="font-mono text-slate-800">{detailApp.nbm || m?.nbm || '-'}</span> · {(detailApp.jenisKelamin || m?.jenisKelamin) === 'P' ? 'Putri' : 'Putra'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Email</div>
+                    <div className="text-slate-800 font-medium mt-0.5">{detailApp.email || m?.email || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">WhatsApp</div>
+                    <div className="text-slate-800 font-mono mt-0.5">{detailApp.noWa || detailApp.noHp || m?.noHp || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Asal Kwarda</div>
+                    <div className="text-slate-800 font-medium mt-0.5">{detailApp.asalDaerah || m?.asalKwarda || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Qabilah / Pangkalan</div>
+                    <div className="text-slate-800 font-medium mt-0.5">{detailApp.qabilah || m?.qabilah || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Pelatihan Diikuti</div>
+                    <div className="text-slate-800 font-semibold mt-0.5">{detailApp.pelatihanAkanDiikuti || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Lokasi &amp; Jadwal</div>
+                    <div className="text-slate-800 mt-0.5">{detailApp.lokasiPelatihan || '-'} · {detailApp.tanggalPelatihan || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Biaya &amp; Pembayaran</div>
+                    <div className="text-slate-800 font-medium mt-0.5">{detailApp.biayaPelatihan || '-'} ({detailApp.statusPembayaran || 'Belum Lunas'})</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 font-semibold uppercase text-[10px]">Status &amp; Kelulusan</div>
+                    <div className="text-slate-800 font-medium mt-0.5">{detailApp.status || 'pending'} · {detailApp.statusKelulusan || 'Proses Pelatihan'}</div>
+                  </div>
+                </div>
+              </div>
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailApp;
+                    setDetailApp(null);
+                    onOpenEditModal(target);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Edit Pendaftaran
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailApp(null)}
+                  className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Delete Confirmation Modal */}
+      {confirmDeleteApp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl p-5 space-y-4 text-left">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">Hapus Pendaftaran Pelatihan?</h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Pendaftaran atas nama <span className="font-semibold text-slate-900">{confirmDeleteApp.nama || confirmDeleteApp.namaLengkap}</span> pada kegiatan <span className="font-semibold">{confirmDeleteApp.pelatihanAkanDiikuti}</span> akan dihapus. Data akun utama di menu Anggota tetap aman.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={!!busyId}
+                onClick={() => setConfirmDeleteApp(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!!busyId}
+                onClick={handleConfirmDelete}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                {busyId ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

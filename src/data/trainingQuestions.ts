@@ -1,18 +1,23 @@
+import { ParticipantSafeQuestion, QuestionType, TestLifecycleStatus } from '../types';
+
 export interface TestQuestion {
   id: number;
+  type?: QuestionType; // 'multiple_choice' | 'true_false'
   question: string;
   options: {
     a: string;
     b: string;
-    c: string;
-    d: string;
+    c?: string;
+    d?: string;
   };
   correctAnswer: 'a' | 'b' | 'c' | 'd';
+  weight?: number;
   explanation?: string;
 }
 
 export interface TestScheduleSettings {
   isOpen: boolean; // Manual override or schedule-based
+  lifecycleStatus?: TestLifecycleStatus; // 'Draft' | 'Scheduled' | 'Open' | 'Closed'
   mode: 'manual' | 'scheduled'; // 'manual' (always open/closed) or 'scheduled'
   startDate?: string; // YYYY-MM-DD
   startTime?: string; // HH:mm
@@ -20,6 +25,10 @@ export interface TestScheduleSettings {
   endTime?: string; // HH:mm
   durationMinutes?: number; // 0 for unlimited during open hours
   passingScore?: number; // e.g. 70
+  questionCount?: number; // 0 = semua soal aktif
+  maxAttempts?: number; // default 1
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
   title?: string;
   description?: string;
 }
@@ -29,6 +38,9 @@ export interface TestSubmission {
   score: number; // 0 - 100
   correctCount: number;
   totalQuestions: number;
+  earnedWeight?: number;
+  totalWeight?: number;
+  passed?: boolean;
   answers: Record<number, string>; // { 1: 'c', 2: 'a', ... }
   submittedAt: string; // ISO string
   startedAt?: string;
@@ -36,10 +48,13 @@ export interface TestSubmission {
   participantId?: string;
   participantName?: string;
   participantEmail?: string;
+  targetKey?: string;
+  attemptNumber?: number;
 }
 
 export const DEFAULT_PRE_TEST_SETTINGS: TestScheduleSettings = {
   isOpen: true,
+  lifecycleStatus: 'Open',
   mode: 'manual',
   startDate: '',
   startTime: '08:00',
@@ -47,12 +62,17 @@ export const DEFAULT_PRE_TEST_SETTINGS: TestScheduleSettings = {
   endTime: '23:59',
   durationMinutes: 60,
   passingScore: 70,
+  questionCount: 0,
+  maxAttempts: 1,
+  shuffleQuestions: false,
+  shuffleOptions: false,
   title: 'Pre Test Wajib Pelatihan Hizbul Wathan',
   description: 'Ujian awal untuk mengukur tingkat pemahaman dasar sebelum mengikuti seluruh rangkaian materi pelatihan.'
 };
 
 export const DEFAULT_POST_TEST_SETTINGS: TestScheduleSettings = {
   isOpen: false,
+  lifecycleStatus: 'Closed',
   mode: 'manual',
   startDate: '',
   startTime: '08:00',
@@ -60,6 +80,10 @@ export const DEFAULT_POST_TEST_SETTINGS: TestScheduleSettings = {
   endTime: '23:59',
   durationMinutes: 60,
   passingScore: 70,
+  questionCount: 0,
+  maxAttempts: 1,
+  shuffleQuestions: false,
+  shuffleOptions: false,
   title: 'Post Test Wajib Pelatihan Hizbul Wathan',
   description: 'Ujian akhir evaluasi pemahaman materi kepanduan Hizbul Wathan sebagai syarat mutlak kelulusan pelatihan.'
 };
@@ -622,29 +646,37 @@ export function calculateTestResult(
   questions: TestQuestion[] = DEFAULT_50_QUESTIONS
 ) {
   let correctCount = 0;
+  let totalWeight = 0;
+  let earnedWeight = 0;
   const total = questions.length;
-  const breakdown: Record<number, { selected: string; correct: string; isCorrect: boolean }> = {};
+  const breakdown: Record<number, { selected: string; correct: string; isCorrect: boolean; weight: number }> = {};
 
   questions.forEach(q => {
+    const qWeight = Number(q.weight) > 0 ? Number(q.weight) : 1;
+    totalWeight += qWeight;
     const userAns = (userAnswers[q.id] || '').toLowerCase().trim();
     const correctAns = (q.correctAnswer || '').toLowerCase().trim();
-    const isCorrect = userAns === correctAns;
+    const isCorrect = userAns !== '' && userAns === correctAns;
     if (isCorrect) {
       correctCount++;
+      earnedWeight += qWeight;
     }
     breakdown[q.id] = {
       selected: userAns,
       correct: correctAns,
-      isCorrect
+      isCorrect,
+      weight: qWeight
     };
   });
 
-  const score = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+  const score = totalWeight > 0 ? Math.round((earnedWeight / totalWeight) * 100) : 0;
 
   return {
     score,
     correctCount,
     totalQuestions: total,
+    earnedWeight,
+    totalWeight,
     breakdown
   };
 }
@@ -666,7 +698,6 @@ export function parseTestScheduleSettings(
 
   if (!data || typeof data !== 'object') return { ...fallback };
 
-  // Parse boolean isOpen strictly
   let isOpen = fallback.isOpen;
   if (data.isOpen !== undefined && data.isOpen !== null) {
     const v = data.isOpen;
@@ -677,14 +708,26 @@ export function parseTestScheduleSettings(
     }
   }
 
-  const mode = data.mode === 'scheduled' ? 'scheduled' : 'manual';
-  const durationMinutes = Number(data.durationMinutes) > 0 ? Number(data.durationMinutes) : (fallback.durationMinutes || 60);
+  const mode = data.mode === 'scheduled' || data.lifecycleStatus === 'Scheduled' ? 'scheduled' : 'manual';
+  const validStatuses: TestLifecycleStatus[] = ['Draft', 'Scheduled', 'Open', 'Closed'];
+  const lifecycleStatus: TestLifecycleStatus = validStatuses.includes(data.lifecycleStatus)
+    ? data.lifecycleStatus
+    : mode === 'scheduled'
+      ? 'Scheduled'
+      : isOpen
+        ? 'Open'
+        : 'Closed';
+
+  const durationMinutes = Number(data.durationMinutes) >= 0 ? Number(data.durationMinutes) : (fallback.durationMinutes || 60);
   const passingScore = Number(data.passingScore) >= 0 ? Number(data.passingScore) : (fallback.passingScore || 70);
+  const questionCount = Number(data.questionCount) >= 0 ? Number(data.questionCount) : (fallback.questionCount || 0);
+  const maxAttempts = Number(data.maxAttempts) >= 1 ? Number(data.maxAttempts) : (fallback.maxAttempts || 1);
 
   return {
     ...fallback,
     ...data,
-    isOpen,
+    isOpen: lifecycleStatus === 'Open' ? true : lifecycleStatus === 'Draft' || lifecycleStatus === 'Closed' ? false : isOpen,
+    lifecycleStatus,
     mode,
     startDate: data.startDate !== undefined ? String(data.startDate) : (fallback.startDate || ''),
     startTime: data.startTime !== undefined ? String(data.startTime) : (fallback.startTime || '08:00'),
@@ -692,38 +735,51 @@ export function parseTestScheduleSettings(
     endTime: data.endTime !== undefined ? String(data.endTime) : (fallback.endTime || '23:59'),
     durationMinutes,
     passingScore,
+    questionCount,
+    maxAttempts,
+    shuffleQuestions: Boolean(data.shuffleQuestions),
+    shuffleOptions: Boolean(data.shuffleOptions),
     title: data.title || fallback.title,
     description: data.description || fallback.description
   };
 }
 
-export function isTestCurrentlyOpen(settings?: any, fallback?: TestScheduleSettings): { isOpen: boolean; statusMessage: string } {
+export function isTestCurrentlyOpen(settings?: any, fallback?: TestScheduleSettings): { isOpen: boolean; statusMessage: string; lifecycleStatus: TestLifecycleStatus } {
   const parsed = parseTestScheduleSettings(settings, fallback || DEFAULT_PRE_TEST_SETTINGS);
 
-  // If manual mode
-  if (parsed.mode === 'manual') {
-    if (!parsed.isOpen) {
-      return { 
-        isOpen: false, 
-        statusMessage: 'Akses ujian sedang ditutup oleh Panitia / Tim Pelatih.' 
-      };
-    }
-    return { 
-      isOpen: true, 
-      statusMessage: 'Ujian Sedang Dibuka' 
+  if (parsed.lifecycleStatus === 'Draft') {
+    return {
+      isOpen: false,
+      lifecycleStatus: 'Draft',
+      statusMessage: 'Ujian masih dalam status Draft dan belum dirilis oleh Tim Pelatih.'
     };
   }
 
-  // Scheduled mode
+  if (parsed.lifecycleStatus === 'Closed' || (parsed.mode === 'manual' && !parsed.isOpen)) {
+    return {
+      isOpen: false,
+      lifecycleStatus: 'Closed',
+      statusMessage: 'Akses ujian sedang ditutup oleh Panitia / Tim Pelatih.'
+    };
+  }
+
+  if (parsed.lifecycleStatus === 'Open' && parsed.mode === 'manual') {
+    return {
+      isOpen: true,
+      lifecycleStatus: 'Open',
+      statusMessage: 'Ujian Sedang Dibuka'
+    };
+  }
+
   const now = new Date();
-  
   if (parsed.startDate && parsed.startTime) {
     const startDateTime = new Date(`${parsed.startDate}T${parsed.startTime}:00`);
     if (!isNaN(startDateTime.getTime()) && now < startDateTime) {
       const formattedStart = startDateTime.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-      return { 
-        isOpen: false, 
-        statusMessage: `Ujian belum dibuka. Dijadwalkan buka pada ${formattedStart}` 
+      return {
+        isOpen: false,
+        lifecycleStatus: 'Scheduled',
+        statusMessage: `Ujian belum dibuka. Dijadwalkan buka pada ${formattedStart}`
       };
     }
   }
@@ -732,25 +788,173 @@ export function isTestCurrentlyOpen(settings?: any, fallback?: TestScheduleSetti
     const endDateTime = new Date(`${parsed.endDate}T${parsed.endTime}:00`);
     if (!isNaN(endDateTime.getTime()) && now > endDateTime) {
       const formattedEnd = endDateTime.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-      return { 
-        isOpen: false, 
-        statusMessage: `Waktu pengerjaan ujian telah berakhir sejak ${formattedEnd}` 
+      return {
+        isOpen: false,
+        lifecycleStatus: 'Closed',
+        statusMessage: `Waktu pengerjaan ujian telah berakhir sejak ${formattedEnd}`
       };
     }
   }
 
-  // If scheduled mode has no valid start/end dates specified, fall back to isOpen flag
-  if (!parsed.startDate && !parsed.endDate) {
-    if (!parsed.isOpen) {
-      return { 
-        isOpen: false, 
-        statusMessage: 'Akses ujian sedang ditutup oleh Panitia / Tim Pelatih.' 
-      };
+  if (!parsed.startDate && !parsed.endDate && !parsed.isOpen) {
+    return {
+      isOpen: false,
+      lifecycleStatus: 'Closed',
+      statusMessage: 'Akses ujian sedang ditutup oleh Panitia / Tim Pelatih.'
+    };
+  }
+
+  return {
+    isOpen: true,
+    lifecycleStatus: parsed.lifecycleStatus || 'Scheduled',
+    statusMessage: 'Ujian Sedang Berlangsung (Sesuai Jadwal)'
+  };
+}
+
+export function getTestConfigForTarget(
+  settings: any = {},
+  targetKey: string = 'global',
+  testType: 'pre_test' | 'post_test' = 'pre_test'
+): TestScheduleSettings {
+  const fallback = testType === 'post_test' ? DEFAULT_POST_TEST_SETTINGS : DEFAULT_PRE_TEST_SETTINGS;
+  const targetMap = settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object' ? settings.testConfigsByTarget : {};
+  const normalizedTarget = String(targetKey || 'global').trim();
+  const entry = targetMap[normalizedTarget] || targetMap[normalizedTarget.toLowerCase()];
+
+  if (entry) {
+    const rawTargetSetting = testType === 'post_test' ? entry.postTest : entry.preTest;
+    if (rawTargetSetting) {
+      return parseTestScheduleSettings(rawTargetSetting, fallback);
     }
   }
 
-  return { 
-    isOpen: true, 
-    statusMessage: 'Ujian Sedang Berlangsung (Sesuai Jadwal)' 
+  const globalLegacy = testType === 'post_test' ? settings?.postTestSettings : settings?.preTestSettings;
+  return parseTestScheduleSettings(globalLegacy, fallback);
+}
+
+export function getQuestionsForTarget(
+  settings: any = {},
+  targetKey: string = 'global',
+  testType: 'pre_test' | 'post_test' = 'pre_test'
+): TestQuestion[] {
+  const targetMap = settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object' ? settings.testConfigsByTarget : {};
+  const normalizedTarget = String(targetKey || 'global').trim();
+  const entry = targetMap[normalizedTarget] || targetMap[normalizedTarget.toLowerCase()];
+
+  if (entry) {
+    const rawTargetQuestions = testType === 'post_test' ? entry.postTestQuestions : entry.preTestQuestions;
+    if (Array.isArray(rawTargetQuestions) && rawTargetQuestions.length > 0) {
+      return rawTargetQuestions;
+    }
+  }
+
+  if (testType === 'post_test' && Array.isArray(settings?.postTestQuestions) && settings.postTestQuestions.length > 0) {
+    return settings.postTestQuestions;
+  }
+
+  if (testType === 'pre_test' && Array.isArray(settings?.preTestQuestions) && settings.preTestQuestions.length > 0) {
+    return settings.preTestQuestions;
+  }
+
+  if (Array.isArray(settings?.trainingQuestions) && settings.trainingQuestions.length > 0) {
+    return settings.trainingQuestions;
+  }
+
+  return DEFAULT_50_QUESTIONS;
+}
+
+export function prepareParticipantTestSession(
+  rawQuestions: TestQuestion[],
+  config: TestScheduleSettings
+): {
+  safeQuestions: ParticipantSafeQuestion[];
+  sessionTokenMap: Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>;
+} {
+  let pool = Array.isArray(rawQuestions) && rawQuestions.length > 0 ? [...rawQuestions] : [...DEFAULT_50_QUESTIONS];
+
+  if (config.shuffleQuestions) {
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+  }
+
+  const limit = Number(config.questionCount) > 0 ? Math.min(Number(config.questionCount), pool.length) : pool.length;
+  pool = pool.slice(0, limit);
+
+  const sessionTokenMap: Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>> = {};
+
+  const safeQuestions: ParticipantSafeQuestion[] = pool.map((q) => {
+    const qType: QuestionType = q.type === 'true_false' ? 'true_false' : 'multiple_choice';
+    const rawKeys: ('a' | 'b' | 'c' | 'd')[] =
+      qType === 'true_false'
+        ? ['a', 'b']
+        : (['a', 'b', 'c', 'd'] as ('a' | 'b' | 'c' | 'd')[]).filter((k) => Boolean(q.options?.[k]));
+
+    const originalEntries = rawKeys.map((k) => ({
+      origKey: k,
+      label: qType === 'true_false' ? (q.options?.[k] || (k === 'a' ? 'Benar' : 'Salah')) : String(q.options?.[k] || '')
+    }));
+
+    const arrangedEntries = [...originalEntries];
+    if (config.shuffleOptions && qType !== 'true_false') {
+      for (let i = arrangedEntries.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arrangedEntries[i], arrangedEntries[j]] = [arrangedEntries[j], arrangedEntries[i]];
+      }
+    }
+
+    const displayKeys: ('a' | 'b' | 'c' | 'd')[] = ['a', 'b', 'c', 'd'];
+    const mapForQ: Record<string, 'a' | 'b' | 'c' | 'd'> = {};
+
+    const options = arrangedEntries.map((entry, idx) => {
+      const presentedKey = displayKeys[idx];
+      mapForQ[presentedKey] = entry.origKey;
+      return {
+        key: presentedKey,
+        label: entry.label
+      };
+    });
+
+    sessionTokenMap[q.id] = mapForQ;
+
+    return {
+      id: q.id,
+      type: qType,
+      question: q.question,
+      options,
+      weight: Number(q.weight) > 0 ? Number(q.weight) : 1
+    };
+  });
+
+  return { safeQuestions, sessionTokenMap };
+}
+
+export function evaluateParticipantTest(
+  presentedAnswers: Record<number, string>,
+  rawQuestions: TestQuestion[],
+  passingScore: number = 70,
+  sessionTokenMap?: Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>
+) {
+  const pool = Array.isArray(rawQuestions) && rawQuestions.length > 0 ? rawQuestions : DEFAULT_50_QUESTIONS;
+  const activeIds = sessionTokenMap ? Object.keys(sessionTokenMap).map(Number) : pool.map((q) => q.id);
+  const evaluatedQuestions = pool.filter((q) => activeIds.includes(q.id));
+
+  const canonicalAnswers: Record<number, string> = {};
+  evaluatedQuestions.forEach((q) => {
+    const rawAns = (presentedAnswers[q.id] || '').toLowerCase().trim();
+    if (!rawAns) {
+      canonicalAnswers[q.id] = '';
+      return;
+    }
+    const mapped = sessionTokenMap?.[q.id]?.[rawAns];
+    canonicalAnswers[q.id] = mapped || rawAns;
+  });
+
+  const result = calculateTestResult(canonicalAnswers, evaluatedQuestions.length > 0 ? evaluatedQuestions : pool);
+  return {
+    ...result,
+    canonicalAnswers,
+    passed: result.score >= passingScore
   };
 }
