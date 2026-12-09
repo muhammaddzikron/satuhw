@@ -245,6 +245,8 @@ import {
   ArrowRightLeft
 } from 'lucide-react';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
+import { GPTAdminSettings } from '../components/gptHw/GPTAdminSettings';
+import { GPTKnowledgeService } from '../services/gptHw/gptKnowledgeService';
 import KwardaPtmaPage from './KwardaPtmaPage';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
@@ -3437,6 +3439,7 @@ export default function AdminDashboard() {
           await sheetsService.saveMateri(materiPayload);
           const data = await sheetsService.getMateri('admin');
           if (data) setMateriList(data);
+          GPTKnowledgeService.syncKnowledgeIndex(user, useAuthStore.getState().token).catch(() => {});
         } finally {
           setBackgroundProcessingText(null);
         }
@@ -3461,6 +3464,7 @@ export default function AdminDashboard() {
             await sheetsService.deleteMateri(id);
             const data = await sheetsService.getMateri('admin');
             if (data) setMateriList(data);
+            GPTKnowledgeService.syncKnowledgeIndex(user, useAuthStore.getState().token).catch(() => {});
           } finally {
             setBackgroundProcessingText(null);
           }
@@ -6750,6 +6754,9 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               </div>
+
+              {/* GPT HW AI Knowledge Assistant Settings */}
+              <GPTAdminSettings />
 
               {/* Google Sheets API Config */}
               <div className="space-y-4">

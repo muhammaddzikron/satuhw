@@ -23,6 +23,7 @@ import { cn } from './lib/utils';
 import { sheetsService } from './services/sheetsService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationBell } from './components/NotificationBell';
+import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import LoadingPage from './pages/LoadingPage';
 import { isAdminPortalUser, isDiklatAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
@@ -589,6 +590,7 @@ export default function App() {
           </ErrorBoundary>
         </main>
         <Navigation />
+        <GPTWidgetRoot />
       </div>
     </Router>
   );

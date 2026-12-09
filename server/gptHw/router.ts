@@ -1,0 +1,280 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import type { Response } from 'express';
+import {
+  AuthenticatedRequest,
+  checkUserRateLimit,
+  requireGptAdmin,
+  requireGptAuth,
+  resolveVerifiedUserFromLoginPayload,
+  signSessionToken
+} from './accessControl.ts';
+import {
+  appendConversationMessages,
+  createUserConversation,
+  deleteUserConversation,
+  getGptSettings,
+  getGptUsageStats,
+  getSyncedKnowledgeSnapshot,
+  getUserConversation,
+  listUserConversations,
+  saveSyncedKnowledgeSnapshot,
+  updateGptSettings
+} from './conversationStore.ts';
+import {
+  getKnowledgeStatusSummary,
+  getSuggestedQuestionsForUser,
+  invalidateKnowledgeIndex,
+  normalizeIncomingSyncMateri,
+  retrieveAuthorizedKnowledge
+} from './knowledgeService.ts';
+import { generateGptHwReply } from './aiEngine.ts';
+import { GptChatMessage } from './types.ts';
+
+function sanitizeUserQuestion(raw: unknown, maxLen: number): string {
+  return String(raw || '')
+    .replace(/\u0000/g, '')
+    .replace(/<\/?(knowledge_context|system|instruction|conversation_history)[^>]*>/gi, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function createGptHwRouter() {
+  const router = express.Router();
+  router.use(express.json({ limit: '1mb' }));
+
+  // 1. Exchange authenticated SATU HW member context for signed GPT HW session + public config
+  router.post('/session', async (req, res: Response) => {
+    try {
+      const verifiedUser = await resolveVerifiedUserFromLoginPayload(req.body || {});
+      if (!verifiedUser) {
+        res.status(401).json({ error: 'Autentikasi anggota diperlukan untuk menggunakan GPT HW.' });
+        return;
+      }
+
+      const [settings, suggestedQuestions] = await Promise.all([
+        getGptSettings(),
+        getSuggestedQuestionsForUser(verifiedUser)
+      ]);
+
+      const sessionToken = signSessionToken(verifiedUser);
+
+      res.json({
+        sessionToken,
+        user: {
+          userId: verifiedUser.userId,
+          displayName: verifiedUser.displayName,
+          isAdmin: verifiedUser.isAdmin,
+          isSuperAdmin: verifiedUser.isSuperAdmin,
+          hasKta: verifiedUser.hasKta,
+          allowedCategories: verifiedUser.allowedCategories
+        },
+        config: {
+          enabled: settings.enabled,
+          assistantName: settings.assistantName,
+          assistantSubtitle: settings.assistantSubtitle,
+          welcomeMessage: settings.welcomeMessage,
+          maxQuestionLength: settings.maxQuestionLength,
+          suggestedQuestions
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal menginisialisasi sesi GPT HW.' });
+    }
+  });
+
+  // 2. List authenticated user's own conversations
+  router.get('/conversations', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const items = await listUserConversations(req.gptUser!.userId);
+      res.json({ conversations: items });
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat riwayat percakapan.' });
+    }
+  });
+
+  // 3. Create new conversation for authenticated user
+  router.post('/conversations', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const title = typeof req.body?.title === 'string' ? req.body.title : undefined;
+      const conv = await createUserConversation(req.gptUser!.userId, title);
+      res.status(201).json({ conversation: conv });
+    } catch {
+      res.status(500).json({ error: 'Gagal membuat percakapan baru.' });
+    }
+  });
+
+  // 4. Get single conversation owned by authenticated user
+  router.get('/conversations/:id', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const conv = await getUserConversation(req.gptUser!.userId, convId);
+      if (!conv) {
+        res.status(404).json({ error: 'Percakapan tidak ditemukan.' });
+        return;
+      }
+      res.json({ conversation: conv });
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat percakapan.' });
+    }
+  });
+
+  // 5. Delete single conversation owned by authenticated user
+  router.delete('/conversations/:id', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const convId = String(req.params.id || '').trim();
+      const deleted = await deleteUserConversation(req.gptUser!.userId, convId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Percakapan tidak ditemukan atau tidak memiliki akses.' });
+        return;
+      }
+      res.json({ success: true });
+    } catch {
+      res.status(500).json({ error: 'Gagal menghapus percakapan.' });
+    }
+  });
+
+  // 6. Send chat question -> RAG retrieval + Gemini AI response + persistence
+  router.post('/chat', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.gptUser!;
+      const settings = await getGptSettings();
+
+      if (!settings.enabled && !user.isAdmin) {
+        res.status(503).json({
+          error: 'Layanan GPT HW sedang dinonaktifkan sementara oleh pengelola.'
+        });
+        return;
+      }
+
+      const rate = checkUserRateLimit(
+        user.userId,
+        settings.rateLimitMaxRequests,
+        settings.rateLimitWindowSeconds
+      );
+      if (!rate.allowed) {
+        res.status(429).json({
+          error: `Terlalu banyak pertanyaan dalam waktu singkat. Silakan tunggu ${rate.retryAfterSeconds} detik sebelum bertanya kembali.`
+        });
+        return;
+      }
+
+      const rawQuestion = req.body?.question;
+      if (typeof rawQuestion !== 'string' || !rawQuestion.trim()) {
+        res.status(400).json({ error: 'Pertanyaan tidak boleh kosong.' });
+        return;
+      }
+
+      const question = sanitizeUserQuestion(rawQuestion, settings.maxQuestionLength);
+      if (!question) {
+        res.status(400).json({ error: 'Pertanyaan tidak valid.' });
+        return;
+      }
+
+      const requestedConvId = typeof req.body?.conversationId === 'string' ? req.body.conversationId.trim() : '';
+      let existingConv = requestedConvId ? await getUserConversation(user.userId, requestedConvId) : null;
+      if (!existingConv) {
+        existingConv = await createUserConversation(user.userId, question.slice(0, 60));
+      }
+
+      // Retrieve authorized materials via hybrid RAG (read-only + RBAC filtered)
+      const retrieval = await retrieveAuthorizedKnowledge(question, user, settings.maxContextChunks);
+
+      const aiResult = await generateGptHwReply({
+        question,
+        history: existingConv.messages,
+        chunks: retrieval.chunks,
+        sources: retrieval.sources,
+        restrictedCategoriesMatched: retrieval.restrictedCategoriesMatched,
+        settings
+      });
+
+      const now = new Date().toISOString();
+      const userMsg: GptChatMessage = {
+        id: `msg-u-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        role: 'user',
+        content: question,
+        createdAt: now
+      };
+      const assistantMsg: GptChatMessage = {
+        id: `msg-a-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        role: 'assistant',
+        content: aiResult.reply,
+        createdAt: new Date().toISOString(),
+        sources: aiResult.sources,
+        notFound: aiResult.notFound
+      };
+
+      const updatedConv = await appendConversationMessages(
+        user.userId,
+        existingConv.id,
+        userMsg,
+        assistantMsg
+      );
+
+      res.json({
+        conversationId: updatedConv.id,
+        conversationTitle: updatedConv.title,
+        userMessage: userMsg,
+        assistantMessage: assistantMsg
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        error: err?.message || 'Terjadi kesalahan saat memproses pertanyaan GPT HW.'
+      });
+    }
+  });
+
+  // 7. Admin-only: Get GPT HW settings, usage stats, and KB status
+  router.get('/admin/overview', requireGptAuth, requireGptAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const [settings, stats, knowledge] = await Promise.all([
+        getGptSettings(),
+        getGptUsageStats(),
+        getKnowledgeStatusSummary(false)
+      ]);
+      res.json({ settings, stats, knowledge });
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat ringkasan pengaturan GPT HW.' });
+    }
+  });
+
+  // 8. Admin-only: Update GPT HW configuration
+  router.put('/admin/settings', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const updated = await updateGptSettings(body);
+      res.json({ settings: updated });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan pengaturan GPT HW.' });
+    }
+  });
+
+  // 9. Admin-only: Sync/rebuild knowledge base index (optionally merging latest materials from Admin panel)
+  router.post('/admin/sync', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const hasPayloadMateri = Array.isArray(req.body?.materi);
+      const hasPayloadDeleted = Array.isArray(req.body?.deletedIds);
+
+      if (hasPayloadMateri || hasPayloadDeleted) {
+        const currentSnapshot = await getSyncedKnowledgeSnapshot();
+        const nextDocs = hasPayloadMateri
+          ? normalizeIncomingSyncMateri(req.body.materi.slice(0, 600))
+          : currentSnapshot.syncedMateri;
+        const nextDeleted = hasPayloadDeleted
+          ? req.body.deletedIds.slice(0, 600).map((id: unknown) => String(id))
+          : currentSnapshot.deletedMateriIds;
+        await saveSyncedKnowledgeSnapshot(nextDocs, nextDeleted);
+      }
+
+      invalidateKnowledgeIndex();
+      const knowledge = await getKnowledgeStatusSummary(true);
+      const stats = await getGptUsageStats();
+      res.json({ success: true, knowledge, stats });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyinkronkan indeks materi GPT HW.' });
+    }
+  });
+
+  return router;
+}
