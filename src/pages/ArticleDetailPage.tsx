@@ -157,7 +157,7 @@ export default function ArticleDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto space-y-6 py-4">
+      <div className="w-full space-y-6 py-4">
         <div className="h-4 w-44 rounded bg-slate-200 animate-pulse" />
         <div className="space-y-3">
           <div className="h-9 w-full rounded bg-slate-200/90 animate-pulse" />
@@ -212,7 +212,7 @@ export default function ArticleDetailPage() {
   return (
     <div className="space-y-12">
       {/* Main Editorial Article Container */}
-      <article className="max-w-4xl mx-auto">
+      <article className="w-full">
         {/* Top Breadcrumb Navigation */}
         <nav
           aria-label="Navigasi Artikel"
@@ -298,7 +298,7 @@ export default function ArticleDetailPage() {
         {/* Hero 16:9 Thumbnail */}
         {heroImageUrl && !heroImageFailed && (
           <figure className="mt-7 mb-8">
-            <div className="aspect-video w-full overflow-hidden rounded-2xl bg-slate-100 border border-slate-200/80 shadow-xs">
+            <div className="aspect-video max-h-[540px] w-full overflow-hidden rounded-2xl bg-slate-100 border border-slate-200/80 shadow-xs">
               <img
                 src={heroImageUrl}
                 alt={article.judul}
@@ -336,7 +336,7 @@ export default function ArticleDetailPage() {
       {relatedArticles.length > 0 && (
         <section
           aria-labelledby="related-articles-heading"
-          className="max-w-5xl mx-auto pt-8 border-t border-slate-200/80 space-y-6"
+          className="w-full pt-8 border-t border-slate-200/80 space-y-6"
         >
           <div className="flex items-end justify-between gap-4">
             <div className="flex items-center gap-2.5">
@@ -360,7 +360,7 @@ export default function ArticleDetailPage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {relatedArticles.map((item) => {
               const itemExcerpt =
                 item.cuplikan?.trim() || generateArticleExcerpt(item.isi_artikel, 120);

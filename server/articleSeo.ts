@@ -64,10 +64,14 @@ export function isSafeHttpUrl(raw?: string | null): boolean {
   }
 }
 
-export function resolveCrawlerImageUrl(rawUrl?: string | null): string {
+export function resolveCrawlerImageUrl(rawUrl?: string | null, origin = DEFAULT_ORIGIN): string {
   if (!rawUrl || typeof rawUrl !== 'string') return DEFAULT_SITE_IMAGE;
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.startsWith('data:')) return DEFAULT_SITE_IMAGE;
+
+  if (trimmed.startsWith('/')) {
+    return `${resolveSafeOrigin(origin)}${trimmed}`;
+  }
 
   const driveMatch =
     trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/) ||
@@ -75,7 +79,7 @@ export function resolveCrawlerImageUrl(rawUrl?: string | null): string {
     trimmed.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/);
 
   if (driveMatch && driveMatch[1]) {
-    return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w1200`;
+    return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w800`;
   }
 
   return isSafeHttpUrl(trimmed) ? trimmed : DEFAULT_SITE_IMAGE;
@@ -401,30 +405,69 @@ export interface ServerActivityRecord {
 
 let cachedActivitiesList: { fetchedAt: number; items: ServerActivityRecord[] } | null = null;
 
+function pickRecordField(raw: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const val = raw[key];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  const lowerMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(raw)) {
+    lowerMap.set(k.toLowerCase().trim(), v);
+  }
+  for (const key of keys) {
+    const val = lowerMap.get(key.toLowerCase());
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  return '';
+}
+
 function normalizeServerActivity(raw: Record<string, unknown>): ServerActivityRecord | null {
-  const id = String(raw?.id || raw?.Id || raw?.ID || '').trim();
-  const namaKegiatan = String(raw?.namaKegiatan || raw?.title || raw?.judul || '').trim();
+  const id = pickRecordField(raw, ['id', 'Id', 'ID', 'activityId', 'activityid']);
+  const namaKegiatan = pickRecordField(raw, [
+    'namaKegiatan',
+    'namakegiatan',
+    'nama_kegiatan',
+    'title',
+    'judul',
+    'jenisPelatihan',
+    'jenispelatihan'
+  ]);
   if (!id && !namaKegiatan) return null;
 
-  const rawImg = String(
-    raw?.gambarUrl ||
-      raw?.imageUrl ||
-      raw?.gambar ||
-      raw?.posterUrl ||
-      raw?.coverImage ||
-      raw?.thumbnailUrl ||
-      ''
-  ).trim();
+  const rawImg = pickRecordField(raw, [
+    'gambarUrl',
+    'gambarurl',
+    'gambar_url',
+    'imageUrl',
+    'imageurl',
+    'image_url',
+    'gambar',
+    'posterUrl',
+    'posterurl',
+    'poster',
+    'coverImage',
+    'coverimage',
+    'thumbnailUrl',
+    'thumbnailurl',
+    'thumbnail',
+    'banner',
+    'foto',
+    'image'
+  ]);
 
   return {
     id,
     namaKegiatan: namaKegiatan || 'Kegiatan HW Jateng',
-    kategori: String(raw?.kategori || raw?.category || 'Kegiatan HW').trim(),
-    tanggal: String(raw?.tanggal || raw?.tanggalPelatihan || raw?.startDate || '').trim(),
-    lokasi: String(raw?.lokasi || raw?.lokasiPelatihan || raw?.location || '').trim(),
-    deskripsi: String(raw?.deskripsi || raw?.description || '').trim(),
+    kategori: pickRecordField(raw, ['kategori', 'category', 'jenisKegiatan', 'jeniskegiatan']) || 'Kegiatan HW',
+    tanggal: pickRecordField(raw, ['tanggal', 'tanggalPelatihan', 'tanggalpelatihan', 'startDate', 'startdate']),
+    lokasi: pickRecordField(raw, ['lokasi', 'lokasiPelatihan', 'lokasipelatihan', 'location', 'tempat']),
+    deskripsi: pickRecordField(raw, ['deskripsi', 'description', 'keterangan']),
     gambarUrl: resolveCrawlerImageUrl(rawImg),
-    status: String(raw?.status || 'Buka').trim()
+    status: pickRecordField(raw, ['status']) || 'Buka'
   };
 }
 
@@ -472,35 +515,35 @@ export async function fetchActivityByIdFromSheet(
     }
   };
 
-  // 1. Primary fetch from Activities sheet
+  // Fetch Activities sheet and Settings in parallel for speed & reliability
   const actUrl = new URL(baseUrl);
   actUrl.searchParams.set('action', 'getActivities');
-  const actData = (await fetchJsonWithTimeout(actUrl.toString())) as Record<string, unknown> | null;
+  const settingsUrl = new URL(baseUrl);
+  settingsUrl.searchParams.set('action', 'getSettings');
+
+  const [actData, settingsData] = (await Promise.all([
+    fetchJsonWithTimeout(actUrl.toString(), 6500),
+    fetchJsonWithTimeout(settingsUrl.toString(), 6500)
+  ])) as [Record<string, unknown> | unknown[] | null, Record<string, unknown> | null];
+
   if (Array.isArray(actData)) {
     pushRawList(actData);
-  } else if (actData) {
+  } else if (actData && typeof actData === 'object') {
     pushRawList(actData.data);
     pushRawList(actData.activities);
   }
 
-  let matched = collected.find((a) => isSameActivityId(a.id, cleanId)) || null;
-
-  // 2. Fallback check in Settings (generalActivities / trainingActivities) if not found
-  if (!matched) {
-    const settingsUrl = new URL(baseUrl);
-    settingsUrl.searchParams.set('action', 'getSettings');
-    const settingsData = (await fetchJsonWithTimeout(settingsUrl.toString())) as Record<string, unknown> | null;
-    const settingsPayload = (settingsData?.data || settingsData || {}) as Record<string, unknown>;
+  if (settingsData && typeof settingsData === 'object') {
+    const settingsPayload = (settingsData.data || settingsData) as Record<string, unknown>;
     pushRawList(settingsPayload?.generalActivities);
     pushRawList(settingsPayload?.trainingActivities);
-    matched = collected.find((a) => isSameActivityId(a.id, cleanId)) || null;
   }
 
   if (collected.length > 0) {
     cachedActivitiesList = { fetchedAt: now, items: collected };
   }
 
-  return matched;
+  return collected.find((a) => isSameActivityId(a.id, cleanId)) || null;
 }
 
 export function injectActivityMetaIntoHtml(
@@ -545,11 +588,12 @@ export function injectActivityMetaIntoHtml(
   const description =
     metaParts.join(' · ') ||
     `Pendaftaran & informasi resmi kegiatan ${title} — Kwartir Wilayah Hizbul Wathan Jawa Tengah.`;
-  const image = activity.gambarUrl || DEFAULT_SITE_IMAGE;
+  const image = resolveCrawlerImageUrl(activity.gambarUrl, safeOrigin) || DEFAULT_SITE_IMAGE;
   const canonicalUrl = `${safeOrigin}/kegiatan?id=${encodeURIComponent(activity.id)}`;
 
   const tags = [
     `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
+    `<link rel="image_src" href="${escapeHtml(image)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="SATU HW" />`,
     `<meta property="og:title" content="${escapeHtml(title)}" />`,
@@ -557,8 +601,8 @@ export function injectActivityMetaIntoHtml(
     `<meta property="og:image" content="${escapeHtml(image)}" />`,
     `<meta property="og:image:secure_url" content="${escapeHtml(image)}" />`,
     `<meta property="og:image:alt" content="${escapeHtml(title)}" />`,
-    `<meta property="og:image:width" content="1200" />`,
-    `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:image:width" content="800" />`,
+    `<meta property="og:image:height" content="450" />`,
     `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escapeHtml(title)}" />`,

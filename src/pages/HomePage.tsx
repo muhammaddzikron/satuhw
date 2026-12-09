@@ -134,7 +134,8 @@ const FeatureCard = React.memo(({
   label,
   cardTone = 'bg-gradient-to-r from-emerald-50 via-teal-50/75 to-sky-50/40 border-emerald-200/80 hover:border-emerald-300',
   iconTone = 'from-emerald-600 via-teal-600 to-sky-600',
-  chevronTone = 'text-emerald-600'
+  chevronTone = 'text-emerald-600',
+  className = ''
 }: {
   to: string;
   icon: any;
@@ -142,12 +143,14 @@ const FeatureCard = React.memo(({
   cardTone?: string;
   iconTone?: string;
   chevronTone?: string;
+  className?: string;
 }) => (
   <Link
     to={to}
     className={cn(
       "group flex items-center gap-3.5 px-4 py-3.5 rounded-2xl border shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 touch-manipulation min-h-[60px]",
-      cardTone
+      cardTone,
+      className
     )}
   >
     <div className={cn("w-10 h-10 bg-gradient-to-br text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform", iconTone)}>
@@ -872,20 +875,27 @@ export default function HomePage() {
   );
   const hasHomeActivities = publishedHomeActivities.length > 0;
   const hasActiveTrainings = Boolean(activeTrainings && activeTrainings.length > 0);
-  const useThreeColHomeLayout = hasHomeActivities && !hasActiveTrainings;
+  const useThreeColAgendaLayout = hasHomeActivities && !hasActiveTrainings;
+  const useThreeColTrainingLayout = hasActiveTrainings && !hasHomeActivities;
+  const useDualLeftColumnLayout = hasHomeActivities && hasActiveTrainings;
   const hasHomeAgendaOrTraining = hasHomeActivities || hasActiveTrainings;
+  const isSingleAgendaThreeCol = useThreeColAgendaLayout && publishedHomeActivities.slice(0, 2).length === 1;
+  const isSingleTrainingThreeCol = useThreeColTrainingLayout && (activeTrainings || []).slice(0, 2).length === 1;
 
-  const renderProgramDirektoriSection = () => (
-    <section className="space-y-4">
-      <div className="flex items-center gap-2.5">
+  const renderProgramDirektoriSection = (stretchHeight = false) => (
+    <section className={cn("flex flex-col gap-4", stretchHeight && "h-full")}>
+      <div className="flex items-center gap-2.5 shrink-0">
         <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
       </div>
-      <div className="space-y-2.5">
+      <div className={cn("flex flex-col gap-2.5", stretchHeight && "flex-1")}>
         <button
           type="button"
           onClick={() => setShowTrainingModal(true)}
-          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border border-emerald-200/85 hover:border-emerald-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 text-left cursor-pointer group"
+          className={cn(
+            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border border-emerald-200/85 hover:border-emerald-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 text-left cursor-pointer group",
+            stretchHeight && "flex-1"
+          )}
         >
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <GraduationCap size={19} />
@@ -899,7 +909,10 @@ export default function HomePage() {
 
         <Link
           to="/pelatih-nasional"
-          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/80 to-cyan-50/40 border border-sky-200/85 hover:border-sky-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
+          className={cn(
+            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/80 to-cyan-50/40 border border-sky-200/85 hover:border-sky-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+            stretchHeight && "flex-1"
+          )}
         >
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Award size={19} />
@@ -913,7 +926,10 @@ export default function HomePage() {
 
         <Link
           to="/kegiatan"
-          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50/40 border border-amber-200/85 hover:border-amber-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
+          className={cn(
+            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50/40 border border-amber-200/85 hover:border-amber-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+            stretchHeight && "flex-1"
+          )}
         >
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Calendar size={19} />
@@ -928,7 +944,10 @@ export default function HomePage() {
         {isAuthenticated && (
           <Link
             to="/kwarda-ptma"
-            className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-violet-50/80 to-purple-50/40 border border-indigo-200/85 hover:border-indigo-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
+            className={cn(
+              "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-violet-50/80 to-purple-50/40 border border-indigo-200/85 hover:border-indigo-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+              stretchHeight && "flex-1"
+            )}
           >
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
               <Building2 size={19} />
@@ -944,13 +963,19 @@ export default function HomePage() {
     </section>
   );
 
-  const renderPerangkatPanduSection = (isSideBySide: boolean) => (
-    <section className="space-y-4">
-      <div className="flex items-center gap-2.5">
+  const renderPerangkatPanduSection = (isSideBySide: boolean, stretchHeight = false) => (
+    <section className={cn("flex flex-col gap-4", stretchHeight && "h-full")}>
+      <div className="flex items-center gap-2.5 shrink-0">
         <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
       </div>
-      <div className={cn("grid gap-2.5", isSideBySide ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1")}>
+      <div
+        className={cn(
+          "grid gap-2.5",
+          stretchHeight && "flex-1 lg:grid-rows-4",
+          isSideBySide ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1"
+        )}
+      >
         <FeatureCard
           to="/quran"
           icon={Book}
@@ -958,6 +983,7 @@ export default function HomePage() {
           cardTone="bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border-emerald-200/85 hover:border-emerald-300"
           iconTone="from-emerald-600 to-teal-600"
           chevronTone="text-emerald-600"
+          className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=morse"
@@ -966,6 +992,7 @@ export default function HomePage() {
           cardTone="bg-gradient-to-r from-amber-50 via-yellow-50/80 to-orange-50/40 border-amber-200/85 hover:border-amber-300"
           iconTone="from-amber-500 to-orange-500"
           chevronTone="text-amber-600"
+          className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=semafor"
@@ -974,6 +1001,7 @@ export default function HomePage() {
           cardTone="bg-gradient-to-r from-rose-50 via-pink-50/80 to-red-50/40 border-rose-200/85 hover:border-rose-300"
           iconTone="from-rose-500 to-pink-600"
           chevronTone="text-rose-600"
+          className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=translate"
@@ -982,6 +1010,7 @@ export default function HomePage() {
           cardTone="bg-gradient-to-r from-sky-50 via-indigo-50/80 to-blue-50/40 border-sky-200/85 hover:border-sky-300"
           iconTone="from-sky-500 to-indigo-600"
           chevronTone="text-sky-600"
+          className={stretchHeight ? "h-full" : ""}
         />
       </div>
     </section>
@@ -991,10 +1020,11 @@ export default function HomePage() {
     if (!hasHomeActivities) return null;
     const homeActivitiesToShow = publishedHomeActivities.slice(0, 2);
     const isOddActivityCount = homeActivitiesToShow.length % 2 === 1;
+    const isSingleCompactCard = compactThreeCol && homeActivitiesToShow.length === 1;
 
     return (
-      <section className={cn("space-y-4", compactThreeCol && "md:col-span-2 lg:col-span-1")}>
-        <div className="flex items-center justify-between">
+      <section className={cn("flex flex-col gap-4", compactThreeCol && "md:col-span-2 lg:col-span-1", isSingleCompactCard && "h-full")}>
+        <div className="flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
             <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Agenda & Kegiatan Terbaru</h3>
@@ -1008,6 +1038,7 @@ export default function HomePage() {
         <div
           className={cn(
             "grid gap-4",
+            isSingleCompactCard && "flex-1",
             compactThreeCol
               ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-1"
               : "grid-cols-1 sm:grid-cols-2"
@@ -1029,6 +1060,7 @@ export default function HomePage() {
                 key={act.id || idx}
                 className={cn(
                   "bg-white rounded-2xl border border-slate-200/80 hover:border-teal-300 transition-colors overflow-hidden flex flex-col justify-between",
+                  isSingleCompactCard && "h-full",
                   compactThreeCol
                     ? isFullWidth && "md:col-span-2 md:flex-row lg:col-span-1 lg:flex-col"
                     : isFullWidth && "sm:col-span-2 sm:flex-row"
@@ -1037,6 +1069,7 @@ export default function HomePage() {
                 <div
                   className={cn(
                     "flex flex-col",
+                    isSingleCompactCard && "h-full flex-1",
                     compactThreeCol
                       ? isFullWidth && "md:flex-row md:w-full lg:flex-col"
                       : isFullWidth && "sm:flex-row sm:w-full"
@@ -1046,9 +1079,11 @@ export default function HomePage() {
                     <div
                       className={cn(
                         "aspect-[16/9] w-full bg-slate-100 overflow-hidden shrink-0",
-                        compactThreeCol
-                          ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
-                          : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
+                        isSingleCompactCard
+                          ? "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-auto lg:h-[126px] lg:min-h-0"
+                          : compactThreeCol
+                            ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                            : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
                       )}
                     >
                       <img
@@ -1067,9 +1102,11 @@ export default function HomePage() {
                     <div
                       className={cn(
                         "aspect-[16/9] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex items-center justify-center p-4 shrink-0",
-                        compactThreeCol
-                          ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
-                          : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
+                        isSingleCompactCard
+                          ? "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-auto lg:h-[126px] lg:min-h-0"
+                          : compactThreeCol
+                            ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                            : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
                       )}
                     >
                       <Calendar size={32} className="text-sky-100/90" />
@@ -1077,11 +1114,24 @@ export default function HomePage() {
                   )}
 
                   <div className={cn("flex-1 flex flex-col justify-between", isFullWidth && "sm:min-w-0")}>
-                    <div className={cn("p-4 space-y-2", !compactThreeCol && isFullWidth && "sm:p-5 sm:space-y-2.5")}>
+                    <div
+                      className={cn(
+                        isSingleCompactCard
+                          ? "p-4 space-y-2 lg:p-3.5 lg:space-y-1.5"
+                          : "p-4 space-y-2",
+                        !compactThreeCol && isFullWidth && "sm:p-5 sm:space-y-2.5"
+                      )}
+                    >
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                         <span className="font-medium text-teal-700">{cat}</span>
                         <span aria-hidden="true">·</span>
                         <span>{act.status || 'Buka'}</span>
+                        {isSingleCompactCard && !isExt && (
+                          <>
+                            <span aria-hidden="true" className="hidden lg:inline">·</span>
+                            <span className="hidden lg:inline font-medium text-slate-600 tabular-nums">{pCount} peserta</span>
+                          </>
+                        )}
                         {isExt && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -1101,13 +1151,15 @@ export default function HomePage() {
                         <p
                           className={cn(
                             "text-xs text-slate-500 leading-relaxed",
-                            !compactThreeCol && isFullWidth ? "line-clamp-3" : "line-clamp-2"
+                            isSingleCompactCard
+                              ? "line-clamp-2 lg:line-clamp-1"
+                              : !compactThreeCol && isFullWidth ? "line-clamp-3" : "line-clamp-2"
                           )}
                         >
                           {act.deskripsi}
                         </p>
                       )}
-                      <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600", isSingleCompactCard ? "pt-0.5" : "pt-1")}>
                         <span className="inline-flex items-center gap-1 truncate">
                           <MapPin size={13} className="text-teal-700 shrink-0" />
                           <span className="truncate">{loc}</span>
@@ -1119,9 +1171,16 @@ export default function HomePage() {
                       </div>
                     </div>
 
-                    <div className={cn("px-4 pb-4 space-y-2.5", !compactThreeCol && isFullWidth && "sm:px-5 sm:pb-5")}>
+                    <div
+                      className={cn(
+                        isSingleCompactCard
+                          ? "px-4 pb-4 space-y-2 lg:px-3.5 lg:pb-3.5 lg:space-y-0"
+                          : "px-4 pb-4 space-y-2.5",
+                        !compactThreeCol && isFullWidth && "sm:px-5 sm:pb-5"
+                      )}
+                    >
                       {!isExt && (
-                        <p className="text-xs font-medium text-slate-600 tabular-nums">
+                        <p className={cn("text-xs font-medium text-slate-600 tabular-nums", isSingleCompactCard && "lg:hidden")}>
                           {pCount} peserta terdaftar
                         </p>
                       )}
@@ -1130,9 +1189,192 @@ export default function HomePage() {
                         onClick={() => {
                           navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
                         }}
-                        className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                        className={cn(
+                          "w-full px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer",
+                          isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
+                        )}
                       >
                         <span>Detail & Pendaftaran</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  const renderPelatihanSection = (compactThreeCol: boolean) => {
+    if (!hasActiveTrainings) return null;
+    const trainingsToShow = activeTrainings.slice(0, 2);
+    const isOddTrainingCount = trainingsToShow.length % 2 === 1;
+    const isSingleCompactCard = compactThreeCol && trainingsToShow.length === 1;
+
+    return (
+      <section className={cn("flex flex-col gap-4", compactThreeCol && "md:col-span-2 lg:col-span-1", isSingleCompactCard && "h-full")}>
+        <div className="flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Pelatihan HW Jateng</h3>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowTrainingModal(true)}
+            className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+          >
+            <span>Lihat Semua {activeTrainings.length > 2 ? `(${activeTrainings.length})` : ''}</span>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+
+        <div
+          className={cn(
+            "grid gap-4",
+            isSingleCompactCard && "flex-1",
+            compactThreeCol
+              ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-1"
+              : "grid-cols-1 sm:grid-cols-2"
+          )}
+        >
+          {trainingsToShow.map((act: any, idx: number) => {
+            const title = act.namaKegiatan || act.jenisPelatihan || `Pelatihan HW ${idx + 1}`;
+            const loc = act.lokasiPelatihan || act.lokasi || act.location || 'Pusdiklat HW Jateng';
+            const date = act.tanggalPelatihan || act.tanggal || act.startDate || 'Jadwal Buka';
+            const tingkatan = act.jenisPelatihan || act.tingkatan || 'Jaya Melati';
+            const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
+            const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+            const isFullWidth = isOddTrainingCount && idx === trainingsToShow.length - 1;
+
+            return (
+              <div
+                key={act.id || idx}
+                className={cn(
+                  "bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 transition-colors overflow-hidden flex flex-col justify-between",
+                  isSingleCompactCard && "h-full",
+                  compactThreeCol
+                    ? isFullWidth && "md:col-span-2 md:flex-row lg:col-span-1 lg:flex-col"
+                    : isFullWidth && "sm:col-span-2 sm:flex-row"
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex flex-col",
+                    isSingleCompactCard && "h-full flex-1",
+                    compactThreeCol
+                      ? isFullWidth && "md:flex-row md:w-full lg:flex-col"
+                      : isFullWidth && "sm:flex-row sm:w-full"
+                  )}
+                >
+                  {img ? (
+                    <div
+                      className={cn(
+                        "aspect-[16/9] w-full bg-slate-100 overflow-hidden shrink-0",
+                        isSingleCompactCard
+                          ? "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-auto lg:h-[126px] lg:min-h-0"
+                          : compactThreeCol
+                            ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                            : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[210px]"
+                      )}
+                    >
+                      <img
+                        src={getCorsSafeUrl(img, act.id) || img}
+                        alt={title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  ) : isFullWidth || isSingleCompactCard ? (
+                    <div
+                      className={cn(
+                        "aspect-[16/9] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex flex-col items-center justify-center gap-2 p-5 shrink-0 text-white",
+                        isSingleCompactCard
+                          ? "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-auto lg:h-[126px] lg:min-h-0 lg:p-3"
+                          : compactThreeCol
+                            ? "md:w-[44%] md:aspect-auto md:min-h-[210px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                            : "sm:w-[44%] sm:aspect-auto sm:min-h-[210px]"
+                      )}
+                    >
+                      <GraduationCap size={isSingleCompactCard ? 30 : 36} className="text-amber-300" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-50/90 text-center">{tingkatan}</span>
+                    </div>
+                  ) : null}
+
+                  <div className={cn("flex-1 flex flex-col justify-between", isFullWidth && "sm:min-w-0")}>
+                    <div
+                      className={cn(
+                        isSingleCompactCard
+                          ? "p-4 space-y-2 lg:p-3.5 lg:space-y-1.5"
+                          : "p-4 space-y-2",
+                        !compactThreeCol && isFullWidth && "sm:p-5 sm:space-y-2.5"
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span className="font-medium text-amber-700">{tingkatan}</span>
+                        {act.status && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{act.status}</span>
+                          </>
+                        )}
+                      </div>
+                      <h4
+                        className={cn(
+                          "font-display font-bold text-slate-900 leading-snug line-clamp-2",
+                          !compactThreeCol && isFullWidth ? "text-sm sm:text-base" : "text-sm"
+                        )}
+                      >
+                        {title}
+                      </h4>
+                      {act.deskripsi && (
+                        <p
+                          className={cn(
+                            "text-xs text-slate-500 leading-relaxed",
+                            isSingleCompactCard
+                              ? "line-clamp-2 lg:line-clamp-1"
+                              : !compactThreeCol && isFullWidth ? "line-clamp-3" : "line-clamp-2"
+                          )}
+                        >
+                          {act.deskripsi}
+                        </p>
+                      )}
+                      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600", isSingleCompactCard ? "pt-0.5" : "pt-1")}>
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin size={13} className="text-amber-600 shrink-0" />
+                          <span className="truncate">{loc}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Calendar size={13} className="text-emerald-700 shrink-0" />
+                          <span className="truncate">{date}</span>
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className={cn(
+                        isSingleCompactCard
+                          ? "px-4 pb-4 lg:px-3.5 lg:pb-3.5"
+                          : "px-4 pb-4",
+                        !compactThreeCol && isFullWidth && "sm:px-5 sm:pb-5"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTrainingForRegistration(act)}
+                        className={cn(
+                          "w-full px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer",
+                          isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
+                        )}
+                      >
+                        <GraduationCap size={15} />
+                        <span>Daftar Pelatihan</span>
                         <ChevronRight size={14} />
                       </button>
                     </div>
@@ -1562,129 +1804,13 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* Agenda & Kegiatan Terbaru (kolom kiri saat ada pelatihan aktif) */}
-          {hasActiveTrainings && renderAgendaSection(false)}
-
-          {/* Pelatihan Pilihan */}
-          {activeTrainings && activeTrainings.length > 0 && (() => {
-            const trainingsToShow = activeTrainings.slice(0, 2);
-            const isOddTrainingCount = trainingsToShow.length % 2 === 1;
-            return (
-              <section className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-                    <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Pelatihan HW Jateng</h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowTrainingModal(true)}
-                    className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
-                  >
-                    <span>Lihat Semua {activeTrainings.length > 2 ? `(${activeTrainings.length})` : ''}</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {trainingsToShow.map((act: any, idx: number) => {
-                    const title = act.namaKegiatan || act.jenisPelatihan || `Pelatihan HW ${idx + 1}`;
-                    const loc = act.lokasiPelatihan || act.lokasi || act.location || 'Pusdiklat HW Jateng';
-                    const date = act.tanggalPelatihan || act.tanggal || act.startDate || 'Jadwal Buka';
-                    const tingkatan = act.jenisPelatihan || act.tingkatan || 'Jaya Melati';
-                    const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
-                    const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
-                    const isFullWidth = isOddTrainingCount && idx === trainingsToShow.length - 1;
-
-                    return (
-                      <div
-                        key={act.id || idx}
-                        className={cn(
-                          "bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-300 transition-colors overflow-hidden flex flex-col justify-between",
-                          isFullWidth && "sm:col-span-2 sm:flex-row"
-                        )}
-                      >
-                        <div className={cn("flex flex-col", isFullWidth && "sm:flex-row sm:w-full")}>
-                          {img ? (
-                            <div className={cn(
-                              "aspect-[16/9] w-full bg-slate-100 overflow-hidden shrink-0",
-                              isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[210px]"
-                            )}>
-                              <img
-                                src={getCorsSafeUrl(img, act.id) || img}
-                                alt={title}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).style.display = 'none';
-                                }}
-                              />
-                            </div>
-                          ) : isFullWidth ? (
-                            <div className="aspect-[16/9] sm:w-[44%] sm:aspect-auto sm:min-h-[210px] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex flex-col items-center justify-center gap-2 p-5 shrink-0 text-white">
-                              <GraduationCap size={36} className="text-amber-300" />
-                              <span className="text-xs font-bold uppercase tracking-wider text-emerald-50/90 text-center">{tingkatan}</span>
-                            </div>
-                          ) : null}
-
-                          <div className={cn("flex-1 flex flex-col justify-between", isFullWidth && "sm:min-w-0")}>
-                            <div className={cn("p-4 space-y-2", isFullWidth && "sm:p-5 sm:space-y-2.5")}>
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                                <span className="font-medium text-amber-700">{tingkatan}</span>
-                                {act.status && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{act.status}</span>
-                                  </>
-                                )}
-                              </div>
-                              <h4 className={cn(
-                                "font-display font-bold text-slate-900 leading-snug line-clamp-2",
-                                isFullWidth ? "text-sm sm:text-base" : "text-sm"
-                              )}>
-                                {title}
-                              </h4>
-                              {act.deskripsi && (
-                                <p className={cn(
-                                  "text-xs text-slate-500 leading-relaxed",
-                                  isFullWidth ? "line-clamp-3" : "line-clamp-2"
-                                )}>
-                                  {act.deskripsi}
-                                </p>
-                              )}
-                              <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                                <span className="inline-flex items-center gap-1 truncate">
-                                  <MapPin size={13} className="text-amber-600 shrink-0" />
-                                  <span className="truncate">{loc}</span>
-                                </span>
-                                <span className="inline-flex items-center gap-1 truncate">
-                                  <Calendar size={13} className="text-emerald-700 shrink-0" />
-                                  <span className="truncate">{date}</span>
-                                </span>
-                              </div>
-                            </div>
-                            <div className={cn("px-4 pb-4", isFullWidth && "sm:px-5 sm:pb-5")}>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectTrainingForRegistration(act)}
-                                className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
-                              >
-                                <GraduationCap size={15} />
-                                <span>Daftar Pelatihan</span>
-                                <ChevronRight size={14} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })()}
+          {/* Agenda & Kegiatan Terbaru dan Pelatihan (kolom kiri saat keduanya aktif) */}
+          {useDualLeftColumnLayout && (
+            <>
+              {renderAgendaSection(false)}
+              {renderPelatihanSection(false)}
+            </>
+          )}
         </div>
 
         {/* Secondary Column: Playlist, Portal Layanan & Perangkat Pandu */}
@@ -1708,30 +1834,39 @@ export default function HomePage() {
             {renderPlaylistPreview()}
           </section>
 
-          {/* Program & Direktori + Perangkat Pandu tetap sejajar di kolom kanan saat ada Pelatihan aktif */}
-          {hasActiveTrainings && (
+          {/* Program & Direktori + Perangkat Pandu tetap sejajar di kolom kanan saat Agenda & Pelatihan keduanya aktif */}
+          {useDualLeftColumnLayout && (
             <>
-              {renderProgramDirektoriSection()}
-              {renderPerangkatPanduSection(false)}
+              {renderProgramDirektoriSection(false)}
+              {renderPerangkatPanduSection(false, false)}
             </>
           )}
         </div>
       </div>
 
-      {/* Jika belum ada Pelatihan aktif namun ada Agenda & Kegiatan: tampilkan 3 kolom responsif (Agenda, Program & Direktori, Perangkat Pandu) tanpa ruang kosong */}
-      {useThreeColHomeLayout && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 lg:gap-8 items-start">
+      {/* Jika belum ada Pelatihan aktif namun ada Agenda & Kegiatan: tampilkan 3 kolom responsif dengan tinggi sejajar */}
+      {useThreeColAgendaLayout && (
+        <div className={cn("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 lg:gap-8", isSingleAgendaThreeCol ? "items-stretch" : "items-start")}>
           {renderAgendaSection(true)}
-          {renderProgramDirektoriSection()}
-          {renderPerangkatPanduSection(true)}
+          {renderProgramDirektoriSection(isSingleAgendaThreeCol)}
+          {renderPerangkatPanduSection(true, isSingleAgendaThreeCol)}
+        </div>
+      )}
+
+      {/* Jika belum ada Agenda & Kegiatan namun ada Pelatihan aktif: tampilkan 3 kolom responsif dengan tinggi sejajar */}
+      {useThreeColTrainingLayout && (
+        <div className={cn("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 lg:gap-8", isSingleTrainingThreeCol ? "items-stretch" : "items-start")}>
+          {renderPelatihanSection(true)}
+          {renderProgramDirektoriSection(isSingleTrainingThreeCol)}
+          {renderPerangkatPanduSection(true, isSingleTrainingThreeCol)}
         </div>
       )}
 
       {/* Jika Pelatihan dan Kegiatan keduanya kosong, tampilkan Program & Direktori dan Perangkat Pandu sejajar secara responsif */}
       {!hasHomeAgendaOrTraining && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-7 lg:gap-8 items-start">
-          {renderProgramDirektoriSection()}
-          {renderPerangkatPanduSection(true)}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-7 lg:gap-8 items-stretch">
+          {renderProgramDirektoriSection(true)}
+          {renderPerangkatPanduSection(true, true)}
         </div>
       )}
 
