@@ -36,8 +36,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { sheetsService } from '../services/sheetsService';
+import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { useAuthStore } from '../store/useAuthStore';
+import { isAdminPortalUser } from '../utils/authRoles';
 import {
   formatAudioUrl,
   isGoogleDriveUrl,
@@ -54,7 +55,7 @@ export const PlaylistPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuthStore();
-  const isAdmin = Boolean(user) && (user?.role === 'admin' || user?.role === 'superadmin');
+  const isAdmin = isAdminPortalUser(user);
 
   const sanitizeList = useCallback((list: any[]) => sanitizePlaylistItems(list), []);
 
@@ -519,14 +520,20 @@ export const PlaylistPage: React.FC = () => {
         audioUrl: songFormData.audioUrl.trim(),
         audiourl: songFormData.audioUrl.trim(),
         lirik: songFormData.lyrics.trim(),
-        lyrics: songFormData.lyrics.trim()
+        lyrics: songFormData.lyrics.trim(),
+        previousTitle: editingTrack?.title || '',
+        previousUrl: editingTrack?.audioUrl || ''
       };
 
       const res = await sheetsService.savePlaylistItem(payload);
 
       setRawPlaylist((prev) => {
+        const oldTitleLower = (editingTrack?.title || '').trim().toLowerCase();
         const clean = prev.filter(
-          (p) => String(p.id) !== String(targetId) && (p.field2 || p.judul || '').trim().toLowerCase() !== payload.field2.toLowerCase()
+          (p) =>
+            String(p.id) !== String(targetId) &&
+            (p.field2 || p.judul || '').trim().toLowerCase() !== payload.field2.toLowerCase() &&
+            (!oldTitleLower || (p.field2 || p.judul || '').trim().toLowerCase() !== oldTitleLower)
         );
         return [payload, ...clean];
       });
@@ -551,7 +558,7 @@ export const PlaylistPage: React.FC = () => {
 
       setTimeout(() => {
         setIsEditModalOpen(false);
-      }, 1000);
+      }, 900);
     } catch (err: any) {
       console.error('Save song error:', err);
       setSaveFeedback({
@@ -577,7 +584,7 @@ export const PlaylistPage: React.FC = () => {
         handleStopTrack();
         setCurrentTrackIndex(null);
       }
-      await sheetsService.deleteContent(cleanId);
+      await sheetsService.deletePlaylistItem(cleanId, { title: trackTitle });
     } catch (err) {
       console.error('Delete error:', err);
     }
@@ -629,6 +636,8 @@ export const PlaylistPage: React.FC = () => {
               type="button"
               onClick={() => {
                 setLoading(true);
+                clearSheetsCache('contents');
+                clearSheetsCache('playlist');
                 fetchPlaylist();
               }}
               disabled={loading}

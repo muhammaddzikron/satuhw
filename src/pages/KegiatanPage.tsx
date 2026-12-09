@@ -43,6 +43,15 @@ import {
 import { formatAudioUrl, handleAudioFileUpload } from '../utils/audioUtils';
 import { formatDocumentUrl, handleDocumentFileUpload, handleDownloadDocument } from '../utils/documentUtils';
 import { getDriveDirectLink, getCorsSafeUrl, cn } from '../lib/utils';
+import {
+  ACTIVITY_UNSUR_OPTIONS,
+  ACTIVITY_JABATAN_OPTIONS,
+  ACTIVITY_KATEGORI_UNDANGAN_OPTIONS,
+  ACTIVITY_KWARDA_OPTIONS,
+  ACTIVITY_QABILAH_PTMA_OPTIONS,
+  withCurrentOption,
+  normalizeActivityParticipantOrigin
+} from '../data/activityFormOptions';
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService, clearSheetsCache } from '../services/sheetsService';
@@ -136,12 +145,12 @@ export default function KegiatanPage() {
   const [editingParticipant, setEditingParticipant] = useState<any | null>(null);
   const [isEditParticipantModalOpen, setIsEditParticipantModalOpen] = useState(false);
   const [isSavingParticipant, setIsSavingParticipant] = useState(false);
+  const [participantEditError, setParticipantEditError] = useState<string>('');
 
   const handleStartEditParticipant = (participant: any) => {
-    if (!isAdmin) {
-      alert('Hanya Admin yang memiliki hak akses untuk mengubah data peserta.');
-      return;
-    }
+    if (!isAdmin) return;
+    const normalizedOrigin = normalizeActivityParticipantOrigin(participant);
+    setParticipantEditError('');
     setEditingParticipant({
       ...participant,
       id: participant.id,
@@ -150,10 +159,11 @@ export default function KegiatanPage() {
       noKta: participant.noKta || participant.nomorKta || '',
       noHp: participant.noHp || participant.noWa || '',
       email: participant.email || '',
-      unsur: participant.unsur || participant.asalKwarda || '',
-      utusan: participant.utusan || participant.qabilahPtma || participant.asalKwarda || '',
-      jabatan: participant.jabatan || 'Peserta',
-      kategoriUndangan: participant.kategoriUndangan || participant.kategori || 'Umum / Terbuka'
+      unsur: normalizedOrigin.unsur,
+      utusan: normalizedOrigin.utusan,
+      qabilahPtma: normalizedOrigin.qabilahPtma,
+      jabatan: participant.jabatan || 'Anggota',
+      kategoriUndangan: participant.kategoriUndangan || participant.kategori || 'Tidak Ada / Umum'
     });
     setIsEditParticipantModalOpen(true);
   };
@@ -162,17 +172,30 @@ export default function KegiatanPage() {
     e.preventDefault();
     if (!editingParticipant) return;
     if (!editingParticipant.namaLengkap?.trim()) {
-      alert('Nama peserta wajib diisi.');
+      setParticipantEditError('Nama peserta wajib diisi.');
       return;
     }
     if (!editingParticipant.noHp?.trim()) {
-      alert('Nomor WhatsApp / HP wajib diisi.');
+      setParticipantEditError('Nomor WhatsApp / HP wajib diisi.');
       return;
     }
 
+    setParticipantEditError('');
     setIsSavingParticipant(true);
     try {
       const cleanKta = String(editingParticipant.noKta || editingParticipant.nomorKta || '').trim();
+      const selectedUnsur = String(editingParticipant.unsur || 'Kwarwil HW Jateng').trim();
+      const resolvedUtusan =
+        selectedUnsur === 'Kwarda HW'
+          ? String(editingParticipant.utusan || ACTIVITY_KWARDA_OPTIONS[0]).trim()
+          : selectedUnsur === 'Qabilah PTMA'
+            ? String(editingParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0] || '').trim()
+            : selectedUnsur;
+      const resolvedPtma =
+        selectedUnsur === 'Qabilah PTMA'
+          ? String(editingParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0] || '').trim()
+          : '';
+
       const partToSave = {
         ...editingParticipant,
         nama: editingParticipant.namaLengkap.trim(),
@@ -181,17 +204,18 @@ export default function KegiatanPage() {
         nomorKta: cleanKta,
         noHp: editingParticipant.noHp.trim(),
         noWa: editingParticipant.noHp.trim(),
-        unsur: editingParticipant.unsur?.trim() || '',
-        utusan: editingParticipant.utusan?.trim() || '',
-        jabatan: editingParticipant.jabatan?.trim() || 'Peserta',
-        kategoriUndangan: editingParticipant.kategoriUndangan?.trim() || 'Umum / Terbuka',
+        unsur: selectedUnsur,
+        utusan: resolvedUtusan,
+        qabilahPtma: resolvedPtma,
+        asalKwarda: resolvedUtusan,
+        jabatan: editingParticipant.jabatan?.trim() || 'Anggota',
+        kategoriUndangan: editingParticipant.kategoriUndangan?.trim() || 'Tidak Ada / Umum',
+        kategori: editingParticipant.kategoriUndangan?.trim() || 'Tidak Ada / Umum',
         updatedAt: new Date().toISOString()
       };
 
       // Optimistic state update
       setActivityApps(prev => (prev || []).map(a => String(a.id) === String(partToSave.id) ? partToSave : a));
-      setIsEditParticipantModalOpen(false);
-      setEditingParticipant(null);
 
       // Save to Google Spreadsheet & cache
       await sheetsService.registerActivity(partToSave);
@@ -200,9 +224,10 @@ export default function KegiatanPage() {
       if (updated && updated.length > 0) {
         setActivityApps(updated);
       }
-      alert('Data peserta berhasil diperbarui!');
+      setIsEditParticipantModalOpen(false);
+      setEditingParticipant(null);
     } catch (err: any) {
-      alert('Gagal memperbarui data peserta: ' + (err.message || 'Cek koneksi internet'));
+      setParticipantEditError('Gagal memperbarui data peserta: ' + (err?.message || 'Cek koneksi internet'));
     } finally {
       setIsSavingParticipant(false);
     }
@@ -2657,6 +2682,12 @@ export default function KegiatanPage() {
               </div>
 
               <form onSubmit={handleSaveParticipant} className="p-4 sm:p-5 space-y-3.5 overflow-y-auto max-h-[75vh]">
+                {participantEditError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                    {participantEditError}
+                  </div>
+                )}
+
                 {/* Nama Lengkap */}
                 <div>
                   <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
@@ -2672,88 +2703,135 @@ export default function KegiatanPage() {
                   />
                 </div>
 
-                {/* Nomor KTA HW Jateng */}
-                <div>
-                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                    Nomor KTA HW Jateng
-                  </label>
-                  <input
-                    type="text"
-                    value={editingParticipant.noKta || editingParticipant.nomorKta || ''}
-                    onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
-                    placeholder="Contoh: 11.33.0001"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                  />
+                {/* Nomor KTA HW Jateng & No WhatsApp */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
+                      Nomor KTA HW Jateng
+                    </label>
+                    <input
+                      type="text"
+                      value={editingParticipant.noKta || editingParticipant.nomorKta || ''}
+                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
+                      placeholder="Contoh: 11.33.0001"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
+                      Nomor WhatsApp / HP *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editingParticipant.noHp || ''}
+                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noHp: e.target.value, noWa: e.target.value }))}
+                      placeholder="Contoh: 081234567890"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                  </div>
                 </div>
 
-                {/* No WhatsApp */}
+                {/* Unsur (Dropdown sesuai Formulir Pendaftaran Kegiatan) */}
                 <div>
                   <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                    Nomor WhatsApp / HP *
+                    Unsur *
                   </label>
-                  <input
-                    type="text"
+                  <select
                     required
-                    value={editingParticipant.noHp || ''}
-                    onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noHp: e.target.value, noWa: e.target.value }))}
-                    placeholder="Contoh: 081234567890"
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                  />
+                    value={editingParticipant.unsur || 'Kwarwil HW Jateng'}
+                    onChange={(e) => {
+                      const nextUnsur = e.target.value;
+                      setEditingParticipant((prev: any) => ({
+                        ...prev,
+                        unsur: nextUnsur,
+                        utusan:
+                          nextUnsur === 'Kwarda HW'
+                            ? (ACTIVITY_KWARDA_OPTIONS.includes(prev?.utusan) ? prev.utusan : ACTIVITY_KWARDA_OPTIONS[0])
+                            : nextUnsur,
+                        qabilahPtma:
+                          nextUnsur === 'Qabilah PTMA'
+                            ? (ACTIVITY_QABILAH_PTMA_OPTIONS.includes(prev?.qabilahPtma) ? prev.qabilahPtma : (ACTIVITY_QABILAH_PTMA_OPTIONS[0] || ''))
+                            : (prev?.qabilahPtma || '')
+                      }));
+                    }}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_UNSUR_OPTIONS, editingParticipant.unsur).map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
                 </div>
 
-                {/* Unsur & Utusan */}
+                {/* Utusan Kwarda HW (Kondisional jika Unsur = Kwarda HW) */}
+                {editingParticipant.unsur === 'Kwarda HW' && (
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
+                      Utusan Kwarda HW *
+                    </label>
+                    <select
+                      required
+                      value={editingParticipant.utusan || ACTIVITY_KWARDA_OPTIONS[0]}
+                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, utusan: e.target.value, asalKwarda: e.target.value }))}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer"
+                    >
+                      {withCurrentOption(ACTIVITY_KWARDA_OPTIONS, editingParticipant.utusan).map((kwarda) => (
+                        <option key={kwarda} value={kwarda}>{kwarda}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Daftar Qabilah PTMA (Kondisional jika Unsur = Qabilah PTMA) */}
+                {editingParticipant.unsur === 'Qabilah PTMA' && (
+                  <div>
+                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
+                      Daftar Qabilah PTMA *
+                    </label>
+                    <select
+                      required
+                      value={editingParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0] || ''}
+                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, qabilahPtma: e.target.value, utusan: e.target.value, asalKwarda: e.target.value }))}
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer"
+                    >
+                      {withCurrentOption(ACTIVITY_QABILAH_PTMA_OPTIONS, editingParticipant.qabilahPtma).map((ptma) => (
+                        <option key={ptma} value={ptma}>{ptma}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Jabatan & Kategori Undangan (Dropdown sesuai Formulir Pendaftaran Kegiatan) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                      Unsur
+                      Jabatan *
                     </label>
-                    <input
-                      type="text"
-                      value={editingParticipant.unsur || ''}
-                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, unsur: e.target.value }))}
-                      placeholder="Contoh: Kwarda HW, Qabilah PTMA"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                      Utusan Asal / Daerah
-                    </label>
-                    <input
-                      type="text"
-                      value={editingParticipant.utusan || ''}
-                      onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, utusan: e.target.value, qabilahPtma: e.target.value, asalKwarda: e.target.value }))}
-                      placeholder="Contoh: Kwarda HW Klaten / UMS"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Jabatan & Kategori Undangan */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                      Jabatan
-                    </label>
-                    <input
-                      type="text"
-                      value={editingParticipant.jabatan || ''}
+                    <select
+                      required
+                      value={editingParticipant.jabatan || 'Anggota'}
                       onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, jabatan: e.target.value }))}
-                      placeholder="Contoh: Peserta, Pimpinan, Pendamping"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                    />
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer"
+                    >
+                      {withCurrentOption(ACTIVITY_JABATAN_OPTIONS, editingParticipant.jabatan).map((jab) => (
+                        <option key={jab} value={jab}>{jab}</option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                      Kategori Undangan / Jenis
+                      Kategori Undangan *
                     </label>
-                    <input
-                      type="text"
-                      value={editingParticipant.kategoriUndangan || ''}
+                    <select
+                      required
+                      value={editingParticipant.kategoriUndangan || 'Tidak Ada / Umum'}
                       onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, kategoriUndangan: e.target.value, kategori: e.target.value }))}
-                      placeholder="Contoh: Umum, Undangan Khusus"
-                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
-                    />
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 cursor-pointer"
+                    >
+                      {withCurrentOption(ACTIVITY_KATEGORI_UNDANGAN_OPTIONS, editingParticipant.kategoriUndangan).map((kat) => (
+                        <option key={kat} value={kat}>{kat}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 

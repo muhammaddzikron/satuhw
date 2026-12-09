@@ -1078,6 +1078,7 @@ export const sheetsService = {
 
     emitEvent('materi_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         const res = await this.post({
@@ -1087,7 +1088,7 @@ export const sheetsService = {
           coverimage: itemData.coverImage,
           linkexternal: itemData.linkExternal
         });
-        return { success: true, data: itemData, ...res };
+        return { success: true, data: itemData, spreadsheetSynced: true, ...res };
       } catch (err) {
         console.warn('Sheets saveMateri warning:', err);
       }
@@ -1118,6 +1119,7 @@ export const sheetsService = {
 
     emitEvent('materi_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await this.post({ action: 'deleteMateri', id: strId });
@@ -1276,6 +1278,7 @@ export const sheetsService = {
 
     emitEvent('member_updated', cleanUserData);
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       const rolesJoin = (cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role]).join(', ');
       const payload = {
@@ -1354,6 +1357,7 @@ export const sheetsService = {
     } catch {}
     emitEvent('member_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         return await this.post({ action: 'deleteMember', id: cleanId });
@@ -1458,6 +1462,7 @@ export const sheetsService = {
         });
       }
 
+      updateApiUrlFromStorage();
       if (IS_API_VALID) {
         await this.post({ action: 'requestUpgrade', userId, category }).catch(e => console.error('requestUpgrade API error:', e));
       }
@@ -1587,10 +1592,13 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidateTrainingApplications(filtered));
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'saveTrainingApplication', ...newApp }).catch(e =>
-        console.warn('Sheets saveTrainingApplication warning:', e)
-      );
+      try {
+        await this.post({ action: 'saveTrainingApplication', ...newApp });
+      } catch (e) {
+        console.warn('Sheets saveTrainingApplication warning:', e);
+      }
     }
 
     return newApp;
@@ -1702,8 +1710,13 @@ export const sheetsService = {
     }
 
     const savedApp = await this.createTrainingApplication(trainingData);
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'applyTraining', ...savedApp }).catch(e => console.warn('applyTraining API warning:', e));
+      try {
+        await this.post({ action: 'applyTraining', ...savedApp });
+      } catch (e) {
+        console.warn('applyTraining API warning:', e);
+      }
     }
     return { success: true, application: savedApp };
   },
@@ -1725,8 +1738,13 @@ export const sheetsService = {
     } catch {}
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'deleteTrainingApplication', id: cleanId }).catch(() => {});
+      try {
+        await this.post({ action: 'deleteTrainingApplication', id: cleanId });
+      } catch (e) {
+        console.warn('deleteTrainingApplication Sheets warning:', e);
+      }
     }
     return true;
   },
@@ -1756,10 +1774,13 @@ export const sheetsService = {
     }
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'updateTrainingStatus', id, status, remark }).catch(e =>
-        console.warn('Background updateTrainingStatus warning:', e)
-      );
+      try {
+        await this.post({ action: 'updateTrainingStatus', id, status, remark });
+      } catch (e) {
+        console.warn('updateTrainingStatus Sheets warning:', e);
+      }
     }
 
     if (status === 'approved' && updated) {
@@ -1926,8 +1947,13 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidateTrainingApplications(list));
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'updateAttendance', id: updated?.id || appId, kehadiran: kehadiranStr }).catch(() => {});
+      try {
+        await this.post({ action: 'updateAttendance', id: updated?.id || appId, kehadiran: kehadiranStr });
+      } catch (e) {
+        console.warn('updateAttendance Sheets warning:', e);
+      }
     }
 
     return { success: true, application: updated };
@@ -1958,15 +1984,20 @@ export const sheetsService = {
     }
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({
-        action: 'updateAssignmentGrade',
-        id: appId,
-        tugas: tugasStr,
-        nilai: nilaiStr,
-        remark: remarkStr,
-        statusKelulusan: statusKelulusanStr
-      }).catch(() => {});
+      try {
+        await this.post({
+          action: 'updateAssignmentGrade',
+          id: appId,
+          tugas: tugasStr,
+          nilai: nilaiStr,
+          remark: remarkStr,
+          statusKelulusan: statusKelulusanStr
+        });
+      } catch (e) {
+        console.warn('updateAssignmentGrade Sheets warning:', e);
+      }
     }
 
     return { success: true, application: updated };
@@ -2014,15 +2045,20 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidateTrainingApplications(list));
     emitEvent('training_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({
-        action: 'submitTestSubmission',
-        id: updated.id,
-        testType,
-        score,
-        data: serializedData,
-        submittedAt
-      }).catch(() => {});
+      try {
+        await this.post({
+          action: 'submitTestSubmission',
+          id: updated.id,
+          testType,
+          score,
+          data: serializedData,
+          submittedAt
+        });
+      } catch (e) {
+        console.warn('submitTestSubmission Sheets warning:', e);
+      }
     }
 
     return { success: true, application: updated };
@@ -2039,14 +2075,19 @@ export const sheetsService = {
     const remarkStr = isObj ? nilaiOrObj.remark : remarkArg;
     const statusKelulusanStr = isObj ? nilaiOrObj.statusKelulusan : statusKelulusanArg;
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({
-        action: 'updateGrade',
-        id,
-        nilai: gradeStr,
-        remark: remarkStr,
-        statusKelulusan: statusKelulusanStr
-      }).catch(() => {});
+      try {
+        await this.post({
+          action: 'updateGrade',
+          id,
+          nilai: gradeStr,
+          remark: remarkStr,
+          statusKelulusan: statusKelulusanStr
+        });
+      } catch (e) {
+        console.warn('updateGrade Sheets warning:', e);
+      }
     }
 
     return this.updateAssignmentGrade(id, undefined, gradeStr, remarkStr, statusKelulusanStr);
@@ -2058,8 +2099,13 @@ export const sheetsService = {
     tanggalPelatihan: string,
     pelatihanAkanDiikuti?: string
   ): Promise<any> {
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'updateTrainingSchedule', id, lokasiPelatihan, tanggalPelatihan, pelatihanAkanDiikuti }).catch(() => {});
+      try {
+        await this.post({ action: 'updateTrainingSchedule', id, lokasiPelatihan, tanggalPelatihan, pelatihanAkanDiikuti });
+      } catch (e) {
+        console.warn('updateTrainingSchedule Sheets warning:', e);
+      }
     }
     const payload: any = { id, lokasiPelatihan, tanggalPelatihan };
     if (pelatihanAkanDiikuti) payload.pelatihanAkanDiikuti = pelatihanAkanDiikuti;
@@ -2115,41 +2161,66 @@ export const sheetsService = {
       if (key) contentMap.set(key, m);
     });
 
-    const mergeList = (arr: any[], defaultSection?: string) => {
+    const mergeList = (arr: any[], defaultSection?: string, isRemote = false) => {
       if (!Array.isArray(arr)) return;
       arr.forEach((c: any) => {
         if (!c) return;
         if (c.id && deletedIds.includes(String(c.id))) return;
         const item = defaultSection ? { ...c, section: c.section || defaultSection } : c;
         const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase();
+        const urlKey = (item.field1 || item.url || item.videoUrl || item.audioUrl || '').toString().trim().toLowerCase();
         const idKey = (item.id || '').toString().trim().toLowerCase();
         let existingKey = '';
         if (idKey && contentMap.has(idKey)) existingKey = idKey;
         else {
           for (const [k, v] of contentMap.entries()) {
             const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
-            if (item.section === v.section && titleKey && titleKey === vTitle) {
+            const vUrl = (v.field1 || (v as any).url || (v as any).videoUrl || (v as any).audioUrl || '').toString().trim().toLowerCase();
+            if (isSectionMatch(item.section, v.section) && ((titleKey && titleKey === vTitle) || (urlKey && urlKey === vUrl && isSectionMatch(item.section, 'galeri')))) {
               existingKey = k;
               break;
             }
           }
         }
         if (existingKey) {
-          const prev = contentMap.get(existingKey) || ({} as any);
-          const merged: any = { ...prev };
-          Object.entries(item).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && String(v).trim() !== '') {
-              merged[k] = v;
-            }
-          });
-          contentMap.set(existingKey, merged);
+          const prev: any = contentMap.get(existingKey) || {};
+          const prevTime = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+          const itemTime = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
+          // If local edit is explicitly newer than remote row (e.g. remote hasn't finished propagating), keep local values
+          if (isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
+            contentMap.set(existingKey, { ...item, ...prev });
+          } else {
+            const merged: any = { ...prev };
+            Object.entries(item).forEach(([k, v]) => {
+              if (v !== undefined && v !== null && String(v).trim() !== '') {
+                merged[k] = v;
+              }
+            });
+            contentMap.set(existingKey, merged);
+          }
         } else {
           contentMap.set(idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
         }
       });
     };
 
-    // Local caches
+    // Remote Google Spreadsheet first, then merge local caches (so newer local edits stay intact while remote updates flow in)
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      const [remoteContents, remotePlaylist] = await Promise.all([
+        fetchSheetsApi('getContents', section ? { section } : {}, 9000),
+        !section || section === 'playlist' ? fetchSheetsApi('getPlaylist', {}, 9000) : Promise.resolve(null)
+      ]);
+      const apiContents: Content[] = Array.isArray(remoteContents)
+        ? remoteContents
+        : remoteContents?.contents || [];
+      mergeList(apiContents, undefined, true);
+      if (Array.isArray(remotePlaylist)) {
+        mergeList(remotePlaylist, 'playlist', true);
+      }
+    }
+
+    // Local caches (preserves unsynced/newer local edits cleanly)
     try {
       mergeList(JSON.parse(localStorage.getItem('contents') || '[]'));
     } catch {}
@@ -2159,22 +2230,6 @@ export const sheetsService = {
     try {
       mergeList(JSON.parse(localStorage.getItem('hw_galeri') || localStorage.getItem('galeri') || '[]'), 'galeri');
     } catch {}
-
-    // Remote Google Spreadsheet
-    updateApiUrlFromStorage();
-    if (IS_API_VALID) {
-      const [remoteContents, remotePlaylist] = await Promise.all([
-        fetchSheetsApi('getContents', section ? { section } : {}, 8000),
-        !section || section === 'playlist' ? fetchSheetsApi('getPlaylist', {}, 8000) : Promise.resolve(null)
-      ]);
-      const apiContents: Content[] = Array.isArray(remoteContents)
-        ? remoteContents
-        : remoteContents?.contents || [];
-      mergeList(apiContents);
-      if (Array.isArray(remotePlaylist)) {
-        mergeList(remotePlaylist, 'playlist');
-      }
-    }
 
     let contents = Array.from(contentMap.values());
     if (deletedIds.length > 0) {
@@ -2288,6 +2343,10 @@ export const sheetsService = {
       f2 = temp;
     }
 
+    const prevTitle = String(content.previousTitle || content.oldTitle || '').trim().toLowerCase();
+    const prevUrl = String(content.previousUrl || content.oldUrl || '').trim().toLowerCase();
+    const nowIso = new Date().toISOString();
+
     const normalized: any = cleanData({
       ...content,
       id: content.id || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : `content-${Date.now()}`),
@@ -2298,7 +2357,8 @@ export const sheetsService = {
       field4: f4,
       field5: f5,
       judul: f2,
-      title: f2
+      title: f2,
+      updatedAt: nowIso
     });
 
     if (isPlaylist) {
@@ -2319,7 +2379,8 @@ export const sheetsService = {
         const pIdx = parsedPl.findIndex(
           (c: any) =>
             String(c.id) === String(normalized.id) ||
-            (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase()
+            (prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
+            (normalized.field2 && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === normalized.field2.toLowerCase())
         );
         if (pIdx >= 0) parsedPl[pIdx] = { ...parsedPl[pIdx], ...normalized };
         else parsedPl.unshift(normalized);
@@ -2344,7 +2405,9 @@ export const sheetsService = {
         const gIdx = parsedGal.findIndex(
           (c: any) =>
             String(c.id) === String(normalized.id) ||
-            (c.field1 || c.url || '').trim().toLowerCase() === (normalized.field1 || normalized.url || '').trim().toLowerCase()
+            (prevUrl && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === prevUrl) ||
+            (prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
+            (normalized.field1 && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === normalized.field1.toLowerCase())
         );
         if (gIdx >= 0) parsedGal[gIdx] = { ...parsedGal[gIdx], ...normalized };
         else parsedGal.unshift(normalized);
@@ -2367,10 +2430,21 @@ export const sheetsService = {
     try {
       let parsed = JSON.parse(localStorage.getItem('contents') || '[]');
       if (!Array.isArray(parsed)) parsed = [];
+      const isSectionMatch = (secA?: string, secB?: string) => {
+        const a = String(secA || '').toLowerCase().trim();
+        const b = String(secB || '').toLowerCase().trim();
+        if (a === b) return true;
+        if (isPlaylist && ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'].includes(a)) return true;
+        if (isGallery && ['galeri', 'gallery', 'video', 'videos'].includes(a)) return true;
+        return false;
+      };
       const idx = parsed.findIndex(
         (c: any) =>
-          c.id === normalized.id ||
-          (c.section === normalized.section && (c.field2 || c.judul || '').trim().toLowerCase() === normalized.field2.toLowerCase())
+          String(c.id) === String(normalized.id) ||
+          (isSectionMatch(c.section, normalized.section) &&
+            ((prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
+              (prevUrl && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === prevUrl) ||
+              (normalized.field2 && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === normalized.field2.toLowerCase())))
       );
       if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
       else parsed.unshift(normalized);
@@ -2381,13 +2455,21 @@ export const sheetsService = {
     emitEvent('hw_contents_updated');
 
     let spreadsheetSynced = false;
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        const promises: Promise<any>[] = [this.post({ action: 'saveContent', ...normalized })];
-        if (isPlaylist) promises.push(this.post({ action: 'savePlaylistItem', ...normalized }));
-        if (isGallery) promises.push(this.post({ action: 'saveGaleriItem', ...normalized }));
-        const results = await Promise.allSettled(promises);
-        spreadsheetSynced = results.some(r => r.status === 'fulfilled');
+        // Send a single authoritative action to prevent Apps Script concurrent-write race conditions
+        const primaryAction = isPlaylist ? 'savePlaylistItem' : isGallery ? 'saveGaleriItem' : 'saveContent';
+        const res = await this.post({
+          action: primaryAction,
+          ...normalized,
+          previousTitle: content.previousTitle || content.oldTitle || '',
+          previousUrl: content.previousUrl || content.oldUrl || ''
+        });
+        spreadsheetSynced = Boolean(res && res.status !== 'error' && res.success !== false);
+        clearSheetsCache('contents');
+        clearSheetsCache('playlist');
+        clearSheetsCache('galeri');
       } catch (err) {
         console.warn('[SHEETS] saveContent warning:', err);
       }
@@ -2404,19 +2486,21 @@ export const sheetsService = {
     return this.saveContent({ ...item, section: 'galeri', type: 'list' });
   },
 
-  async deletePlaylistItem(id: string): Promise<any> {
-    return this.deleteContent(id);
+  async deletePlaylistItem(id: string, meta?: { title?: string; url?: string }): Promise<any> {
+    return this.deleteContent(id, { ...meta, section: 'playlist' });
   },
 
-  async deleteGaleriItem(id: string): Promise<any> {
-    return this.deleteContent(id);
+  async deleteGaleriItem(id: string, meta?: { title?: string; url?: string }): Promise<any> {
+    return this.deleteContent(id, { ...meta, section: 'galeri' });
   },
 
-  async deleteContent(id: string): Promise<any> {
+  async deleteContent(id: string, meta?: { title?: string; url?: string; section?: string }): Promise<any> {
     clearSheetsCache('contents');
     clearSheetsCache('playlist');
     clearSheetsCache('galeri');
     const cleanId = String(id || '').trim();
+    const cleanTitle = String(meta?.title || '').trim().toLowerCase();
+    const cleanUrl = String(meta?.url || '').trim().toLowerCase();
 
     ['hw_playlist', 'playlist', 'hw_galeri', 'galeri', 'contents'].forEach(key => {
       try {
@@ -2424,7 +2508,15 @@ export const sheetsService = {
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            safeStorageSet(key, parsed.filter((x: any) => String(x.id) !== cleanId));
+            safeStorageSet(
+              key,
+              parsed.filter((x: any) => {
+                if (cleanId && String(x.id) === cleanId) return false;
+                if (cleanTitle && String(x.field2 || x.judul || x.title || '').trim().toLowerCase() === cleanTitle) return false;
+                if (cleanUrl && String(x.field1 || x.url || x.videoUrl || x.audioUrl || '').trim().toLowerCase() === cleanUrl) return false;
+                return true;
+              })
+            );
           }
         }
       } catch {}
@@ -2434,7 +2526,7 @@ export const sheetsService = {
       const rawSettings = localStorage.getItem('hw_settings');
       const p = rawSettings ? JSON.parse(rawSettings) : {};
       const deleted = Array.isArray(p.deletedContentIds) ? p.deletedContentIds : [];
-      if (!deleted.includes(cleanId)) {
+      if (cleanId && !deleted.includes(cleanId)) {
         deleted.push(cleanId);
         p.deletedContentIds = deleted;
         safeStorageSet('hw_settings', p);
@@ -2444,15 +2536,28 @@ export const sheetsService = {
     emitEvent('contents_updated');
     emitEvent('hw_contents_updated');
 
+    let spreadsheetSynced = false;
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      Promise.allSettled([
-        this.post({ action: 'deletePlaylistItem', id: cleanId }),
-        this.post({ action: 'deleteGaleriItem', id: cleanId }),
-        this.post({ action: 'deleteContent', id: cleanId })
-      ]).catch(() => {});
+      try {
+        const sec = (meta?.section || '').toLowerCase();
+        const delAction = sec === 'playlist' ? 'deletePlaylistItem' : sec === 'galeri' ? 'deleteGaleriItem' : 'deleteContent';
+        const res = await this.post({
+          action: delAction,
+          id: cleanId,
+          title: meta?.title || '',
+          url: meta?.url || ''
+        });
+        spreadsheetSynced = Boolean(res && res.status !== 'error');
+        clearSheetsCache('contents');
+        clearSheetsCache('playlist');
+        clearSheetsCache('galeri');
+      } catch (err) {
+        console.warn('[SHEETS] deleteContent warning:', err);
+      }
     }
 
-    return { success: true };
+    return { success: true, spreadsheetSynced };
   },
 
   // --- SETTINGS ---
@@ -2717,8 +2822,13 @@ export const sheetsService = {
       safeStorageSet('hw_activity_categories', current);
       emitEvent('hw_activity_categories_updated', current);
     }
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'saveActivityCategory', name: clean, categoryName: clean }).catch(() => {});
+      try {
+        await this.post({ action: 'saveActivityCategory', name: clean, categoryName: clean });
+      } catch (e) {
+        console.warn('saveActivityCategory Sheets warning:', e);
+      }
     }
     return current;
   },
@@ -2729,8 +2839,13 @@ export const sheetsService = {
     const filtered = current.filter(c => c.toLowerCase() !== clean);
     safeStorageSet('hw_activity_categories', filtered);
     emitEvent('hw_activity_categories_updated', filtered);
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivityCategory', name: categoryName, categoryName }).catch(() => {});
+      try {
+        await this.post({ action: 'deleteActivityCategory', name: categoryName, categoryName });
+      } catch (e) {
+        console.warn('deleteActivityCategory Sheets warning:', e);
+      }
     }
     return filtered;
   },
@@ -2847,44 +2962,49 @@ export const sheetsService = {
                 : localAct?.registrationType || 'internal';
             const extL = rawReg === 'external' ? (parsedSheetLinks.length > 0 ? parsedSheetLinks : localAct?.externalLinks || []) : [];
 
+            const localTime = localAct?.updatedAt ? new Date(localAct.updatedAt).getTime() : 0;
+            const sheetTime = sheetAct.updatedAt || sheetAct.updatedat ? new Date(sheetAct.updatedAt || sheetAct.updatedat).getTime() : 0;
+            const preferLocal = Boolean(localAct && localTime > 0 && (sheetTime === 0 || localTime > sheetTime));
+
             const normalizedSheetAct = {
               ...(localAct || {}),
               ...sheetAct,
+              ...(preferLocal ? localAct : {}),
               id: actId,
-              namaKegiatan: sheetTitle || localAct?.namaKegiatan || '',
-              title: sheetTitle || localAct?.title || '',
-              lokasi: sheetLoc || localAct?.lokasi || '',
-              location: sheetLoc || localAct?.location || '',
-              lokasiPelatihan: sheetLoc || localAct?.lokasiPelatihan || '',
-              tanggal: sheetDate || localAct?.tanggal || '',
-              startDate: sheetDate || localAct?.startDate || '',
-              tanggalPelatihan: sheetDate || localAct?.tanggalPelatihan || '',
-              biaya: sheetBiaya || localAct?.biaya || 'Gratis',
-              biayaPelatihan: sheetBiaya || localAct?.biayaPelatihan || 'Gratis',
-              kuota: sheetKuota,
-              penyelenggara: sheetPenyelenggara,
-              deskripsi: sheetDesc || localAct?.deskripsi || '',
-              description: sheetDesc || localAct?.description || '',
-              kategori: sheetCat || localAct?.kategori || 'Silaturahmi',
-              category: sheetCat || localAct?.category || 'Silaturahmi',
-              gambarUrl: pickValidImageUrl(sheetImg, localAct?.gambarUrl),
-              imageUrl: pickValidImageUrl(sheetImg, localAct?.imageUrl),
-              youtubeUrl: sheetYoutube || localAct?.youtubeUrl || '',
-              videoUrl: sheetYoutube || localAct?.videoUrl || '',
-              themeSongUrl: sheetSongUrl || localAct?.themeSongUrl || '',
-              themeSongTitle: sheetSongTitle || localAct?.themeSongTitle || '',
-              proposalUrl: sheetProposal || localAct?.proposalUrl || '',
-              rekeningPembayaran: sheetRekening || localAct?.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              rekeningPembiayaan: sheetRekening || localAct?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              noWhatsappPanitia: sheetKonfirmasi || localAct?.noWhatsappPanitia || '089688754000',
-              konfirmasiPembayaran: sheetKonfirmasi || localAct?.konfirmasiPembayaran || '089688754000',
-              registrationType: rawReg,
-              jenisPendaftaran: rawReg === 'external' ? 'eksternal' : 'internal',
-              externalLinks: extL,
-              linkEksternal: extL,
-              externalUrl: extL[0]?.url || '',
-              linkPendaftaran: extL[0]?.url || '',
-              status: sheetAct.status || localAct?.status || 'Buka'
+              namaKegiatan: (preferLocal ? localAct?.namaKegiatan : sheetTitle) || sheetTitle || localAct?.namaKegiatan || '',
+              title: (preferLocal ? localAct?.title : sheetTitle) || sheetTitle || localAct?.title || '',
+              lokasi: (preferLocal ? localAct?.lokasi : sheetLoc) || sheetLoc || localAct?.lokasi || '',
+              location: (preferLocal ? localAct?.location : sheetLoc) || sheetLoc || localAct?.location || '',
+              lokasiPelatihan: (preferLocal ? localAct?.lokasiPelatihan : sheetLoc) || sheetLoc || localAct?.lokasiPelatihan || '',
+              tanggal: (preferLocal ? localAct?.tanggal : sheetDate) || sheetDate || localAct?.tanggal || '',
+              startDate: (preferLocal ? localAct?.startDate : sheetDate) || sheetDate || localAct?.startDate || '',
+              tanggalPelatihan: (preferLocal ? localAct?.tanggalPelatihan : sheetDate) || sheetDate || localAct?.tanggalPelatihan || '',
+              biaya: (preferLocal ? localAct?.biaya : sheetBiaya) || sheetBiaya || localAct?.biaya || 'Gratis',
+              biayaPelatihan: (preferLocal ? localAct?.biayaPelatihan : sheetBiaya) || sheetBiaya || localAct?.biayaPelatihan || 'Gratis',
+              kuota: (preferLocal ? localAct?.kuota : sheetKuota) || sheetKuota,
+              penyelenggara: (preferLocal ? localAct?.penyelenggara : sheetPenyelenggara) || sheetPenyelenggara,
+              deskripsi: (preferLocal ? localAct?.deskripsi : sheetDesc) || sheetDesc || localAct?.deskripsi || '',
+              description: (preferLocal ? localAct?.description : sheetDesc) || sheetDesc || localAct?.description || '',
+              kategori: (preferLocal ? localAct?.kategori : sheetCat) || sheetCat || localAct?.kategori || 'Silaturahmi',
+              category: (preferLocal ? localAct?.category : sheetCat) || sheetCat || localAct?.category || 'Silaturahmi',
+              gambarUrl: pickValidImageUrl(preferLocal ? localAct?.gambarUrl : sheetImg, preferLocal ? sheetImg : localAct?.gambarUrl),
+              imageUrl: pickValidImageUrl(preferLocal ? localAct?.imageUrl : sheetImg, preferLocal ? sheetImg : localAct?.imageUrl),
+              youtubeUrl: (preferLocal ? localAct?.youtubeUrl : sheetYoutube) || sheetYoutube || localAct?.youtubeUrl || '',
+              videoUrl: (preferLocal ? localAct?.videoUrl : sheetYoutube) || sheetYoutube || localAct?.videoUrl || '',
+              themeSongUrl: (preferLocal ? localAct?.themeSongUrl : sheetSongUrl) || sheetSongUrl || localAct?.themeSongUrl || '',
+              themeSongTitle: (preferLocal ? localAct?.themeSongTitle : sheetSongTitle) || sheetSongTitle || localAct?.themeSongTitle || '',
+              proposalUrl: (preferLocal ? localAct?.proposalUrl : sheetProposal) || sheetProposal || localAct?.proposalUrl || '',
+              rekeningPembayaran: (preferLocal ? localAct?.rekeningPembayaran : sheetRekening) || sheetRekening || localAct?.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              rekeningPembiayaan: (preferLocal ? localAct?.rekeningPembiayaan : sheetRekening) || sheetRekening || localAct?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              noWhatsappPanitia: (preferLocal ? localAct?.noWhatsappPanitia : sheetKonfirmasi) || sheetKonfirmasi || localAct?.noWhatsappPanitia || '089688754000',
+              konfirmasiPembayaran: (preferLocal ? localAct?.konfirmasiPembayaran : sheetKonfirmasi) || sheetKonfirmasi || localAct?.konfirmasiPembayaran || '089688754000',
+              registrationType: preferLocal ? (localAct?.registrationType || rawReg) : rawReg,
+              jenisPendaftaran: (preferLocal ? (localAct?.registrationType || rawReg) : rawReg) === 'external' ? 'eksternal' : 'internal',
+              externalLinks: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
+              linkEksternal: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
+              externalUrl: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
+              linkPendaftaran: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
+              status: preferLocal ? (localAct?.status || sheetAct.status || 'Buka') : (sheetAct.status || localAct?.status || 'Buka')
             };
 
             if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
@@ -3031,13 +3151,19 @@ export const sheetsService = {
 
     emitEvent('hw_activities_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       const sheetPayload = {
         ...normalizedPayload,
         externalLinks: JSON.stringify(cleanedLinks),
         linkEksternal: JSON.stringify(cleanedLinks)
       };
-      this.post({ action: 'saveActivity', ...sheetPayload }).catch(e => console.warn('saveActivity Sheets warning:', e));
+      try {
+        await this.post({ action: 'saveActivity', ...sheetPayload });
+        clearSheetsCache('activities');
+      } catch (e) {
+        console.warn('saveActivity Sheets warning:', e);
+      }
     }
 
     return normalizedPayload;
@@ -3067,8 +3193,14 @@ export const sheetsService = {
 
     emitEvent('hw_activities_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivity', id: cleanId }).catch(e => console.warn('deleteActivity Sheets warning:', e));
+      try {
+        await this.post({ action: 'deleteActivity', id: cleanId });
+        clearSheetsCache('activities');
+      } catch (e) {
+        console.warn('deleteActivity Sheets warning:', e);
+      }
     }
     return true;
   },
@@ -3333,8 +3465,14 @@ export const sheetsService = {
 
     emitEvent('activity_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'registerActivity', ...newApp }).catch(e => console.warn('registerActivity Sheets error:', e));
+      try {
+        await this.post({ action: 'registerActivity', ...newApp });
+        clearSheetsCache('activityApplications');
+      } catch (e) {
+        console.warn('registerActivity Sheets error:', e);
+      }
     }
     return newApp;
   },
@@ -3356,10 +3494,14 @@ export const sheetsService = {
 
     emitEvent('activity_applications_updated');
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      this.post({ action: 'deleteActivityApplication', id: cleanId }).catch(e =>
-        console.warn('deleteActivityApplication Sheets error:', e)
-      );
+      try {
+        await this.post({ action: 'deleteActivityApplication', id: cleanId });
+        clearSheetsCache('activityApplications');
+      } catch (e) {
+        console.warn('deleteActivityApplication Sheets error:', e);
+      }
     }
     return true;
   },

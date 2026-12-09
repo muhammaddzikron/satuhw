@@ -111,7 +111,10 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  var lock = LockService.getScriptLock();
+  var hasLock = false;
   try {
+    hasLock = lock.tryLock(12000);
     var data = JSON.parse(e.postData.contents);
     var action = data.action;
     
@@ -148,7 +151,7 @@ function doPost(e) {
     }
 
     if (action == 'deleteContent') {
-      return handleDeleteContent(data.id);
+      return handleDeleteContent(data.id, data);
     }
 
     if (action == 'savePlaylistItem') {
@@ -156,7 +159,7 @@ function doPost(e) {
     }
 
     if (action == 'deletePlaylistItem') {
-      return handleDeletePlaylistItem(data.id);
+      return handleDeletePlaylistItem(data.id, data);
     }
 
     if (action == 'saveGaleriItem') {
@@ -164,7 +167,7 @@ function doPost(e) {
     }
 
     if (action == 'deleteGaleriItem') {
-      return handleDeleteContent(data.id);
+      return handleDeleteGaleriItem(data.id, data);
     }
 
     if (action == 'saveSettings') {
@@ -270,6 +273,10 @@ function doPost(e) {
     return responseError("Action not found: " + action);
   } catch (err) {
     return responseError("Server Error: " + err.toString());
+  } finally {
+    if (hasLock) {
+      try { lock.releaseLock(); } catch (lockErr) {}
+    }
   }
 }
 
@@ -1100,9 +1107,12 @@ function handleGetContents(section) {
           var matchedPl = (cId && plMap['id_' + cId]) || (cJudul && plMap['judul_' + cJudul]);
           if (matchedPl) {
             if (!c.field3 || c.field3 === '') c.field3 = matchedPl.pencipta || matchedPl.creator || matchedPl.penggubah || matchedPl.field3 || '';
+            if (!c.field4 || c.field4 === '') c.field4 = matchedPl.vokalis || matchedPl.vocalist || matchedPl.penyanyi || matchedPl.field4 || '';
             if (!c.field5 || c.field5 === '') c.field5 = matchedPl.lirik || matchedPl.lyrics || matchedPl.syair || matchedPl.field5 || '';
             c.pencipta = c.field3;
             c.creator = c.field3;
+            c.vokalis = c.field4;
+            c.vocalist = c.field4;
             c.lirik = c.field5;
             c.lyrics = c.field5;
             c.judul = c.field2;
@@ -1120,13 +1130,14 @@ function handleGetContents(section) {
 function handleGetPlaylist() {
   try {
     var plSheet = getSheet('Playlist');
-    ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
+    ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'vokalis', 'audioUrl', 'lirik', 'createdAt', 'updatedAt']);
     var plRows = getRowsAsObjects(plSheet);
     if (plRows && plRows.length > 0) {
       var mapped = plRows.map(function(item) {
         var pId = item.id || '';
         var pJudul = item.judul || item.title || item.namalagu || item.field2 || '';
         var pCreator = item.pencipta || item.creator || item.penggubah || item.field3 || '';
+        var pVokalis = item.vokalis || item.vocalist || item.penyanyi || item.field4 || '';
         var pAudio = item.audiourl || item.audioUrl || item.linkaudio || item.link || item.field1 || '';
         var pLirik = item.lirik || item.lyrics || item.syair || item.field5 || '';
         return {
@@ -1136,15 +1147,18 @@ function handleGetPlaylist() {
           field1: pAudio,
           field2: pJudul,
           field3: pCreator,
-          field4: '',
+          field4: pVokalis,
           field5: pLirik,
           pencipta: pCreator,
           creator: pCreator,
+          vokalis: pVokalis,
+          vocalist: pVokalis,
           lyrics: pLirik,
           lirik: pLirik,
           judul: pJudul,
           title: pJudul,
-          audioUrl: pAudio
+          audioUrl: pAudio,
+          updatedAt: item.updatedat || item.updatedAt || item.createdat || ''
         };
       });
       return responseOk(mapped);
@@ -1155,87 +1169,82 @@ function handleGetPlaylist() {
   return handleGetContents('playlist');
 }
 
-function handleSavePlaylistItem(data) {
-  var targetId = (data.id || new Date().getTime().toString()).toString().trim();
-  var inputJudul = (data.judul || data.field2 || data.title || '').toString().trim();
-  var inputCreator = (data.pencipta || data.field3 || data.creator || '').toString().trim();
-  var inputAudio = (data.audioUrl || data.audiourl || data.field1 || '').toString().trim();
-  var inputLirik = (data.lirik || data.lyrics || data.field5 || '').toString().trim();
-
+function syncGaleriSheetRow_(targetId, data, resolvedUrl, resolvedTitle, resolvedCategory, resolvedDate, resolvedDesc) {
   try {
-    var sheet = getSheet('Playlist');
-    ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
-    
-    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-      return h ? h.toString().trim().toLowerCase() : ""; 
+    var galSheet = getSheet('Galeri');
+    ensureHeaders('Galeri', ['id', 'url', 'judul', 'kategori', 'tanggal', 'deskripsi', 'updatedAt']);
+    var gHeaders = galSheet.getRange(1, 1, 1, galSheet.getLastColumn()).getValues()[0].map(function(h) {
+      return h ? h.toString().trim().toLowerCase() : "";
     });
-    
-    var items = getRowsAsObjects(sheet);
-    var rowIndex = items.findIndex(function(c) { 
-      var cId = (c.id || '').toString().trim();
-      var cJudul = (c.judul || c.title || c.namalagu || c.field2 || '').toString().trim().toLowerCase();
-      return (cId && cId === targetId) || (inputJudul && cJudul === inputJudul.toLowerCase()); 
+    var gRows = getRowsAsObjects(galSheet);
+    var prevTitle = (data.previousTitle || data.oldTitle || '').toString().trim().toLowerCase();
+    var prevUrl = (data.previousUrl || data.oldUrl || '').toString().trim().toLowerCase();
+    var gRowIndex = gRows.findIndex(function(r) {
+      var rId = (r.id || '').toString().trim();
+      var rUrl = (r.url || r.link || r.videourl || r.field1 || '').toString().trim().toLowerCase();
+      var rTitle = (r.judul || r.title || r.nama || r.field2 || '').toString().trim().toLowerCase();
+      if (rId && rId === targetId) return true;
+      if (prevUrl && rUrl && rUrl === prevUrl) return true;
+      if (prevTitle && rTitle && rTitle === prevTitle) return true;
+      if (resolvedUrl && rUrl && rUrl === resolvedUrl.toLowerCase()) return true;
+      return false;
     });
-    
-    var rowData = new Array(headers.length).fill("");
-    headers.forEach(function(header, i) {
-      if (header === 'id') rowData[i] = targetId;
-      else if (header === 'judul' || header === 'title' || header === 'namalagu') rowData[i] = inputJudul;
-      else if (header === 'pencipta' || header === 'creator' || header === 'penggubah') rowData[i] = inputCreator;
-      else if (header === 'audiourl' || header === 'audio_url' || header === 'linkaudio' || header === 'link') rowData[i] = inputAudio;
-      else if (header === 'lirik' || header === 'lyrics' || header === 'syair') rowData[i] = inputLirik;
-      else if (header === 'createdat' || header === 'tanggal') rowData[i] = data.createdAt || new Date().toISOString();
-      else rowData[i] = "";
+    var gRowData = new Array(gHeaders.length).fill("");
+    var nowIso = new Date().toISOString();
+    gHeaders.forEach(function(h, idx) {
+      if (h === 'id') gRowData[idx] = targetId;
+      else if (h === 'url' || h === 'link' || h === 'videourl' || h === 'field1') gRowData[idx] = resolvedUrl;
+      else if (h === 'judul' || h === 'title' || h === 'nama' || h === 'field2') gRowData[idx] = resolvedTitle;
+      else if (h === 'kategori' || h === 'category' || h === 'field3') gRowData[idx] = resolvedCategory;
+      else if (h === 'tanggal' || h === 'date' || h === 'field4') gRowData[idx] = resolvedDate;
+      else if (h === 'deskripsi' || h === 'description' || h === 'field5') gRowData[idx] = resolvedDesc;
+      else if (h === 'updatedat' || h === 'createdat') gRowData[idx] = nowIso;
     });
-    
-    if (rowIndex > -1) {
-      sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+    if (gRowIndex > -1) {
+      galSheet.getRange(gRowIndex + 2, 1, 1, gRowData.length).setValues([gRowData]);
     } else {
-      sheet.appendRow(rowData);
+      galSheet.appendRow(gRowData);
     }
   } catch (e) {}
-
-  // Also sync to Contents sheet
-  var contentPayload = {
-    id: targetId,
-    section: 'playlist',
-    type: 'list',
-    field1: inputAudio,
-    field2: inputJudul,
-    field3: inputCreator,
-    field4: '',
-    field5: inputLirik,
-    pencipta: inputCreator,
-    creator: inputCreator,
-    lirik: inputLirik,
-    lyrics: inputLirik,
-    judul: inputJudul,
-    title: inputJudul,
-    audioUrl: inputAudio
-  };
-  return handleSaveContent(contentPayload);
 }
 
-function handleDeletePlaylistItem(id) {
-  var targetId = (id || '').toString().trim();
-  try {
-    var sheet = getSheet('Playlist');
-    var items = getRowsAsObjects(sheet);
-    var rowIndex = items.findIndex(function(c) { 
-      var cId = (c.id || '').toString().trim();
-      return cId && cId === targetId; 
-    });
-    if (rowIndex > -1) {
-      sheet.deleteRow(rowIndex + 2);
-    }
-  } catch (e) {}
+function handleSavePlaylistItem(data) {
+  var payload = {
+    id: (data.id || new Date().getTime().toString()).toString().trim(),
+    section: 'playlist',
+    type: 'list',
+    field1: (data.audioUrl || data.audiourl || data.field1 || '').toString().trim(),
+    field2: (data.judul || data.field2 || data.title || '').toString().trim(),
+    field3: (data.pencipta || data.field3 || data.creator || '').toString().trim(),
+    field4: (data.vokalis || data.vocalist || data.penyanyi || data.field4 || '').toString().trim(),
+    field5: (data.lirik || data.lyrics || data.field5 || '').toString().trim(),
+    field6: (data.field6 || '').toString().trim(),
+    pencipta: (data.pencipta || data.field3 || data.creator || '').toString().trim(),
+    creator: (data.pencipta || data.field3 || data.creator || '').toString().trim(),
+    vokalis: (data.vokalis || data.vocalist || data.penyanyi || data.field4 || '').toString().trim(),
+    vocalist: (data.vokalis || data.vocalist || data.penyanyi || data.field4 || '').toString().trim(),
+    lirik: (data.lirik || data.lyrics || data.field5 || '').toString().trim(),
+    lyrics: (data.lirik || data.lyrics || data.field5 || '').toString().trim(),
+    judul: (data.judul || data.field2 || data.title || '').toString().trim(),
+    title: (data.judul || data.field2 || data.title || '').toString().trim(),
+    audioUrl: (data.audioUrl || data.audiourl || data.field1 || '').toString().trim(),
+    previousTitle: data.previousTitle || data.oldTitle || '',
+    previousUrl: data.previousUrl || data.oldUrl || ''
+  };
+  return handleSaveContent(payload);
+}
 
-  return handleDeleteContent(targetId);
+function handleDeletePlaylistItem(id, meta) {
+  return handleDeleteContent(id, meta);
+}
+
+function handleDeleteGaleriItem(id, meta) {
+  return handleDeleteContent(id, meta);
 }
 
 function handleSaveContent(data) {
   var sheet = getSheet('Contents');
-  ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'lirik', 'audioUrl']);
+  ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'vokalis', 'lirik', 'audioUrl', 'updatedAt']);
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
     return h ? h.toString().trim().toLowerCase() : ""; 
   });
@@ -1243,32 +1252,47 @@ function handleSaveContent(data) {
   var contents = getRowsAsObjects(sheet);
   var targetId = (data.id || new Date().getTime().toString()).toString().trim();
   var inputJudul = (data.field2 || data.judul || data.title || '').toString().trim();
-  var isPlaylist = (data.section || '').toString().trim().toLowerCase() === 'playlist';
+  var inputUrl = (data.field1 || data.audioUrl || data.audiourl || data.videoUrl || data.url || '').toString().trim();
+  var prevTitle = (data.previousTitle || data.oldTitle || '').toString().trim().toLowerCase();
+  var prevUrl = (data.previousUrl || data.oldUrl || '').toString().trim().toLowerCase();
+  var secLower = (data.section || '').toString().trim().toLowerCase();
+  var isPlaylist = secLower === 'playlist' || secLower === 'lagu' || secLower === 'musik' || secLower === 'audio';
+  var isGaleri = secLower === 'galeri' || secLower === 'video' || secLower === 'videos' || secLower === 'gallery' || secLower === 'youtube' || secLower === 'galeri_video' || secLower === 'galeri-video';
 
   var rowIndex = contents.findIndex(function(c) { 
     var cId = (c.id || '').toString().trim();
     var cSection = (c.section || '').toString().trim().toLowerCase();
     var cJudul = (c.field2 || c.judul || c.title || '').toString().trim().toLowerCase();
+    var cUrl = (c.field1 || c.audiourl || c.url || '').toString().trim().toLowerCase();
     
     if (cId && cId === targetId) return true;
-    if (isPlaylist && cSection === 'playlist' && inputJudul && cJudul === inputJudul.toLowerCase()) return true;
+    if (isPlaylist && (cSection === 'playlist' || cSection === 'lagu')) {
+      if (prevTitle && cJudul === prevTitle) return true;
+      if (inputJudul && cJudul === inputJudul.toLowerCase()) return true;
+    }
+    if (isGaleri && (cSection === 'galeri' || cSection === 'video' || cSection === 'gallery')) {
+      if (prevUrl && cUrl && cUrl === prevUrl) return true;
+      if (prevTitle && cJudul && cJudul === prevTitle) return true;
+      if (inputUrl && cUrl && cUrl === inputUrl.toLowerCase()) return true;
+    }
     return false;
   });
   
   var contentHint = data.field2 || data.judul || data.title || data.section || "konten";
   var contentFolder = "Konten";
-  var resolvedField1 = ensureDriveUrlIfBase64(data.field1 || data.audioUrl || data.audiourl || "", "Konten", contentHint, contentFolder);
+  var resolvedField1 = ensureDriveUrlIfBase64(data.field1 || data.audioUrl || data.audiourl || data.videoUrl || data.url || "", "Konten", contentHint, contentFolder);
   var resolvedField2 = ensureDriveUrlIfBase64(data.field2 || data.judul || data.title || "", "Konten", contentHint, contentFolder);
-  var resolvedField3 = ensureDriveUrlIfBase64(data.field3 || data.pencipta || data.creator || "", "Konten", contentHint, contentFolder);
-  var resolvedField4 = ensureDriveUrlIfBase64(data.field4 || "", "Konten", contentHint, contentFolder);
-  var resolvedField5 = ensureDriveUrlIfBase64(data.field5 || data.lyrics || data.lirik || "", "Konten", contentHint, contentFolder);
+  var resolvedField3 = ensureDriveUrlIfBase64(data.field3 || data.pencipta || data.creator || data.kategori || data.category || "", "Konten", contentHint, contentFolder);
+  var resolvedField4 = ensureDriveUrlIfBase64(data.field4 || data.vokalis || data.vocalist || data.tanggal || data.date || "", "Konten", contentHint, contentFolder);
+  var resolvedField5 = ensureDriveUrlIfBase64(data.field5 || data.lyrics || data.lirik || data.deskripsi || data.description || "", "Konten", contentHint, contentFolder);
   var resolvedField6 = ensureDriveUrlIfBase64(data.field6 || "", "Konten", contentHint, contentFolder);
+  var nowIso = new Date().toISOString();
 
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
     if (header === 'id') rowData[i] = targetId;
-    else if (header === 'section') rowData[i] = data.section || "";
-    else if (header === 'type') rowData[i] = data.type || "";
+    else if (header === 'section') rowData[i] = isPlaylist ? 'playlist' : (isGaleri ? 'galeri' : (data.section || ""));
+    else if (header === 'type') rowData[i] = data.type || (isPlaylist || isGaleri ? 'list' : '');
     else if (header === 'field1') rowData[i] = resolvedField1;
     else if (header === 'field2') rowData[i] = resolvedField2;
     else if (header === 'field3') rowData[i] = resolvedField3;
@@ -1277,8 +1301,10 @@ function handleSaveContent(data) {
     else if (header === 'field6') rowData[i] = resolvedField6;
     else if (header === 'judul' || header === 'title') rowData[i] = resolvedField2;
     else if (header === 'pencipta' || header === 'creator') rowData[i] = resolvedField3;
+    else if (header === 'vokalis' || header === 'vocalist') rowData[i] = resolvedField4;
     else if (header === 'lirik' || header === 'lyrics') rowData[i] = resolvedField5;
     else if (header === 'audiourl' || header === 'audio_url') rowData[i] = resolvedField1;
+    else if (header === 'updatedat') rowData[i] = nowIso;
   });
   
   if (rowIndex > -1) {
@@ -1291,7 +1317,7 @@ function handleSaveContent(data) {
   if (isPlaylist) {
     try {
       var plSheet = getSheet('Playlist');
-      ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
+      ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'vokalis', 'audioUrl', 'lirik', 'createdAt', 'updatedAt']);
       var plHeaders = plSheet.getRange(1, 1, 1, plSheet.getLastColumn()).getValues()[0].map(function(h) { 
         return h ? h.toString().trim().toLowerCase() : ""; 
       });
@@ -1299,16 +1325,22 @@ function handleSaveContent(data) {
       var plRowIndex = plRows.findIndex(function(c) { 
         var cId = (c.id || '').toString().trim();
         var cJudul = (c.judul || c.title || c.namalagu || c.field2 || '').toString().trim().toLowerCase();
-        return (cId && cId === targetId) || (inputJudul && cJudul === inputJudul.toLowerCase()); 
+        if (cId && cId === targetId) return true;
+        if (prevTitle && cJudul === prevTitle) return true;
+        if (inputJudul && cJudul === inputJudul.toLowerCase()) return true;
+        return false;
       });
+      var existingPl = plRowIndex > -1 ? plRows[plRowIndex] : null;
       var plRowData = new Array(plHeaders.length).fill("");
       plHeaders.forEach(function(h, idx) {
         if (h === 'id') plRowData[idx] = targetId;
-        else if (h === 'judul' || h === 'title' || h === 'namalagu') plRowData[idx] = data.field2 || data.judul || data.title || "";
-        else if (h === 'pencipta' || h === 'creator' || h === 'penggubah') plRowData[idx] = data.field3 || data.pencipta || data.creator || "";
-        else if (h === 'audiourl' || h === 'audio_url' || h === 'linkaudio' || h === 'link') plRowData[idx] = data.field1 || data.audioUrl || data.audiourl || "";
-        else if (h === 'lirik' || h === 'lyrics' || h === 'syair') plRowData[idx] = data.field5 || data.lyrics || data.lirik || "";
-        else if (h === 'createdat' || h === 'tanggal') plRowData[idx] = new Date().toISOString();
+        else if (h === 'judul' || h === 'title' || h === 'namalagu') plRowData[idx] = resolvedField2;
+        else if (h === 'pencipta' || h === 'creator' || h === 'penggubah') plRowData[idx] = resolvedField3;
+        else if (h === 'vokalis' || h === 'vocalist' || h === 'penyanyi') plRowData[idx] = resolvedField4;
+        else if (h === 'audiourl' || h === 'audio_url' || h === 'linkaudio' || h === 'link') plRowData[idx] = resolvedField1;
+        else if (h === 'lirik' || h === 'lyrics' || h === 'syair') plRowData[idx] = resolvedField5;
+        else if (h === 'createdat' || h === 'tanggal') plRowData[idx] = (existingPl && (existingPl.createdat || existingPl.tanggal)) ? (existingPl.createdat || existingPl.tanggal) : nowIso;
+        else if (h === 'updatedat') plRowData[idx] = nowIso;
       });
       if (plRowIndex > -1) {
         plSheet.getRange(plRowIndex + 2, 1, 1, plRowData.length).setValues([plRowData]);
@@ -1318,18 +1350,51 @@ function handleSaveContent(data) {
     } catch(e) {}
   }
 
-  return responseOk({ success: true });
+  // If this is a gallery video item, also keep Galeri sheet updated
+  if (isGaleri) {
+    syncGaleriSheetRow_(targetId, data, resolvedField1, resolvedField2, resolvedField3, resolvedField4, resolvedField5);
+  }
+
+  return responseOk({ success: true, id: targetId, updatedAt: nowIso });
 }
 
-function handleDeleteContent(id) {
-  var sheet = getSheet('Contents');
-  var contents = getRowsAsObjects(sheet);
-  var rowIndex = contents.findIndex(function(c) { return c.id && c.id.toString() === (id ? id.toString() : ''); });
-  if (rowIndex > -1) {
-    sheet.deleteRow(rowIndex + 2);
-    return responseOk({ success: true });
-  }
-  return responseError("Konten tidak ditemukan");
+function deleteMatchingRowsFromSheet_(sheetName, targetId, targetTitle, targetUrl) {
+  var deletedCount = 0;
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return 0;
+    var rows = getRowsAsObjects(sheet);
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var r = rows[i];
+      var rId = (r.id || '').toString().trim();
+      var rTitle = (r.field2 || r.judul || r.title || r.namalagu || r.nama || '').toString().trim().toLowerCase();
+      var rUrl = (r.field1 || r.url || r.link || r.audiourl || r.videourl || '').toString().trim().toLowerCase();
+      var match = (targetId && rId && rId === targetId) ||
+                  (targetTitle && rTitle && rTitle === targetTitle) ||
+                  (targetUrl && rUrl && rUrl === targetUrl);
+      if (match) {
+        sheet.deleteRow(i + 2);
+        deletedCount++;
+      }
+    }
+  } catch (e) {}
+  return deletedCount;
+}
+
+function handleDeleteContent(id, meta) {
+  var targetId = (id || (meta && meta.id) || '').toString().trim();
+  var targetTitle = (meta && (meta.title || meta.judul || meta.field2) || '').toString().trim().toLowerCase();
+  var targetUrl = (meta && (meta.url || meta.videoUrl || meta.audioUrl || meta.field1) || '').toString().trim().toLowerCase();
+
+  var totalDeleted = 0;
+  totalDeleted += deleteMatchingRowsFromSheet_('Contents', targetId, targetTitle, targetUrl);
+  totalDeleted += deleteMatchingRowsFromSheet_('Playlist', targetId, targetTitle, targetUrl);
+  totalDeleted += deleteMatchingRowsFromSheet_('Galeri', targetId, targetTitle, targetUrl);
+  totalDeleted += deleteMatchingRowsFromSheet_('Gallery', targetId, targetTitle, targetUrl);
+  totalDeleted += deleteMatchingRowsFromSheet_('Videos', targetId, targetTitle, targetUrl);
+
+  return responseOk({ success: true, deletedCount: totalDeleted });
 }
 
 function handleGetSettings() {
@@ -2623,11 +2688,11 @@ function handleGetActivities() {
 
 function handleSaveActivity(data) {
   var requiredHeaders = [
-    'id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 
-    'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 
-    'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 
-    'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 
-    'golonganAnggota', 'createdAt', 'updatedAt'
+    'id', 'namaKegiatan', 'kategori', 'jenisPelatihan', 'jenjangGolongan', 'kualifikasiPelatih',
+    'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'persyaratan',
+    'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl',
+    'themeSongTitle', 'youtubeUrl', 'registrationType', 'externalLinks', 'isPelatihan',
+    'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt'
   ];
   ensureHeaders('Activities', requiredHeaders);
 
@@ -2637,11 +2702,18 @@ function handleSaveActivity(data) {
   });
   
   var apps = getRowsAsObjects(sheet);
-  var actId = data.id || 'keg-' + new Date().getTime().toString();
+  var actId = (data.id || 'keg-' + new Date().getTime().toString()).toString().trim();
+  var targetTitle = (data.namaKegiatan || data.title || data.namaPelatihan || '').toString().trim().toLowerCase();
   var rowIndex = apps.findIndex(function(app) {
     var appId = (app.id || app.Id || '').toString().trim();
-    return appId === actId.toString().trim() && appId !== '';
+    return appId === actId && appId !== '';
   });
+  if (rowIndex === -1 && targetTitle) {
+    rowIndex = apps.findIndex(function(app) {
+      var appTitle = (app.namakegiatan || app.namaKegiatan || app.title || app.judul || '').toString().trim().toLowerCase();
+      return appTitle === targetTitle;
+    });
+  }
 
   var existing = rowIndex > -1 ? apps[rowIndex] : null;
 
@@ -2660,6 +2732,25 @@ function handleSaveActivity(data) {
             ((data.namaKegiatan !== undefined && data.namaKegiatan !== "") ? data.namaKegiatan :
             ((data.title !== undefined && data.title !== "") ? data.title :
             (existing ? (existing.jenispelatihan || existing.jenisPelatihan || existing.namakegiatan) : "")));
+    }
+    else if (header === 'jenjanggolongan') {
+      val = data.jenjangGolongan !== undefined ? data.jenjangGolongan : (existing ? existing.jenjanggolongan : "");
+    }
+    else if (header === 'kualifikasipelatih') {
+      val = data.kualifikasiPelatih !== undefined ? data.kualifikasiPelatih : (existing ? existing.kualifikasipelatih : "");
+    }
+    else if (header === 'persyaratan') {
+      val = data.persyaratan !== undefined ? data.persyaratan : (existing ? existing.persyaratan : "");
+    }
+    else if (header === 'registrationtype' || header === 'jenispendaftaran') {
+      val = data.registrationType !== undefined ? data.registrationType : (existing ? (existing.registrationtype || existing.jenispendaftaran) : "internal");
+    }
+    else if (header === 'externallinks' || header === 'linkeksternal') {
+      var el = data.externalLinks !== undefined ? data.externalLinks : (existing ? (existing.externallinks || existing.linkeksternal) : "[]");
+      val = typeof el === 'object' ? JSON.stringify(el) : el;
+    }
+    else if (header === 'ispelatihan') {
+      val = data.isPelatihan !== undefined ? (data.isPelatihan ? "true" : "false") : (existing ? existing.ispelatihan : "");
     }
     else if (header === 'lokasipelatihan' || header === 'lokasi' || header === 'location' || header === 'tempat') {
       val = (data.lokasiPelatihan !== undefined && data.lokasiPelatihan !== "") ? data.lokasiPelatihan :
@@ -2854,12 +2945,14 @@ function handleSaveGaleriItem(data) {
     id: (data.id || 'galeri-' + new Date().getTime().toString()).toString().trim(),
     section: 'galeri',
     type: data.type || 'video',
-    field1: data.field1 || data.videoUrl || data.url || '',
-    field2: data.field2 || data.judul || data.title || 'Video Hizbul Wathan',
-    field3: data.field3 || data.kategori || data.category || 'Galeri HW',
-    field4: data.field4 || data.tanggal || data.date || new Date().toISOString().split('T')[0],
-    field5: data.field5 || data.deskripsi || data.description || '',
-    field6: data.field6 || ''
+    field1: (data.field1 || data.videoUrl || data.url || '').toString().trim(),
+    field2: (data.field2 || data.judul || data.title || 'Video Hizbul Wathan').toString().trim(),
+    field3: (data.field3 || data.kategori || data.category || 'Galeri HW').toString().trim(),
+    field4: (data.field4 || data.tanggal || data.date || new Date().toISOString().split('T')[0]).toString().trim(),
+    field5: (data.field5 || data.deskripsi || data.description || '').toString().trim(),
+    field6: (data.field6 || '').toString().trim(),
+    previousTitle: data.previousTitle || data.oldTitle || '',
+    previousUrl: data.previousUrl || data.oldUrl || ''
   };
   return handleSaveContent(payload);
 }

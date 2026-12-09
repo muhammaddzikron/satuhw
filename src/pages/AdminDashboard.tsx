@@ -37,6 +37,16 @@ import {
   buildAllNotifications 
 } from '../utils/notificationUtils';
 import { isAdminPortalUser, isSuperAdminUser, matchesAssignedTrainer } from '../utils/authRoles';
+import {
+  ACTIVITY_UNSUR_OPTIONS,
+  ACTIVITY_JABATAN_OPTIONS,
+  ACTIVITY_KATEGORI_UNDANGAN_OPTIONS,
+  ACTIVITY_KWARDA_OPTIONS,
+  ACTIVITY_QABILAH_PTMA_OPTIONS,
+  withCurrentOption,
+  normalizeActivityParticipantOrigin,
+  mapMemberToActivityFormFields
+} from '../data/activityFormOptions';
 
 
 const getCurrentIndonesianDate = (): string => {
@@ -231,7 +241,7 @@ import { handleDocumentFileUpload, handleDownloadDocument } from '../utils/docum
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
-import { codeGsText } from '../services/codeGsText';
+import { CODE_GS_CONTENT as codeGsText } from '../services/codeGsText';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { DEFAULT_JM1_SOLO_ACTIVITY } from '../utils/trainingUtils';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
@@ -846,9 +856,28 @@ export default function AdminDashboard() {
     statusPembayaran: 'Lunas'
   });
 
-  // Activity Participant Edit States
+  // Activity Participant Add & Edit States
   const [editingActivityParticipant, setEditingActivityParticipant] = useState<any | null>(null);
   const [isEditActivityParticipantModalOpen, setIsEditActivityParticipantModalOpen] = useState(false);
+  const [isAddActivityParticipantModalOpen, setIsAddActivityParticipantModalOpen] = useState(false);
+  const [isSavingActivityParticipant, setIsSavingActivityParticipant] = useState(false);
+  const [addActivityParticipantMode, setAddActivityParticipantMode] = useState<'select' | 'manual'>('select');
+  const [addActivityMemberSearchQuery, setAddActivityMemberSearchQuery] = useState('');
+  const [selectedActivityMemberRefId, setSelectedActivityMemberRefId] = useState('');
+  const [addActivityParticipantForm, setAddActivityParticipantForm] = useState({
+    activityId: '',
+    namaKegiatan: '',
+    userId: '',
+    namaLengkap: '',
+    noKta: '',
+    unsur: 'Kwarwil HW Jateng',
+    utusan: ACTIVITY_KWARDA_OPTIONS[0] || '',
+    qabilahPtma: ACTIVITY_QABILAH_PTMA_OPTIONS[0] || '',
+    jabatan: 'Anggota',
+    kategoriUndangan: 'Peserta',
+    noHp: '',
+    email: ''
+  });
 
   // Grading Modal States
   const [isGradingModalOpen, setIsGradingModalOpen] = useState(false);
@@ -1830,46 +1859,28 @@ export default function AdminDashboard() {
     setIsSavingPelatihan(true);
     try {
       const trainId = editingPelatihanId || `pelatihan-${Date.now()}`;
-      
+      const existingAct = (settings.trainingActivities || []).find((a: any) => a && a.id === trainId)
+        || (activitiesList || []).find((a: any) => a && a.id === trainId);
+
       const pelatihList = Array.isArray(pelatihanForm.pelatih)
-        ? pelatihanForm.pelatih
+        ? pelatihanForm.pelatih.map(s => String(s || '').trim()).filter(Boolean)
         : typeof pelatihanForm.pelatih === 'string' && (pelatihanForm.pelatih as string).trim()
           ? (pelatihanForm.pelatih as string).split(',').map(s => s.trim()).filter(Boolean)
           : [];
           
       const asistenList = Array.isArray(pelatihanForm.asistenPelatih)
-        ? pelatihanForm.asistenPelatih
+        ? pelatihanForm.asistenPelatih.map(s => String(s || '').trim()).filter(Boolean)
         : typeof pelatihanForm.asistenPelatih === 'string' && (pelatihanForm.asistenPelatih as string).trim()
           ? (pelatihanForm.asistenPelatih as string).split(',').map(s => s.trim()).filter(Boolean)
           : [];
 
-      // Validasi aturan: Tim Pelatih hanya yang ber-role Jaya Matahari 1
-      if (detectedJayaMatahari1Members.length > 0 && pelatihList.length > 0) {
-        const jm1Names = new Set(detectedJayaMatahari1Members.map(m => (m.namaLengkap || m.nama || '').trim().toLowerCase()));
-        const invalidPelatih = pelatihList.filter(name => !jm1Names.has(name.trim().toLowerCase()));
-        if (invalidPelatih.length > 0) {
-          showToast('error', `Instruktur "${invalidPelatih[0]}" belum ber-role Jaya Matahari 1. Tim Pelatih hanya untuk anggota ber-role Jaya Matahari 1.`);
-          setIsSavingPelatihan(false);
-          return;
-        }
-      }
-
-      // Validasi aturan: Asisten Pelatih hanya yang ber-role Jaya Melati 2
-      if (detectedJayaMelati2Members.length > 0 && asistenList.length > 0) {
-        const jm2Names = new Set(detectedJayaMelati2Members.map(m => (m.namaLengkap || m.nama || '').trim().toLowerCase()));
-        const invalidAsisten = asistenList.filter(name => !jm2Names.has(name.trim().toLowerCase()));
-        if (invalidAsisten.length > 0) {
-          showToast('error', `Asisten "${invalidAsisten[0]}" belum ber-role Jaya Melati 2. Asisten Pelatih hanya untuk anggota ber-role Jaya Melati 2.`);
-          setIsSavingPelatihan(false);
-          return;
-        }
-      }
-
+      const nowIso = new Date().toISOString();
       const payload = {
+        ...(existingAct || {}),
         id: trainId,
-        namaKegiatan: pelatihanForm.namaPelatihan,
-        namaPelatihan: pelatihanForm.namaPelatihan,
-        title: pelatihanForm.namaPelatihan,
+        namaKegiatan: pelatihanForm.namaPelatihan.trim(),
+        namaPelatihan: pelatihanForm.namaPelatihan.trim(),
+        title: pelatihanForm.namaPelatihan.trim(),
         jenisPelatihan: pelatihanForm.jenisPelatihan || 'Jaya Melati 1',
         tingkatan: pelatihanForm.jenisPelatihan || 'Jaya Melati 1',
         jenjangGolongan: pelatihanForm.jenjangGolongan || 'Pengenal',
@@ -1903,13 +1914,20 @@ export default function AdminDashboard() {
         category: 'Pelatihan',
         isPelatihan: true,
         isPublished: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        createdAt: existingAct?.createdAt || nowIso,
+        updatedAt: nowIso
       };
 
       // 1. Update settings trainingActivities
       const currentActs = Array.isArray(settings.trainingActivities) ? [...settings.trainingActivities] : [];
-      const filteredActs = currentActs.filter((a: any) => a && a.id !== trainId);
+      const normTitle = payload.namaPelatihan.toLowerCase();
+      const filteredActs = currentActs.filter((a: any) => {
+        if (!a) return false;
+        if (String(a.id) === String(trainId)) return false;
+        const aTitle = String(a.namaPelatihan || a.namaKegiatan || a.title || '').trim().toLowerCase();
+        if (editingPelatihanId && aTitle && aTitle === normTitle && String(a.id) === String(editingPelatihanId)) return false;
+        return true;
+      });
       filteredActs.unshift(payload);
 
       const locs = Array.isArray(settings.trainingLocations) ? [...settings.trainingLocations] : [];
@@ -1937,21 +1955,24 @@ export default function AdminDashboard() {
 
       setSettings(updatedSettings);
 
-      // 2. Persist to Spreadsheet settings and activities
-      await Promise.all([
-        sheetsService.saveSettings(updatedSettings),
-        sheetsService.saveActivity(payload).catch(err => console.warn('Activity sync warning:', err))
-      ]);
-
-      // 3. Update activitiesList
+      // 2. Update activitiesList immediately
       setActivitiesList(prev => {
-        const without = (prev || []).filter(a => a.id !== trainId);
+        const without = (prev || []).filter(a => String(a.id) !== String(trainId));
         return sortActivitiesNewestFirst([payload, ...without]);
       });
 
+      // 3. Persist realtime to Google Spreadsheet (Settings + Activities sequentially to avoid lock contention)
+      await sheetsService.saveSettings(updatedSettings);
+      await sheetsService.saveActivity(payload);
+
       setIsPelatihanModalOpen(false);
       setEditingPelatihanId(null);
-      showToast('success', editingPelatihanId ? 'Program pelatihan berhasil diperbarui!' : 'Program pelatihan baru berhasil ditambahkan!');
+      showToast(
+        'success',
+        editingPelatihanId
+          ? `Program pelatihan "${payload.namaPelatihan}" (Status: ${payload.status}) berhasil diperbarui & disinkronkan!`
+          : 'Program pelatihan baru berhasil ditambahkan & disinkronkan!'
+      );
     } catch (err: any) {
       console.error('Gagal menyimpan pelatihan:', err);
       showToast('error', 'Gagal menyimpan pelatihan: ' + (err?.message || 'Terjadi kesalahan'));
@@ -2113,36 +2134,175 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleOpenAddActivityParticipantModal = () => {
+    const nonTrainingActs = (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a));
+    const defaultAct =
+      (selectedActivityForParticipants && selectedActivityForParticipants !== 'semua'
+        ? nonTrainingActs.find((a: any) => String(a.id) === String(selectedActivityForParticipants))
+        : null) || nonTrainingActs[0];
+
+    setAddActivityParticipantMode('select');
+    setAddActivityMemberSearchQuery('');
+    setSelectedActivityMemberRefId('');
+    setAddActivityParticipantForm({
+      activityId: defaultAct?.id || 'keg-silaturahmi-pelatih',
+      namaKegiatan: defaultAct?.namaKegiatan || defaultAct?.title || 'Kegiatan HW Jateng',
+      userId: '',
+      namaLengkap: '',
+      noKta: '',
+      unsur: 'Kwarwil HW Jateng',
+      utusan: ACTIVITY_KWARDA_OPTIONS[0] || '',
+      qabilahPtma: ACTIVITY_QABILAH_PTMA_OPTIONS[0] || '',
+      jabatan: 'Anggota',
+      kategoriUndangan: 'Peserta',
+      noHp: '',
+      email: ''
+    });
+    setIsAddActivityParticipantModalOpen(true);
+  };
+
+  const handleSelectMemberRefForActivity = (member: any) => {
+    const mapped = mapMemberToActivityFormFields(member);
+    setSelectedActivityMemberRefId(String(member.id || ''));
+    setAddActivityParticipantForm((prev) => ({
+      ...prev,
+      ...mapped
+    }));
+  };
+
+  const handleAddActivityParticipant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addActivityParticipantForm.namaLengkap.trim()) {
+      showToast('error', 'Nama lengkap peserta kegiatan wajib diisi.');
+      return;
+    }
+    if (!addActivityParticipantForm.noHp.trim()) {
+      showToast('error', 'Nomor WhatsApp peserta kegiatan wajib diisi.');
+      return;
+    }
+
+    setIsSavingActivityParticipant(true);
+    try {
+      const nonTrainingActs = (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a));
+      const matchedAct = nonTrainingActs.find((a: any) => String(a.id) === String(addActivityParticipantForm.activityId));
+      const resolvedActId = matchedAct?.id || addActivityParticipantForm.activityId || 'keg-silaturahmi-pelatih';
+      const resolvedActTitle = matchedAct?.namaKegiatan || matchedAct?.title || addActivityParticipantForm.namaKegiatan || 'Kegiatan HW Jateng';
+      const resolvedUtusan =
+        addActivityParticipantForm.unsur === 'Kwarda HW'
+          ? addActivityParticipantForm.utusan
+          : addActivityParticipantForm.unsur === 'Qabilah PTMA'
+            ? addActivityParticipantForm.qabilahPtma
+            : addActivityParticipantForm.unsur;
+      const cleanKta = addActivityParticipantForm.noKta.trim();
+
+      const payload = {
+        id: `actreg-${Date.now()}`,
+        activityId: resolvedActId,
+        namaKegiatan: resolvedActTitle,
+        userId: addActivityParticipantForm.userId || '',
+        nama: addActivityParticipantForm.namaLengkap.trim(),
+        namaLengkap: addActivityParticipantForm.namaLengkap.trim(),
+        noKta: cleanKta,
+        nomorKta: cleanKta,
+        unsur: addActivityParticipantForm.unsur,
+        utusan: resolvedUtusan,
+        qabilahPtma: addActivityParticipantForm.unsur === 'Qabilah PTMA' ? addActivityParticipantForm.qabilahPtma : '',
+        asalKwarda: resolvedUtusan,
+        jabatan: addActivityParticipantForm.jabatan,
+        kategoriUndangan: addActivityParticipantForm.kategoriUndangan,
+        noHp: addActivityParticipantForm.noHp.trim(),
+        noWa: addActivityParticipantForm.noHp.trim(),
+        email: addActivityParticipantForm.email.trim(),
+        status: 'approved',
+        tanggalDaftar: new Date().toISOString()
+      };
+
+      const saved = await sheetsService.registerActivity(payload);
+      setActivityApplicationsList((prev) => [saved || payload, ...(prev || []).filter((a) => String(a.id) !== String(payload.id))]);
+      setIsAddActivityParticipantModalOpen(false);
+      showToast('success', `Peserta kegiatan "${payload.namaLengkap}" berhasil didaftarkan & disinkronkan!`);
+    } catch (err: any) {
+      showToast('error', 'Gagal menambahkan peserta kegiatan: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setIsSavingActivityParticipant(false);
+    }
+  };
+
   const handleOpenEditActivityParticipantModal = (participant: any) => {
-    setEditingActivityParticipant({ ...participant });
+    const origin = normalizeActivityParticipantOrigin(participant);
+    setEditingActivityParticipant({
+      ...participant,
+      nama: participant.namaLengkap || participant.nama || '',
+      namaLengkap: participant.namaLengkap || participant.nama || '',
+      noKta: participant.noKta || participant.nomorKta || '',
+      nomorKta: participant.noKta || participant.nomorKta || '',
+      noHp: participant.noHp || participant.noWa || '',
+      email: participant.email || '',
+      unsur: origin.unsur,
+      utusan: origin.utusan,
+      qabilahPtma: origin.qabilahPtma,
+      jabatan: participant.jabatan || 'Anggota',
+      kategoriUndangan: participant.kategoriUndangan || participant.kategori || 'Tidak Ada / Umum'
+    });
     setIsEditActivityParticipantModalOpen(true);
   };
 
   const handleSaveActivityParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingActivityParticipant) return;
+    const cleanName = String(editingActivityParticipant.namaLengkap || editingActivityParticipant.nama || '').trim();
+    const cleanHp = String(editingActivityParticipant.noHp || '').trim();
+    if (!cleanName) {
+      showToast('error', 'Nama lengkap peserta wajib diisi.');
+      return;
+    }
+    if (!cleanHp) {
+      showToast('error', 'Nomor WhatsApp peserta wajib diisi.');
+      return;
+    }
+
+    setIsSavingActivityParticipant(true);
     try {
-      const partToSave = { ...editingActivityParticipant };
-      // Optimistic update
+      const nonTrainingActs = (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a));
+      const matchedAct = nonTrainingActs.find((a: any) => String(a.id) === String(editingActivityParticipant.activityId));
+      const resolvedUnsur = editingActivityParticipant.unsur || 'Kwarwil HW Jateng';
+      const resolvedUtusan =
+        resolvedUnsur === 'Kwarda HW'
+          ? editingActivityParticipant.utusan || ACTIVITY_KWARDA_OPTIONS[0]
+          : resolvedUnsur === 'Qabilah PTMA'
+            ? editingActivityParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0]
+            : resolvedUnsur;
+      const cleanKta = String(editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || '').trim();
+
+      const partToSave = {
+        ...editingActivityParticipant,
+        activityId: matchedAct?.id || editingActivityParticipant.activityId || 'keg-silaturahmi-pelatih',
+        namaKegiatan: matchedAct?.namaKegiatan || matchedAct?.title || editingActivityParticipant.namaKegiatan || 'Kegiatan HW Jateng',
+        nama: cleanName,
+        namaLengkap: cleanName,
+        noKta: cleanKta,
+        nomorKta: cleanKta,
+        noHp: cleanHp,
+        noWa: cleanHp,
+        email: String(editingActivityParticipant.email || '').trim(),
+        unsur: resolvedUnsur,
+        utusan: resolvedUtusan,
+        qabilahPtma: resolvedUnsur === 'Qabilah PTMA' ? resolvedUtusan : '',
+        asalKwarda: resolvedUtusan,
+        jabatan: editingActivityParticipant.jabatan || 'Anggota',
+        kategoriUndangan: editingActivityParticipant.kategoriUndangan || 'Tidak Ada / Umum',
+        updatedAt: new Date().toISOString()
+      };
+
+      await sheetsService.registerActivity(partToSave);
       setActivityApplicationsList(prev => prev.map(a => String(a.id) === String(partToSave.id) ? partToSave : a));
       setIsEditActivityParticipantModalOpen(false);
       setEditingActivityParticipant(null);
-      showToast('success', 'Data peserta kegiatan berhasil diperbarui!');
-
-      // Background save
-      (async () => {
-        setBackgroundProcessingText('Menyimpan data peserta kegiatan...');
-        try {
-          await sheetsService.registerActivity(partToSave);
-          const updatedApps = await sheetsService.getActivityApplications();
-          if (updatedApps) setActivityApplicationsList(updatedApps);
-        } finally {
-          setBackgroundProcessingText(null);
-        }
-      })().catch(err => console.warn('Background save activity participant warning:', err));
-
+      showToast('success', 'Data peserta kegiatan berhasil diperbarui & disinkronkan!');
     } catch (err: any) {
       showToast('error', 'Gagal memperbarui data peserta: ' + (err.message || 'Cek koneksi'));
+    } finally {
+      setIsSavingActivityParticipant(false);
     }
   };
 
@@ -2842,6 +3002,8 @@ export default function AdminDashboard() {
 
         if (editingContent) {
           payload.id = editingContent.id;
+          payload.previousTitle = (editingContent.field2 || (editingContent as any).judul || (editingContent as any).title || '').toString().trim();
+          payload.previousUrl = (editingContent.field1 || (editingContent as any).url || (editingContent as any).videoUrl || (editingContent as any).audioUrl || '').toString().trim();
         } else {
           // For single types, check if we already have one
           if (!isList && contentList.length > 0) {
@@ -2858,6 +3020,7 @@ export default function AdminDashboard() {
               : Date.now().toString();
           }
         }
+        payload.updatedAt = new Date().toISOString();
 
         const editTargetId = editingContent ? String(editingContent.id) : null;
         const editTargetTitle = editingContent ? (editingContent.field2 || (editingContent as any).judul || (editingContent as any).title || '').trim().toLowerCase() : null;
@@ -2966,10 +3129,7 @@ export default function AdminDashboard() {
         } catch (e) {}
 
         setIsContentModalOpen(false);
-        showToast('success', editingContent ? `${isPl ? 'Lagu' : (isGal ? 'Video' : 'Konten')} berhasil diperbarui!` : `${isPl ? 'Lagu baru' : (isGal ? 'Video baru' : 'Konten baru')} berhasil disimpan!`);
-
-        // Dispatch real-time update event
-        window.dispatchEvent(new CustomEvent('hw_contents_updated'));
+        setEditingContent(null);
 
         // Reset form
         setContentFormData({
@@ -2980,24 +3140,20 @@ export default function AdminDashboard() {
           field5: ''
         });
 
-        // Background save
-        (async () => {
-          setBackgroundProcessingText('Menyimpan konten...');
-          try {
-            await sheetsService.saveContent(payload);
-            const allContents = await sheetsService.getContents();
-            if (allContents) {
-              setContents(allContents);
-              if (isPl) {
-                setContentList(getAllPlaylistTracks(allContents));
-              } else {
-                setContentList(allContents.filter(c => isContentSectionMatch(c.section, selectedContentSection)));
-              }
-            }
-          } finally {
-            setBackgroundProcessingText(null);
-          }
-        })().catch(err => console.warn('Background save content warning:', err));
+        // Await realtime sync to Google Spreadsheet before refreshing list
+        setBackgroundProcessingText('Menyinkronkan ke Google Spreadsheet...');
+        try {
+          const saveRes = await sheetsService.saveContent(payload);
+          window.dispatchEvent(new CustomEvent('hw_contents_updated'));
+          showToast(
+            'success',
+            saveRes?.spreadsheetSynced
+              ? `${isPl ? 'Lagu' : (isGal ? 'Video galeri' : 'Konten')} berhasil disimpan & disinkronkan ke Spreadsheet!`
+              : `${isPl ? 'Lagu' : (isGal ? 'Video galeri' : 'Konten')} berhasil disimpan!`
+          );
+        } finally {
+          setBackgroundProcessingText(null);
+        }
 
       } catch (error: any) {
         showToast('error', 'Gagal menyimpan konten: ' + (error.message || 'Error tidak diketahui'));
@@ -3021,87 +3177,26 @@ export default function AdminDashboard() {
       const cleanId = String(id || '');
       if (!cleanId) return;
 
+      const targetItem = contentList.find(c => String(c.id) === cleanId) || contents.find(c => String(c.id) === cleanId);
+      const targetTitle = String(targetItem?.field2 || (targetItem as any)?.judul || (targetItem as any)?.title || '').trim();
+      const targetUrl = String(targetItem?.field1 || (targetItem as any)?.url || (targetItem as any)?.videoUrl || (targetItem as any)?.audioUrl || '').trim();
+
       // Optimistic update in UI
       setContents(prev => prev.filter(c => String(c.id) !== cleanId));
       setContentList(prev => prev.filter(c => String(c.id) !== cleanId));
 
-      // Mark in deletedContentIds immediately
+      setBackgroundProcessingText(`Menghapus ${itemName} dari Spreadsheet...`);
       try {
-        const s = localStorage.getItem('hw_settings');
-        const parsedS = s ? JSON.parse(s) : {};
-        const dIds: string[] = Array.isArray(parsedS.deletedContentIds) ? parsedS.deletedContentIds.map((x: any) => String(x)) : [];
-        if (!dIds.includes(cleanId)) {
-          parsedS.deletedContentIds = [...dIds, cleanId];
-          localStorage.setItem('hw_settings', JSON.stringify(parsedS));
-        }
-      } catch (e) {}
-
-      // Remove from hw_playlist and playlist
-      if (isPl) {
-        try {
-          const storedPl = localStorage.getItem('hw_playlist') || '[]';
-          const parsed = JSON.parse(storedPl);
-          if (Array.isArray(parsed)) {
-            localStorage.setItem('hw_playlist', JSON.stringify(parsed.filter((x: any) => String(x.id) !== cleanId)));
-          }
-          const storedPl2 = localStorage.getItem('playlist') || '[]';
-          const parsed2 = JSON.parse(storedPl2);
-          if (Array.isArray(parsed2)) {
-            localStorage.setItem('playlist', JSON.stringify(parsed2.filter((x: any) => String(x.id) !== cleanId)));
-          }
-        } catch (e) {}
+        await sheetsService.deleteContent(cleanId, {
+          title: targetTitle,
+          url: targetUrl,
+          section: isPl ? 'playlist' : isGal ? 'galeri' : selectedContentSection
+        });
+        window.dispatchEvent(new CustomEvent('hw_contents_updated'));
+        showToast('success', `${isPl ? 'Lagu' : (isGal ? 'Video' : 'Konten')} berhasil dihapus & disinkronkan!`);
+      } finally {
+        setBackgroundProcessingText(null);
       }
-
-      // Remove from hw_galeri & galeri
-      if (isGal) {
-        try {
-          const storedGal = localStorage.getItem('hw_galeri') || '[]';
-          const parsed = JSON.parse(storedGal);
-          if (Array.isArray(parsed)) {
-            localStorage.setItem('hw_galeri', JSON.stringify(parsed.filter((x: any) => String(x.id) !== cleanId)));
-          }
-        } catch (e) {}
-        try {
-          const storedGal2 = localStorage.getItem('galeri') || '[]';
-          const parsed2 = JSON.parse(storedGal2);
-          if (Array.isArray(parsed2)) {
-            localStorage.setItem('galeri', JSON.stringify(parsed2.filter((x: any) => String(x.id) !== cleanId)));
-          }
-        } catch (e) {}
-      }
-
-      // Remove from contents
-      try {
-        const cStored = localStorage.getItem('contents') || '[]';
-        const parsedC = JSON.parse(cStored);
-        if (Array.isArray(parsedC)) {
-          localStorage.setItem('contents', JSON.stringify(parsedC.filter((x: any) => String(x.id) !== cleanId)));
-        }
-      } catch (e) {}
-
-      showToast('success', `${isPl ? 'Lagu' : (isGal ? 'Video' : 'Konten')} berhasil dihapus!`);
-
-      // Dispatch event so PlaylistPage updates immediately
-      window.dispatchEvent(new CustomEvent('hw_contents_updated'));
-
-      // Background delete
-      (async () => {
-        setBackgroundProcessingText(`Menghapus ${itemName}...`);
-        try {
-          await sheetsService.deleteContent(cleanId);
-          const allContents = await sheetsService.getContents();
-          if (allContents) {
-            setContents(allContents);
-            if (isPl) {
-              setContentList(getAllPlaylistTracks(allContents));
-            } else {
-              setContentList(allContents.filter(c => isContentSectionMatch(c.section, selectedContentSection)));
-            }
-          }
-        } finally {
-          setBackgroundProcessingText(null);
-        }
-      })().catch(err => console.warn('Background delete content warning:', err));
 
     } catch (error: any) {
       showToast('error', 'Gagal menghapus konten: ' + (error?.message || 'Error'));
@@ -6554,12 +6649,13 @@ export default function AdminDashboard() {
                     {/* Export & Action Buttons */}
                     <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                       <button
-                        onClick={() => setIsAddParticipantModalOpen(true)}
+                        type="button"
+                        onClick={handleOpenAddActivityParticipantModal}
                         className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
-                        title="Tambah / Mendaftar Peserta Baru Manual"
+                        title="Tambah Peserta Kegiatan Baru"
                       >
                         <UserPlus size={15} />
-                        <span>+ Mendaftar Peserta</span>
+                        <span>+ Tambah Peserta Kegiatan</span>
                       </button>
                       <button
                         onClick={exportActivityParticipantsToExcel}
@@ -7372,69 +7468,543 @@ export default function AdminDashboard() {
       )}
 
       {/* 5. EDIT ACTIVITY PARTICIPANT MODAL */}
-      {isEditActivityParticipantModalOpen && editingActivityParticipant && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveActivityParticipant} className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 space-y-4">
+      {/* 5A. ADD ACTIVITY PARTICIPANT MODAL (WITH REGISTERED MEMBER REFERENCE) */}
+      {isAddActivityParticipantModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <form
+            onSubmit={handleAddActivityParticipant}
+            className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
-                <Pencil size={18} className="text-emerald-700" />
-                Edit Peserta Kegiatan
-              </h3>
-              <button type="button" onClick={() => setIsEditActivityParticipantModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
+              <div>
+                <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
+                  <UserPlus size={18} className="text-emerald-700" />
+                  Tambah Peserta Kegiatan
+                </h3>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Pilih referensi dari anggota terdaftar atau masukkan data peserta kegiatan secara manual
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddActivityParticipantModalOpen(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Mode Switch: Referensi Anggota Terdaftar vs Input Manual */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAddActivityParticipantMode('select')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  addActivityParticipantMode === 'select'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                Referensi Anggota Terdaftar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddActivityParticipantMode('manual');
+                  setSelectedActivityMemberRefId('');
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  addActivityParticipantMode === 'manual'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                Input Manual
+              </button>
+            </div>
+
+            {/* Registered Member Reference Picker */}
+            {addActivityParticipantMode === 'select' && (
+              <div className="p-3 bg-emerald-50/50 border border-emerald-200/80 rounded-2xl space-y-2">
+                <label className="text-[11px] font-black uppercase tracking-wider text-emerald-800 block">
+                  Cari &amp; Pilih Referensi Anggota Terdaftar
+                </label>
+                <input
+                  type="text"
+                  value={addActivityMemberSearchQuery}
+                  onChange={(e) => setAddActivityMemberSearchQuery(e.target.value)}
+                  placeholder="Ketik nama, NBM/KTA, atau asal Kwarda anggota..."
+                  className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+                <div className="max-h-36 overflow-y-auto divide-y divide-gray-100 bg-white border border-gray-200 rounded-xl">
+                  {(members || [])
+                    .filter((m) => {
+                      const q = addActivityMemberSearchQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(m.namaLengkap || m.nama || '').toLowerCase().includes(q) ||
+                        String((m as any).noKta || (m as any).nbm || '').toLowerCase().includes(q) ||
+                        String(m.asalKwarda || m.qabilah || '').toLowerCase().includes(q) ||
+                        String(m.email || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 50)
+                    .map((m, idx) => {
+                      const isPicked = selectedActivityMemberRefId === String(m.id || '');
+                      return (
+                        <button
+                          key={m.id || idx}
+                          type="button"
+                          onClick={() => handleSelectMemberRefForActivity(m)}
+                          className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                            isPicked ? 'bg-emerald-100/80 text-emerald-950' : 'hover:bg-gray-50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-gray-900 truncate">{m.namaLengkap || m.nama}</p>
+                            <p className="text-[10px] text-gray-500 truncate">
+                              {(m as any).noKta || (m as any).nbm || '-'} • {m.asalKwarda || m.qabilah || 'HW Jateng'}
+                            </p>
+                          </div>
+                          {isPicked && (
+                            <span className="text-[10px] font-black text-emerald-700 shrink-0">Dipilih ✓</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {/* Activity Registration Form Fields */}
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                  Pilih Kegiatan *
+                </label>
+                <select
+                  value={addActivityParticipantForm.activityId}
+                  onChange={(e) => {
+                    const actId = e.target.value;
+                    const found = (activitiesList || []).find((a: any) => String(a.id) === String(actId));
+                    setAddActivityParticipantForm((prev) => ({
+                      ...prev,
+                      activityId: actId,
+                      namaKegiatan: found?.namaKegiatan || found?.title || prev.namaKegiatan
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                >
+                  {(activitiesList || [])
+                    .filter((a: any) => !isOnlyTrainingActivity(a))
+                    .map((act: any) => (
+                      <option key={act.id} value={act.id}>
+                        {act.namaKegiatan || act.title}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nama Lengkap *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={addActivityParticipantForm.namaLengkap}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, namaLengkap: e.target.value }))}
+                    placeholder="Nama lengkap sesuai identitas"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nomor KTA HW Jateng
+                  </label>
+                  <input
+                    type="text"
+                    value={addActivityParticipantForm.noKta}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, noKta: e.target.value }))}
+                    placeholder="Contoh: 11.33.0001 (opsional)"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                  Unsur *
+                </label>
+                <select
+                  value={addActivityParticipantForm.unsur}
+                  onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, unsur: e.target.value }))}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                >
+                  {withCurrentOption(ACTIVITY_UNSUR_OPTIONS, addActivityParticipantForm.unsur).map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+
+              {addActivityParticipantForm.unsur === 'Kwarda HW' && (
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block mb-1">
+                    Utusan Kwarda HW (Se-Jawa Tengah) *
+                  </label>
+                  <select
+                    value={addActivityParticipantForm.utusan}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, utusan: e.target.value }))}
+                    className="w-full p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_KWARDA_OPTIONS, addActivityParticipantForm.utusan).map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {addActivityParticipantForm.unsur === 'Qabilah PTMA' && (
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block mb-1">
+                    Daftar Qabilah PTMA (Se-Jawa Tengah) *
+                  </label>
+                  <select
+                    value={addActivityParticipantForm.qabilahPtma}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, qabilahPtma: e.target.value }))}
+                    className="w-full p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_QABILAH_PTMA_OPTIONS, addActivityParticipantForm.qabilahPtma).map((q) => (
+                      <option key={q} value={q}>{q}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Jabatan *
+                  </label>
+                  <select
+                    value={addActivityParticipantForm.jabatan}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, jabatan: e.target.value }))}
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_JABATAN_OPTIONS, addActivityParticipantForm.jabatan).map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Kategori Undangan *
+                  </label>
+                  <select
+                    value={addActivityParticipantForm.kategoriUndangan}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, kategoriUndangan: e.target.value }))}
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_KATEGORI_UNDANGAN_OPTIONS, addActivityParticipantForm.kategoriUndangan).map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nomor WhatsApp *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={addActivityParticipantForm.noHp}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, noHp: e.target.value }))}
+                    placeholder="Contoh: 081234567890"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Email (Opsional)
+                  </label>
+                  <input
+                    type="email"
+                    value={addActivityParticipantForm.email}
+                    onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, email: e.target.value }))}
+                    placeholder="email@example.com"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setIsAddActivityParticipantModalOpen(false)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingActivityParticipant}
+                className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <Save size={14} /> {isSavingActivityParticipant ? 'Menyimpan...' : 'Simpan Peserta Kegiatan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 5B. EDIT ACTIVITY PARTICIPANT MODAL (FULL ACTIVITY REGISTRATION DROPDOWNS) */}
+      {isEditActivityParticipantModalOpen && editingActivityParticipant && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveActivityParticipant}
+            className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 my-auto max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
+                  <Pencil size={18} className="text-emerald-700" />
+                  Edit Peserta Kegiatan
+                </h3>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Perbarui data peserta sesuai pilihan formulir pendaftaran kegiatan
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditActivityParticipantModalOpen(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
                 <X size={18} />
               </button>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Nama Peserta</label>
-                <input
-                  type="text"
-                  value={editingActivityParticipant.nama || editingActivityParticipant.namaLengkap || ''}
-                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, nama: e.target.value, namaLengkap: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
-                />
+                <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                  Kegiatan
+                </label>
+                <select
+                  value={editingActivityParticipant.activityId || ''}
+                  onChange={(e) => {
+                    const actId = e.target.value;
+                    const found = (activitiesList || []).find((a: any) => String(a.id) === String(actId));
+                    setEditingActivityParticipant((prev: any) => ({
+                      ...prev,
+                      activityId: actId,
+                      namaKegiatan: found?.namaKegiatan || found?.title || prev.namaKegiatan
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                >
+                  {(activitiesList || [])
+                    .filter((a: any) => !isOnlyTrainingActivity(a))
+                    .map((act: any) => (
+                      <option key={act.id} value={act.id}>
+                        {act.namaKegiatan || act.title}
+                      </option>
+                    ))}
+                  {editingActivityParticipant.activityId &&
+                    !(activitiesList || []).some((a: any) => String(a.id) === String(editingActivityParticipant.activityId)) && (
+                      <option value={editingActivityParticipant.activityId}>
+                        {editingActivityParticipant.namaKegiatan || editingActivityParticipant.activityId}
+                      </option>
+                    )}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nama Lengkap *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editingActivityParticipant.namaLengkap || editingActivityParticipant.nama || ''}
+                    onChange={(e) =>
+                      setEditingActivityParticipant((prev: any) => ({
+                        ...prev,
+                        nama: e.target.value,
+                        namaLengkap: e.target.value
+                      }))
+                    }
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nomor KTA HW Jateng
+                  </label>
+                  <input
+                    type="text"
+                    value={editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || ''}
+                    onChange={(e) =>
+                      setEditingActivityParticipant((prev: any) => ({
+                        ...prev,
+                        noKta: e.target.value,
+                        nomorKta: e.target.value
+                      }))
+                    }
+                    placeholder="Contoh: 11.33.0001"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
-                <input
-                  type="text"
-                  value={editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || ''}
-                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
-                  placeholder="Contoh: 11.33.0001"
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
-                />
+                <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                  Unsur *
+                </label>
+                <select
+                  value={editingActivityParticipant.unsur || 'Kwarwil HW Jateng'}
+                  onChange={(e) => {
+                    const nextUnsur = e.target.value;
+                    setEditingActivityParticipant((prev: any) => ({
+                      ...prev,
+                      unsur: nextUnsur,
+                      utusan:
+                        nextUnsur === 'Kwarda HW'
+                          ? prev.utusan && ACTIVITY_KWARDA_OPTIONS.includes(prev.utusan)
+                            ? prev.utusan
+                            : ACTIVITY_KWARDA_OPTIONS[0]
+                          : nextUnsur === 'Qabilah PTMA'
+                            ? prev.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0]
+                            : nextUnsur,
+                      qabilahPtma:
+                        nextUnsur === 'Qabilah PTMA'
+                          ? prev.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0]
+                          : ''
+                    }));
+                  }}
+                  className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                >
+                  {withCurrentOption(ACTIVITY_UNSUR_OPTIONS, editingActivityParticipant.unsur).map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">No WhatsApp</label>
-                <input
-                  type="text"
-                  value={editingActivityParticipant.noHp || ''}
-                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, noHp: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                />
+              {editingActivityParticipant.unsur === 'Kwarda HW' && (
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block mb-1">
+                    Utusan Kwarda HW (Se-Jawa Tengah) *
+                  </label>
+                  <select
+                    value={editingActivityParticipant.utusan || ACTIVITY_KWARDA_OPTIONS[0]}
+                    onChange={(e) =>
+                      setEditingActivityParticipant((prev: any) => ({
+                        ...prev,
+                        utusan: e.target.value,
+                        asalKwarda: e.target.value
+                      }))
+                    }
+                    className="w-full p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_KWARDA_OPTIONS, editingActivityParticipant.utusan).map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editingActivityParticipant.unsur === 'Qabilah PTMA' && (
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block mb-1">
+                    Daftar Qabilah PTMA (Se-Jawa Tengah) *
+                  </label>
+                  <select
+                    value={editingActivityParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0]}
+                    onChange={(e) =>
+                      setEditingActivityParticipant((prev: any) => ({
+                        ...prev,
+                        qabilahPtma: e.target.value,
+                        utusan: e.target.value,
+                        asalKwarda: e.target.value
+                      }))
+                    }
+                    className="w-full p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-900 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_QABILAH_PTMA_OPTIONS, editingActivityParticipant.qabilahPtma).map((q) => (
+                      <option key={q} value={q}>{q}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Jabatan *
+                  </label>
+                  <select
+                    value={editingActivityParticipant.jabatan || 'Anggota'}
+                    onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, jabatan: e.target.value }))}
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_JABATAN_OPTIONS, editingActivityParticipant.jabatan).map((j) => (
+                      <option key={j} value={j}>{j}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Kategori Undangan *
+                  </label>
+                  <select
+                    value={editingActivityParticipant.kategoriUndangan || 'Tidak Ada / Umum'}
+                    onChange={(e) =>
+                      setEditingActivityParticipant((prev: any) => ({
+                        ...prev,
+                        kategoriUndangan: e.target.value,
+                        kategori: e.target.value
+                      }))
+                    }
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {withCurrentOption(ACTIVITY_KATEGORI_UNDANGAN_OPTIONS, editingActivityParticipant.kategoriUndangan).map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Unsur / Utusan</label>
-                <input
-                  type="text"
-                  value={editingActivityParticipant.unsur || editingActivityParticipant.asalKwarda || ''}
-                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, unsur: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Jabatan</label>
-                <input
-                  type="text"
-                  value={editingActivityParticipant.jabatan || ''}
-                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, jabatan: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Nomor WhatsApp *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editingActivityParticipant.noHp || ''}
+                    onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, noHp: e.target.value, noWa: e.target.value }))}
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
+                    Email (Opsional)
+                  </label>
+                  <input
+                    type="email"
+                    value={editingActivityParticipant.email || ''}
+                    onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, email: e.target.value }))}
+                    placeholder="email@example.com"
+                    className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
               </div>
             </div>
 
@@ -7448,9 +8018,10 @@ export default function AdminDashboard() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer"
+                disabled={isSavingActivityParticipant}
+                className="px-5 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
-                <Save size={14} /> Simpan
+                <Save size={14} /> {isSavingActivityParticipant ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </form>
@@ -9785,6 +10356,35 @@ export default function AdminDashboard() {
                 Tutup
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING TOAST NOTIFICATION (ABOVE ALL MODALS) */}
+      {toastNotification && (
+        <div className="fixed bottom-5 right-4 sm:right-6 z-[120] max-w-sm w-[calc(100%-2rem)]">
+          <div
+            className={`px-4 py-3 rounded-2xl shadow-2xl border flex items-start gap-2.5 text-xs font-bold ${
+              toastNotification.type === 'success'
+                ? 'bg-emerald-900 text-white border-emerald-700'
+                : toastNotification.type === 'error'
+                  ? 'bg-rose-700 text-white border-rose-500'
+                  : 'bg-slate-900 text-white border-slate-700'
+            }`}
+          >
+            {toastNotification.type === 'success' ? (
+              <CheckCircle2 size={16} className="text-emerald-300 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle size={16} className="text-amber-300 shrink-0 mt-0.5" />
+            )}
+            <span className="flex-1 leading-snug">{toastNotification.message}</span>
+            <button
+              type="button"
+              onClick={() => setToastNotification(null)}
+              className="text-white/70 hover:text-white cursor-pointer shrink-0"
+            >
+              <X size={14} />
+            </button>
           </div>
         </div>
       )}

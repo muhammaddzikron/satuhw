@@ -218,6 +218,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_pengurus', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'pengurus', item: cleanData(cleanItem) });
@@ -255,6 +256,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_pengurus', updatedFullList);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         const batchPayload = items.map((item, index) =>
@@ -283,6 +285,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_pengurus', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'pengurus', id });
@@ -326,6 +329,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_sugli', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'sugli', item: cleanData(cleanItem) });
@@ -363,6 +367,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_sugli', updatedFullList);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         const batchPayload = items.map((item, index) =>
@@ -391,6 +396,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_sugli', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'sugli', id });
@@ -433,6 +439,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_qabilah', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'qabilah', item: cleanData(cleanItem) });
@@ -453,6 +460,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_qabilah', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'qabilah', id });
@@ -496,6 +504,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_kegiatan', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'kegiatan', item: cleanData(cleanItem) });
@@ -516,6 +525,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_kegiatan', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'kegiatan', id });
@@ -565,6 +575,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_materi', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'saveKwardaPtmaItem', type: 'materi', item: cleanData(cleanItem) });
@@ -585,6 +596,7 @@ export const kwardaPtmaService = {
     safeStorageSet('hw_kwarda_ptma_materi', list);
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('kwarda_ptma_updated'));
 
+    updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'materi', id });
