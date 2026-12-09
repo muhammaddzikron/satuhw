@@ -66,7 +66,7 @@ import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 
-const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, description?: string, state?: any, onClick?: () => void }) => {
+const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
     ? `bg-gradient-to-br ${gradient} text-white shadow-sm shadow-teal-900/10 group-hover:scale-105 group-hover:shadow-md`
     : accent === 'amber'
@@ -76,7 +76,14 @@ const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'em
         : 'bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm group-hover:scale-105';
 
   const cardInner = (
-    <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5 transition-all duration-150 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5">
+    <div
+      className={cn(
+        "p-3.5 rounded-2xl border transition-all duration-150 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5",
+        surface === 'onDark'
+          ? "bg-white/95 hover:bg-white border-white/70 shadow-md shadow-emerald-950/15 hover:shadow-lg hover:-translate-y-0.5"
+          : "bg-white border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5"
+      )}
+    >
       <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 shrink-0", iconTone)}>
         <Icon size={20} strokeWidth={2} />
       </div>
@@ -1209,49 +1216,60 @@ export default function HomePage() {
 
         return (
           <section className="space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-2xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-sky-600 text-white flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden shadow-xs">
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-teal-800 to-sky-900 border border-emerald-700/50 p-5 sm:p-6 shadow-lg shadow-emerald-950/15 space-y-5">
+              {/* Ambient luminous depth overlays */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-300/15 blur-3xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-emerald-400/20 blur-3xl"
+              />
+
+              <div className="relative flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-emerald-500 text-slate-950 flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-2 ring-white/30 shadow-md">
                     {user.photo ? (
                       <img src={user.photo} alt={user.namaLengkap || 'Anggota'} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                     ) : (
                       (user.namaLengkap || 'A').charAt(0).toUpperCase()
                     )}
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
+                      <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
                         Dasbor Anggota
                       </h3>
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                      <span className="text-emerald-200/80 text-xs" aria-hidden="true">·</span>
+                      <span className="text-xs font-semibold text-amber-300">
                         {getMemberRoleLabel(user.activeRole || user.role)}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500 truncate">
-                      Selamat datang, <span className="font-semibold text-slate-700">{user.namaLengkap || user.email}</span>
+                    <p className="text-xs text-emerald-100/90 truncate">
+                      Selamat datang, <span className="font-semibold text-white">{user.namaLengkap || user.email}</span>
                       {user.asalKwarda ? ` · ${user.asalKwarda}` : ''}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {displayRoles.slice(0, 4).map((roleKey) => (
-                    <span
-                      key={roleKey}
-                      className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold text-slate-600"
-                    >
-                      {getMemberRoleLabel(roleKey)}
-                    </span>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-emerald-100/90">
+                  {displayRoles.slice(0, 4).map((roleKey, idx) => (
+                    <React.Fragment key={roleKey}>
+                      {idx > 0 && <span className="text-emerald-300/50" aria-hidden="true">/</span>}
+                      <span className="text-white/95 font-semibold">
+                        {getMemberRoleLabel(roleKey)}
+                      </span>
+                    </React.Fragment>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
-                <MenuCard to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-600 to-teal-500" />
-                <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
-                <MenuCard to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
-                <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
-                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+              <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+                <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-600 to-teal-500" />
+                <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
+                <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
+                <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
+                <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
               </div>
             </div>
           </section>

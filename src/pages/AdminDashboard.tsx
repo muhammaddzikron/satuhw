@@ -4,7 +4,20 @@ import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatTempatTanggalLahir, cleanTempatLahir, normalizeDateForInput } from '../lib/utils';
-import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivityAppsByDate, extractYoutubeId, isExternalRegistration, getExternalLinks, sortActivitiesNewestFirst, resolveVideoMetadata } from '../utils/activityUtils';
+import {
+  isOnlyTrainingActivity,
+  isParticipantOfActivity,
+  sortActivityAppsByDate,
+  extractYoutubeId,
+  isExternalRegistration,
+  getExternalLinks,
+  sortActivitiesNewestFirst,
+  resolveVideoMetadata,
+  buildActivityDirectUrl,
+  buildActivityShareWhatsAppUrl,
+  buildActivityParticipantsRecapText,
+  buildActivityParticipantsWhatsAppUrl
+} from '../utils/activityUtils';
 import { 
   syncRolesAndPelatihan, 
   PELATIHAN_OPTIONS, 
@@ -878,6 +891,23 @@ export default function AdminDashboard() {
     noHp: '',
     email: ''
   });
+
+  // Super Admin WhatsApp Participant Recap Share Modal State
+  const [isShareRecapModalOpen, setIsShareRecapModalOpen] = useState(false);
+  const [shareRecapActivityId, setShareRecapActivityId] = useState<string>('');
+  const [copiedRecapText, setCopiedRecapText] = useState(false);
+
+  const handleOpenShareRecapModal = (preferredActivityId?: string) => {
+    const nonTrainingActs = (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a));
+    const initialId =
+      preferredActivityId ||
+      (selectedActivityForParticipants && selectedActivityForParticipants !== 'semua'
+        ? selectedActivityForParticipants
+        : (nonTrainingActs[0]?.id || 'semua'));
+    setShareRecapActivityId(initialId);
+    setCopiedRecapText(false);
+    setIsShareRecapModalOpen(true);
+  };
 
   // Grading Modal States
   const [isGradingModalOpen, setIsGradingModalOpen] = useState(false);
@@ -6595,6 +6625,25 @@ export default function AdminDashboard() {
                                 </div>
                               )}
                               <div className="flex items-center gap-1.5 flex-wrap">
+                                <a
+                                  href={buildActivityShareWhatsAppUrl(act)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  title="Bagikan link pendaftaran kegiatan ke WhatsApp"
+                                >
+                                  <Share2 size={14} /> Share WA
+                                </a>
+                                {!isExt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenShareRecapModal(act.id)}
+                                    className="px-3 py-2 bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                    title="Bagikan rekap daftar peserta kegiatan ini ke WhatsApp"
+                                  >
+                                    <MessageCircle size={14} /> Rekap WA
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handlePreviewActivity(act)}
@@ -6647,19 +6696,28 @@ export default function AdminDashboard() {
                     </div>
 
                     {/* Export & Action Buttons */}
-                    <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+                    <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={handleOpenAddActivityParticipantModal}
-                        className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                         title="Tambah Peserta Kegiatan Baru"
                       >
                         <UserPlus size={15} />
                         <span>+ Tambah Peserta Kegiatan</span>
                       </button>
                       <button
+                        type="button"
+                        onClick={() => handleOpenShareRecapModal()}
+                        className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                        title="Bagikan rekap daftar peserta kegiatan ke WhatsApp"
+                      >
+                        <MessageCircle size={15} />
+                        <span>Share Rekap WA</span>
+                      </button>
+                      <button
                         onClick={exportActivityParticipantsToExcel}
-                        className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                         title="Export Daftar Hadir ke Excel (CSV)"
                       >
                         <FileSpreadsheet size={15} />
@@ -6667,7 +6725,7 @@ export default function AdminDashboard() {
                       </button>
                       <button
                         onClick={exportActivityParticipantsToPDF}
-                        className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                         title="Export Daftar Hadir ke PDF"
                       >
                         <FileText size={15} />
@@ -9710,9 +9768,9 @@ export default function AdminDashboard() {
                         <button
                           type="button"
                           onClick={() => handleDownloadDocument(proposalLink, previewActivity.namaKegiatan)}
-                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          <Download size={14} /> Unduh Proposal
+                          <Download size={14} /> Download
                         </button>
                       </div>
                     </div>
@@ -9841,16 +9899,27 @@ export default function AdminDashboard() {
 
               {/* Modal Footer Actions */}
               <div className="p-4 bg-gray-50 border-t border-gray-150 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPreviewActivityModalOpen(false);
-                    navigate('/kegiatan', { state: { selectedActivityId: previewActivity.id, openDetail: true, activity: previewActivity } });
-                  }}
-                  className="px-4 py-2.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                >
-                  <Globe size={14} /> Lihat di Halaman Publik
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPreviewActivityModalOpen(false);
+                      navigate('/kegiatan', { state: { selectedActivityId: previewActivity.id, openDetail: true, activity: previewActivity } });
+                    }}
+                    className="px-3.5 py-2.5 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+                  >
+                    <Globe size={14} /> Lihat di Halaman Publik
+                  </button>
+                  <a
+                    href={buildActivityShareWhatsAppUrl(previewActivity)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
+                    title="Bagikan link pendaftaran kegiatan ini ke WhatsApp"
+                  >
+                    <Share2 size={14} className="text-emerald-600" /> Share WA
+                  </a>
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
@@ -9859,14 +9928,14 @@ export default function AdminDashboard() {
                       setIsPreviewActivityModalOpen(false);
                       handleOpenActivityModal(previewActivity);
                     }}
-                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-md shadow-emerald-600/20 cursor-pointer"
+                    className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-md shadow-emerald-600/20 cursor-pointer whitespace-nowrap"
                   >
                     <Edit size={14} /> Edit Kegiatan
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsPreviewActivityModalOpen(false)}
-                    className="px-4 py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    className="px-4 py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
                   >
                     Tutup
                   </button>
@@ -9875,6 +9944,183 @@ export default function AdminDashboard() {
             </motion.div>
           </div>
         )}
+      </AnimatePresence>
+
+      {/* 12B. SHARE REKAP PESERTA KEGIATAN KE WHATSAPP MODAL (SUPER ADMIN / ADMIN) */}
+      <AnimatePresence>
+        {isShareRecapModalOpen && (() => {
+          const nonTrainingActs = (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a));
+          const targetActivityObj =
+            shareRecapActivityId && shareRecapActivityId !== 'semua'
+              ? nonTrainingActs.find((a: any) => String(a.id) === String(shareRecapActivityId)) ||
+                activitiesList.find((a: any) => String(a.id) === String(shareRecapActivityId)) ||
+                null
+              : null;
+
+          const matchedParticipants = sortActivityAppsByDate(
+            (activityApplicationsList || []).filter((app: any) =>
+              targetActivityObj ? isParticipantOfActivity(app, targetActivityObj) : true
+            ),
+            true
+          );
+
+          const recapText = buildActivityParticipantsRecapText(targetActivityObj, matchedParticipants);
+          const waShareHref = buildActivityParticipantsWhatsAppUrl(targetActivityObj, matchedParticipants);
+          const directActivityUrl = buildActivityDirectUrl(targetActivityObj);
+
+          const handleCopyRecap = async () => {
+            try {
+              await navigator.clipboard.writeText(recapText);
+              setCopiedRecapText(true);
+              showToast('success', 'Teks rekap peserta berhasil disalin.');
+              setTimeout(() => setCopiedRecapText(false), 2500);
+            } catch {
+              const ta = document.createElement('textarea');
+              ta.value = recapText;
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              document.body.removeChild(ta);
+              setCopiedRecapText(true);
+              showToast('success', 'Teks rekap peserta berhasil disalin.');
+              setTimeout(() => setCopiedRecapText(false), 2500);
+            }
+          };
+
+          return (
+            <div
+              className="fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsShareRecapModalOpen(false);
+              }}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                transition={{ duration: 0.15, ease: 'easeOut' }}
+                className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[88vh] my-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Header */}
+                <div className="p-4 sm:p-5 bg-gradient-to-r from-emerald-800 via-teal-800 to-sky-900 text-white flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                      <MessageCircle size={20} className="text-emerald-200" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-display font-bold text-sm sm:text-base truncate">
+                        Share Rekap Peserta ke WhatsApp
+                      </h3>
+                      <p className="text-[11px] text-emerald-100/90 truncate">
+                        Rekap otomatis daftar pendaftar beserta tautan pendaftaran langsung
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsShareRecapModalOpen(false)}
+                    className="p-2 text-white/75 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer shrink-0"
+                    title="Tutup"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+                  {/* Activity Picker */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-700 block">
+                      Pilih Jenis Kegiatan untuk Direkap
+                    </label>
+                    <select
+                      value={shareRecapActivityId || 'semua'}
+                      onChange={(e) => {
+                        setShareRecapActivityId(e.target.value);
+                        setCopiedRecapText(false);
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500"
+                    >
+                      {nonTrainingActs.map((a: any) => (
+                        <option key={a.id} value={a.id}>
+                          {a.namaKegiatan} ({activityParticipantCountMap[a.id] || 0} Peserta)
+                        </option>
+                      ))}
+                      <option value="semua">
+                        Semua Kegiatan ({activityApplicationsList.length} Peserta)
+                      </option>
+                    </select>
+                  </div>
+
+                  {/* Meta summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Users size={14} className="text-emerald-600 shrink-0" />
+                      <span className="font-semibold text-slate-800 tabular-nums">
+                        {matchedParticipants.length} Peserta Terdaftar
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-teal-700 font-mono truncate max-w-full sm:max-w-[340px]" title={directActivityUrl}>
+                      {directActivityUrl}
+                    </span>
+                  </div>
+
+                  {/* Preview Textarea */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-slate-700">
+                        Pratinjau Pesan WhatsApp
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleCopyRecap}
+                        className="text-[11px] font-bold text-teal-700 hover:text-teal-900 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedRecapText ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                        <span>{copiedRecapText ? 'Tersalin' : 'Salin Teks'}</span>
+                      </button>
+                    </div>
+                    <textarea
+                      readOnly
+                      rows={12}
+                      value={recapText}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-3.5 text-xs font-mono text-slate-800 leading-relaxed outline-none resize-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="p-4 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsShareRecapModalOpen(false)}
+                    className="px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyRecap}
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedRecapText ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                    <span>{copiedRecapText ? 'Tersalin!' : 'Salin Teks Rekap'}</span>
+                  </button>
+                  <a
+                    href={waShareHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 whitespace-nowrap"
+                  >
+                    <MessageCircle size={15} />
+                    <span>Bagikan ke WhatsApp</span>
+                  </a>
+                </div>
+              </motion.div>
+            </div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* 13. CONTENT MODAL */}

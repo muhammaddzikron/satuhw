@@ -392,4 +392,118 @@ export const isExternalRegistration = (activity: any): boolean => {
   return links.length > 0 && links.some(l => l.url.trim().length > 0);
 };
 
+/**
+ * Builds a direct shareable URL pointing straight to a specific activity
+ * inside the HashRouter-based Kegiatan page so participants can register directly.
+ */
+export const buildActivityDirectUrl = (activity?: any): string => {
+  if (typeof window === 'undefined') return '';
+  const origin = window.location.origin;
+  const pathname = window.location.pathname || '/';
+  const actId = String(typeof activity === 'string' ? activity : (activity?.id || '')).trim();
+  if (!actId || actId === 'semua') {
+    return `${origin}${pathname}#/kegiatan`;
+  }
+  return `${origin}${pathname}#/kegiatan?id=${encodeURIComponent(actId)}`;
+};
+
+/**
+ * Builds a ready-to-share WhatsApp invitation message for a specific activity.
+ */
+export const buildActivityShareWhatsAppText = (activity: any): string => {
+  const title = String(activity?.namaKegiatan || activity?.title || 'Kegiatan HW Jateng').trim();
+  const tanggal = String(activity?.tanggal || '').trim();
+  const lokasi = String(activity?.lokasi || '').trim();
+  const directUrl = buildActivityDirectUrl(activity);
+
+  const lines: string[] = [
+    `Assalamu'alaikum Wr. Wb.`,
+    `Mari ikuti kegiatan *${title}*`,
+  ];
+  if (tanggal) lines.push(`Tanggal: ${tanggal}`);
+  if (lokasi) lines.push(`Tempat: ${lokasi}`);
+  lines.push('');
+  lines.push(`Informasi lengkap & pendaftaran melalui link:`);
+  lines.push(directUrl);
+
+  return lines.join('\n');
+};
+
+export const buildActivityShareWhatsAppUrl = (activity: any): string => {
+  const text = buildActivityShareWhatsAppText(activity);
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+};
+
+/**
+ * Formats a participant's Kwarda / Qabilah PTMA origin cleanly for WhatsApp recaps.
+ */
+export const formatParticipantOriginLabel = (app: any): string => {
+  const unsur = String(app?.unsur || '').trim();
+  const utusan = String(app?.utusan || app?.asalKwarda || '').trim();
+  const qabilahPtma = String(app?.qabilahPtma || '').trim();
+
+  if (unsur.toLowerCase() === 'qabilah ptma') {
+    const campus = qabilahPtma || utusan;
+    if (campus && campus.toLowerCase() !== 'qabilah ptma') {
+      return campus;
+    }
+    return 'Qabilah PTMA';
+  }
+
+  if (unsur.toLowerCase() === 'kwarda hw') {
+    if (utusan && utusan.toLowerCase() !== 'kwarda hw') {
+      return /^kwarda\b/i.test(utusan) ? utusan : `Kwarda HW ${utusan}`;
+    }
+    return 'Kwarda HW';
+  }
+
+  if (qabilahPtma && qabilahPtma !== '-') return qabilahPtma;
+  if (utusan && utusan !== '-') return utusan;
+  if (unsur && unsur !== '-') return unsur;
+  return 'Umum';
+};
+
+/**
+ * Builds the formatted WhatsApp recap text listing registered participants
+ * along with the direct registration link to the activity.
+ */
+export const buildActivityParticipantsRecapText = (
+  activity: any | null,
+  participants: any[]
+): string => {
+  const title = activity
+    ? String(activity.namaKegiatan || activity.title || 'Kegiatan HW Jateng').trim()
+    : 'Kegiatan HW Jateng';
+  const directUrl = buildActivityDirectUrl(activity);
+  const safeList = Array.isArray(participants) ? participants : [];
+
+  const lines: string[] = [
+    `Daftar Peserta yang akan mengikuti Kegiatan ${title}`,
+    ''
+  ];
+
+  if (safeList.length === 0) {
+    lines.push('(Belum ada peserta terdaftar)');
+  } else {
+    safeList.forEach((app, idx) => {
+      const origin = formatParticipantOriginLabel(app);
+      const fullName = String(app?.namaLengkap || app?.nama || 'Peserta').trim();
+      lines.push(`${idx + 1}. ${origin} - ${fullName}`);
+    });
+  }
+
+  lines.push('');
+  lines.push(`Pendaftaran melalui link: ${directUrl}`);
+
+  return lines.join('\n');
+};
+
+export const buildActivityParticipantsWhatsAppUrl = (
+  activity: any | null,
+  participants: any[]
+): string => {
+  const text = buildActivityParticipantsRecapText(activity, participants);
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+};
+
 

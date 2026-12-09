@@ -1,7 +1,16 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { isParticipantOfActivity, isOnlyTrainingActivity, sortActivityAppsByDate, sortActivitiesNewestFirst, isExternalRegistration, getExternalLinks, ExternalRegistrationLinkItem } from '../utils/activityUtils';
+import {
+  isParticipantOfActivity,
+  isOnlyTrainingActivity,
+  sortActivityAppsByDate,
+  sortActivitiesNewestFirst,
+  isExternalRegistration,
+  getExternalLinks,
+  ExternalRegistrationLinkItem,
+  buildActivityShareWhatsAppUrl
+} from '../utils/activityUtils';
 import { 
   Calendar, 
   MapPin, 
@@ -360,7 +369,52 @@ export default function KegiatanPage() {
     }
   }, [user]);
 
+  const lastDeepLinkedIdRef = useRef<string>('');
+
   useEffect(() => {
+    const hashParams = new URLSearchParams(location.search || '');
+    const windowParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
+    const queryActId = (
+      hashParams.get('id') ||
+      hashParams.get('kegiatan') ||
+      hashParams.get('activityId') ||
+      windowParams.get('id') ||
+      windowParams.get('kegiatan') ||
+      windowParams.get('activityId') ||
+      ''
+    ).trim();
+
+    if (queryActId && activities.length > 0 && lastDeepLinkedIdRef.current !== queryActId) {
+      const targetIdLower = queryActId.toLowerCase();
+      const foundByQuery = activities.find(a => {
+        const aid = String(a?.id || '').trim().toLowerCase();
+        if (aid === targetIdLower) return true;
+        if (
+          (aid === 'keg-silaturahmi-pelatih' || aid === 'keg-1') &&
+          (targetIdLower === 'keg-silaturahmi-pelatih' || targetIdLower === 'keg-1')
+        ) {
+          return true;
+        }
+        return false;
+      });
+
+      if (foundByQuery) {
+        const statusLower = String(foundByQuery.status || '').trim().toLowerCase();
+        const isClosed = statusLower === 'selesai' || statusLower === 'tutup';
+        if (!isClosed || isAdmin) {
+          lastDeepLinkedIdRef.current = queryActId;
+          setSelectedActivity(foundByQuery);
+          const openRegParam = hashParams.get('daftar') || windowParams.get('daftar');
+          if (openRegParam === '1' || openRegParam === 'true') {
+            setIsRegisterModalOpen(true);
+          } else {
+            setIsDetailModalOpen(true);
+          }
+          return;
+        }
+      }
+    }
+
     if (location.state?.selectedActivityId || location.state?.activity) {
       const actId = location.state.selectedActivityId || location.state.activity?.id;
       const found = activities.find(a => a.id === actId);
@@ -379,7 +433,7 @@ export default function KegiatanPage() {
         }
       }
     }
-  }, [location.state, activities, isAdmin]);
+  }, [location.search, location.state, activities, isAdmin]);
 
   useEffect(() => {
     if (selectedActivity && activities.length > 0) {
@@ -960,6 +1014,16 @@ export default function KegiatanPage() {
                         </a>
                       )
                     )}
+                    <a
+                      href={buildActivityShareWhatsAppUrl(activity)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Bagikan link pendaftaran kegiatan ini ke WhatsApp"
+                      className="py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                    >
+                      <Share2 size={14} className="text-emerald-600" />
+                      <span>Share WA</span>
+                    </a>
                     {isAdmin && (
                       <div className="flex items-center gap-1">
                         <button
@@ -1158,9 +1222,9 @@ export default function KegiatanPage() {
                             proposalLink,
                             selectedActivity.namaKegiatan
                           )}
-                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-sm transition-all hover:scale-[1.02] active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
                         >
-                          <Download size={14} /> Download Proposal
+                          <Download size={14} /> Download
                         </button>
                       </div>
                     </div>
@@ -1459,14 +1523,24 @@ export default function KegiatanPage() {
 
               </div>
 
-              <div className="p-3.5 sm:p-4 bg-gray-50 border-t border-gray-100 flex gap-2.5 sm:gap-3 shrink-0">
+              <div className="p-3.5 sm:p-4 bg-gray-50 border-t border-gray-100 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsDetailModalOpen(false)}
-                  className="px-4 sm:px-5 py-2.5 sm:py-3 bg-white border border-gray-200 text-gray-700 rounded-xl sm:rounded-2xl text-xs font-bold hover:bg-gray-100 cursor-pointer touch-manipulation active:scale-95 transition-all"
+                  className="px-4 sm:px-5 py-2.5 sm:py-3 bg-white border border-gray-200 text-gray-700 rounded-xl sm:rounded-2xl text-xs font-bold hover:bg-gray-100 cursor-pointer touch-manipulation active:scale-95 transition-all whitespace-nowrap shrink-0"
                 >
                   Tutup
                 </button>
+                <a
+                  href={buildActivityShareWhatsAppUrl(selectedActivity)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Bagikan link langsung kegiatan ini ke WhatsApp agar peserta dapat mendaftar"
+                  className="px-3.5 sm:px-4 py-2.5 sm:py-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl sm:rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation active:scale-95 transition-all whitespace-nowrap shrink-0"
+                >
+                  <MessageCircle size={15} className="text-emerald-600" />
+                  <span>Share WA</span>
+                </a>
                 {isExternalRegistration(selectedActivity) ? (
                   (() => {
                     const extLinks = getExternalLinks(selectedActivity);
