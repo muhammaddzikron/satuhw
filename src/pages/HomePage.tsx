@@ -798,8 +798,10 @@ export default function HomePage() {
         String(a.status || 'Buka').trim().toLowerCase() !== 'selesai'
     )
   );
-  const hasHomeAgendaOrTraining =
-    publishedHomeActivities.length > 0 || (activeTrainings && activeTrainings.length > 0);
+  const hasHomeActivities = publishedHomeActivities.length > 0;
+  const hasActiveTrainings = Boolean(activeTrainings && activeTrainings.length > 0);
+  const useThreeColHomeLayout = hasHomeActivities && !hasActiveTrainings;
+  const hasHomeAgendaOrTraining = hasHomeActivities || hasActiveTrainings;
 
   const renderProgramDirektoriSection = () => (
     <section className="space-y-4">
@@ -884,6 +886,165 @@ export default function HomePage() {
       </div>
     </section>
   );
+
+  const renderAgendaSection = (compactThreeCol: boolean) => {
+    if (!hasHomeActivities) return null;
+    const homeActivitiesToShow = publishedHomeActivities.slice(0, 2);
+    const isOddActivityCount = homeActivitiesToShow.length % 2 === 1;
+
+    return (
+      <section className={cn("space-y-4", compactThreeCol && "md:col-span-2 lg:col-span-1")}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Agenda & Kegiatan Terbaru</h3>
+          </div>
+          <Link to="/kegiatan" className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors">
+            <span>Lihat Semua</span>
+            <ChevronRight size={14} />
+          </Link>
+        </div>
+
+        <div
+          className={cn(
+            "grid gap-4",
+            compactThreeCol
+              ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-1"
+              : "grid-cols-1 sm:grid-cols-2"
+          )}
+        >
+          {homeActivitiesToShow.map((act: any, idx: number) => {
+            const title = act.namaKegiatan || act.title || `Kegiatan HW ${idx + 1}`;
+            const loc = act.lokasi || act.location || 'Jawa Tengah';
+            const date = act.tanggal || act.startDate || 'Segera';
+            const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage;
+            const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
+            const cat = act.kategori || act.category || 'Silaturahmi';
+            const isExt = isExternalRegistration(act);
+            const pCount = homeActivityParticipantCountMap[act.id] || 0;
+            const isFullWidth = isOddActivityCount && idx === homeActivitiesToShow.length - 1;
+
+            return (
+              <div
+                key={act.id || idx}
+                className={cn(
+                  "bg-white rounded-2xl border border-slate-200/80 hover:border-teal-300 transition-colors overflow-hidden flex flex-col justify-between",
+                  compactThreeCol
+                    ? isFullWidth && "md:col-span-2 md:flex-row lg:col-span-1 lg:flex-col"
+                    : isFullWidth && "sm:col-span-2 sm:flex-row"
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex flex-col",
+                    compactThreeCol
+                      ? isFullWidth && "md:flex-row md:w-full lg:flex-col"
+                      : isFullWidth && "sm:flex-row sm:w-full"
+                  )}
+                >
+                  {img ? (
+                    <div
+                      className={cn(
+                        "aspect-[16/9] w-full bg-slate-100 overflow-hidden shrink-0",
+                        compactThreeCol
+                          ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                          : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
+                      )}
+                    >
+                      <img
+                        src={img}
+                        alt={title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={cn(
+                        "aspect-[16/9] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex items-center justify-center p-4 shrink-0",
+                        compactThreeCol
+                          ? isFullWidth && "md:w-[44%] md:aspect-auto md:min-h-[220px] lg:w-full lg:aspect-[16/9] lg:min-h-0"
+                          : isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
+                      )}
+                    >
+                      <Calendar size={32} className="text-sky-100/90" />
+                    </div>
+                  )}
+
+                  <div className={cn("flex-1 flex flex-col justify-between", isFullWidth && "sm:min-w-0")}>
+                    <div className={cn("p-4 space-y-2", !compactThreeCol && isFullWidth && "sm:p-5 sm:space-y-2.5")}>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span className="font-medium text-teal-700">{cat}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{act.status || 'Buka'}</span>
+                        {isExt && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Tautan Eksternal</span>
+                          </>
+                        )}
+                      </div>
+                      <h4
+                        className={cn(
+                          "font-display font-bold text-slate-900 leading-snug line-clamp-2",
+                          !compactThreeCol && isFullWidth ? "text-sm sm:text-base" : "text-sm"
+                        )}
+                      >
+                        {title}
+                      </h4>
+                      {act.deskripsi && (
+                        <p
+                          className={cn(
+                            "text-xs text-slate-500 leading-relaxed",
+                            !compactThreeCol && isFullWidth ? "line-clamp-3" : "line-clamp-2"
+                          )}
+                        >
+                          {act.deskripsi}
+                        </p>
+                      )}
+                      <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <MapPin size={13} className="text-teal-700 shrink-0" />
+                          <span className="truncate">{loc}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 truncate">
+                          <Calendar size={13} className="text-sky-600 shrink-0" />
+                          <span className="truncate">{date}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className={cn("px-4 pb-4 space-y-2.5", !compactThreeCol && isFullWidth && "sm:px-5 sm:pb-5")}>
+                      {!isExt && (
+                        <p className="text-xs font-medium text-slate-600 tabular-nums">
+                          {pCount} peserta terdaftar
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
+                        }}
+                        className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
+                      >
+                        <span>Detail & Pendaftaran</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
 
   return (
     <div className="space-y-8 pb-6">
@@ -1301,135 +1462,8 @@ export default function HomePage() {
             </div>
           </section>
 
-          {/* Agenda & Kegiatan Terbaru */}
-          {publishedHomeActivities.length > 0 && (() => {
-            const homeActivitiesToShow = publishedHomeActivities.slice(0, 2);
-            const isOddActivityCount = homeActivitiesToShow.length % 2 === 1;
-            return (
-              <section className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-                    <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Agenda & Kegiatan Terbaru</h3>
-                  </div>
-                  <Link to="/kegiatan" className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors">
-                    <span>Lihat Semua</span>
-                    <ChevronRight size={14} />
-                  </Link>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {homeActivitiesToShow.map((act: any, idx: number) => {
-                    const title = act.namaKegiatan || act.title || `Kegiatan HW ${idx + 1}`;
-                    const loc = act.lokasi || act.location || 'Jawa Tengah';
-                    const date = act.tanggal || act.startDate || 'Segera';
-                    const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage;
-                    const img = rawImg ? (getDriveDirectLink(rawImg) || rawImg) : '';
-                    const cat = act.kategori || act.category || 'Silaturahmi';
-                    const isExt = isExternalRegistration(act);
-                    const pCount = homeActivityParticipantCountMap[act.id] || 0;
-                    const isFullWidth = isOddActivityCount && idx === homeActivitiesToShow.length - 1;
-
-                    return (
-                      <div
-                        key={act.id || idx}
-                        className={cn(
-                          "bg-white rounded-2xl border border-slate-200/80 hover:border-teal-300 transition-colors overflow-hidden flex flex-col justify-between",
-                          isFullWidth && "sm:col-span-2 sm:flex-row"
-                        )}
-                      >
-                        <div className={cn("flex flex-col", isFullWidth && "sm:flex-row sm:w-full")}>
-                          {img ? (
-                            <div className={cn(
-                              "aspect-[16/9] w-full bg-slate-100 overflow-hidden shrink-0",
-                              isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
-                            )}>
-                              <img
-                                src={img}
-                                alt={title}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).style.display = 'none';
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <div className={cn(
-                              "aspect-[16/9] w-full bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex items-center justify-center p-4 shrink-0",
-                              isFullWidth && "sm:w-[44%] sm:aspect-auto sm:min-h-[220px]"
-                            )}>
-                              <Calendar size={32} className="text-sky-100/90" />
-                            </div>
-                          )}
-
-                          <div className={cn("flex-1 flex flex-col justify-between", isFullWidth && "sm:min-w-0")}>
-                            <div className={cn("p-4 space-y-2", isFullWidth && "sm:p-5 sm:space-y-2.5")}>
-                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                                <span className="font-medium text-teal-700">{cat}</span>
-                                <span aria-hidden="true">·</span>
-                                <span>{act.status || 'Buka'}</span>
-                                {isExt && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>Tautan Eksternal</span>
-                                  </>
-                                )}
-                              </div>
-                              <h4 className={cn(
-                                "font-display font-bold text-slate-900 leading-snug line-clamp-2",
-                                isFullWidth ? "text-sm sm:text-base" : "text-sm"
-                              )}>
-                                {title}
-                              </h4>
-                              {act.deskripsi && (
-                                <p className={cn(
-                                  "text-xs text-slate-500 leading-relaxed",
-                                  isFullWidth ? "line-clamp-3" : "line-clamp-2"
-                                )}>
-                                  {act.deskripsi}
-                                </p>
-                              )}
-                              <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                                <span className="inline-flex items-center gap-1 truncate">
-                                  <MapPin size={13} className="text-teal-700 shrink-0" />
-                                  <span className="truncate">{loc}</span>
-                                </span>
-                                <span className="inline-flex items-center gap-1 truncate">
-                                  <Calendar size={13} className="text-sky-600 shrink-0" />
-                                  <span className="truncate">{date}</span>
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className={cn("px-4 pb-4 space-y-2.5", isFullWidth && "sm:px-5 sm:pb-5")}>
-                              {!isExt && (
-                                <p className="text-xs font-medium text-slate-600 tabular-nums">
-                                  {pCount} peserta terdaftar
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
-                                }}
-                                className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer"
-                              >
-                                <span>Detail & Pendaftaran</span>
-                                <ChevronRight size={14} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })()}
+          {/* Agenda & Kegiatan Terbaru (kolom kiri saat ada pelatihan aktif) */}
+          {hasActiveTrainings && renderAgendaSection(false)}
 
           {/* Pelatihan Pilihan */}
           {activeTrainings && activeTrainings.length > 0 && (() => {
@@ -1574,8 +1608,8 @@ export default function HomePage() {
             {renderPlaylistPreview()}
           </section>
 
-          {/* Program & Direktori + Perangkat Pandu tetap sejajar di kolom kanan saat ada Pelatihan/Kegiatan */}
-          {hasHomeAgendaOrTraining && (
+          {/* Program & Direktori + Perangkat Pandu tetap sejajar di kolom kanan saat ada Pelatihan aktif */}
+          {hasActiveTrainings && (
             <>
               {renderProgramDirektoriSection()}
               {renderPerangkatPanduSection(false)}
@@ -1584,7 +1618,16 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* Jika Pelatihan dan Kegiatan kosong, tampilkan Program & Direktori dan Perangkat Pandu sejajar secara responsif */}
+      {/* Jika belum ada Pelatihan aktif namun ada Agenda & Kegiatan: tampilkan 3 kolom responsif (Agenda, Program & Direktori, Perangkat Pandu) tanpa ruang kosong */}
+      {useThreeColHomeLayout && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 lg:gap-8 items-start">
+          {renderAgendaSection(true)}
+          {renderProgramDirektoriSection()}
+          {renderPerangkatPanduSection(true)}
+        </div>
+      )}
+
+      {/* Jika Pelatihan dan Kegiatan keduanya kosong, tampilkan Program & Direktori dan Perangkat Pandu sejajar secara responsif */}
       {!hasHomeAgendaOrTraining && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-7 lg:gap-8 items-start">
           {renderProgramDirektoriSection()}
