@@ -1,7 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -33,6 +34,8 @@ function getRequestOrigin(req: Request): string {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  const httpServer = http.createServer(app);
+  const disableHmr = process.env.DISABLE_HMR === 'true';
 
   let viteServer: any = null;
   const distDir = path.resolve(__dirname, 'dist');
@@ -42,7 +45,11 @@ async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     viteServer = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: disableHmr ? false : { server: httpServer },
+        ...(disableHmr ? { ws: false } : {})
+      },
       appType: 'custom'
     });
   }
@@ -132,6 +139,24 @@ async function startServer() {
 
   // Mount Vite middleware in dev or static built assets in production
   if (!IS_PROD && viteServer) {
+    if (disableHmr) {
+      app.get('/@vite/client', async (_req: Request, res: Response, next: NextFunction) => {
+        try {
+          const transformed = await viteServer.transformRequest('/@vite/client');
+          if (!transformed?.code) return next();
+          const patchedCode = transformed.code.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR WebSocket connection disabled when DISABLE_HMR=true */'
+          );
+          res.status(200);
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.send(patchedCode);
+        } catch {
+          next();
+        }
+      });
+    }
     app.use(viteServer.middlewares);
   } else {
     app.use(express.static(distDir, { index: false }));
@@ -150,7 +175,7 @@ async function startServer() {
     }
   });
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[SATU HW] Server running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
   });
 }
