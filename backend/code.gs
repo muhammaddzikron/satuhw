@@ -135,7 +135,7 @@ function doPost(e) {
     }
     
     if (action == 'requestUpgrade') {
-      return handleRequestUpgrade(data.userId, data.category);
+      return handleRequestUpgrade(data.userId, data.category, data.email);
     }
     
     if (action == 'saveMateri') {
@@ -611,6 +611,14 @@ function handleGetMembers() {
   }
 
   var userSheet = getSheet('Users');
+  ensureHeaders('Users', [
+    'id', 'email', 'password', 'namaLengkap', 'nbm', 'noKta',
+    'role', 'roles', 'activeRole', 'pendidikan', 'pelatihan',
+    'jenisKelamin', 'golongan', 'golonganPelatih', 'asalKwarda',
+    'qabilah', 'alamat', 'tempatLahir', 'tanggalLahir', 'noHp',
+    'sosmed', 'statusAktivasi', 'statusPembayaran', 'isVerified',
+    'status', 'upgradeRequests', 'photo', 'token', 'updatedAt'
+  ]);
   var users = getRowsAsObjects(userSheet);
   
   // Track existing members by ID, Email, and Name to prevent duplicate entries
@@ -634,6 +642,28 @@ function handleGetMembers() {
       return str.split('T')[0];
     }
     return str;
+  }
+
+  function formatMemberTimestampVal(val) {
+    if (!val) return "";
+    if (val instanceof Date) {
+      try { return val.toISOString(); } catch (e) { return val.toString(); }
+    }
+    return val.toString().trim();
+  }
+
+  function parseListVal(val) {
+    if (!val) return [];
+    if (Array.isArray(val)) return val;
+    var s = val.toString().trim();
+    if (!s) return [];
+    if (s.indexOf('[') === 0) {
+      try {
+        var parsed = JSON.parse(s);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (e) {}
+    }
+    return s.split(/[,;|]/).map(function(x) { return x.trim(); }).filter(Boolean);
   }
 
   users.forEach(function(u) {
@@ -665,11 +695,16 @@ function handleGetMembers() {
     if (!parsedRoles || parsedRoles.length === 0) parsedRoles = ['umum'];
 
     var primaryRole = parsedRoles[0] || 'umum';
+    var rawIsVerified = getRobustValue(u, ['isVerified', 'isverified', 'verified', 'Verified']);
+    var isVer = rawIsVerified === true || rawIsVerified === 'true' || rawIsVerified === 1 || rawIsVerified === '1' || String(rawIsVerified || '').toLowerCase() === 'aktif';
+    var parsedUpgrades = parseListVal(getRobustValue(u, ['upgradeRequests', 'upgraderequests', 'Upgrade Requests']));
 
     var cleanUser = {
       id: id || (email ? 'user-' + email.replace(/[^a-zA-Z0-9]/g, '_') : 'user-' + new Date().getTime()),
       email: email,
       namaLengkap: nama || 'Anggota HW',
+      nbm: (getRobustValue(u, ['nbm', 'NBM', 'noNbm']) || '').toString().trim(),
+      noKta: (getRobustValue(u, ['noKta', 'nokta', 'nomorKta', 'nomorkta']) || '').toString().trim(),
       jenisKelamin: getRobustValue(u, ['jenisKelamin', 'jeniskelamin', 'gender', 'jk', 'Sex', 'Jenis Kelamin']) || 'L',
       golongan: getRobustValue(u, ['golongan', 'tingkatan', 'jenjang', 'Golongan', 'Tingkat']) || 'Dewasa',
       golonganPelatih: getRobustValue(u, ['golonganPelatih', 'golonganpelatih', 'pelatihGolongan', 'Golongan Pelatih']) || '',
@@ -684,11 +719,14 @@ function handleGetMembers() {
       sosmed: getRobustValue(u, ['sosmed', 'instagram', 'Sosmed', 'Social Media']) || '',
       role: primaryRole,
       roles: parsedRoles,
-      activeRole: getRobustValue(u, ['activeRole', 'activerole', 'role']) || primaryRole,
-      isVerified: getRobustValue(u, ['isVerified', 'isverified', 'verified', 'Verified']) === true || getRobustValue(u, ['isVerified', 'isverified']) === 'true' || getRobustValue(u, ['isVerified', 'isverified']) === 1,
-      statusAktivasi: getRobustValue(u, ['statusAktivasi', 'statusaktivasi', 'Status Aktivasi']) || 'Aktif',
-      statusPembayaran: getRobustValue(u, ['statusPembayaran', 'statuspembayaran', 'Status Pembayaran']) || 'Lunas',
-      photo: getRobustValue(u, ['photo', 'foto', 'photoUrl', 'image', 'Foto', 'Photo', 'Pas Foto', 'Link Foto']) || ''
+      activeRole: getRobustValue(u, ['activeRole', 'activerole']) || primaryRole,
+      isVerified: isVer,
+      statusAktivasi: getRobustValue(u, ['statusAktivasi', 'statusaktivasi', 'Status Aktivasi']) || (isVer ? 'Aktif' : 'Belum Aktif'),
+      statusPembayaran: getRobustValue(u, ['statusPembayaran', 'statuspembayaran', 'Status Pembayaran']) || (isVer ? 'Lunas' : 'Belum Bayar'),
+      status: getRobustValue(u, ['status', 'Status']) || (isVer ? 'approved' : 'pending'),
+      upgradeRequests: parsedUpgrades,
+      photo: getRobustValue(u, ['photo', 'foto', 'photoUrl', 'image', 'Foto', 'Photo', 'Pas Foto', 'Link Foto']) || '',
+      updatedAt: formatMemberTimestampVal(getRobustValue(u, ['updatedAt', 'updatedat']))
     };
     memberList.push(cleanUser);
   });
@@ -775,15 +813,37 @@ function handleGetMembers() {
 
 function handleSaveMember(data) {
   var sheet = getSheet('Users');
+  ensureHeaders('Users', [
+    'id', 'email', 'password', 'namaLengkap', 'nbm', 'noKta',
+    'role', 'roles', 'activeRole', 'pendidikan', 'pelatihan',
+    'jenisKelamin', 'golongan', 'golonganPelatih', 'asalKwarda',
+    'qabilah', 'alamat', 'tempatLahir', 'tanggalLahir', 'noHp',
+    'sosmed', 'statusAktivasi', 'statusPembayaran', 'isVerified',
+    'status', 'upgradeRequests', 'photo', 'token', 'updatedAt'
+  ]);
   var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
   var users = getRowsAsObjects(sheet);
   
   var dataId = (getRobustValue(data, ['id', 'Id', 'userId', 'userid']) || '').toString().trim();
   var dataEmail = (getRobustValue(data, ['email', 'Email', 'alamatEmail', 'alamat_email']) || '').toString().trim().toLowerCase();
+  var prevEmail = (getRobustValue(data, ['previousEmail', 'oldEmail']) || '').toString().trim().toLowerCase();
   var dataName = (getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap']) || '').toString().trim().toLowerCase();
+  var prevName = (getRobustValue(data, ['previousName', 'oldName']) || '').toString().trim().toLowerCase();
   var dataPhone = (getRobustValue(data, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'telepon', 'No HP', 'No WA']) || '').toString().replace(/[^0-9]/g, '');
   var finalProfilePhoto = "";
-  
+  var nowIso = (data && data.updatedAt) ? String(data.updatedAt) : new Date().toISOString();
+
+  function pickDefined(keys, fallback) {
+    if (!data) return fallback;
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k];
+      if (Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined && data[key] !== null) {
+        return data[key];
+      }
+    }
+    return fallback;
+  }
+
   var rowIndex = -1;
   // 1. Match by ID or stable user ID
   if (dataId !== '') {
@@ -799,21 +859,35 @@ function handleSaveMember(data) {
       return false;
     });
   }
-  // 2. Match by Email
+  // 2. Match by previousEmail (if email was edited)
+  if (rowIndex === -1 && prevEmail !== '') {
+    rowIndex = users.findIndex(function(u) {
+      var uEmail = (u.email || u.Email || u.alamatEmail || '').toString().trim().toLowerCase();
+      return uEmail !== '' && uEmail === prevEmail;
+    });
+  }
+  // 3. Match by current Email
   if (rowIndex === -1 && dataEmail !== '') {
     rowIndex = users.findIndex(function(u) {
       var uEmail = (u.email || u.Email || u.alamatEmail || '').toString().trim().toLowerCase();
       return uEmail !== '' && uEmail === dataEmail;
     });
   }
-  // 3. Match by Phone
+  // 4. Match by previousName
+  if (rowIndex === -1 && prevName && prevName.length > 3 && prevName !== 'anggota hw' && prevName !== 'tanpa nama') {
+    rowIndex = users.findIndex(function(u) {
+      var uName = (u.namaLengkap || u.namalengkap || u.nama || u.Nama || u.nama_lengkap || '').toString().trim().toLowerCase();
+      return uName !== '' && uName === prevName;
+    });
+  }
+  // 5. Match by Phone
   if (rowIndex === -1 && dataPhone && dataPhone.length > 6) {
     rowIndex = users.findIndex(function(u) {
       var uPhone = (u.noHp || u.nohp || u.noWa || u.nowa || u.phone || u.telepon || '').toString().replace(/[^0-9]/g, '');
       return uPhone !== '' && uPhone === dataPhone;
     });
   }
-  // 4. Match by Name
+  // 6. Match by Name
   if (rowIndex === -1 && dataName && dataName.length > 3 && dataName !== 'anggota hw' && dataName !== 'tanpa nama') {
     rowIndex = users.findIndex(function(u) {
       var uName = (u.namaLengkap || u.namalengkap || u.nama || u.Nama || u.nama_lengkap || '').toString().trim().toLowerCase();
@@ -822,89 +896,118 @@ function handleSaveMember(data) {
   }
   
   var existing = rowIndex > -1 ? users[rowIndex] : null;
+  var resolvedId = dataId || (existing ? (existing.id || existing.Id || existing.userId) : (dataEmail ? 'user-' + dataEmail.replace(/[^a-zA-Z0-9]/g, '_') : new Date().getTime().toString()));
   
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(h, i) {
     var hClean = (h || "").toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
     
     if (hClean === 'id' || hClean === 'userid') {
-      rowData[i] = dataId || (existing ? (existing.id || existing.Id || existing.userId) : (dataEmail ? 'user-' + dataEmail.replace(/[^a-zA-Z0-9]/g, '_') : new Date().getTime().toString()));
+      rowData[i] = resolvedId;
     }
     else if (hClean === 'email' || hClean === 'alamatemail') {
-      rowData[i] = (getRobustValue(data, ['email', 'Email', 'alamatEmail', 'alamat_email']) || (existing ? (existing.email || existing.Email || existing.alamatEmail) : "")).toString().trim();
+      var ev = pickDefined(['email', 'Email', 'alamatEmail', 'alamat_email'], existing ? (existing.email || existing.Email || existing.alamatEmail || "") : "");
+      rowData[i] = ev.toString().trim();
     }
     else if (hClean === 'password') {
-      rowData[i] = (getRobustValue(data, ['password', 'Password']) || (existing ? (existing.password || existing.Password) : '12345hw')).toString().trim();
+      var pv = getRobustValue(data, ['password', 'Password']);
+      rowData[i] = (pv !== "" ? pv : (existing ? (existing.password || existing.Password || '12345hw') : '12345hw')).toString().trim();
     }
     else if (hClean === 'namalengkap' || hClean === 'nama' || hClean === 'fullname') {
-      rowData[i] = (getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap']) || (existing ? (existing.namaLengkap || existing.namalengkap || existing.nama || existing.Nama) : "")).toString().trim();
+      var nv = pickDefined(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap'], existing ? (existing.namaLengkap || existing.namalengkap || existing.nama || existing.Nama || "") : "");
+      rowData[i] = nv.toString().trim();
+    }
+    else if (hClean === 'nbm' || hClean === 'nonbm') {
+      var nbmVal = pickDefined(['nbm', 'NBM', 'noNbm'], existing ? (existing.nbm || existing.NBM || "") : "");
+      rowData[i] = nbmVal.toString().trim();
+    }
+    else if (hClean === 'nokta' || hClean === 'nomorkta') {
+      var ktaVal = pickDefined(['noKta', 'nokta', 'nomorKta', 'nomorkta'], existing ? (existing.noKta || existing.nokta || "") : "");
+      rowData[i] = ktaVal.toString().trim();
     }
     else if (hClean === 'role' || hClean === 'roles' || hClean === 'hakakses') {
-      var r = getRobustValue(data, ['roles', 'Roles', 'role', 'Role']);
-      if (!r && existing) r = existing.roles || existing.role || existing.Role;
+      var rJson = pickDefined(['rolesJson', 'roleJson'], undefined);
+      var r = rJson !== undefined ? rJson : pickDefined(['roles', 'Roles', 'role', 'Role'], existing ? (existing.roles || existing.role || existing.Role || '["umum"]') : '["umum"]');
       rowData[i] = typeof r === 'object' ? JSON.stringify(r) : (r || '["umum"]');
     }
+    else if (hClean === 'activerole') {
+      var ar = pickDefined(['activeRole', 'activerole'], existing ? (existing.activeRole || existing.activerole || '') : '');
+      rowData[i] = ar ? ar.toString().trim() : '';
+    }
     else if (hClean === 'pendidikan') {
-      rowData[i] = getRobustValue(data, ['pendidikan', 'Pendidikan']) || (existing ? (existing.pendidikan || existing.Pendidikan) : "");
+      var pend = pickDefined(['pendidikan', 'Pendidikan'], existing ? (existing.pendidikan || existing.Pendidikan || "") : "");
+      rowData[i] = pend.toString().trim();
     }
     else if (hClean === 'pelatihan') {
-      var p = getRobustValue(data, ['pelatihan', 'Pelatihan', 'pelatihanakandiikuti', 'tingkatPelatihan']) || (existing ? (existing.pelatihan || existing.Pelatihan) : []);
-      rowData[i] = typeof p === 'string' ? p : JSON.stringify(p);
+      var pJson = pickDefined(['pelatihanJson'], undefined);
+      var p = pJson !== undefined ? pJson : pickDefined(['pelatihan', 'Pelatihan', 'pelatihanakandiikuti', 'tingkatPelatihan'], existing ? (existing.pelatihan || existing.Pelatihan || "[]") : "[]");
+      rowData[i] = typeof p === 'string' ? p : JSON.stringify(p || []);
     }
     else if (hClean === 'jeniskelamin' || hClean === 'gender' || hClean === 'jk' || hClean === 'sex') {
-      rowData[i] = getRobustValue(data, ['jenisKelamin', 'jeniskelamin', 'jk', 'sex', 'gender', 'Jenis Kelamin']) || (existing ? (existing.jenisKelamin || existing.jeniskelamin || existing.jk) : "L");
+      var jk = pickDefined(['jenisKelamin', 'jeniskelamin', 'jk', 'sex', 'gender', 'Jenis Kelamin'], existing ? (existing.jenisKelamin || existing.jeniskelamin || existing.jk || "L") : "L");
+      rowData[i] = jk || "L";
     }
     else if (hClean === 'golongan' || hClean === 'tingkatan' || hClean === 'jenjang') {
-      rowData[i] = getRobustValue(data, ['golongan', 'Golongan', 'tingkatan', 'Jenjang']) || (existing ? (existing.golongan || existing.Golongan) : "Dewasa");
+      var gol = pickDefined(['golongan', 'Golongan', 'tingkatan', 'Jenjang'], existing ? (existing.golongan || existing.Golongan || "Dewasa") : "Dewasa");
+      rowData[i] = gol || "Dewasa";
     }
     else if (hClean === 'golonganpelatih' || hClean === 'pelatihgolongan') {
-      rowData[i] = getRobustValue(data, ['golonganPelatih', 'golonganpelatih', 'pelatihGolongan', 'Golongan Pelatih']) || (existing ? (existing.golonganPelatih || existing.golonganpelatih) : "");
+      var gp = pickDefined(['golonganPelatih', 'golonganpelatih', 'pelatihGolongan', 'Golongan Pelatih'], existing ? (existing.golonganPelatih || existing.golonganpelatih || "") : "");
+      rowData[i] = gp.toString().trim();
     }
     else if (hClean === 'asalkwarda' || hClean === 'kwarda' || hClean === 'asaldaerah' || hClean === 'daerah' || hClean === 'kwarcab') {
-      rowData[i] = getRobustValue(data, ['asalKwarda', 'asalkwarda', 'kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah']) || (existing ? (existing.asalKwarda || existing.asalkwarda || existing.asalDaerah) : "");
+      var kw = pickDefined(['asalKwarda', 'asalkwarda', 'kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah'], existing ? (existing.asalKwarda || existing.asalkwarda || existing.asalDaerah || "") : "");
+      rowData[i] = kw.toString().trim();
     }
     else if (hClean === 'qabilah' || hClean === 'pangkalan' || hClean === 'gudep') {
-      rowData[i] = getRobustValue(data, ['qabilah', 'Qabilah', 'pangkalan', 'gudep']) || (existing ? (existing.qabilah || existing.Qabilah) : "");
+      var qab = pickDefined(['qabilah', 'Qabilah', 'pangkalan', 'gudep'], existing ? (existing.qabilah || existing.Qabilah || "") : "");
+      rowData[i] = qab.toString().trim();
     }
     else if (hClean === 'alamat' || hClean === 'domisili') {
-      rowData[i] = getRobustValue(data, ['alamat', 'Alamat', 'domisili', 'Alamat Lengkap']) || (existing ? (existing.alamat || existing.Alamat) : "");
+      var alm = pickDefined(['alamat', 'Alamat', 'domisili', 'Alamat Lengkap'], existing ? (existing.alamat || existing.Alamat || "") : "");
+      rowData[i] = alm.toString().trim();
     }
     else if (hClean === 'tempatlahir' || hClean === 'kotakelahiran') {
-      rowData[i] = getRobustValue(data, ['tempatLahir', 'tempatlahir', 'tempat_lahir', 'Tempat Lahir']) || (existing ? (existing.tempatLahir || existing.tempatlahir) : "");
+      var tl = pickDefined(['tempatLahir', 'tempatlahir', 'tempat_lahir', 'Tempat Lahir'], existing ? (existing.tempatLahir || existing.tempatlahir || "") : "");
+      rowData[i] = tl.toString().trim();
     }
     else if (hClean === 'tanggallahir' || hClean === 'tgllahir') {
-      rowData[i] = getRobustValue(data, ['tanggalLahir', 'tanggallahir', 'tanggal_lahir', 'Tanggal Lahir']) || (existing ? (existing.tanggalLahir || existing.tanggallahir) : "");
+      var tgl = pickDefined(['tanggalLahir', 'tanggallahir', 'tanggal_lahir', 'Tanggal Lahir'], existing ? (existing.tanggalLahir || existing.tanggallahir || "") : "");
+      rowData[i] = tgl.toString().trim();
     }
     else if (hClean === 'statusaktivasi') {
-      var sa = getRobustValue(data, ['statusAktivasi', 'statusaktivasi']);
-      if (sa === "" && existing) sa = existing.statusAktivasi || existing.statusaktivasi;
+      var sa = pickDefined(['statusAktivasi', 'statusaktivasi'], existing ? (existing.statusAktivasi || existing.statusaktivasi || "Aktif") : "Aktif");
       rowData[i] = sa || "Aktif";
     }
     else if (hClean === 'statuspembayaran') {
-      var sp = getRobustValue(data, ['statusPembayaran', 'statuspembayaran']);
-      if (sp === "" && existing) sp = existing.statusPembayaran || existing.statuspembayaran;
+      var sp = pickDefined(['statusPembayaran', 'statuspembayaran'], existing ? (existing.statusPembayaran || existing.statuspembayaran || "Lunas") : "Lunas");
       rowData[i] = sp || "Lunas";
     }
+    else if (hClean === 'status') {
+      var st = pickDefined(['status', 'Status'], existing ? (existing.status || existing.Status || "") : "");
+      rowData[i] = st.toString().trim();
+    }
     else if (hClean === 'isverified' || hClean === 'verified') {
-      var iv = getRobustValue(data, ['isVerified', 'isverified', 'verified', 'statusAktivasi']);
-      if (iv === "" && existing) iv = existing.isVerified !== undefined ? existing.isVerified : existing.isverified;
+      var iv = pickDefined(['isVerified', 'isverified', 'verified'], existing ? (existing.isVerified !== undefined ? existing.isVerified : existing.isverified) : false);
       rowData[i] = isTruthy(iv);
     }
     else if (hClean === 'sosmed' || hClean === 'instagram') {
-      rowData[i] = getRobustValue(data, ['sosmed', 'Sosmed', 'socialmedia', 'sosialmedia', 'instagram']) || (existing ? (existing.sosmed || existing.Sosmed) : "");
+      var sm = pickDefined(['sosmed', 'Sosmed', 'socialmedia', 'sosialmedia', 'instagram'], existing ? (existing.sosmed || existing.Sosmed || "") : "");
+      rowData[i] = sm.toString().trim();
     }
     else if (hClean === 'nohp' || hClean === 'nowa' || hClean === 'phone' || hClean === 'telepon' || hClean === 'whatsapp') {
-      rowData[i] = getRobustValue(data, ['noHp', 'nohp', 'phone', 'telepon', 'nowa', 'noWa', 'No HP', 'No WA']) || (existing ? (existing.noHp || existing.nohp || existing.phone || existing.nowa) : "");
+      var hp = pickDefined(['noHp', 'nohp', 'phone', 'telepon', 'nowa', 'noWa', 'No HP', 'No WA'], existing ? (existing.noHp || existing.nohp || existing.phone || existing.nowa || "") : "");
+      rowData[i] = hp.toString().trim();
     }
     else if (hClean === 'token') {
       rowData[i] = existing ? (existing.token || existing.Token || "") : "";
     }
     else if (hClean === 'upgraderequests') {
-      var ur = getRobustValue(data, ['upgradeRequests', 'upgraderequests']) || (existing ? (existing.upgradeRequests || existing.upgraderequests) : []);
-      rowData[i] = typeof ur === 'string' ? ur : JSON.stringify(ur);
+      var ur = pickDefined(['upgradeRequests', 'upgraderequests'], existing ? (existing.upgradeRequests || existing.upgraderequests || "[]") : "[]");
+      rowData[i] = typeof ur === 'string' ? ur : JSON.stringify(ur || []);
     }
     else if (hClean === 'photo' || hClean === 'foto' || hClean === 'image' || hClean === 'photourl') {
-      var profilePhoto = getRobustValue(data, ['photo', 'Photo', 'foto', 'Foto', 'photoUrl']) || (existing ? (existing.photo || existing.Photo || existing.foto || existing.Foto) : "");
+      var profilePhoto = pickDefined(['photo', 'Photo', 'foto', 'Foto', 'photoUrl'], existing ? (existing.photo || existing.Photo || existing.foto || existing.Foto || "") : "");
       profilePhoto = ensureDriveUrlIfBase64(
         profilePhoto,
         "Profile",
@@ -914,6 +1017,14 @@ function handleSaveMember(data) {
       rowData[i] = profilePhoto;
       finalProfilePhoto = profilePhoto;
     }
+    else if (hClean === 'updatedat') {
+      rowData[i] = nowIso;
+    }
+    else if (existing) {
+      // Preserve any custom extra spreadsheet columns untouched
+      var existingVal = existing[h] !== undefined ? existing[h] : existing[h.toString().toLowerCase()];
+      rowData[i] = existingVal !== undefined ? existingVal : "";
+    }
   });
 
   if (rowIndex > -1) {
@@ -922,7 +1033,7 @@ function handleSaveMember(data) {
     sheet.appendRow(rowData);
   }
   
-  return responseOk({ success: true, message: "Member saved successfully" });
+  return responseOk({ success: true, message: "Member saved successfully", id: resolvedId, updatedAt: nowIso, photo: finalProfilePhoto });
 }
 
 function handleDeleteMember(id) {
@@ -949,18 +1060,21 @@ function handleDeleteMember(id) {
   return responseError("User tidak ditemukan");
 }
 
-function handleRequestUpgrade(userId, category) {
+function handleRequestUpgrade(userId, category, userEmail) {
   var sheet = getSheet('Users');
+  ensureHeaders('Users', ['upgradeRequests', 'updatedAt']);
   var users = getRowsAsObjects(sheet);
+  var targetId = userId ? userId.toString().trim() : '';
+  var targetEmail = userEmail ? userEmail.toString().trim().toLowerCase() : '';
+
   var rowIndex = users.findIndex(function(u) {
     var uId = (u.id || u.Id || '').toString().trim();
-    var targetId = userId ? userId.toString().trim() : '';
-    
     if (targetId !== '' && uId !== '' && uId === targetId) {
       return true;
     }
     var uEmail = (u.email || u.Email || '').toString().trim().toLowerCase();
     if (uEmail !== '') {
+      if (targetEmail !== '' && uEmail === targetEmail) return true;
       var stableId = 'user-' + uEmail.replace(/[^a-zA-Z0-9]/g, '_');
       if (stableId === targetId) return true;
     }
@@ -970,23 +1084,39 @@ function handleRequestUpgrade(userId, category) {
   if (rowIndex > -1) {
     var user = users[rowIndex];
     var requests = [];
+    var rawReqs = user.upgraderequests || user.upgradeRequests || '';
     try {
-      requests = user.upgraderequests ? (typeof user.upgraderequests === 'string' ? JSON.parse(user.upgraderequests) : user.upgraderequests) : [];
-    } catch(e) { requests = []; }
+      if (Array.isArray(rawReqs)) {
+        requests = rawReqs;
+      } else if (typeof rawReqs === 'string' && rawReqs.trim()) {
+        requests = rawReqs.trim().indexOf('[') === 0
+          ? JSON.parse(rawReqs)
+          : rawReqs.split(/[,;|]/).map(function(s) { return s.trim(); }).filter(Boolean);
+      }
+    } catch (e) { requests = []; }
     
     if (!Array.isArray(requests)) requests = [];
     
-    if (requests.indexOf(category) === -1) {
-      requests.push(category);
-      var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { return h.toLowerCase(); });
-      var colIndex = headers.indexOf('upgraderequests') + 1;
-      
-      if (colIndex > 0) {
-        sheet.getRange(rowIndex + 2, colIndex).setValue(JSON.stringify(requests));
-        return responseOk({ success: true });
-      }
+    var cleanCat = (category || '').toString().trim().toLowerCase();
+    if (cleanCat && requests.indexOf(cleanCat) === -1) {
+      requests.push(cleanCat);
     }
-    return responseOk({ success: true, message: "Sudah dalam antrian" });
+
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+      return (h || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    });
+    var colIndex = headers.indexOf('upgraderequests') + 1;
+    var updatedAtCol = headers.indexOf('updatedat') + 1;
+    var nowIso = new Date().toISOString();
+
+    if (colIndex > 0) {
+      sheet.getRange(rowIndex + 2, colIndex).setValue(JSON.stringify(requests));
+      if (updatedAtCol > 0) {
+        sheet.getRange(rowIndex + 2, updatedAtCol).setValue(nowIso);
+      }
+      return responseOk({ success: true, upgradeRequests: requests, updatedAt: nowIso });
+    }
+    return responseError("Kolom upgradeRequests tidak ditemukan");
   }
   return responseError("User tidak ditemukan");
 }

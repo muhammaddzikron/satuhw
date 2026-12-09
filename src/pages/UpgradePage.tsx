@@ -7,13 +7,13 @@ import { sheetsService } from '../services/sheetsService';
 import { cn } from '../lib/utils';
 
 const ROLE_OPTIONS = [
-  { id: 'sugli', title: 'Dewan Sugli', price: 'Rp 0', description: 'Akses manajemen materi Sugli dan kordinasi daerah. Memerlukan lampiran SK Keanggotaan via WhatsApp.' },
-  { id: 'kwarda', title: 'Kwarda', price: 'Rp 0', description: 'Akses manajemen data anggota dan materi tingkat kwarda. Memerlukan lampiran SK Keanggotaan via WhatsApp.' },
-  { id: 'jati1', title: 'Jaya Melati 1', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 1.' },
-  { id: 'jati2', title: 'Jaya Melati 2', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 2.' },
-  { id: 'jari1', title: 'Jaya Matahari 1', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 1.' },
-  { id: 'jari2', title: 'Jaya Matahari 2', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 2.' },
-  { id: 'jawi', title: 'Jaya Pertiwi', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Pertiwi.' },
+  { id: 'jati1', title: 'Jaya Melati 1 (Jati 1)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 1. Pengajuan wajib disetujui Super Admin.' },
+  { id: 'jati2', title: 'Jaya Melati 2 (Jati 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 2. Pengajuan wajib disetujui Super Admin.' },
+  { id: 'jari1', title: 'Jaya Matahari 1 (Jari 1)', price: 'Rp 50.000', description: 'Akses penuh materi & modul pelatih tingkat Jaya Matahari 1. Pengajuan wajib disetujui Super Admin.' },
+  { id: 'jawi', title: 'Jaya Pertiwi (Jawi)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Pertiwi. Pengajuan wajib disetujui Super Admin.' },
+  { id: 'sugli', title: 'Dewan Sugli', price: 'Rp 0', description: 'Akses manajemen materi Dewan Sugli dan koordinasi daerah. Wajib persetujuan Super Admin (lampirkan SK via WhatsApp).' },
+  { id: 'kwarda', title: 'Kwarda / Qabilah PTMA', price: 'Rp 0', description: 'Akses manajemen data dan materi tingkat Kwarda / Qabilah PTMA. Wajib persetujuan Super Admin (lampirkan SK via WhatsApp).' },
+  { id: 'jari2', title: 'Jaya Matahari 2 (Jari 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 2. Pengajuan wajib disetujui Super Admin.' },
 ];
 
 export default function UpgradePage() {
@@ -23,44 +23,60 @@ export default function UpgradePage() {
   const [loading, setLoading] = React.useState(false);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
   const [roleOptions, setRoleOptions] = React.useState(ROLE_OPTIONS);
-  const [waNumber, setWaNumber] = React.useState('6281234567890');
+  const [waNumber, setWaNumber] = React.useState('6289688754000');
 
   React.useEffect(() => {
-    const fetchFees = async () => {
+    const fetchFeesAndFreshStatus = async () => {
       try {
-        const s = await sheetsService.getSettings();
-        if (Array.isArray(s.upgradeFees) && s.upgradeFees.length > 0) {
-          const seenIds = new Set<string>();
-          const mapped = s.upgradeFees
-            .map((fee: any, idx: number) => {
-              const rawId = (fee.id || fee.key || fee.label || `role_${idx}`).toString().trim().toLowerCase();
-              const id = rawId || `role_${idx}`;
-              return {
-                id,
-                title: fee.label || fee.title || fee.name || id,
-                price: fee.value || fee.price || 'Rp 50.000',
-                description: fee.note || fee.description || ''
-              };
-            })
-            .filter((item: any) => {
-              if (!item.id || seenIds.has(item.id)) return false;
-              seenIds.add(item.id);
-              return true;
-            });
+        const [s, members] = await Promise.all([
+          sheetsService.getSettings().catch(() => null),
+          user ? sheetsService.getMembers(true).catch(() => []) : Promise.resolve([])
+        ]);
 
-          if (mapped.length > 0) {
-            setRoleOptions(mapped);
-          }
+        if (s && Array.isArray(s.upgradeFees) && s.upgradeFees.length > 0) {
+          const feeMap = new Map<string, any>();
+          s.upgradeFees.forEach((fee: any) => {
+            const rawId = (fee.id || fee.key || fee.label || '').toString().trim().toLowerCase();
+            if (rawId) feeMap.set(rawId, fee);
+          });
+          const merged = ROLE_OPTIONS.map(opt => {
+            const matched = feeMap.get(opt.id);
+            return matched
+              ? {
+                  ...opt,
+                  title: matched.label || matched.title || opt.title,
+                  price: matched.value || matched.price || opt.price,
+                  description: matched.note || matched.description || opt.description
+                }
+              : opt;
+          });
+          setRoleOptions(merged);
         }
-        if (s.waConfirmation) {
+        if (s?.waConfirmation) {
           setWaNumber(s.waConfirmation);
         }
+
+        if (user && Array.isArray(members) && members.length > 0) {
+          const fresh = members.find(
+            (m: any) =>
+              m.id === user.id ||
+              (m.email && user.email && m.email.toLowerCase().trim() === user.email.toLowerCase().trim())
+          );
+          if (fresh) {
+            updateUser({
+              ...user,
+              role: fresh.role || user.role,
+              roles: Array.isArray(fresh.roles) && fresh.roles.length > 0 ? fresh.roles : user.roles,
+              upgradeRequests: Array.isArray(fresh.upgradeRequests) ? fresh.upgradeRequests : []
+            });
+          }
+        }
       } catch (error) {
-        console.error('Error fetching fees:', error);
+        console.error('Error fetching upgrade page data:', error);
       }
     };
-    fetchFees();
-  }, []);
+    fetchFeesAndFreshStatus();
+  }, [user?.id]);
 
   if (!isAuthenticated) return <Navigate to="/login" />;
 
@@ -76,12 +92,13 @@ export default function UpgradePage() {
       if (res.success) {
         setMessage({ 
           type: 'success', 
-          text: 'Permintaan upgrade berhasil dikirim! Silakan hubungi admin untuk aktivasi.' 
+          text: 'Pengajuan role berhasil dikirim ke Google Spreadsheet! Mohon tunggu persetujuan dari Super Admin.' 
         });
         
-        // Update local state to reflect the request
         const currentRequests = Array.isArray(user.upgradeRequests) ? user.upgradeRequests : [];
-        const updatedRequests = currentRequests.includes(roleId) ? currentRequests : [...currentRequests, roleId];
+        const updatedRequests = Array.isArray(res.upgradeRequests)
+          ? res.upgradeRequests
+          : (currentRequests.includes(roleId) ? currentRequests : [...currentRequests, roleId]);
         updateUser({ ...user, upgradeRequests: updatedRequests });
       } else {
         setMessage({ type: 'error', text: res.message || 'Gagal mengirim permintaan.' });
@@ -94,15 +111,19 @@ export default function UpgradePage() {
     }
   };
 
-  const handleWhatsApp = (roleTitle: string, price: string) => {
-    let text = "";
+  const buildWhatsAppConfirmUrl = (roleTitle: string, price: string) => {
+    let text = '';
     if (price === 'Rp 0') {
-      text = encodeURIComponent(`Assalamu'alaikum Admin, Saya ingin mengajukan upgrade ke ${roleTitle}.\n\nNama: ${user?.namaLengkap}\nEmail: ${user?.email}\n\nBerikut saya lampirkan SK Keanggotaan saya.`);
+      text = encodeURIComponent(`Assalamu'alaikum Super Admin HW Jateng, Saya telah mengajukan akses role ${roleTitle}.\n\nNama: ${user?.namaLengkap}\nEmail: ${user?.email}\n\nMohon persetujuan pengajuan role saya. Berikut saya lampirkan SK/bukti pendukung.`);
     } else {
-      text = encodeURIComponent(`Assalamu'alaikum Admin, Saya ingin konfirmasi pembayaran upgrade ke ${roleTitle}.\n\nNama: ${user?.namaLengkap}\nEmail: ${user?.email}`);
+      text = encodeURIComponent(`Assalamu'alaikum Super Admin HW Jateng, Saya telah mengajukan akses role ${roleTitle} dan ingin konfirmasi verifikasi.\n\nNama: ${user?.namaLengkap}\nEmail: ${user?.email}`);
     }
-    window.open(`https://wa.me/${String(waNumber).replace(/[^0-9]/g, '')}?text=${text}`, '_blank');
+    const cleanPhone = String(waNumber || '6289688754000').replace(/[^0-9]/g, '');
+    const normalizedPhone = cleanPhone.startsWith('0') ? `62${cleanPhone.slice(1)}` : cleanPhone;
+    return `https://wa.me/${normalizedPhone}?text=${text}`;
   };
+
+  const selectedOpt = roleOptions.find(r => r.id === selectedId);
 
   return (
     <div className="space-y-6 pb-20">
@@ -120,15 +141,15 @@ export default function UpgradePage() {
               <ArrowUpCircle size={24} />
             </div>
             <div>
-              <h2 className="text-xl sm:text-2xl font-display font-bold text-white">Ajuan Upgrade Role</h2>
-              <p className="text-[11px] text-emerald-50/90 font-bold uppercase tracking-widest">Tingkatkan Level Keanggotaan</p>
+              <h2 className="text-xl sm:text-2xl font-display font-bold text-white">Pengajuan Akses Role</h2>
+              <p className="text-[11px] text-emerald-50/90 font-bold uppercase tracking-widest">Jati 1 · Jati 2 · Jari 1 · Jawi · Dewan Sugli · Kwarda / Qabilah PTMA</p>
             </div>
           </div>
 
           <div className="bg-white/15 backdrop-blur-xs p-3.5 rounded-2xl border border-white/20 flex gap-3 items-center max-w-md">
             <Info className="text-emerald-100 shrink-0" size={18} />
             <p className="text-xs text-white/95 font-medium leading-relaxed">
-              Pilih role yang Anda kehendaki. Biaya infak pengembangan adalah <strong>Rp 50.000</strong> per role pelatihan (Dewan Sugli &amp; Kwarda Rp 0 dengan SK).
+              Pilih role yang Anda ajukan. Seluruh pengajuan akan masuk ke antrian dan <strong>wajib disetujui oleh Super Admin</strong> sebelum akses aktif.
             </p>
           </div>
         </div>
@@ -145,15 +166,14 @@ export default function UpgradePage() {
         >
           <span>{message.text}</span>
           {message.type === 'success' && (
-            <button 
-              onClick={() => {
-                const opt = roleOptions.find(r => r.id === selectedId);
-                handleWhatsApp(opt?.title || '', opt?.price || '');
-              }}
+            <a 
+              href={buildWhatsAppConfirmUrl(selectedOpt?.title || '', selectedOpt?.price || '')}
+              target="_blank"
+              rel="noopener noreferrer"
               className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center justify-center gap-2 shrink-0 cursor-pointer"
             >
               <MessageCircle size={14} /> Konfirmasi via WhatsApp
-            </button>
+            </a>
           )}
         </motion.div>
       )}
@@ -173,7 +193,7 @@ export default function UpgradePage() {
               className={cn(
                 "p-6 rounded-3xl border transition-all relative overflow-hidden flex flex-col justify-between gap-4",
                 isRequested 
-                  ? "bg-slate-50 border-slate-200 opacity-85" 
+                  ? "bg-slate-50 border-slate-200 opacity-90" 
                   : "bg-white border-slate-200/80 shadow-xs hover:border-teal-300 hover:shadow-md"
               )}
             >
@@ -182,7 +202,7 @@ export default function UpgradePage() {
                   <div>
                     <h4 className="font-display font-black text-slate-800 text-lg leading-tight">{option.title}</h4>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">
-                      {isRequested ? 'Dalam Antrian Verifikasi' : 'Syarat Administrasi'}
+                      {isRequested ? 'Menunggu Persetujuan Super Admin' : 'Wajib Persetujuan Super Admin'}
                     </p>
                   </div>
                   <div className="text-base font-black text-teal-700 bg-emerald-50 border border-teal-100 px-3 py-1 rounded-xl shrink-0">
@@ -202,12 +222,12 @@ export default function UpgradePage() {
                   className="w-full py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white text-xs font-black rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {loading && selectedId === option.id ? <Loader2 size={16} className="animate-spin" /> : <Star size={16} />}
-                  AJUKAN UPGRADE SEKARANG
+                  AJUKAN AKSES ROLE
                 </button>
               ) : (
-                <div className="flex items-center justify-center gap-2 text-emerald-700 text-xs font-bold bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
-                  <CheckCircle2 size={16} />
-                  Sudah Diajukan
+                <div className="flex items-center justify-center gap-2 text-amber-800 text-xs font-bold bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                  <CheckCircle2 size={16} className="text-amber-600" />
+                  Menunggu Persetujuan Super Admin
                 </div>
               )}
             </div>

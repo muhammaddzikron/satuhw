@@ -3441,38 +3441,40 @@ export default function AdminDashboard() {
       const isJM = synced.roles.includes('jari1') || synced.roles.includes('jari2') || synced.roles.includes('jaya_matahari_1') || synced.roles.includes('jaya_matahari_2') || synced.primaryRole === 'jari1' || synced.primaryRole === 'jari2';
       const memberId = editingMember?.id || Date.now().toString();
       const primaryRole = formData.role || synced.primaryRole;
-      const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || editingMember?.tanggalLahir || '');
-      const cleanNbm = (formData.nbm || editingMember?.nbm || '').trim();
+      const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || '');
+      const cleanNbm = (formData.nbm ?? '').trim();
 
       const payload = editingMember 
         ? { 
             ...editingMember, 
             ...formData,
             id: memberId,
-            nbm: cleanNbm || editingMember?.nbm || '',
+            previousEmail: editingMember?.email || '',
+            previousName: editingMember?.namaLengkap || '',
+            nbm: cleanNbm,
             role: primaryRole,
             roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
             pelatihan: synced.pelatihan,
-            photo: formData.photo || editingMember?.photo || (editingMember as any)?.foto || '',
-            foto: formData.photo || (editingMember as any)?.foto || editingMember?.photo || '',
-            noHp: formData.noHp || editingMember?.noHp || '',
-            noWa: formData.noHp || (editingMember as any)?.noWa || editingMember?.noHp || '',
-            asalKwarda: formData.asalKwarda || editingMember?.asalKwarda || '',
-            asalDaerah: formData.asalKwarda || (editingMember as any)?.asalDaerah || editingMember?.asalKwarda || '',
-            qabilah: formData.qabilah || editingMember?.qabilah || '',
-            asalQabilah: formData.qabilah || (editingMember as any)?.asalQabilah || editingMember?.qabilah || '',
-            alamat: formData.alamat || editingMember?.alamat || '',
-            tempatLahir: formData.tempatLahir || editingMember?.tempatLahir || '',
+            photo: formData.photo ?? editingMember?.photo ?? (editingMember as any)?.foto ?? '',
+            foto: formData.photo ?? (editingMember as any)?.foto ?? editingMember?.photo ?? '',
+            noHp: (formData.noHp ?? '').trim(),
+            noWa: (formData.noHp ?? '').trim(),
+            asalKwarda: formData.asalKwarda ?? '',
+            asalDaerah: formData.asalKwarda ?? '',
+            qabilah: formData.qabilah ?? '',
+            asalQabilah: formData.qabilah ?? '',
+            alamat: formData.alamat ?? '',
+            tempatLahir: formData.tempatLahir ?? '',
             tanggalLahir: cleanTanggalLahir,
             jenisKelamin: formData.jenisKelamin || editingMember?.jenisKelamin || 'L',
             golongan: formData.golongan || editingMember?.golongan || 'Penghela',
-            tingkatan: formData.golongan || (editingMember as any)?.tingkatan || editingMember?.golongan || 'Penghela',
+            tingkatan: formData.golongan || editingMember?.golongan || 'Penghela',
             pendidikan: formData.pendidikan || editingMember?.pendidikan || 'SMA/SMK/MA',
-            sosmed: formData.sosmed || editingMember?.sosmed || '',
+            sosmed: formData.sosmed ?? '',
             isVerified: formData.isVerified !== undefined ? formData.isVerified : (editingMember?.isVerified ?? true),
-            statusAktivasi: formData.isVerified ? 'Aktif' : (editingMember?.statusAktivasi || 'Belum Aktif'),
-            statusPembayaran: formData.isVerified ? 'Lunas' : (editingMember?.statusPembayaran || 'Belum Bayar'),
-            status: formData.isVerified ? 'approved' : (editingMember?.status || 'pending'),
+            statusAktivasi: formData.isVerified ? 'Aktif' : 'Belum Aktif',
+            statusPembayaran: formData.isVerified ? 'Lunas' : 'Belum Bayar',
+            status: formData.isVerified ? 'approved' : 'pending',
             ...(isJM ? {
               golongan: formData.golonganPelatih || formData.golongan,
               golonganPelatih: formData.golonganPelatih || formData.golongan
@@ -3487,8 +3489,8 @@ export default function AdminDashboard() {
             pelatihan: synced.pelatihan,
             photo: formData.photo || '',
             foto: formData.photo || '',
-            noHp: formData.noHp || '',
-            noWa: formData.noHp || '',
+            noHp: (formData.noHp || '').trim(),
+            noWa: (formData.noHp || '').trim(),
             asalKwarda: formData.asalKwarda || '',
             asalDaerah: formData.asalKwarda || '',
             qabilah: formData.qabilah || '',
@@ -3517,39 +3519,14 @@ export default function AdminDashboard() {
       }
       
       // Prevent non-superadmin from setting superadmin role
-      if (user?.role !== 'superadmin' && payload.role === 'superadmin') {
+      const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+      if (!isSuperAdmin && (payload.role === 'superadmin' || (Array.isArray(payload.roles) && payload.roles.includes('superadmin')))) {
         showToast('error', 'Anda tidak memiliki izin untuk memberikan akses Super Admin');
         return;
       }
 
-      // Save custom edits directly in localStorage for instant persistent retrieval
-      try {
-        const stored = localStorage.getItem('member_custom_edits') || '{}';
-        const parsed = JSON.parse(stored);
-        const idStr = String(payload.id || '').trim();
-        const idClean = idStr.replace(/^user-/, '');
-        if (idStr) parsed[idStr] = payload;
-        if (idClean) parsed[idClean] = payload;
-        if (idClean) parsed[`user-${idClean}`] = payload;
-        if (payload.email) parsed[payload.email.toLowerCase().trim()] = payload;
-        localStorage.setItem('member_custom_edits', JSON.stringify(parsed));
-      } catch (e) {}
-
-      try {
-        const storedMock = localStorage.getItem('mock_members');
-        if (storedMock) {
-          let list = JSON.parse(storedMock);
-          if (Array.isArray(list)) {
-            const idx = list.findIndex((m: any) => m.id === payload.id || (m.email && payload.email && m.email.toLowerCase().trim() === payload.email.toLowerCase().trim()));
-            if (idx >= 0) {
-              list[idx] = { ...list[idx], ...payload };
-            } else {
-              list.unshift(payload);
-            }
-            localStorage.setItem('mock_members', JSON.stringify(list));
-          }
-        }
-      } catch (e) {}
+      const isStaffModal = activeTab === 'admin';
+      setBackgroundProcessingText(isStaffModal ? 'Menyimpan data staff admin ke Google Spreadsheet...' : 'Menyimpan data anggota ke Google Spreadsheet...');
 
       // Optimistically update local members state immediately
       setMembers(prev => {
@@ -3567,51 +3544,48 @@ export default function AdminDashboard() {
         useAuthStore.getState().updateUser(payload as Partial<User>);
       }
 
-      const isStaffModal = activeTab === 'admin';
       setIsModalOpen(false);
-      showToast('success', editingMember
-        ? (isStaffModal ? 'Data staff admin berhasil diperbarui!' : 'Data anggota berhasil diperbarui!')
-        : (isStaffModal ? 'Staff admin baru berhasil ditambahkan!' : 'Anggota baru berhasil ditambahkan!'));
 
-      // Background save & sync
-      (async () => {
-        setBackgroundProcessingText(isStaffModal ? 'Menyimpan data staff admin...' : 'Menyimpan data anggota...');
-        try {
-          await sheetsService.saveMember(payload).catch(e => console.warn("Sheets saveMember warning:", e));
-          const data = await sheetsService.getMembers();
-          if (data) setMembers(data);
-        } finally {
-          setBackgroundProcessingText(null);
-        }
-      })().catch(err => console.warn('Background save member warning:', err));
+      // Realtime save & force-refresh directly from Google Spreadsheet
+      const saveRes = await sheetsService.saveMember(payload);
+      try {
+        const freshMembers = await sheetsService.getMembers(true);
+        if (Array.isArray(freshMembers)) setMembers(freshMembers);
+      } catch {}
 
+      showToast(
+        'success',
+        editingMember
+          ? (isStaffModal ? 'Data staff admin berhasil diperbarui & tersinkron ke Spreadsheet!' : 'Data anggota berhasil diperbarui & tersinkron realtime ke Spreadsheet!')
+          : (isStaffModal ? 'Staff admin baru berhasil ditambahkan & tersinkron ke Spreadsheet!' : 'Anggota baru berhasil ditambahkan & tersinkron realtime ke Spreadsheet!')
+      );
+      if (saveRes && saveRes.synced === false) {
+        console.warn('saveMember synced locally, spreadsheet sync pending');
+      }
     } catch (error: any) {
       console.error('Save member error:', error);
       showToast('error', 'Gagal menyimpan data: ' + (error.message || 'Error tidak diketahui'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
   const handleDeleteMember = async (id: string) => {
     const label = activeTab === 'admin' ? 'staff admin' : 'anggota';
-    if (confirm(`Yakin ingin menghapus data ${label} ini?`)) {
+    if (!confirm(`Yakin ingin menghapus data ${label} ini?`)) return;
+    setBackgroundProcessingText(`Menghapus ${label} dari Google Spreadsheet...`);
+    try {
+      setMembers(prev => prev.filter(m => m.id !== id));
+      await sheetsService.deleteMember(id);
       try {
-        setMembers(prev => prev.filter(m => m.id !== id));
-        showToast('success', `Data ${label} berhasil dihapus!`);
-
-        (async () => {
-          setBackgroundProcessingText(`Menghapus ${label}...`);
-          try {
-            await sheetsService.deleteMember(id);
-            const data = await sheetsService.getMembers();
-            if (data) setMembers(data);
-          } finally {
-            setBackgroundProcessingText(null);
-          }
-        })().catch(err => console.warn('Background delete member warning:', err));
-
-      } catch (error: any) {
-        showToast('error', `Gagal menghapus ${label}: ` + (error?.message || 'Error'));
-      }
+        const data = await sheetsService.getMembers(true);
+        if (Array.isArray(data)) setMembers(data);
+      } catch {}
+      showToast('success', `Data ${label} berhasil dihapus & tersinkron ke Spreadsheet!`);
+    } catch (error: any) {
+      showToast('error', `Gagal menghapus ${label}: ` + (error?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
@@ -3627,17 +3601,27 @@ export default function AdminDashboard() {
     };
 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
-    showToast('success', nextVerified ? `${member.namaLengkap} berhasil diaktifkan!` : `Status ${member.namaLengkap} diubah ke Menunggu.`);
-
+    setBackgroundProcessingText('Menyinkronkan status verifikasi ke Google Spreadsheet...');
     try {
       await sheetsService.saveMember(updatedMember);
-    } catch (e) {
-      console.warn('Toggle verify sync warning:', e);
+      const fresh = await sheetsService.getMembers(true);
+      if (Array.isArray(fresh)) setMembers(fresh);
+      showToast('success', nextVerified ? `${member.namaLengkap} berhasil diaktifkan & tersinkron ke Spreadsheet!` : `Status ${member.namaLengkap} diubah ke Menunggu.`);
+    } catch (e: any) {
+      showToast('error', 'Gagal memperbarui status verifikasi: ' + (e?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
   const handleApproveUpgradeMember = async (member: any, roleKey: string) => {
     if (!member || !roleKey) return;
+    const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+    if (!isSuperAdmin) {
+      showToast('error', 'Hanya Super Admin yang berwenang menyetujui pengajuan role anggota.');
+      return;
+    }
+
     const currentRoles = parseRolesField(member.roles, member.role);
     const updatedRoles = Array.from(new Set([...currentRoles, roleKey]));
     const synced = syncRolesAndPelatihan(updatedRoles, member.pelatihan || [], member.role, true);
@@ -3658,17 +3642,27 @@ export default function AdminDashboard() {
     };
 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
-    showToast('success', `Pengajuan upgrade ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} disetujui!`);
-
+    setBackgroundProcessingText('Menyetujui pengajuan role & menyinkronkan ke Google Spreadsheet...');
     try {
       await sheetsService.saveMember(updatedMember);
-    } catch (e) {
-      console.warn('Approve upgrade sync warning:', e);
+      const fresh = await sheetsService.getMembers(true);
+      if (Array.isArray(fresh)) setMembers(fresh);
+      showToast('success', `Pengajuan role ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} disetujui & tersinkron realtime ke Spreadsheet!`);
+    } catch (e: any) {
+      showToast('error', 'Gagal menyetujui pengajuan role: ' + (e?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
   const handleRejectUpgradeMember = async (member: any, roleKey: string) => {
     if (!member || !roleKey) return;
+    const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+    if (!isSuperAdmin) {
+      showToast('error', 'Hanya Super Admin yang berwenang menolak pengajuan role anggota.');
+      return;
+    }
+
     const currentReqs: string[] = Array.isArray(member.upgradeRequests)
       ? member.upgradeRequests
       : safeJsonParse(member.upgradeRequests, []);
@@ -3678,12 +3672,16 @@ export default function AdminDashboard() {
     };
 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
-    showToast('info', `Pengajuan upgrade ${ROLE_LABELS[roleKey] || roleKey} ditolak.`);
-
+    setBackgroundProcessingText('Memperbarui penolakan pengajuan role ke Google Spreadsheet...');
     try {
       await sheetsService.saveMember(updatedMember);
-    } catch (e) {
-      console.warn('Reject upgrade sync warning:', e);
+      const fresh = await sheetsService.getMembers(true);
+      if (Array.isArray(fresh)) setMembers(fresh);
+      showToast('info', `Pengajuan role ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} ditolak & tersinkron ke Spreadsheet.`);
+    } catch (e: any) {
+      showToast('error', 'Gagal menolak pengajuan role: ' + (e?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
@@ -4798,6 +4796,80 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
+              {/* Pending Role Upgrade Queue Banner for Super Admin */}
+              {memberStats.upgrade > 0 && (
+                <div className="px-5 sm:px-6 py-4 bg-purple-50/90 border-b border-purple-200/80 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-black text-purple-950 uppercase tracking-wider">
+                        Pengajuan Akses Role Menunggu Persetujuan Super Admin ({memberStats.upgrade})
+                      </h4>
+                      <p className="text-[11px] text-purple-800/80 font-medium">
+                        Setujui atau tolak pengajuan akses Jati 1, Jati 2, Jari 1, Jawi, Dewan Sugli, atau Kwarda / Qabilah PTMA secara langsung.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setMemberFilterStatus('upgrade'); setMemberPage(1); }}
+                      className="shrink-0 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Tampilkan Semua Ajuan
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {deduplicatedMembers
+                      .filter(m => {
+                        const reqs = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+                        return Array.isArray(reqs) && reqs.length > 0;
+                      })
+                      .slice(0, 6)
+                      .map((m, idx) => {
+                        const reqs: string[] = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+                        const canApproveRole = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+                        return (
+                          <div key={`pending-upg-${m.id || idx}`} className="bg-white p-3 rounded-2xl border border-purple-200/80 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold text-gray-900 truncate">{m.namaLengkap}</p>
+                                <p className="text-[10px] text-gray-500 truncate">{m.asalKwarda || m.email || '-'}</p>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {reqs.map((reqKey: string) => (
+                                <div key={`${m.id}-q-${reqKey}`} className="inline-flex items-center gap-1.5 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-xl">
+                                  <span className="text-[10px] font-black text-purple-900">
+                                    {ROLE_LABELS[reqKey] || reqKey}
+                                  </span>
+                                  {canApproveRole ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveUpgradeMember(m, reqKey)}
+                                        className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                                      >
+                                        Setujui
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRejectUpgradeMember(m, reqKey)}
+                                        className="px-2 py-0.5 bg-rose-500 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                                      >
+                                        Tolak
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-amber-700">Khusus Super Admin</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               {/* Stats Grid */}
               <div className="p-5 sm:p-6 border-b border-gray-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 bg-white">
                 <button
@@ -5042,29 +5114,38 @@ export default function AdminDashboard() {
 
                                   {Array.isArray(upgradeReqs) && upgradeReqs.length > 0 && (
                                     <div className="flex flex-col gap-1">
-                                      {upgradeReqs.map((reqKey: string) => (
-                                        <div key={`${m.id}-upg-${reqKey}`} className="flex items-center gap-1 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
-                                          <span className="text-[10px] font-bold text-purple-800">
-                                            Ajuan: {ROLE_LABELS[reqKey] || reqKey}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleApproveUpgradeMember(m, reqKey)}
-                                            className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
-                                            title="Setujui Upgrade"
-                                          >
-                                            <Check size={10} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleRejectUpgradeMember(m, reqKey)}
-                                            className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
-                                            title="Tolak Upgrade"
-                                          >
-                                            <X size={10} />
-                                          </button>
-                                        </div>
-                                      ))}
+                                      {upgradeReqs.map((reqKey: string) => {
+                                        const canApproveRole = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+                                        return (
+                                          <div key={`${m.id}-upg-${reqKey}`} className="flex items-center gap-1 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
+                                            <span className="text-[10px] font-bold text-purple-800">
+                                              Ajuan: {ROLE_LABELS[reqKey] || reqKey}
+                                            </span>
+                                            {canApproveRole ? (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleApproveUpgradeMember(m, reqKey)}
+                                                  className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
+                                                  title="Setujui Pengajuan Role (Super Admin)"
+                                                >
+                                                  <Check size={10} />
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleRejectUpgradeMember(m, reqKey)}
+                                                  className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
+                                                  title="Tolak Pengajuan Role (Super Admin)"
+                                                >
+                                                  <X size={10} />
+                                                </button>
+                                              </>
+                                            ) : (
+                                              <span className="text-[9px] font-bold text-amber-700">(ACC Super Admin)</span>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
                                   )}
                                 </div>

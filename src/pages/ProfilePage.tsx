@@ -50,23 +50,34 @@ const ROLE_LABELS: Record<string, string> = {
   umum: 'Umum',
   umum_pandu: 'Umum Pandu',
   sugli: 'Dewan Sugli',
-  kwarda: 'Kwarda / PTMA',
-  jati1: 'Jaya Melati 1',
-  jati2: 'Jaya Melati 2',
-  jawi: 'Jaya Pertiwi',
-  jari1: 'Jaya Matahari 1',
-  jari2: 'Jaya Matahari 2',
+  kwarda: 'Kwarda / Qabilah PTMA',
+  jati1: 'Jaya Melati 1 (Jati 1)',
+  jati2: 'Jaya Melati 2 (Jati 2)',
+  jawi: 'Jaya Pertiwi (Jawi)',
+  jari1: 'Jaya Matahari 1 (Jari 1)',
+  jari2: 'Jaya Matahari 2 (Jari 2)',
   admin: 'Admin Petugas',
   superadmin: 'Super Admin'
 };
+
+const APPROVAL_ROLE_OPTIONS = [
+  { id: 'jati1', label: 'Jaya Melati 1 (Jati 1)', desc: 'Akses materi & modul tingkat Jaya Melati 1' },
+  { id: 'jati2', label: 'Jaya Melati 2 (Jati 2)', desc: 'Akses materi & modul tingkat Jaya Melati 2' },
+  { id: 'jari1', label: 'Jaya Matahari 1 (Jari 1)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 1' },
+  { id: 'jawi', label: 'Jaya Pertiwi (Jawi)', desc: 'Akses materi & modul tingkat Jaya Pertiwi' },
+  { id: 'sugli', label: 'Dewan Sugli', desc: 'Akses koordinasi & materi Dewan Sugli' },
+  { id: 'kwarda', label: 'Kwarda / Qabilah PTMA', desc: 'Akses pengelolaan Kwarda & Qabilah PTMA' }
+];
 
 export default function ProfilePage() {
   const { user, isAuthenticated, logout, updateUser, setAuth, activeRole, setActiveRole } = useAuthStore();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isEditing, setIsEditing] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [requestingRoleId, setRequestingRoleId] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
   const [trainingActivities, setTrainingActivities] = React.useState<any[]>([]);
+  const isSuperAdminUser = Boolean(user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin')));
 
   React.useEffect(() => {
     const loadSettings = async () => {
@@ -172,35 +183,37 @@ export default function ProfilePage() {
     if (!user) return;
     if (showLoadingSpinner) setIsRefreshing(true);
     try {
-      const members = await sheetsService.getMembers();
+      const members = await sheetsService.getMembers(true);
       const freshUser = members.find(
         (m) => m.id === user.id || (m.email && user.email && m.email.toLowerCase().trim() === user.email.toLowerCase().trim())
       );
       if (freshUser) {
         const currentUser = useAuthStore.getState().user || user;
-        const combinedRoles = Array.from(new Set([
-          ...(Array.isArray(currentUser.roles) ? currentUser.roles : []),
-          ...(Array.isArray(freshUser.roles) ? freshUser.roles : []),
-          currentUser.role,
-          freshUser.role
-        ].filter(Boolean))) as UserRole[];
-
+        const freshRoles = (Array.isArray(freshUser.roles) && freshUser.roles.length > 0
+          ? freshUser.roles
+          : (freshUser.role ? [freshUser.role] : ['umum'])) as UserRole[];
         const cleanTgl = normalizeDateForInput(freshUser.tanggalLahir || (freshUser as any)?.tanggallahir || currentUser.tanggalLahir || '');
+        const freshUpgrades = Array.isArray(freshUser.upgradeRequests)
+          ? freshUser.upgradeRequests
+          : safeJsonParse(freshUser.upgradeRequests, []);
 
         const mergedUser: User = {
           ...currentUser,
           ...freshUser,
-          role: combinedRoles[0] || freshUser.role || currentUser.role || 'umum',
-          roles: combinedRoles.length > 0 ? combinedRoles : ['umum'],
-          activeRole: currentUser.activeRole || freshUser.activeRole || combinedRoles[0] || 'umum',
+          role: freshRoles[0] || 'umum',
+          roles: freshRoles,
+          activeRole: freshRoles.includes(currentUser.activeRole as UserRole)
+            ? currentUser.activeRole
+            : (freshRoles[0] || 'umum'),
+          upgradeRequests: Array.isArray(freshUpgrades) ? freshUpgrades : [],
           namaLengkap: freshUser.namaLengkap && freshUser.namaLengkap !== 'Tanpa Nama' ? freshUser.namaLengkap : currentUser.namaLengkap,
-          tempatLahir: freshUser.tempatLahir || currentUser.tempatLahir || '',
+          tempatLahir: freshUser.tempatLahir ?? currentUser.tempatLahir ?? '',
           tanggalLahir: cleanTgl,
-          noHp: freshUser.noHp || currentUser.noHp,
-          alamat: freshUser.alamat || currentUser.alamat,
-          asalKwarda: freshUser.asalKwarda || currentUser.asalKwarda,
-          qabilah: freshUser.qabilah || currentUser.qabilah,
-          sosmed: freshUser.sosmed || currentUser.sosmed,
+          noHp: freshUser.noHp ?? currentUser.noHp ?? '',
+          alamat: freshUser.alamat ?? currentUser.alamat ?? '',
+          asalKwarda: freshUser.asalKwarda ?? currentUser.asalKwarda ?? '',
+          qabilah: freshUser.qabilah ?? currentUser.qabilah ?? '',
+          sosmed: freshUser.sosmed ?? currentUser.sosmed ?? '',
           pendidikan: freshUser.pendidikan || currentUser.pendidikan,
           golongan: freshUser.golongan || currentUser.golongan,
           statusAktivasi: freshUser.statusAktivasi || currentUser.statusAktivasi || 'Belum Aktif',
@@ -214,6 +227,33 @@ export default function ProfilePage() {
       console.error('Error fetching fresh profile info:', e);
     } finally {
       if (showLoadingSpinner) setIsRefreshing(false);
+    }
+  };
+
+  const handleRequestRoleAccess = async (roleId: string, roleLabel: string) => {
+    if (!user) return;
+    setRequestingRoleId(roleId);
+    setMessage(null);
+    try {
+      const res = await sheetsService.requestUpgrade(user.id, roleId, user);
+      if (res && res.success) {
+        const currentReqs = Array.isArray(user.upgradeRequests) ? user.upgradeRequests : [];
+        const nextReqs = Array.isArray(res.upgradeRequests)
+          ? res.upgradeRequests
+          : (currentReqs.includes(roleId) ? currentReqs : [...currentReqs, roleId]);
+        updateUser({ ...user, upgradeRequests: nextReqs });
+        setMessage({
+          type: 'success',
+          text: `Pengajuan role ${roleLabel} berhasil dikirim ke Google Spreadsheet dan menunggu persetujuan Super Admin.`
+        });
+        await fetchFreshProfile(false);
+      } else {
+        setMessage({ type: 'error', text: res?.message || 'Gagal mengajukan role.' });
+      }
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err?.message || 'Gagal mengajukan akses role.' });
+    } finally {
+      setRequestingRoleId(null);
     }
   };
 
@@ -238,24 +278,32 @@ export default function ProfilePage() {
         throw new Error('Akun Super Admin (Demo) tidak dapat diubah datanya.');
       }
       
-      const isJM = formData.roles.includes('jari1') || formData.roles.includes('jari2') || formData.roles.includes('jaya_matahari_1') || formData.roles.includes('jaya_matahari_2') || formData.role === 'jari1' || formData.role === 'jari2';
+      // Only Super Admin may directly modify their own roles; regular members must request role approval
+      const approvedRoles = isSuperAdminUser
+        ? ((formData.roles && formData.roles.length > 0) ? formData.roles : (user?.roles || [user?.role || 'umum']))
+        : (Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [user?.role || 'umum']);
+      const primaryRole = isSuperAdminUser ? (formData.role || approvedRoles[0] || 'umum') : (user?.role || approvedRoles[0] || 'umum');
+      const isJM = approvedRoles.includes('jari1') || approvedRoles.includes('jari2') || approvedRoles.includes('jaya_matahari_1') || approvedRoles.includes('jaya_matahari_2') || primaryRole === 'jari1' || primaryRole === 'jari2';
+      const synced = syncRolesAndPelatihan(approvedRoles, formData.pelatihan || user?.pelatihan || [], primaryRole, true);
 
-      const rawRoles = (formData.roles && formData.roles.length > 0) ? formData.roles : (user?.roles || [user?.role || 'umum']);
-      const rawPelatihan = (formData.pelatihan && formData.pelatihan.length > 0) ? formData.pelatihan : (user?.pelatihan || []);
-      const synced = syncRolesAndPelatihan(rawRoles, rawPelatihan, formData.role);
+      const cleanTgl = normalizeDateForInput(formData.tanggalLahir || '');
 
-      const cleanTgl = normalizeDateForInput(formData.tanggalLahir || user?.tanggalLahir || '');
-
-      // Ensure we have a payload that includes identifier and preserves existing values
       const payload = {
         ...user,
         ...formData,
-        tempatLahir: formData.tempatLahir?.trim() || user?.tempatLahir || '',
+        previousEmail: user.email || '',
+        previousName: user.namaLengkap || '',
+        tempatLahir: (formData.tempatLahir ?? '').trim(),
         tanggalLahir: cleanTgl,
-        role: formData.role || synced.primaryRole,
+        noHp: (formData.noHp ?? '').trim(),
+        alamat: (formData.alamat ?? '').trim(),
+        sosmed: (formData.sosmed ?? '').trim(),
+        asalKwarda: formData.asalKwarda ?? '',
+        qabilah: formData.qabilah ?? '',
+        role: primaryRole,
         roles: synced.roles,
-        pelatihan: synced.pelatihan,
-        activeRole: user?.activeRole || formData.role || synced.primaryRole,
+        pelatihan: formData.pelatihan || [],
+        activeRole: synced.roles.includes(user?.activeRole as any) ? user?.activeRole : primaryRole,
         golongan: isJM ? (formData.golonganPelatih || formData.golongan) : formData.golongan,
         golonganPelatih: isJM ? (formData.golonganPelatih || formData.golongan) : (user as any)?.golonganPelatih,
         photo: formData.photo || user.photo || ''
@@ -266,31 +314,12 @@ export default function ProfilePage() {
         delete (payload as any).password;
       }
       
-      // Save member via sheetsService (which persists to Google Spreadsheet + local cache)
+      // Save member via sheetsService (persists realtime to Google Spreadsheet + local cache)
       const res = await sheetsService.saveMember(payload);
       
       if (res && res.error) {
         throw new Error(res.error);
       }
-
-      // Update mock_members in localStorage for instant local lookup
-      try {
-        const mockMemStr = localStorage.getItem('mock_members');
-        const mockList = safeJsonParse(mockMemStr, []);
-        if (Array.isArray(mockList)) {
-          const idx = mockList.findIndex((m: any) => 
-            (user.id && m.id === user.id) || 
-            (user.email && m.email?.toLowerCase() === user.email.toLowerCase())
-          );
-          const updatedMem = { ...(idx >= 0 ? mockList[idx] : {}), ...payload, photo: formData.photo || user.photo || '' };
-          if (idx >= 0) {
-            mockList[idx] = updatedMem;
-          } else {
-            mockList.push(updatedMem);
-          }
-          safeStorageSet('mock_members', mockList);
-        }
-      } catch (e) {}
 
       // Update local state - Merge with current user to keep fields not in formData
       const { password, ...formDataWithoutPassword } = formData;
@@ -299,22 +328,22 @@ export default function ProfilePage() {
         ...formDataWithoutPassword,
         tempatLahir: payload.tempatLahir,
         tanggalLahir: payload.tanggalLahir,
-        role: formData.roles[0] || formData.role || 'umum',
-        roles: formData.roles,
-        activeRole: formData.roles[0] || formData.role || 'umum',
-        golongan: isJM ? (formData.golonganPelatih || formData.golongan) : formData.golongan,
-        golonganPelatih: isJM ? (formData.golonganPelatih || formData.golongan) : (user as any)?.golonganPelatih,
-        photo: formData.photo || user.photo || ''
+        role: payload.role as UserRole,
+        roles: payload.roles as UserRole[],
+        activeRole: payload.activeRole as UserRole,
+        golongan: payload.golongan,
+        golonganPelatih: payload.golonganPelatih,
+        photo: payload.photo
       });
       
-      // Fetch fresh profile immediately from backend to ensure perfect sync
+      // Fetch fresh profile immediately from Spreadsheet to ensure perfect sync
       await fetchFreshProfile(false);
       
       setIsEditing(false);
-      setMessage({ type: 'success', text: 'Data anggota berhasil diperbarui.' });
+      setMessage({ type: 'success', text: 'Data anggota berhasil diperbarui dan tersinkron realtime ke Google Spreadsheet.' });
       
-      // Clear message after 3 seconds
-      setTimeout(() => setMessage(null), 3000);
+      // Clear message after 4 seconds
+      setTimeout(() => setMessage(null), 4000);
     } catch (error: any) {
       console.error('Update profile error:', error);
       setMessage({ 
@@ -564,50 +593,76 @@ export default function ProfilePage() {
               />
             </div>
 
-            {/* Hak Akses / Role Selection */}
+            {/* Hak Akses / Role Selection (Hanya Super Admin bisa mengubah langsung; Anggota wajib mengajukan) */}
             <div className="space-y-2">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Hak Akses (Role)</label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {Object.entries(ROLE_LABELS).map(([key, label]) => {
-                  if ((key === 'admin' || key === 'superadmin') && user?.role !== 'superadmin' && user?.role !== 'admin') return null;
-
-                  const isSelected = formData.roles.includes(key);
-                  return (
-                    <button
-                      key={`prof-role-${key}`}
-                      type="button"
-                      onClick={() => {
-                        const current = [...formData.roles];
-                        let next;
-                        if (isSelected) {
-                          if (current.length > 1) {
-                            next = current.filter(k => k !== key);
-                          } else {
-                            return;
-                          }
-                        } else {
-                          next = [...current, key];
-                        }
-                        setFormData({ ...formData, roles: next, role: next[0] });
-                      }}
-                      className={cn(
-                        "flex items-center gap-2 p-2.5 rounded-xl border text-[11px] font-bold transition-all text-left",
-                        isSelected
-                          ? "bg-hw-green/10 border-hw-green/20 text-hw-green"
-                          : "bg-gray-50 border-transparent text-gray-400 hover:bg-gray-100"
-                      )}
-                    >
-                      <div className={cn(
-                        "w-4 h-4 rounded flex items-center justify-center border shrink-0",
-                        isSelected ? "bg-hw-green border-hw-green text-white" : "border-gray-200 bg-white"
-                      )}>
-                        {isSelected && <Check size={10} />}
-                      </div>
-                      <span className="leading-tight">{label}</span>
-                    </button>
-                  );
-                })}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">
+                  Hak Akses (Role)
+                </label>
+                {!isSuperAdminUser && (
+                  <Link
+                    to="/upgrade"
+                    className="text-[10px] font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                  >
+                    Ajukan Akses Role &rarr;
+                  </Link>
+                )}
               </div>
+
+              {isSuperAdminUser ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {Object.entries(ROLE_LABELS).map(([key, label]) => {
+                    const isSelected = formData.roles.includes(key);
+                    return (
+                      <button
+                        key={`prof-role-${key}`}
+                        type="button"
+                        onClick={() => {
+                          const current = [...formData.roles];
+                          let next;
+                          if (isSelected) {
+                            if (current.length > 1) {
+                              next = current.filter(k => k !== key);
+                            } else {
+                              return;
+                            }
+                          } else {
+                            next = [...current, key];
+                          }
+                          setFormData({ ...formData, roles: next, role: next[0] });
+                        }}
+                        className={cn(
+                          "flex items-center gap-2 p-2.5 rounded-xl border text-[11px] font-bold transition-all text-left cursor-pointer",
+                          isSelected
+                            ? "bg-hw-green/10 border-hw-green/20 text-hw-green"
+                            : "bg-gray-50 border-transparent text-gray-400 hover:bg-gray-100"
+                        )}
+                      >
+                        <div className={cn(
+                          "w-4 h-4 rounded flex items-center justify-center border shrink-0",
+                          isSelected ? "bg-hw-green border-hw-green text-white" : "border-gray-200 bg-white"
+                        )}>
+                          {isSelected && <Check size={10} />}
+                        </div>
+                        <span className="leading-tight">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-3.5 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [user?.role || 'umum']).map((r: string) => (
+                      <span key={`locked-role-${r}`} className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
+                        {ROLE_LABELS[r] || r}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
+                    Perubahan atau penambahan role akses (<strong>Jati 1, Jati 2, Jari 1, Jawi, Dewan Sugli, Kwarda / Qabilah PTMA</strong>) dilakukan melalui pengajuan dan wajib disetujui oleh <strong>Super Admin</strong>.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Conditional: Golongan Pelatih Ahli Pandu for Jaya Matahari 1 & 2 */}
@@ -855,6 +910,69 @@ export default function ProfilePage() {
               <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
             </div>
           </div>
+
+          {/* Pengajuan Hak Akses Role (Wajib Persetujuan Super Admin) */}
+          {!isSuperAdminUser && (
+            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
+              <div className="p-5 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-sky-50/60 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-display font-black text-slate-900">Pengajuan Hak Akses Role</h3>
+                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                    Ajukan akses role di bawah ini. Setiap pengajuan akan diverifikasi dan wajib disetujui oleh <strong>Super Admin</strong>.
+                  </p>
+                </div>
+                <Link
+                  to="/upgrade"
+                  className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-sky-700 transition-colors"
+                >
+                  <span>Halaman Upgrade</span>
+                  <ChevronRight size={14} />
+                </Link>
+              </div>
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {APPROVAL_ROLE_OPTIONS.map((opt) => {
+                  const userRoles = Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []);
+                  const userReqs = Array.isArray(user?.upgradeRequests)
+                    ? user.upgradeRequests
+                    : safeJsonParse((user as any)?.upgradeRequests, []);
+                  const isApproved = userRoles.includes(opt.id as any) || user?.role === opt.id;
+                  const isPending = Array.isArray(userReqs) && userReqs.includes(opt.id);
+
+                  return (
+                    <div
+                      key={`req-role-${opt.id}`}
+                      className="p-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-800 truncate">{opt.label}</p>
+                        <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+                      </div>
+                      <div className="shrink-0">
+                        {isApproved ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                            <ShieldCheck size={12} /> Aktif
+                          </span>
+                        ) : isPending ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-black">
+                            Menunggu ACC
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={requestingRoleId === opt.id}
+                            onClick={() => handleRequestRoleAccess(opt.id, opt.label)}
+                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-wider shadow-2xs transition-all cursor-pointer"
+                          >
+                            {requestingRoleId === opt.id ? 'Mengirim...' : 'Ajukan'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </>
       )}
           </div>

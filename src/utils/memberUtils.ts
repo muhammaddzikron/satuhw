@@ -143,9 +143,18 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
     (mIdClean && customOverrides[`user-${mIdClean}`]) ||
     (mEmail && customOverrides[mEmail]);
 
-  const base = ov ? { ...member, ...ov } : member;
+  const parseTs = (val: any): number => {
+    if (!val) return 0;
+    const t = Date.parse(String(val));
+    return Number.isFinite(t) ? t : 0;
+  };
+  const memberTs = parseTs(member.updatedAt || member.updatedat);
+  const ovTs = ov ? parseTs(ov.updatedAt || ov.updatedat) : 0;
+  const shouldUseOverride = Boolean(ov && (memberTs === 0 || ovTs > memberTs));
+
+  const base = shouldUseOverride ? { ...member, ...ov } : member;
   const rawRoles = parseRolesField(base.roles, base.role);
-  const synced = syncRolesAndPelatihan(rawRoles, base.pelatihan || [], base.role, !!ov);
+  const synced = syncRolesAndPelatihan(rawRoles, base.pelatihan || [], base.role, true);
   const properName = toProperName(base.namaLengkap || base.nama);
 
   return {
