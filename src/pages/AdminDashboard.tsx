@@ -239,7 +239,8 @@ import {
   Tag,
   Mic,
   Volume2,
-  Newspaper
+  Newspaper,
+  Lock
 } from 'lucide-react';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
 import KwardaPtmaPage from './KwardaPtmaPage';
@@ -583,8 +584,16 @@ export default function AdminDashboard() {
     photo: '',
     tempatLahir: '',
     tanggalLahir: '',
-    nbm: ''
+    nbm: '',
+    noKta: ''
   });
+
+  // Appoint Staff Admin Modal State (Super Admin Only - Member Picker)
+  const [isAppointAdminModalOpen, setIsAppointAdminModalOpen] = useState(false);
+  const [appointAdminSearch, setAppointAdminSearch] = useState('');
+  const [selectedMemberToAppoint, setSelectedMemberToAppoint] = useState<any>(null);
+  const [appointAdminRole, setAppointAdminRole] = useState<'admin' | 'superadmin'>('admin');
+  const [isAppointingAdmin, setIsAppointingAdmin] = useState(false);
 
   const [materiList, setMateriList] = useState<Materi[]>([]);
   const [materiFilter, setMateriFilter] = useState('semua');
@@ -2269,9 +2278,13 @@ export default function AdminDashboard() {
       };
 
       const saved = await sheetsService.registerActivity(payload);
-      setActivityApplicationsList((prev) => [saved || payload, ...(prev || []).filter((a) => String(a.id) !== String(payload.id))]);
+      setActivityApplicationsList((prev) => [saved || payload, ...(prev || []).filter((a) => String(a.id) !== String((saved || payload).id))]);
+      const freshApps = await sheetsService.getActivityApplications(true).catch(() => null);
+      if (Array.isArray(freshApps) && freshApps.length > 0) {
+        setActivityApplicationsList(sortActivityAppsByDate(freshApps, true));
+      }
       setIsAddActivityParticipantModalOpen(false);
-      showToast('success', `Peserta kegiatan "${payload.namaLengkap}" berhasil didaftarkan & disinkronkan!`);
+      showToast('success', `Peserta kegiatan "${payload.namaLengkap}" berhasil didaftarkan & tersimpan realtime di Spreadsheet!`);
     } catch (err: any) {
       showToast('error', 'Gagal menambahkan peserta kegiatan: ' + (err?.message || 'Cek koneksi'));
     } finally {
@@ -2283,6 +2296,10 @@ export default function AdminDashboard() {
     const origin = normalizeActivityParticipantOrigin(participant);
     setEditingActivityParticipant({
       ...participant,
+      _originalId: participant.id || '',
+      _originalNama: participant.namaLengkap || participant.nama || '',
+      _originalNoHp: participant.noHp || participant.noWa || '',
+      _originalActivityId: participant.activityId || '',
       nama: participant.namaLengkap || participant.nama || '',
       namaLengkap: participant.namaLengkap || participant.nama || '',
       noKta: participant.noKta || participant.nomorKta || '',
@@ -2292,6 +2309,7 @@ export default function AdminDashboard() {
       unsur: origin.unsur,
       utusan: origin.utusan,
       qabilahPtma: origin.qabilahPtma,
+      qabilah: origin.qabilahPtma,
       jabatan: participant.jabatan || 'Anggota',
       kategoriUndangan: participant.kategoriUndangan || participant.kategori || 'Tidak Ada / Umum'
     });
@@ -2323,6 +2341,7 @@ export default function AdminDashboard() {
           : resolvedUnsur === 'Qabilah PTMA'
             ? editingActivityParticipant.qabilahPtma || ACTIVITY_QABILAH_PTMA_OPTIONS[0]
             : resolvedUnsur;
+      const resolvedPtma = resolvedUnsur === 'Qabilah PTMA' ? resolvedUtusan : '';
       const cleanKta = String(editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || '').trim();
 
       const partToSave = {
@@ -2338,18 +2357,33 @@ export default function AdminDashboard() {
         email: String(editingActivityParticipant.email || '').trim(),
         unsur: resolvedUnsur,
         utusan: resolvedUtusan,
-        qabilahPtma: resolvedUnsur === 'Qabilah PTMA' ? resolvedUtusan : '',
+        qabilahPtma: resolvedPtma,
+        qabilah: resolvedPtma,
         asalKwarda: resolvedUtusan,
         jabatan: editingActivityParticipant.jabatan || 'Anggota',
         kategoriUndangan: editingActivityParticipant.kategoriUndangan || 'Tidak Ada / Umum',
         updatedAt: new Date().toISOString()
       };
 
-      await sheetsService.registerActivity(partToSave);
-      setActivityApplicationsList(prev => prev.map(a => String(a.id) === String(partToSave.id) ? partToSave : a));
+      const savedPart = await sheetsService.registerActivity(partToSave);
+      const targetId = String(savedPart?.id || partToSave.id);
+      const origId = String(editingActivityParticipant._originalId || targetId);
+
+      setActivityApplicationsList(prev =>
+        (prev || []).map(a =>
+          String(a.id) === targetId || String(a.id) === origId ? (savedPart || partToSave) : a
+        )
+      );
+
+      // Re-fetch directly from Spreadsheet to confirm & maintain 100% consistency
+      const freshApps = await sheetsService.getActivityApplications(true).catch(() => null);
+      if (Array.isArray(freshApps) && freshApps.length > 0) {
+        setActivityApplicationsList(sortActivityAppsByDate(freshApps, true));
+      }
+
       setIsEditActivityParticipantModalOpen(false);
       setEditingActivityParticipant(null);
-      showToast('success', 'Data peserta kegiatan berhasil diperbarui & disinkronkan!');
+      showToast('success', 'Data peserta kegiatan berhasil diperbarui & tersimpan realtime di Spreadsheet!');
     } catch (err: any) {
       showToast('error', 'Gagal memperbarui data peserta: ' + (err.message || 'Cek koneksi'));
     } finally {
@@ -2365,10 +2399,10 @@ export default function AdminDashboard() {
       setActivityApplicationsList(prev => prev.filter(a => String(a.id) !== strId));
       
       await sheetsService.deleteActivityApplication(strId);
-      showToast('success', 'Data peserta berhasil dihapus!');
+      showToast('success', 'Data peserta berhasil dihapus dari Spreadsheet!');
 
-      const updatedApps = await sheetsService.getActivityApplications();
-      if (updatedApps) setActivityApplicationsList(updatedApps);
+      const updatedApps = await sheetsService.getActivityApplications(true);
+      if (updatedApps) setActivityApplicationsList(sortActivityAppsByDate(updatedApps, true));
     } catch (err: any) {
       showToast('error', 'Gagal menghapus data peserta: ' + (err.message || 'Cek koneksi'));
     }
@@ -2635,7 +2669,12 @@ export default function AdminDashboard() {
       const cachedActivities = localStorage.getItem('hw_activities');
       const cachedActRegs = localStorage.getItem('activity_applications');
 
-      if (cachedMembers) { setMembers(safeJsonParse(cachedMembers, []).filter(isValidMember)); }
+      const syncMembers = sheetsService.getCachedMembersSync();
+      if (syncMembers.length > 0) {
+        setMembers(syncMembers.filter(isValidMember));
+      } else if (cachedMembers) {
+        setMembers(safeJsonParse(cachedMembers, []).filter(isValidMember));
+      }
       if (cachedTrainings) { setTrainingApps(safeJsonParse(cachedTrainings, []).filter((t: any) => isValidTrainingApp(t))); }
       if (cachedMateri) { setMateriList(safeJsonParse(cachedMateri, [])); }
       if (cachedContents) { setContents(safeJsonParse(cachedContents, [])); }
@@ -2648,8 +2687,8 @@ export default function AdminDashboard() {
     // Set loading false right away so dashboard is always clickable and responsive
     setLoading(false);
 
-    // Progressive background fetch so slow endpoints never block others
-    sheetsService.getMembers().then(members => {
+    // Immediately fetch full live member list from Google Spreadsheet (realtime)
+    sheetsService.getMembers(true).then(members => {
       if (Array.isArray(members) && members.length > 0) {
         setMembers(members.filter(isValidMember));
       }
@@ -2673,7 +2712,7 @@ export default function AdminDashboard() {
         if (contents) setContents(contents);
       }).catch(e => console.warn('getContents error:', e));
 
-      sheetsService.getActivityApplications().then(actRegs => {
+      sheetsService.getActivityApplications(true).then(actRegs => {
         if (actRegs) setActivityApplicationsList(sortActivityAppsByDate(actRegs || [], true));
       }).catch(e => console.warn('getActivityApplications error:', e));
 
@@ -3392,6 +3431,7 @@ export default function AdminDashboard() {
       const rawTanggal = member.tanggalLahir || (member as any)?.tanggallahir || '';
       const normTanggal = normalizeDateForInput(rawTanggal);
       const resolvedNbm = (member.nbm || (member as any)?.noNbm || '').trim();
+      const resolvedNoKta = (member.noKta || (member as any)?.nomorKta || '').trim();
 
       setFormData({
         email: member.email || '',
@@ -3414,7 +3454,8 @@ export default function AdminDashboard() {
         photo: member.photo || member.foto || '',
         tempatLahir: member.tempatLahir || (member as any)?.tempatlahir || '',
         tanggalLahir: normTanggal,
-        nbm: resolvedNbm
+        nbm: resolvedNbm,
+        noKta: resolvedNoKta
       });
     } else {
       const syncedNew = syncRolesAndPelatihan([defaultRole], []);
@@ -3440,7 +3481,8 @@ export default function AdminDashboard() {
         photo: '',
         tempatLahir: '',
         tanggalLahir: '',
-        nbm: ''
+        nbm: '',
+        noKta: ''
       });
     }
     setIsModalOpen(true);
@@ -3454,6 +3496,7 @@ export default function AdminDashboard() {
       const primaryRole = formData.role || synced.primaryRole;
       const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || '');
       const cleanNbm = (formData.nbm ?? '').trim();
+      const cleanNoKta = (formData.noKta ?? '').trim();
 
       const payload = editingMember 
         ? { 
@@ -3463,6 +3506,8 @@ export default function AdminDashboard() {
             previousEmail: editingMember?.email || '',
             previousName: editingMember?.namaLengkap || '',
             nbm: cleanNbm,
+            noKta: cleanNoKta,
+            nomorKta: cleanNoKta,
             role: primaryRole,
             roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
             pelatihan: synced.pelatihan,
@@ -3495,6 +3540,8 @@ export default function AdminDashboard() {
             ...formData, 
             id: memberId,
             nbm: cleanNbm,
+            noKta: cleanNoKta,
+            nomorKta: cleanNoKta,
             role: primaryRole,
             roles: synced.roles && synced.roles.length > 0 ? synced.roles : [primaryRole],
             pelatihan: synced.pelatihan,
@@ -3529,10 +3576,16 @@ export default function AdminDashboard() {
         delete (payload as any).password;
       }
       
-      // Prevent non-superadmin from setting superadmin role
-      const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
-      if (!isSuperAdmin && (payload.role === 'superadmin' || (Array.isArray(payload.roles) && payload.roles.includes('superadmin')))) {
-        showToast('error', 'Anda tidak memiliki izin untuk memberikan akses Super Admin');
+      // Prevent non-superadmin (Admin Petugas) from granting superadmin or admin staff roles
+      const isSuperAdmin = isSuperAdminAccount;
+      const existingMemberRoles = editingMember ? parseRolesField(editingMember.roles, editingMember.role) : [];
+      const hadSuperAdmin = existingMemberRoles.includes('superadmin');
+      const hadAdmin = existingMemberRoles.includes('admin');
+      const nextHasSuperAdmin = payload.role === 'superadmin' || (Array.isArray(payload.roles) && payload.roles.includes('superadmin'));
+      const nextHasAdmin = payload.role === 'admin' || (Array.isArray(payload.roles) && payload.roles.includes('admin'));
+
+      if (!isSuperAdmin && ((nextHasSuperAdmin && !hadSuperAdmin) || (nextHasAdmin && !hadAdmin))) {
+        showToast('error', 'Hanya Super Admin yang memiliki izin untuk menambahkan atau mengangkat Staff Admin.');
         return;
       }
 
@@ -3595,6 +3648,123 @@ export default function AdminDashboard() {
       showToast('success', `Data ${label} berhasil dihapus & tersinkron ke Spreadsheet!`);
     } catch (error: any) {
       showToast('error', `Gagal menghapus ${label}: ` + (error?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  // Super Admin: Appoint an existing member as Super Admin or Admin Petugas
+  const handleAppointStaffAdmin = async () => {
+    if (!isSuperAdminAccount) {
+      showToast('error', 'Hanya Super Admin yang dapat mengangkat Staff Admin.');
+      return;
+    }
+    if (!selectedMemberToAppoint) {
+      showToast('error', 'Pilih nama anggota terlebih dahulu.');
+      return;
+    }
+    setIsAppointingAdmin(true);
+    setBackgroundProcessingText('Mengangkat Staff Admin & menyinkronkan ke Google Spreadsheet...');
+    try {
+      const existingRoles = parseRolesField(selectedMemberToAppoint.roles, selectedMemberToAppoint.role)
+        .filter((r: string) => r !== 'admin' && r !== 'superadmin');
+      const nextRoles = Array.from(new Set([appointAdminRole, ...existingRoles]));
+      const payload = {
+        ...selectedMemberToAppoint,
+        previousEmail: selectedMemberToAppoint.email || '',
+        previousName: selectedMemberToAppoint.namaLengkap || '',
+        role: appointAdminRole,
+        roles: nextRoles,
+        adminAppointedBySuperAdmin: true,
+        isVerified: true
+      };
+      setMembers(prev => prev.map(m => (m.id === payload.id ? { ...m, ...payload } : m)));
+      await sheetsService.saveMember(payload);
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
+      showToast(
+        'success',
+        `${selectedMemberToAppoint.namaLengkap} berhasil diangkat sebagai ${appointAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}!`
+      );
+      setIsAppointAdminModalOpen(false);
+      setSelectedMemberToAppoint(null);
+      setAppointAdminSearch('');
+      setAppointAdminRole('admin');
+    } catch (error: any) {
+      showToast('error', 'Gagal mengangkat Staff Admin: ' + (error?.message || 'Error'));
+    } finally {
+      setIsAppointingAdmin(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  // Super Admin: Change appointed staff admin level between Admin Petugas and Super Admin
+  const handleChangeStaffAdminLevel = async (adm: any, nextAdminRole: 'admin' | 'superadmin') => {
+    if (!isSuperAdminAccount || !adm) return;
+    if (adm.id === user?.id || adm.email === 'admin@hw.org') {
+      showToast('error', 'Role akun Super Admin utama yang sedang aktif tidak dapat diturunkan di sini.');
+      return;
+    }
+    setBackgroundProcessingText('Memperbarui level Staff Admin ke Google Spreadsheet...');
+    try {
+      const baseRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'superadmin');
+      const nextRoles = Array.from(new Set([nextAdminRole, ...baseRoles]));
+      const payload = {
+        ...adm,
+        previousEmail: adm.email || '',
+        previousName: adm.namaLengkap || '',
+        role: nextAdminRole,
+        roles: nextRoles,
+        adminAppointedBySuperAdmin: true
+      };
+      setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
+      await sheetsService.saveMember(payload);
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
+      showToast(
+        'success',
+        `${adm.namaLengkap} kini ditetapkan sebagai ${nextAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}.`
+      );
+    } catch (error: any) {
+      showToast('error', 'Gagal mengubah level admin: ' + (error?.message || 'Error'));
+    } finally {
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  // Super Admin: Revoke staff admin privileges without deleting the member record
+  const handleRevokeAdminAccess = async (adm: any) => {
+    if (!isSuperAdminAccount || !adm) return;
+    if (adm.id === user?.id || adm.email === 'admin@hw.org') {
+      showToast('error', 'Tidak dapat mencabut akses akun Super Admin yang sedang aktif.');
+      return;
+    }
+    if (!confirm(`Cabut akses Staff Admin dari ${adm.namaLengkap}? (Data keanggotaan tidak dihapus)`)) return;
+    setBackgroundProcessingText('Mencabut akses Staff Admin & menyinkronkan ke Spreadsheet...');
+    try {
+      const remainingRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'superadmin');
+      const finalRoles = remainingRoles.length > 0 ? remainingRoles : ['umum'];
+      const payload = {
+        ...adm,
+        previousEmail: adm.email || '',
+        previousName: adm.namaLengkap || '',
+        role: finalRoles[0],
+        roles: finalRoles,
+        adminAppointedBySuperAdmin: false
+      };
+      setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
+      await sheetsService.saveMember(payload);
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
+      showToast('success', `Akses Staff Admin untuk ${adm.namaLengkap} berhasil dicabut.`);
+    } catch (error: any) {
+      showToast('error', 'Gagal mencabut akses admin: ' + (error?.message || 'Error'));
     } finally {
       setBackgroundProcessingText(null);
     }
@@ -4736,8 +4906,8 @@ export default function AdminDashboard() {
               (!isDiklatAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
               (!isDiklatAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
               (!isDiklatAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && user?.role === 'superadmin' && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
-              (!isDiklatAdmin) && user?.role === 'superadmin' && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
+              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
+              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
               { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
             ].filter(Boolean).map((tab: any) => (
               <button
@@ -5932,84 +6102,116 @@ export default function AdminDashboard() {
           )}
 
           {/* ADMIN TAB (SUPER ADMIN ONLY) */}
-          {activeTab === 'admin' && user?.role === 'superadmin' && (
-            <div className="p-4 sm:p-8">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
-                <div>
-                  <h3 className="text-lg font-display font-black text-gray-800">Manajemen Admin</h3>
-                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Khusus Super Admin • Tambah/hapus pengelola sesuai role akses</p>
+          {activeTab === 'admin' && isSuperAdminAccount && (() => {
+            const staffAdmins = members.filter(m => {
+              const rArr = parseRolesField(m.roles, m.role);
+              return rArr.includes('superadmin') || rArr.includes('admin') || m.role === 'superadmin' || m.role === 'admin';
+            });
+            return (
+              <div className="p-4 sm:p-8">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
+                  <div>
+                    <h3 className="text-lg font-display font-black text-gray-800">Manajemen Admin</h3>
+                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">
+                      Khusus Super Admin • Daftar Staff Admin yang diangkat &amp; diizinkan oleh Super Admin
+                    </p>
+                  </div>
+                  <button 
+                    type="button"
+                    onClick={() => {
+                      setAppointAdminSearch('');
+                      setSelectedMemberToAppoint(null);
+                      setAppointAdminRole('admin');
+                      setIsAppointAdminModalOpen(true);
+                    }}
+                    className="w-full sm:w-auto justify-center px-5 py-3 bg-red-600 text-white rounded-2xl shadow-lg shadow-red-600/20 flex items-center gap-2 text-xs font-bold hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Plus size={16} /> Tambah Staff Admin
+                  </button>
                 </div>
-                <button 
-                  onClick={() => handleOpenModal(null, 'admin')}
-                  className="w-full sm:w-auto justify-center px-5 py-3 bg-red-600 text-white rounded-2xl shadow-lg shadow-red-600/20 flex items-center gap-2 text-xs font-bold hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
-                >
-                  <Plus size={16} /> Tambah Staff Admin
-                </button>
-              </div>
 
-              <div className="space-y-3 sm:space-y-4">
-                {members
-                  .filter(m => {
-                    const rArr = parseRolesField(m.roles, m.role);
-                    return ['admin', 'superadmin', 'kwarda', 'admin_kwarda', 'diklat', 'admin_diklat', 'sugli', 'sugli_daerah', 'sugli_wilayah'].includes(m.role) ||
-                      rArr.some(r => ['admin', 'superadmin'].includes(r));
-                  })
-                  .map((adm, idx) => (
-                    <div key={`admin-row-${adm.id || idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
-                      <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
-                        <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-hw-dark font-black shrink-0">
-                          {adm.namaLengkap?.charAt(0) || 'A'}
+                {/* Role Scope Info */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
+                  <div className="p-3.5 rounded-2xl bg-red-50/70 border border-red-200/70">
+                    <div className="text-[11px] font-black text-red-700 uppercase tracking-wider mb-1">Super Admin</div>
+                    <p className="text-[11px] text-red-900/80 leading-relaxed">
+                      Akses penuh ke seluruh fitur aplikasi termasuk Manajemen Admin, Persetujuan Role, dan Pengaturan Aplikasi.
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div className="text-[11px] font-black text-slate-800 uppercase tracking-wider mb-1">Admin Petugas</div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Hanya dapat mengelola Anggota, Pelatihan, Kegiatan, Kwarda/PTMA, Materi, Konten, dan Artikel/Berita. Tidak dapat menambahkan admin atau membuka Pengaturan Aplikasi.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3 sm:space-y-4">
+                  {staffAdmins.map((adm, idx) => {
+                    const rArr = parseRolesField(adm.roles, adm.role);
+                    const isStaffSuperAdmin = rArr.includes('superadmin') || adm.role === 'superadmin';
+                    const isSelfOrMaster = adm.id === user?.id || adm.email === 'admin@hw.org';
+                    return (
+                      <div key={`admin-row-${adm.id || idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
+                        <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
+                          <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-2xl shadow-sm flex items-center justify-center font-black shrink-0 ${
+                            isStaffSuperAdmin ? 'bg-red-600 text-white' : 'bg-white text-hw-dark'
+                          }`}>
+                            {adm.namaLengkap?.charAt(0) || 'A'}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h4 className="text-sm font-bold text-gray-800 truncate">{adm.namaLengkap}</h4>
+                            <p className="text-xs text-gray-500 truncate">
+                              {adm.email || 'Tanpa Email'}{adm.asalKwarda ? ` • ${adm.asalKwarda}` : ''}
+                            </p>
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <h4 className="text-sm font-bold text-gray-800 truncate">{adm.namaLengkap}</h4>
-                          <p className="text-xs text-gray-500 truncate">{adm.email || 'Tanpa Email'}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto pt-2.5 sm:pt-0 border-t border-gray-200/60 sm:border-t-0">
-                        <span className={`px-2.5 sm:px-3 py-1 text-[9px] font-black uppercase rounded-lg tracking-widest truncate ${
-                          adm.role === 'superadmin' ? 'bg-red-600 text-white' : 
-                          adm.role === 'admin' ? 'bg-hw-dark text-white' : 
-                          'bg-blue-100 text-blue-600'
-                        }`}>
-                          {Array.isArray(adm.roles) ? adm.roles.map((r: string) => ROLE_LABELS[r] || r).join(', ') : (ROLE_LABELS[adm.role] || adm.role)}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button 
-                            onClick={() => handleOpenModal(adm)}
-                            className="p-2 text-gray-500 hover:text-hw-green hover:bg-hw-green/10 rounded-xl transition-colors cursor-pointer"
-                            title="Edit Admin"
-                          >
-                            <Edit2 size={18} />
-                          </button>
-                          {adm.id !== user?.id && (
-                            <button 
-                              onClick={() => handleDeleteMember(adm.id)}
-                              className="p-2 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
-                              title="Hapus Admin"
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto pt-2.5 sm:pt-0 border-t border-gray-200/60 sm:border-t-0">
+                          <span className={`px-3 py-1 text-[10px] font-black uppercase rounded-lg tracking-widest ${
+                            isStaffSuperAdmin ? 'bg-red-600 text-white' : 'bg-hw-dark text-white'
+                          }`}>
+                            {isStaffSuperAdmin ? 'SUPER ADMIN' : 'ADMIN PETUGAS'}
+                          </span>
+                          {!isSelfOrMaster && (
+                            <select
+                              value={isStaffSuperAdmin ? 'superadmin' : 'admin'}
+                              onChange={(e) => handleChangeStaffAdminLevel(adm, e.target.value as 'admin' | 'superadmin')}
+                              className="px-2.5 py-1.5 bg-white border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 cursor-pointer outline-none focus:border-indigo-400"
+                              title="Ubah Level Staff Admin"
                             >
-                              <Trash2 size={18} />
-                            </button>
+                              <option value="admin">Admin Petugas</option>
+                              <option value="superadmin">Super Admin</option>
+                            </select>
                           )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!isSelfOrMaster && (
+                              <button 
+                                type="button"
+                                onClick={() => handleRevokeAdminAccess(adm)}
+                                className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
+                                title="Cabut Akses Staff Admin"
+                              >
+                                <Trash2 size={18} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
-                  {members.filter(m => {
-                    const rArr = parseRolesField(m.roles, m.role);
-                    return ['admin', 'superadmin', 'kwarda', 'admin_kwarda', 'diklat', 'admin_diklat', 'sugli', 'sugli_daerah', 'sugli_wilayah'].includes(m.role) ||
-                      rArr.some(r => ['admin', 'superadmin'].includes(r));
-                  }).length === 0 && (
+                    );
+                  })}
+                  {staffAdmins.length === 0 && (
                     <div className="text-center py-12 bg-gray-50 rounded-3xl border border-dashed border-gray-200">
                       <Shield size={32} className="mx-auto text-gray-200 mb-3" />
-                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Tidak ada staff admin ditemukan</p>
+                      <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Belum ada staff admin yang diangkat</p>
                     </div>
                   )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* PENGATURAN TAB */}
-          {activeTab === 'pengaturan' && user?.role === 'superadmin' && (
+          {activeTab === 'pengaturan' && isSuperAdminAccount && (
             <div className="p-4 sm:p-8 space-y-8 sm:space-y-10">
               {/* App Names */}
               <div className="space-y-4">
@@ -7165,32 +7367,36 @@ export default function AdminDashboard() {
 
           {/* AKUN SAYA TAB */}
           {activeTab === 'akun' && (
-            <div className="p-4 sm:p-8 max-w-4xl mx-auto">
+            <div className="p-4 sm:p-8 w-full">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-6 border-b border-gray-100 bg-gradient-to-r from-rose-50 via-pink-50 to-orange-50 -mx-4 -mt-4 sm:-mx-8 sm:-mt-8 p-4 sm:p-6 rounded-t-[2.5rem]">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white flex items-center justify-center font-bold shadow-md shadow-rose-500/20">
-                    <UserIcon size={24} />
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white flex items-center justify-center font-bold shadow-md shadow-rose-500/20 shrink-0">
+                    {isSuperAdminAccount ? <Lock size={22} /> : <UserIcon size={24} />}
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-display font-bold text-gray-800">
-                      Profil & Akun Saya
+                      {isSuperAdminAccount ? 'Akun Super Admin — Ubah Password' : 'Profil & Akun Saya'}
                     </h3>
                     <p className="text-xs text-gray-500">
-                      Kelola biodata diri, foto, keanggotaan, dan kredensial akun ({user?.namaLengkap || user?.email || 'Pengguna'})
+                      {isSuperAdminAccount
+                        ? `Khusus Super Admin • Kelola keamanan password akun (${user?.namaLengkap || user?.email || 'Super Admin'})`
+                        : `Kelola biodata diri, foto, keanggotaan, dan kredensial akun (${user?.namaLengkap || user?.email || 'Pengguna'})`}
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/profile')}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200/80 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
-                  title="Buka tampilan penuh di halaman profil terpisah"
-                >
-                  <span>Buka Halaman Penuh</span>
-                  <ExternalLink size={14} />
-                </button>
+                {!isSuperAdminAccount && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/profile')}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200/80 rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
+                    title="Buka tampilan penuh di halaman profil terpisah"
+                  >
+                    <span>Buka Halaman Penuh</span>
+                    <ExternalLink size={14} />
+                  </button>
+                )}
               </div>
-              <div className="max-w-xl mx-auto">
+              <div className="w-full">
                 <ProfilePage />
               </div>
             </div>
@@ -8497,6 +8703,29 @@ export default function AdminDashboard() {
                 />
               </div>
 
+              {/* Nomor KTA HW Jateng */}
+              <div className="col-span-1 sm:col-span-2 bg-teal-50/60 p-3 rounded-2xl border border-teal-200/70 space-y-1.5">
+                <label className="text-xs font-bold text-teal-900 block">Nomor KTA HW Jateng</label>
+                <input
+                  type="text"
+                  value={formData.noKta || ''}
+                  onChange={(e) => setFormData(f => ({ ...f, noKta: e.target.value }))}
+                  placeholder="Contoh: 11.33.0001"
+                  className="w-full p-2 bg-white border border-teal-200 rounded-xl text-xs font-mono font-bold text-gray-800 focus:ring-2 focus:ring-teal-300 outline-none"
+                />
+                <p className="text-[11px] text-teal-800">
+                  Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
+                  <a
+                    href="https://kta.hwjateng.org"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-black text-teal-700 underline hover:text-teal-900"
+                  >
+                    https://kta.hwjateng.org
+                  </a>
+                </p>
+              </div>
+
               {/* SEKSI ROLE & HAK AKSES SALING SINKRON */}
               <div className="col-span-1 sm:col-span-2 bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200/80 space-y-3">
                 <div className="flex items-center justify-between">
@@ -8530,7 +8759,7 @@ export default function AdminDashboard() {
                       }}
                       className="w-full p-2 bg-white border border-emerald-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
                     >
-                      {ROLE_OPTIONS.filter(opt => user?.role === 'superadmin' || opt.value !== 'superadmin').map((opt) => (
+                      {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin')).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -8560,7 +8789,7 @@ export default function AdminDashboard() {
                     Pilihan Hak Akses &amp; Kualifikasi (Multi-Role):
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {ROLE_OPTIONS.filter(opt => user?.role === 'superadmin' || opt.value !== 'superadmin').map((opt) => {
+                    {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin')).map((opt) => {
                       const isChecked = Array.isArray(formData.roles)
                         ? formData.roles.includes(opt.value)
                         : formData.role === opt.value;
@@ -8630,6 +8859,165 @@ export default function AdminDashboard() {
           </div>
         </div>
       )}
+
+      {/* 10B. APPOINT STAFF ADMIN MODAL (SUPER ADMIN ONLY — MEMBER PICKER) */}
+      {isAppointAdminModalOpen && isSuperAdminAccount && (() => {
+        const candidateMembers = members.filter(m => {
+          const rArr = parseRolesField(m.roles, m.role);
+          const alreadyAdmin = rArr.includes('superadmin') || rArr.includes('admin') || m.role === 'superadmin' || m.role === 'admin';
+          if (alreadyAdmin) return false;
+          if (!appointAdminSearch.trim()) return true;
+          const q = appointAdminSearch.trim().toLowerCase();
+          return (
+            String(m.namaLengkap || '').toLowerCase().includes(q) ||
+            String(m.email || '').toLowerCase().includes(q) ||
+            String(m.asalKwarda || '').toLowerCase().includes(q) ||
+            String(m.noKta || (m as any).nomorKta || '').toLowerCase().includes(q)
+          );
+        });
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 my-8 max-h-[90vh] flex flex-col">
+              <div className="flex items-center justify-between border-b border-gray-100 pb-3 shrink-0">
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-gray-900 font-display flex items-center gap-2">
+                    <Shield size={18} className="text-red-600" />
+                    Tambah Staff Admin dari Anggota
+                  </h3>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    Pilih nama anggota terdaftar untuk diangkat menjadi Super Admin atau Admin Petugas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAppointAdminModalOpen(false)}
+                  className="p-1.5 hover:bg-gray-100 rounded-xl text-gray-400 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Search Member */}
+              <div className="space-y-2 shrink-0">
+                <label className="text-[11px] font-black text-gray-600 uppercase tracking-wider block">
+                  1. Cari &amp; Pilih Nama Anggota
+                </label>
+                <div className="relative">
+                  <Search size={15} className="absolute left-3.5 top-3 text-gray-400" />
+                  <input
+                    type="text"
+                    value={appointAdminSearch}
+                    onChange={(e) => setAppointAdminSearch(e.target.value)}
+                    placeholder="Ketik nama anggota, email, atau asal Kwarda..."
+                    className="w-full pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs font-semibold focus:bg-white focus:border-red-400 outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Candidate Member List */}
+              <div className="overflow-y-auto flex-1 min-h-[160px] max-h-[240px] border border-gray-100 rounded-2xl divide-y divide-gray-100 bg-gray-50/40">
+                {candidateMembers.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-gray-400 font-semibold">
+                    Tidak ada anggota ditemukan yang cocok.
+                  </div>
+                ) : (
+                  candidateMembers.slice(0, 50).map((m, idx) => {
+                    const isPicked = selectedMemberToAppoint?.id === m.id;
+                    return (
+                      <button
+                        type="button"
+                        key={`pick-admin-${m.id || idx}`}
+                        onClick={() => setSelectedMemberToAppoint(m)}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          isPicked ? 'bg-red-50 border-l-4 border-l-red-600' : 'hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className={`text-xs font-bold truncate ${isPicked ? 'text-red-700' : 'text-gray-800'}`}>
+                            {m.namaLengkap || 'Tanpa Nama'}
+                          </div>
+                          <div className="text-[10px] text-gray-500 truncate">
+                            {m.email || 'Tanpa Email'}{m.asalKwarda ? ` • ${m.asalKwarda}` : ''}
+                          </div>
+                        </div>
+                        {isPicked && (
+                          <span className="px-2 py-0.5 bg-red-600 text-white text-[10px] font-black rounded-lg shrink-0">
+                            Dipilih
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Role Selection */}
+              <div className="space-y-2 shrink-0 pt-1">
+                <label className="text-[11px] font-black text-gray-600 uppercase tracking-wider block">
+                  2. Pilih Peran Staff Admin
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAppointAdminRole('admin')}
+                    className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      appointAdminRole === 'admin'
+                        ? 'border-slate-900 bg-slate-900 text-white shadow-md'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
+                    }`}
+                  >
+                    <div className="text-xs font-black">Admin Petugas</div>
+                    <div className={`text-[10px] mt-0.5 leading-snug ${appointAdminRole === 'admin' ? 'text-slate-300' : 'text-gray-500'}`}>
+                      Kelola Anggota, Pelatihan, Kegiatan, Kwarda/PTMA, Materi, Konten &amp; Artikel.
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAppointAdminRole('superadmin')}
+                    className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      appointAdminRole === 'superadmin'
+                        ? 'border-red-600 bg-red-600 text-white shadow-md'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-red-300'
+                    }`}
+                  >
+                    <div className="text-xs font-black">Super Admin</div>
+                    <div className={`text-[10px] mt-0.5 leading-snug ${appointAdminRole === 'superadmin' ? 'text-red-100' : 'text-gray-500'}`}>
+                      Akses penuh termasuk Manajemen Admin &amp; Pengaturan Aplikasi.
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Selected Summary & Footer */}
+              {selectedMemberToAppoint && (
+                <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 shrink-0">
+                  Anggota dipilih: <strong>{selectedMemberToAppoint.namaLengkap}</strong> akan ditambahkan sebagai{' '}
+                  <strong>{appointAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}</strong>.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsAppointAdminModalOpen(false)}
+                  className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedMemberToAppoint || isAppointingAdmin}
+                  onClick={handleAppointStaffAdmin}
+                  className="px-5 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-xl text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer"
+                >
+                  {isAppointingAdmin ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                  Tambahkan Staff Admin
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 11. MATERI MODAL */}
       {isMateriModalOpen && (

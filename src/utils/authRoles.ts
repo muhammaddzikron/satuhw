@@ -10,7 +10,11 @@ const normalizeRoleStr = (role?: unknown): string =>
  */
 export const isSuperAdminUser = (user?: User | null): boolean => {
   if (!user) return false;
-  return normalizeRoleStr(user.role) === 'superadmin';
+  if (normalizeRoleStr(user.role) === 'superadmin') return true;
+  if (Array.isArray(user.roles) && user.roles.some((r) => normalizeRoleStr(r) === 'superadmin')) {
+    return true;
+  }
+  return false;
 };
 
 /**
@@ -42,6 +46,10 @@ export const isAdminPortalUser = (user?: User | null): boolean => {
 
   const role = normalizeRoleStr(user.role);
   if (role === 'admin') return true;
+
+  if (Array.isArray(user.roles) && user.roles.some((r) => normalizeRoleStr(r) === 'admin')) {
+    return true;
+  }
 
   const adminType = normalizeRoleStr((user as any).adminType);
   if (adminType && ['admin', 'diklat', 'materi', 'medkom'].includes(adminType)) {

@@ -28,44 +28,46 @@ export default function PelatihNasionalPage() {
   const [selectedKwardaQabilah, setSelectedKwardaQabilah] = useState<string>('semua');
 
   useEffect(() => {
-    // Instant cache prefill
-    try {
-      const cached = localStorage.getItem('mock_members');
-      if (cached) {
-        const parsed = safeJsonParse(cached, []);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMembers(parsed);
-          setLoading(false);
-        }
+    let active = true;
+
+    // Instant prefill from full in-memory cache (if already loaded)
+    const initialCached = sheetsService.getCachedMembersSync();
+    if (initialCached.length > 0) {
+      setMembers(initialCached);
+      if (sheetsService.hasSyncedRemoteMembers()) {
+        setLoading(false);
       }
-    } catch (e) {
-      console.warn('Cache prefill warning:', e);
     }
 
-    // Fetch fresh data
+    // Always fetch complete fresh data directly from Spreadsheet so every Jaya Matahari 1 & 2 trainer appears
     const loadData = async () => {
       try {
-        const data = await sheetsService.getMembers();
-        if (Array.isArray(data)) {
+        const data = await sheetsService.getMembers(!sheetsService.hasSyncedRemoteMembers());
+        if (active && Array.isArray(data) && data.length > 0) {
           setMembers(data);
         }
       } catch (err) {
         console.error('Gagal memuat data anggota:', err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     loadData();
 
     const unsub = sheetsService.subscribeToMembers((mList) => {
-      if (Array.isArray(mList) && mList.length > 0) {
+      if (active && Array.isArray(mList) && mList.length > 0) {
         setMembers(mList);
-        setLoading(false);
+        if (sheetsService.hasSyncedRemoteMembers()) {
+          setLoading(false);
+        }
       }
     });
 
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Helper to check if a member is Super Admin system account
@@ -86,55 +88,127 @@ export default function PelatihNasionalPage() {
     );
   };
 
-  // Check if member belongs to Pelatih Nasional (Jaya Matahari 1 / jari1 or Jaya Matahari 2 / jari2)
-  const isPelatihNasional = (m: User): boolean => {
-    if (!m) return false;
-
-    // Filter out default superadmin system accounts
-    if (isSuperAdminAccount(m)) return false;
-
-    const exactCodes = ['jari1', 'jari2', 'jayamatahari1', 'jayamatahari2', 'jaya_matahari_1', 'jaya_matahari_2'];
-    const verifiedPhrases = [
-      'jaya matahari 1', 'jaya matahari 2',
-      'jari 1', 'jari 2',
-      'jaya matahari',
-      'pelatih nasional'
+  // Flatten any string/array/JSON/comma-separated role & training fields into normalized tokens
+  const extractPelatihTokens = (m: User): string[] => {
+    const sources = [
+      m.role,
+      m.roles,
+      m.activeRole,
+      (m as any).hakAkses,
+      (m as any).golonganPelatih,
+      m.pelatihan,
+      m.golongan,
+      (m as any).tingkat,
+      (m as any).tingkatan
     ];
 
-    const checkValue = (val: any): boolean => {
-      if (!val) return false;
+    const tokens: string[] = [];
+    const pushVal = (val: any) => {
+      if (!val) return;
       if (Array.isArray(val)) {
-        return val.some(v => checkValue(v));
+        val.forEach(pushVal);
+        return;
       }
       if (typeof val === 'string') {
-        const lower = val.toLowerCase().trim();
-        if (lower.startsWith('[') && lower.endsWith(']')) {
+        const trimmed = val.trim();
+        if (!trimmed) return;
+        if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
           try {
-            const parsed = JSON.parse(val);
+            const parsed = JSON.parse(trimmed);
             if (Array.isArray(parsed)) {
-              return parsed.some(v => checkValue(v));
+              parsed.forEach(pushVal);
+              return;
             }
-          } catch (e) {
-            // fallback to string match
-          }
+          } catch {}
         }
-        if (exactCodes.includes(lower)) return true;
-        return verifiedPhrases.some(t => lower.includes(t));
+        trimmed.split(/[,;|/]+/).forEach((part) => {
+          const clean = part.trim().toLowerCase();
+          if (clean) tokens.push(clean);
+        });
+        return;
       }
-      return false;
+      tokens.push(String(val).trim().toLowerCase());
     };
 
-    return (
-      checkValue(m.role) ||
-      checkValue(m.roles) ||
-      checkValue(m.activeRole) ||
-      checkValue((m as any).golonganPelatih) ||
-      checkValue(m.pelatihan) ||
-      checkValue(m.golongan) ||
-      checkValue((m as any).tingkat) ||
-      checkValue((m as any).tingkatan)
-    );
+    sources.forEach(pushVal);
+    return tokens;
   };
+
+  const detectPelatihQualification = (m: User): {
+    isPelatih: boolean;
+    hasJM1: boolean;
+    hasJM2: boolean;
+    label: string;
+    tier: 'both' | 'jm2' | 'jm1' | 'other';
+  } => {
+    if (!m || isSuperAdminAccount(m)) {
+      return { isPelatih: false, hasJM1: false, hasJM2: false, label: '', tier: 'other' };
+    }
+
+    const tokens = extractPelatihTokens(m);
+    let hasJM1 = false;
+    let hasJM2 = false;
+    let hasGeneralJayaMatahari = false;
+
+    for (const rawTok of tokens) {
+      const tok = rawTok.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const compact = tok.replace(/\s+/g, '');
+
+      // Check combined "jaya matahari 1 & 2" / "jari 1 & 2" / "jari 1 dan 2"
+      if (
+        /(?:jaya\s*matahari|jari|jmt)\s*(?:1|i)\s*(?:&|dan|,|\+)\s*(?:2|ii)\b/i.test(tok) ||
+        /(?:jaya\s*matahari|jari|jmt)\s*(?:2|ii)\s*(?:&|dan|,|\+)\s*(?:1|i)\b/i.test(tok)
+      ) {
+        hasJM1 = true;
+        hasJM2 = true;
+        continue;
+      }
+
+      if (
+        compact === 'jari1' ||
+        compact === 'jayamatahari1' ||
+        compact === 'jmt1' ||
+        /\bjari\s*(?:1|i)\b/i.test(tok) ||
+        /\bjaya\s*matahari\s*(?:1|i)\b/i.test(tok) ||
+        /\bjmt\s*1\b/i.test(tok)
+      ) {
+        hasJM1 = true;
+      }
+
+      if (
+        compact === 'jari2' ||
+        compact === 'jayamatahari2' ||
+        compact === 'jmt2' ||
+        /\bjari\s*(?:2|ii)\b/i.test(tok) ||
+        /\bjaya\s*matahari\s*(?:2|ii)\b/i.test(tok) ||
+        /\bjmt\s*2\b/i.test(tok)
+      ) {
+        hasJM2 = true;
+      }
+
+      if (tok.includes('jaya matahari') || tok.includes('pelatih nasional')) {
+        hasGeneralJayaMatahari = true;
+      }
+    }
+
+    const isPelatih = hasJM1 || hasJM2 || hasGeneralJayaMatahari;
+    if (hasJM1 && hasJM2) {
+      return { isPelatih: true, hasJM1: true, hasJM2: true, label: 'Jaya Matahari 1 & 2', tier: 'both' };
+    }
+    if (hasJM2) {
+      return { isPelatih: true, hasJM1: false, hasJM2: true, label: 'Jaya Matahari 2', tier: 'jm2' };
+    }
+    if (hasJM1) {
+      return { isPelatih: true, hasJM1: true, hasJM2: false, label: 'Jaya Matahari 1', tier: 'jm1' };
+    }
+    if (hasGeneralJayaMatahari) {
+      return { isPelatih: true, hasJM1: false, hasJM2: false, label: 'Jaya Matahari', tier: 'other' };
+    }
+    return { isPelatih: false, hasJM1: false, hasJM2: false, label: '', tier: 'other' };
+  };
+
+  // Check if member belongs to Pelatih Nasional (Jaya Matahari 1 / jari1 or Jaya Matahari 2 / jari2)
+  const isPelatihNasional = (m: User): boolean => detectPelatihQualification(m).isPelatih;
 
   // Helper to calculate regional sort rank based on KWARDA_QABILAH_JATENG (01..35 for Kwarda, 36..58 for Qabilah PTMA)
   const getSortRank = (m: User): { codeIndex: number; label: string } => {
@@ -203,41 +277,10 @@ export default function PelatihNasionalPage() {
     return { codeIndex: 999, label: m.asalKwarda || m.qabilah || 'Lainnya' };
   };
 
-  // Helper to determine exact trainer level title
+  // Helper to determine exact trainer level title (supports combined "Jaya Matahari 1 & 2")
   const getPelatihLevel = (m: User): string => {
-    const combinedStr = [
-      m.role,
-      m.roles,
-      m.activeRole,
-      m.golongan,
-      m.pelatihan,
-      m.pendidikan,
-      (m as any).kategori,
-      (m as any).tingkat,
-      (m as any).tingkatan,
-      (m as any).pelatihanAkanDiikuti
-    ].flatMap(v => {
-      if (!v) return [];
-      if (Array.isArray(v)) return v;
-      if (typeof v === 'string') {
-        if (v.startsWith('[') && v.endsWith(']')) {
-          try {
-            const p = JSON.parse(v);
-            if (Array.isArray(p)) return p;
-          } catch (e) {}
-        }
-        return [v];
-      }
-      return [String(v)];
-    }).filter(Boolean).join(' ').toLowerCase();
-
-    if (combinedStr.includes('jari2') || combinedStr.includes('jaya matahari 2') || combinedStr.includes('jari 2')) {
-      return 'Jaya Matahari 2';
-    }
-    if (combinedStr.includes('jari1') || combinedStr.includes('jaya matahari 1') || combinedStr.includes('jari 1')) {
-      return 'Jaya Matahari 1';
-    }
-    return m.golongan || 'Jaya Matahari';
+    const q = detectPelatihQualification(m);
+    return q.label || m.golongan || 'Jaya Matahari';
   };
 
   // Helper to extract Ahli Pandu golongan string (Athfal / Pengenal / Penghela / Penuntun)
@@ -314,11 +357,91 @@ export default function PelatihNasionalPage() {
     return getCorsSafeUrl(raw);
   };
 
-  // Filter members list to Pelatih Nasional & sort alphabetically by member name (A-Z)
+  // Filter members to Pelatih Nasional, deduplicate by person (merging JM1 + JM2 roles into 1 entry), and sort A-Z
   const pelatihList = useMemo(() => {
     const filtered = members.filter(isPelatihNasional);
 
-    return filtered.sort((a, b) => {
+    const normalizePersonName = (name?: string) =>
+      String(name || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const dedupMap = new Map<string, User>();
+    const emailToKey = new Map<string, string>();
+    const nameToKey = new Map<string, string>();
+
+    const toStringArray = (val: any): string[] => {
+      if (!val) return [];
+      if (Array.isArray(val)) return val.map(String).filter(Boolean);
+      if (typeof val === 'string') {
+        const t = val.trim();
+        if (!t) return [];
+        if (t.startsWith('[') && t.endsWith(']')) {
+          try {
+            const parsed = JSON.parse(t);
+            if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+          } catch {}
+        }
+        return t.split(/[,;|]+/).map((s) => s.trim()).filter(Boolean);
+      }
+      return [String(val)];
+    };
+
+    filtered.forEach((m, idx) => {
+      const email = String(m.email || '').trim().toLowerCase();
+      const isRealEmail = Boolean(email && email.includes('@') && !email.startsWith('member_') && !email.startsWith('user_') && !email.startsWith('participant_'));
+      const normName = normalizePersonName(m.namaLengkap || (m as any).nama);
+
+      let key: string | undefined;
+      if (isRealEmail && emailToKey.has(email)) {
+        key = emailToKey.get(email);
+      } else if (normName && normName.length >= 3 && nameToKey.has(normName)) {
+        key = nameToKey.get(normName);
+      }
+
+      if (key && dedupMap.has(key)) {
+        const ex = dedupMap.get(key)!;
+        const mergedRoles = Array.from(
+          new Set([
+            ...toStringArray(ex.roles),
+            ...toStringArray(ex.role),
+            ...toStringArray(m.roles),
+            ...toStringArray(m.role)
+          ])
+        );
+        const mergedPelatihan = Array.from(
+          new Set([
+            ...toStringArray(ex.pelatihan),
+            ...toStringArray(m.pelatihan)
+          ])
+        );
+
+        dedupMap.set(key, {
+          ...ex,
+          ...m,
+          id: ex.id || m.id,
+          namaLengkap: (ex.namaLengkap && ex.namaLengkap.length >= (m.namaLengkap || '').length) ? ex.namaLengkap : (m.namaLengkap || ex.namaLengkap),
+          photo: ex.photo || m.photo || '',
+          asalKwarda: ex.asalKwarda || m.asalKwarda || '',
+          qabilah: ex.qabilah || m.qabilah || '',
+          golongan: (ex.golongan && ex.golongan !== 'Dewasa') ? ex.golongan : (m.golongan || ex.golongan),
+          golonganPelatih: (ex as any).golonganPelatih || (m as any).golonganPelatih || '',
+          jenisKelamin: ex.jenisKelamin || m.jenisKelamin,
+          isVerified: Boolean(ex.isVerified || m.isVerified),
+          roles: mergedRoles as any,
+          pelatihan: mergedPelatihan
+        });
+      } else {
+        const newKey = isRealEmail ? `email:${email}` : (normName ? `name:${normName}` : `id:${m.id || idx}`);
+        dedupMap.set(newKey, { ...m });
+        if (isRealEmail) emailToKey.set(email, newKey);
+        if (normName && normName.length >= 3) nameToKey.set(normName, newKey);
+      }
+    });
+
+    return Array.from(dedupMap.values()).sort((a, b) => {
       // 1. Sort alphabetically by full name (A to Z)
       const nameA = (a.namaLengkap || (a as any).nama || '').trim();
       const nameB = (b.namaLengkap || (b as any).nama || '').trim();
@@ -547,8 +670,10 @@ export default function PelatihNasionalPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredPelatih.map((m, idx) => {
-              const level = getPelatihLevel(m);
-              const isJM2 = level.includes('2');
+              const qualification = detectPelatihQualification(m);
+              const level = qualification.label || getPelatihLevel(m);
+              const isBothJM = qualification.tier === 'both';
+              const isJM2 = qualification.tier === 'jm2';
               const asalKwarda = m.asalKwarda?.trim() || '';
               const qabilah = m.qabilah?.trim() || '';
               const photoUrl = getPelatihPhoto(m);
@@ -558,7 +683,7 @@ export default function PelatihNasionalPage() {
                   key={m.id || `pelatih-${idx}`}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.05 }}
+                  transition={{ delay: Math.min(idx, 12) * 0.025 }}
                   className="bg-white p-4 sm:p-5 rounded-3xl border border-amber-200/60 shadow-xs hover:shadow-md transition-all space-y-3 relative overflow-hidden group"
                 >
                   <div className="flex items-start gap-3.5">
@@ -611,9 +736,11 @@ export default function PelatihNasionalPage() {
                         
                         {/* Tingkat Golongan Badge */}
                         <span className={`text-[9px] font-black uppercase px-2.5 py-1 rounded-xl shadow-2xs border tracking-wider shrink-0 ${
-                          isJM2 
-                            ? 'bg-amber-500 text-amber-950 border-amber-300' 
-                            : 'bg-amber-100 text-amber-900 border-amber-200'
+                          isBothJM
+                            ? 'bg-orange-500 text-white border-orange-600'
+                            : isJM2
+                              ? 'bg-amber-500 text-amber-950 border-amber-300'
+                              : 'bg-amber-100 text-amber-900 border-amber-200'
                         }`}>
                           {level}
                         </span>

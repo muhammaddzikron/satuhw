@@ -170,6 +170,10 @@ export default function KegiatanPage() {
     setParticipantEditError('');
     setEditingParticipant({
       ...participant,
+      _originalId: participant.id || '',
+      _originalNama: participant.namaLengkap || participant.nama || '',
+      _originalNoHp: participant.noHp || participant.noWa || '',
+      _originalActivityId: participant.activityId || participant.activity_id || participant.kegiatanId || (selectedActivityForParticipants?.id || selectedActivity?.id || ''),
       id: participant.id,
       activityId: participant.activityId || participant.activity_id || participant.kegiatanId || (selectedActivityForParticipants?.id || selectedActivity?.id || ''),
       namaLengkap: participant.namaLengkap || participant.nama || '',
@@ -179,6 +183,7 @@ export default function KegiatanPage() {
       unsur: normalizedOrigin.unsur,
       utusan: normalizedOrigin.utusan,
       qabilahPtma: normalizedOrigin.qabilahPtma,
+      qabilah: normalizedOrigin.qabilahPtma,
       jabatan: participant.jabatan || 'Anggota',
       kategoriUndangan: participant.kategoriUndangan || participant.kategori || 'Tidak Ada / Umum'
     });
@@ -224,6 +229,7 @@ export default function KegiatanPage() {
         unsur: selectedUnsur,
         utusan: resolvedUtusan,
         qabilahPtma: resolvedPtma,
+        qabilah: resolvedPtma,
         asalKwarda: resolvedUtusan,
         jabatan: editingParticipant.jabatan?.trim() || 'Anggota',
         kategoriUndangan: editingParticipant.kategoriUndangan?.trim() || 'Tidak Ada / Umum',
@@ -231,13 +237,18 @@ export default function KegiatanPage() {
         updatedAt: new Date().toISOString()
       };
 
-      // Optimistic state update
-      setActivityApps(prev => (prev || []).map(a => String(a.id) === String(partToSave.id) ? partToSave : a));
+      // Save to Google Spreadsheet & cache (with retry & validation)
+      const savedPart = await sheetsService.registerActivity(partToSave);
+      setActivityApps(prev =>
+        (prev || []).map(a =>
+          String(a.id) === String(partToSave.id) || String(a.id) === String(editingParticipant._originalId || '')
+            ? (savedPart || partToSave)
+            : a
+        )
+      );
 
-      // Save to Google Spreadsheet & cache
-      await sheetsService.registerActivity(partToSave);
-      clearSheetsCache('activity_applications');
-      const updated = await sheetsService.getActivityApplications();
+      clearSheetsCache('activityApplications');
+      const updated = await sheetsService.getActivityApplications(true);
       if (updated && updated.length > 0) {
         setActivityApps(updated);
       }
@@ -267,8 +278,8 @@ export default function KegiatanPage() {
 
       // Delete from Google Spreadsheet & cache
       await sheetsService.deleteActivityApplication(partId);
-      clearSheetsCache('activity_applications');
-      const updated = await sheetsService.getActivityApplications();
+      clearSheetsCache('activityApplications');
+      const updated = await sheetsService.getActivityApplications(true);
       if (updated) {
         setActivityApps(updated);
       }

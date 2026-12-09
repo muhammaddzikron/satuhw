@@ -119,42 +119,102 @@ export default function KwardaPtmaPage() {
   }, [summaryData.items, activeFilter, searchQuery]);
 
   // ---------------------------------------------------------------------------
-  // 1. DRILLDOWN VIEW (Managing or Viewing a specific org)
+  // 1. ACCESS GUARD FOR UNAUTHORIZED USERS & REGULAR MEMBERS
   // ---------------------------------------------------------------------------
-  if (selectedOrgCode) {
-    const targetOrg = getKwardaPtmaByCode(selectedOrgCode);
-    if (targetOrg) {
-      const canManage = access.isSuperAdmin || (access.isOrgAdmin && access.assignedOrg?.code === targetOrg.code);
-      return (
-        <div className="max-w-6xl mx-auto py-2">
-          <OrgDetailWorkspace 
-            org={targetOrg} 
-            canManage={canManage} 
-            showBack={true} 
-            onBack={() => handleSelectOrg(null)} 
-          />
+  if (!access.isSuperAdmin && !access.isOrgAdmin) {
+    return (
+      <div className="max-w-2xl mx-auto py-10 px-4">
+        <div className="bg-white rounded-[2rem] border border-slate-200/80 shadow-sm p-6 sm:p-8 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+            <Lock size={30} />
+          </div>
+          <div className="space-y-2">
+            <span className="inline-block px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black uppercase tracking-widest">
+              Akses Terbatas • Kwarda / Qabilah PTMA
+            </span>
+            <h2 className="text-xl sm:text-2xl font-display font-black text-slate-800">
+              {access.hasKwardaRole
+                ? 'Asal Kwarda / Qabilah PTMA Belum Terdaftar'
+                : 'Akses Kelola Dasbor Kwarda / Qabilah PTMA Dibatasi'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
+              {access.hasKwardaRole
+                ? 'Akun Anda memiliki izin Kwarda / Qabilah PTMA, namun data Asal Kwarda atau Qabilah PTMA pada profil Anda belum sesuai. Lengkapi profil Anda agar dasbor wilayah asal Anda dapat dibuka.'
+                : 'Kelola Dasbor Kwarda / Qabilah PTMA hanya dapat diakses oleh anggota yang berasal dari Kwarda / Qabilah PTMA terkait dan telah diangkat atau diizinkan oleh Super Admin.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {!isAuthenticated ? (
+              <Link
+                to="/login"
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
+              >
+                Masuk Akun
+              </Link>
+            ) : access.hasKwardaRole ? (
+              <Link
+                to="/profile"
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
+              >
+                Lengkapi Asal Kwarda / PTMA di Profil
+              </Link>
+            ) : (
+              <Link
+                to="/upgrade"
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
+              >
+                Ajukan Akses Kwarda / Qabilah PTMA
+              </Link>
+            )}
+            <Link
+              to="/"
+              className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+            >
+              Kembali ke Beranda
+            </Link>
+          </div>
         </div>
-      );
-    }
+      </div>
+    );
   }
 
   // ---------------------------------------------------------------------------
-  // 2. ORG ADMIN DEFAULT VIEW (If org admin navigates without query param)
+  // 2. APPOINTED ORG ADMIN VIEW (STRICTLY LOCKED TO OWN ORIGIN REGION ONLY)
   // ---------------------------------------------------------------------------
-  if (access.isOrgAdmin && access.assignedOrg && !searchParams.get('view_all')) {
+  if (!access.isSuperAdmin && access.isOrgAdmin && access.assignedOrg) {
+    const requestedOrgCode = selectedOrgCode || searchParams.get('org');
+    const normalizedRequested = requestedOrgCode ? requestedOrgCode.trim().padStart(2, '0') : null;
+    const isTryingOtherRegion = Boolean(normalizedRequested && normalizedRequested !== access.assignedOrg.code);
+
     return (
       <div className="max-w-6xl mx-auto py-2 space-y-4">
+        {isTryingOtherRegion && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-rose-50 border border-rose-200 px-4 py-3.5 rounded-2xl">
+            <div className="flex items-start gap-2.5 text-xs text-rose-800">
+              <AlertTriangle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+              <span>
+                <strong>Akses Dibatasi:</strong> Anda hanya diizinkan mengelola dasbor <strong>{access.assignedOrg.name}</strong> dan tidak dapat mengakses Kwarda / Qabilah PTMA daerah lainnya.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleSelectOrg(null)}
+              className="shrink-0 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl cursor-pointer"
+            >
+              Buka Dasbor Wilayah Saya
+            </button>
+          </div>
+        )}
         <div className="flex flex-wrap justify-between items-center gap-2 bg-emerald-50 border border-emerald-200 px-4 py-3 rounded-2xl">
-          <span className="text-xs font-bold text-emerald-800">
-            Anda terautentikasi sebagai Pengurus <strong>{access.assignedOrg.name}</strong>
+          <span className="text-xs font-bold text-emerald-800 flex items-center gap-2">
+            <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+            <span>
+              Anda terautentikasi sebagai Pengurus <strong>{access.assignedOrg.name}</strong> ({access.assignedOrg.kodeWilayah}) yang diizinkan oleh Super Admin.
+            </span>
           </span>
-          <button
-            type="button"
-            onClick={() => setSearchParams({ view_all: 'true' })}
-            className="text-xs font-black text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
-          >
-            Lihat Direktori Seluruh Kwarda / PTMA Se-Jateng &rarr;
-          </button>
+          <span className="text-[11px] font-bold text-emerald-700 bg-white/80 border border-emerald-200 px-2.5 py-1 rounded-lg">
+            Akses Khusus Wilayah Asal
+          </span>
         </div>
         <OrgDetailWorkspace 
           org={access.assignedOrg} 
@@ -166,7 +226,26 @@ export default function KwardaPtmaPage() {
   }
 
   // ---------------------------------------------------------------------------
-  // 3. GLOBAL DIRECTORY & MONITORING VIEW (All 58 Orgs)
+  // 3. SUPER ADMIN / ADMIN PETUGAS DRILLDOWN VIEW (Managing any of 58 orgs)
+  // ---------------------------------------------------------------------------
+  if (access.isSuperAdmin && selectedOrgCode) {
+    const targetOrg = getKwardaPtmaByCode(selectedOrgCode);
+    if (targetOrg) {
+      return (
+        <div className="max-w-6xl mx-auto py-2">
+          <OrgDetailWorkspace 
+            org={targetOrg} 
+            canManage={true} 
+            showBack={true} 
+            onBack={() => handleSelectOrg(null)} 
+          />
+        </div>
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. GLOBAL DIRECTORY & MONITORING VIEW (Super Admin & Admin Petugas Only)
   // ---------------------------------------------------------------------------
   return (
     <div className="max-w-7xl mx-auto space-y-6 py-2">

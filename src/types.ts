@@ -25,6 +25,8 @@ export interface User {
   upgradeRequests?: string[]; // Array of categories requested for upgrade
   photo?: string;
   nbm?: string;
+  noKta?: string;
+  nomorKta?: string;
   tanggalDaftar?: string;
   status?: string;
   tanggalAjuan?: string;

@@ -476,8 +476,13 @@ export default function App() {
     console.log(`[MATERI HW] API Status: ${isApiActive ? 'ACTIVE (VITE_GSHEET_API_URL detected)' : 'MOCK MODE (VITE_GSHEET_API_URL missing or invalid)'}`);
     
     // Log helpful diagnostic info
+    let warmTimer: number | undefined;
     if (isApiActive) {
       console.log(`[MATERI HW] Endpoint: ${import.meta.env.VITE_GSHEET_API_URL}`);
+      // Pre-warm full member directory from Spreadsheet in background so Admin & Pelatih Nasional load instantly
+      warmTimer = window.setTimeout(() => {
+        sheetsService.getMembers(false).catch(() => {});
+      }, 300);
     } else {
       console.log('[MATERI HW] Instructions: Please set VITE_GSHEET_API_URL in Settings > Environment Variables.');
       console.log('[MATERI HW] Also ensure the variable is prefixed with "VITE_" so the frontend can read it.');
@@ -523,6 +528,12 @@ export default function App() {
         localStorage.setItem('training_jm1_solo_posttest_cleared_v2', 'true');
       }
     } catch (e) {}
+
+    return () => {
+      if (warmTimer !== undefined) {
+        window.clearTimeout(warmTimer);
+      }
+    };
   }, []);
 
   // Synchronization of current logged-in user profile from Spreadsheet

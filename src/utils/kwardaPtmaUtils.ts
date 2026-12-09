@@ -40,39 +40,39 @@ export function resolveUserOrgAccess(user: User | null): {
   isOrgAdmin: boolean;
   assignedOrg: KwardaPtmaEntity | null;
   canAccessModule: boolean;
+  hasKwardaRole: boolean;
 } {
   if (!user) {
     return {
       isSuperAdmin: false,
       isOrgAdmin: false,
       assignedOrg: null,
-      canAccessModule: true
+      canAccessModule: false,
+      hasKwardaRole: false
     };
   }
 
-  // 1. Super Admin & Full Admin check
-  const isSuperAdmin = 
-    user.role === 'superadmin' || 
-    user.role === 'admin' ||
-    user.activeRole === 'superadmin' ||
-    user.activeRole === 'admin';
-
-  if (isSuperAdmin) {
-    return {
-      isSuperAdmin: true,
-      isOrgAdmin: false,
-      assignedOrg: null,
-      canAccessModule: true
-    };
-  }
-
-  // 2. Kwarda / Qabilah PTMA Role check
+  // Collect all normalized roles from user.roles, user.role, and user.activeRole
   const userRolesList = [
     ...(Array.isArray(user.roles) ? user.roles : []),
     user.role,
     user.activeRole
   ].filter(Boolean).map(r => String(r).toLowerCase().trim());
 
+  // 1. Super Admin & Admin Petugas check (can monitor & manage all 58 orgs)
+  const isSuperAdmin = userRolesList.some(r => r === 'superadmin' || r === 'admin');
+
+  if (isSuperAdmin) {
+    return {
+      isSuperAdmin: true,
+      isOrgAdmin: false,
+      assignedOrg: null,
+      canAccessModule: true,
+      hasKwardaRole: false
+    };
+  }
+
+  // 2. Appointed Kwarda / Qabilah PTMA Role check (must be granted by Super Admin)
   const hasKwardaRole = userRolesList.some(r => 
     r === 'kwarda' || 
     r === 'admin_kwarda' || 
@@ -81,16 +81,12 @@ export function resolveUserOrgAccess(user: User | null): {
     r === 'ptma'
   );
 
-  // If user doesn't have kwarda or admin role, check if they have specific assigned region
-  const rawRegion = (user as any).asalKwarda || (user as any).asalDaerah || user.qabilah || (user as any).asalQabilah || (user as any).kodeKwarda;
-  
-  // Resolve code from user attributes
+  // Resolve user's origin Kwarda / Qabilah PTMA code
   let resolvedCode: string | null = null;
-  
-  // 1. Check Qabilah PTMA / Qabilah origin first
   const rawQabilah = user.qabilah || (user as any).asalQabilah;
   const rawKwarda = user.asalKwarda || (user as any).asalDaerah;
 
+  // 1. Check Qabilah PTMA origin first (codes 36..58)
   if (rawQabilah) {
     const qCode = getKwardaCode(rawQabilah);
     if (qCode && parseInt(qCode, 10) >= 36) {
@@ -115,32 +111,24 @@ export function resolveUserOrgAccess(user: User | null): {
 
   const assignedOrg = getKwardaPtmaByCode(resolvedCode || undefined);
 
-  // If user has kwarda role AND an assigned org, they are an authorized Org Admin strictly for that org
+  // Only authorized if member has been granted Kwarda/PTMA role by Super Admin AND belongs to that region
   if (hasKwardaRole && assignedOrg) {
     return {
       isSuperAdmin: false,
       isOrgAdmin: true,
       assignedOrg,
-      canAccessModule: true
+      canAccessModule: true,
+      hasKwardaRole: true
     };
   }
 
-  // Fallback: If user has kwarda role without explicit region in profile
-  if (hasKwardaRole) {
-    const fallbackOrg = assignedOrg || getKwardaPtmaByCode('01');
-    return {
-      isSuperAdmin: false,
-      isOrgAdmin: true,
-      assignedOrg: fallbackOrg,
-      canAccessModule: true
-    };
-  }
-
+  // Do NOT fall back to another region (e.g. code '01'). Block access strictly.
   return {
     isSuperAdmin: false,
     isOrgAdmin: false,
-    assignedOrg: null,
-    canAccessModule: true
+    assignedOrg: assignedOrg || null,
+    canAccessModule: false,
+    hasKwardaRole
   };
 }
 

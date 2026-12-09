@@ -40,6 +40,7 @@ export default function RegisterPage() {
     qabilah: '',
     alamat: '',
     noHp: '',
+    noKta: '',
     sosmed: '',
     email: '',
     password: ''
@@ -132,9 +133,12 @@ export default function RegisterPage() {
       }
 
       // 2. Register account & synchronize directly to Google Spreadsheet
+      const cleanNoKta = (formData.noKta || '').trim();
       const regResult = await sheetsService.register({
         ...formData,
-        email: cleanEmail
+        email: cleanEmail,
+        noKta: cleanNoKta,
+        nomorKta: cleanNoKta
       });
 
       if (regResult?.user) {
@@ -175,6 +179,9 @@ export default function RegisterPage() {
               <p>Nama: <strong className="text-gray-800">{formData.namaLengkap}</strong></p>
               <p>Email: <strong className="text-gray-800">{formData.email}</strong></p>
               <p>Password: <strong className="text-gray-800 font-mono">{(formData.password || '').replace(/./g, '*')} (Sesuai yang Anda input)</strong></p>
+              {formData.noKta?.trim() && (
+                <p>Nomor KTA HW Jateng: <strong className="text-teal-700 font-mono">{formData.noKta.trim()}</strong></p>
+              )}
               <p>Wilayah: <strong className="text-gray-800">{formData.asalKwarda}{formData.qabilah ? ` — ${formData.qabilah}` : ''}</strong></p>
             </div>
           </div>
@@ -366,6 +373,28 @@ export default function RegisterPage() {
                           className="w-full bg-gray-50 border-none rounded-2xl p-3.5 pl-11 text-xs font-semibold focus:ring-2 focus:ring-hw-green/20 outline-none" 
                         />
                       </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-black text-gray-400 ml-1 uppercase tracking-wider">Nomor KTA HW Jateng</label>
+                      <input 
+                        name="noKta" 
+                        value={formData.noKta || ''} 
+                        onChange={handleChange} 
+                        placeholder="Contoh: 11.33.0001 (Kosongkan jika belum punya)" 
+                        className="w-full bg-gray-50 border-none rounded-2xl p-3.5 text-xs font-mono font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 outline-none" 
+                      />
+                      <p className="text-[11px] text-teal-800 bg-teal-50/70 border border-teal-100 rounded-xl px-3 py-2 leading-relaxed">
+                        Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
+                        <a
+                          href="https://kta.hwjateng.org"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-black text-teal-700 underline hover:text-teal-900"
+                        >
+                          https://kta.hwjateng.org
+                        </a>
+                      </p>
                     </div>
 
                     <div className="space-y-1">

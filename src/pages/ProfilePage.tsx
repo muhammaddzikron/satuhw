@@ -134,9 +134,43 @@ export default function ProfilePage() {
     }
   };
   
+  const [superAdminPass, setSuperAdminPass] = React.useState({
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [savingSuperPass, setSavingSuperPass] = React.useState(false);
+
+  const handleSaveSuperAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setMessage(null);
+    const nextPass = superAdminPass.newPassword.trim();
+    const confirmPass = superAdminPass.confirmPassword.trim();
+    if (nextPass.length < 5) {
+      setMessage({ type: 'error', text: 'Password baru minimal 5 karakter.' });
+      return;
+    }
+    if (nextPass !== confirmPass) {
+      setMessage({ type: 'error', text: 'Konfirmasi password baru tidak sama.' });
+      return;
+    }
+    setSavingSuperPass(true);
+    try {
+      const res = await sheetsService.updateSuperAdminPassword(user, nextPass);
+      setSuperAdminPass({ newPassword: '', confirmPassword: '' });
+      setMessage({ type: 'success', text: res?.message || 'Password Super Admin berhasil diperbarui!' });
+      setTimeout(() => setMessage(null), 4000);
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err?.message || 'Gagal memperbarui password Super Admin.' });
+    } finally {
+      setSavingSuperPass(false);
+    }
+  };
+
   // Form state
   const [formData, setFormData] = React.useState({
     namaLengkap: user?.namaLengkap || '',
+    noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
     tempatLahir: user?.tempatLahir || '',
     tanggalLahir: normalizeDateForInput(user?.tanggalLahir || (user as any)?.tanggallahir || ''),
     golongan: user?.golongan || 'Penghela',
@@ -160,6 +194,7 @@ export default function ProfilePage() {
       const rolesArr = Array.isArray(user.roles) ? user.roles : (user.role ? [user.role] : ['umum']);
       setFormData({
         namaLengkap: user.namaLengkap || '',
+        noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
         tempatLahir: user.tempatLahir || '',
         tanggalLahir: normalizeDateForInput(user.tanggalLahir || (user as any)?.tanggallahir || ''),
         golongan: user.golongan || 'Penghela',
@@ -207,6 +242,7 @@ export default function ProfilePage() {
             : (freshRoles[0] || 'umum'),
           upgradeRequests: Array.isArray(freshUpgrades) ? freshUpgrades : [],
           namaLengkap: freshUser.namaLengkap && freshUser.namaLengkap !== 'Tanpa Nama' ? freshUser.namaLengkap : currentUser.namaLengkap,
+          noKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (currentUser as any).noKta ?? '',
           tempatLahir: freshUser.tempatLahir ?? currentUser.tempatLahir ?? '',
           tanggalLahir: cleanTgl,
           noHp: freshUser.noHp ?? currentUser.noHp ?? '',
@@ -288,9 +324,12 @@ export default function ProfilePage() {
 
       const cleanTgl = normalizeDateForInput(formData.tanggalLahir || '');
 
+      const cleanNoKta = String(formData.noKta || '').trim();
       const payload = {
         ...user,
         ...formData,
+        noKta: cleanNoKta,
+        nomorKta: cleanNoKta,
         previousEmail: user.email || '',
         previousName: user.namaLengkap || '',
         tempatLahir: (formData.tempatLahir ?? '').trim(),
@@ -355,8 +394,104 @@ export default function ProfilePage() {
     }
   };
 
+  if (isSuperAdminUser) {
+    return (
+      <div className="w-full space-y-6 pb-12">
+        {message && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={cn(
+              "p-3.5 rounded-2xl text-xs font-bold border",
+              message.type === 'success'
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-rose-50 border-rose-200 text-rose-700"
+            )}
+          >
+            {message.text}
+          </motion.div>
+        )}
+
+        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 sm:p-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-100">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-600 to-red-700 text-white flex items-center justify-center shadow-md shadow-rose-500/20 shrink-0">
+                <Lock size={22} />
+              </div>
+              <div>
+                <h3 className="text-base sm:text-lg font-display font-black text-slate-900">
+                  Ubah Password Super Admin
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Akun: <span className="font-bold text-slate-700">{user?.namaLengkap || 'Super Admin'}</span> ({user?.email || 'admin@hw.org'})
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 self-start sm:self-center px-3 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-[11px] font-black uppercase tracking-wider">
+              <Shield size={13} /> Khusus Super Admin
+            </span>
+          </div>
+
+          <form onSubmit={handleSaveSuperAdminPassword} className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-black text-slate-600 uppercase tracking-wider block">
+                  Password Baru *
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="password"
+                    required
+                    minLength={5}
+                    value={superAdminPass.newPassword}
+                    onChange={(e) => setSuperAdminPass((p) => ({ ...p, newPassword: e.target.value }))}
+                    placeholder="Minimal 5 karakter"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3 pl-10 pr-4 text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-black text-slate-600 uppercase tracking-wider block">
+                  Konfirmasi Password Baru *
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                  <input
+                    type="password"
+                    required
+                    minLength={5}
+                    value={superAdminPass.confirmPassword}
+                    onChange={(e) => setSuperAdminPass((p) => ({ ...p, confirmPassword: e.target.value }))}
+                    placeholder="Ulangi password baru"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3 pl-10 pr-4 text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <p className="text-[11px] text-slate-500">
+                Gunakan kombinasi huruf dan angka yang kuat untuk menjaga keamanan akun Super Admin.
+              </p>
+              <button
+                type="submit"
+                disabled={savingSuperPass}
+                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white text-xs font-black uppercase tracking-wider shadow-md shadow-rose-500/20 flex items-center gap-2 transition-all active:scale-95 disabled:opacity-60 cursor-pointer"
+              >
+                <Save size={15} />
+                <span>{savingSuperPass ? 'Menyimpan...' : 'Simpan Password Baru'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-6 pb-36 sm:pb-44">
+    <div className="w-full space-y-6 pb-24 sm:pb-32">
       {/* Dashboard Header */}
       <section className="pt-2">
         <div className="flex items-center justify-between mb-4">
@@ -583,14 +718,37 @@ export default function ProfilePage() {
               /* Edit Form Body */
               <div className="space-y-4">
           <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-gray-100 space-y-4">
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nama Lengkap</label>
-              <input 
-                type="text"
-                value={formData.namaLengkap || ''}
-                onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
-                className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nama Lengkap</label>
+                <input 
+                  type="text"
+                  value={formData.namaLengkap || ''}
+                  onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
+                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nomor KTA HW Jateng</label>
+                <input 
+                  type="text"
+                  placeholder="Contoh: 11.33.0001"
+                  value={formData.noKta || ''}
+                  onChange={(e) => setFormData({...formData, noKta: e.target.value})}
+                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-mono font-bold focus:ring-2 focus:ring-hw-green transition-all"
+                />
+                <p className="text-[10px] text-gray-500 ml-1 leading-relaxed">
+                  Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
+                  <a
+                    href="https://kta.hwjateng.org"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                  >
+                    https://kta.hwjateng.org
+                  </a>
+                </p>
+              </div>
             </div>
 
             {/* Hak Akses / Role Selection (Hanya Super Admin bisa mengubah langsung; Anggota wajib mengajukan) */}
@@ -906,6 +1064,7 @@ export default function ProfilePage() {
                 <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Organisasi</h3>
                 <Award size={14} className="text-slate-300" />
               </div>
+              <ProfileItem icon={ShieldCheck} label="Nomor KTA HW Jateng" value={(user as any)?.noKta || (user as any)?.nomorKta || '-'} />
               <ProfileItem icon={Award} label="Pelatihan Diikuti" value={user?.pelatihan?.join(', ') || 'Belum ada'} />
               <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
             </div>

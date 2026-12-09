@@ -59,6 +59,49 @@ const MEMORY_CACHE = new Map<string, CacheItem<any>>();
 const IN_FLIGHT_PROMISES = new Map<string, Promise<any>>();
 const DEFAULT_CACHE_TTL = 20000;
 
+let FULL_MEMBERS_MEMORY_CACHE: User[] | null = null;
+let REMOTE_MEMBERS_FETCHED_AT = 0;
+
+function compactMembersForLocalStorage(members: User[]): any[] {
+  return members.map((m: any) => {
+    const photo = typeof m.photo === 'string' && !m.photo.startsWith('data:') ? m.photo : '';
+    return {
+      id: m.id,
+      email: m.email || '',
+      namaLengkap: m.namaLengkap || m.nama || '',
+      nbm: m.nbm || '',
+      noKta: m.noKta || '',
+      role: m.role || 'umum',
+      roles: Array.isArray(m.roles) ? m.roles : undefined,
+      activeRole: m.activeRole || m.role || 'umum',
+      pendidikan: m.pendidikan || '',
+      pelatihan: Array.isArray(m.pelatihan) ? m.pelatihan : undefined,
+      jenisKelamin: m.jenisKelamin || '',
+      golongan: m.golongan || '',
+      golonganPelatih: m.golonganPelatih || '',
+      asalKwarda: m.asalKwarda || '',
+      qabilah: m.qabilah || '',
+      alamat: m.alamat || '',
+      tempatLahir: m.tempatLahir || '',
+      tanggalLahir: m.tanggalLahir || '',
+      noHp: m.noHp || '',
+      sosmed: m.sosmed || '',
+      statusAktivasi: m.statusAktivasi || '',
+      statusPembayaran: m.statusPembayaran || '',
+      isVerified: Boolean(m.isVerified),
+      status: m.status || '',
+      upgradeRequests: Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0 ? m.upgradeRequests : undefined,
+      photo,
+      updatedAt: m.updatedAt || ''
+    };
+  });
+}
+
+function persistMembersCache(members: User[]) {
+  FULL_MEMBERS_MEMORY_CACHE = members;
+  safeStorageSet('mock_members', compactMembersForLocalStorage(members));
+}
+
 export const clearSheetsCache = (keyPrefix?: string) => {
   if (!keyPrefix) {
     MEMORY_CACHE.clear();
@@ -410,7 +453,8 @@ export const sheetsService = {
       return { token: 'diklat-admin-token', user: diklatUser };
     }
 
-    if ((cleanEmail === 'admin' || cleanEmail === 'admin@hw.org') && cleanPass === 'adnimku') {
+    const storedSuperPass = (typeof localStorage !== 'undefined' ? localStorage.getItem('hw_super_admin_password') : null) || 'adnimku';
+    if ((cleanEmail === 'admin' || cleanEmail === 'admin@hw.org') && cleanPass === storedSuperPass) {
       const adminUser: User = {
         id: 'super-admin',
         email: 'admin@hw.org',
@@ -618,7 +662,8 @@ export const sheetsService = {
       };
     }
 
-    if ((cleanInput === 'admin' || cleanInput === 'admin@hw.org') && cleanPass === 'adnimku') {
+    const storedSuperPassMock = (typeof localStorage !== 'undefined' ? localStorage.getItem('hw_super_admin_password') : null) || 'adnimku';
+    if ((cleanInput === 'admin' || cleanInput === 'admin@hw.org') && cleanPass === storedSuperPassMock) {
       return {
         token: 'super-admin-token',
         user: {
@@ -764,10 +809,12 @@ export const sheetsService = {
       finalPhoto = uploaded.url || finalPhoto;
     }
 
+    const cleanNoKta = String(userData.noKta || userData.nomorKta || '').trim();
     const newMember: User = {
       id: userData.id || `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`,
       email: cleanEmail,
       namaLengkap: userData.namaLengkap || '',
+      noKta: cleanNoKta,
       tempatLahir: userData.tempatLahir || '',
       tanggalLahir: userData.tanggalLahir || '',
       jenisKelamin: userData.jenisKelamin || 'L',
@@ -788,13 +835,14 @@ export const sheetsService = {
       pelatihan: Array.isArray(userData.pelatihan) ? userData.pelatihan : [],
       pendidikan: userData.pendidikan || ''
     };
+    (newMember as any).nomorKta = cleanNoKta;
     (newMember as any).password = cleanPass;
 
     await this.saveMember(newMember);
 
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'register', ...newMember, password: cleanPass });
+        await this.post({ action: 'register', ...newMember, noKta: cleanNoKta, nomorKta: cleanNoKta, password: cleanPass });
       } catch (err: any) {
         console.warn('Google Sheets register warning:', err);
       }
@@ -806,6 +854,40 @@ export const sheetsService = {
       token: `sheets-token-${newMember.id}`,
       message: 'Registrasi berhasil tersimpan.'
     };
+  },
+
+  async updateSuperAdminPassword(userObj: User, newPassword: string): Promise<{ success: boolean; message: string }> {
+    const cleanPass = String(newPassword || '').trim();
+    if (cleanPass.length < 5) {
+      throw new Error('Password baru minimal 5 karakter.');
+    }
+
+    if (userObj.id === 'super-admin' || (userObj.email || '').trim().toLowerCase() === 'admin@hw.org') {
+      try {
+        localStorage.setItem('hw_super_admin_password', cleanPass);
+      } catch {}
+      // Also persist to Spreadsheet record for admin@hw.org if API is configured
+      try {
+        await this.saveMember({
+          ...userObj,
+          id: userObj.id || 'super-admin',
+          email: userObj.email || 'admin@hw.org',
+          role: 'superadmin',
+          roles: Array.isArray(userObj.roles) && userObj.roles.length > 0 ? userObj.roles : ['superadmin'],
+          password: cleanPass
+        });
+      } catch (err) {
+        console.warn('Super admin password spreadsheet sync warning:', err);
+      }
+      return { success: true, message: 'Password Super Admin berhasil diperbarui.' };
+    }
+
+    // Appointed Super Admin member account -> update password in Spreadsheet & local cache
+    await this.saveMember({
+      ...userObj,
+      password: cleanPass
+    });
+    return { success: true, message: 'Password Super Admin berhasil diperbarui dan tersinkron ke Spreadsheet.' };
   },
 
   async forgotPassword(email: string): Promise<any> {
@@ -1133,6 +1215,30 @@ export const sheetsService = {
   },
 
   // --- MEMBERS ---
+  getCachedMembersSync(): User[] {
+    if (FULL_MEMBERS_MEMORY_CACHE && FULL_MEMBERS_MEMORY_CACHE.length > 0) {
+      return FULL_MEMBERS_MEMORY_CACHE;
+    }
+    try {
+      const stored = localStorage.getItem('mock_members');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const clean = sanitizeMemberList(applyMemberListOverrides(parsed.map((m: any) => this.mapUser(m))));
+          if (clean.length > 200) {
+            FULL_MEMBERS_MEMORY_CACHE = clean;
+          }
+          return clean;
+        }
+      }
+    } catch {}
+    return [];
+  },
+
+  hasSyncedRemoteMembers(): boolean {
+    return REMOTE_MEMBERS_FETCHED_AT > 0;
+  },
+
   async getMembers(forceRefresh = false): Promise<User[]> {
     const fetcher = async () => {
       let deletedMemberIds: string[] = [];
@@ -1157,25 +1263,35 @@ export const sheetsService = {
       // 1. Seed master members
       getMasterMembersList().forEach(addMemberToMap);
 
-      // 2. LocalStorage mock_members
-      try {
-        const stored = localStorage.getItem('mock_members');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) parsed.forEach(addMemberToMap);
-        }
-      } catch {}
+      // 2. Existing in-memory or LocalStorage members
+      if (FULL_MEMBERS_MEMORY_CACHE && FULL_MEMBERS_MEMORY_CACHE.length > 0) {
+        FULL_MEMBERS_MEMORY_CACHE.forEach(addMemberToMap);
+      } else {
+        try {
+          const stored = localStorage.getItem('mock_members');
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) parsed.forEach(addMemberToMap);
+          }
+        } catch {}
+      }
 
-      // 3. Google Spreadsheet getMembers
+      // 3. Google Spreadsheet getMembers (generous timeout + 1 retry for 3,000+ rows)
       updateApiUrlFromStorage();
+      let syncedFromRemote = false;
       if (IS_API_VALID) {
-        const remote = await fetchSheetsApi('getMembers', {}, 12000);
+        let remote = await fetchSheetsApi('getMembers', {}, 28000);
+        if (!remote) {
+          remote = await fetchSheetsApi('getMembers', {}, 30000);
+        }
         let remoteList: any[] = [];
         if (Array.isArray(remote)) remoteList = remote;
         else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
         else if (remote && Array.isArray(remote.members)) remoteList = remote.members;
 
         if (remoteList.length > 0) {
+          syncedFromRemote = true;
+          REMOTE_MEMBERS_FETCHED_AT = Date.now();
           // Prune stale local member_custom_edits when Spreadsheet has newer or equal updatedAt
           let storedOverrides: Record<string, any> = {};
           let overridesModified = false;
@@ -1217,13 +1333,35 @@ export const sheetsService = {
       const finalResult = sanitizeMemberList(
         applyMemberListOverrides(Array.from(memberMap.values()).map(m => this.mapUser(m)))
       );
-      safeStorageSet('mock_members', finalResult);
-      return finalResult;
+
+      // Persist full dataset in memory and compact non-truncated dataset in localStorage
+      if (syncedFromRemote || !FULL_MEMBERS_MEMORY_CACHE || finalResult.length >= FULL_MEMBERS_MEMORY_CACHE.length) {
+        persistMembersCache(finalResult);
+      }
+
+      if (syncedFromRemote) {
+        emitEvent('member_updated');
+      }
+
+      return FULL_MEMBERS_MEMORY_CACHE || finalResult;
     };
 
     if (forceRefresh) {
       clearSheetsCache('members');
-      return fetcher();
+      const existingInFlight = IN_FLIGHT_PROMISES.get('members');
+      if (existingInFlight) {
+        return existingInFlight;
+      }
+      const p = fetcher().then(data => {
+        MEMORY_CACHE.set('members', { data, timestamp: Date.now() });
+        IN_FLIGHT_PROMISES.delete('members');
+        return data;
+      }).catch(err => {
+        IN_FLIGHT_PROMISES.delete('members');
+        throw err;
+      });
+      IN_FLIGHT_PROMISES.set('members', p);
+      return p;
     }
     return cachedFetch('members', fetcher, 15000);
   },
@@ -1295,9 +1433,13 @@ export const sheetsService = {
     } catch {}
 
     try {
-      const stored = localStorage.getItem('mock_members');
-      let members: any[] = stored ? JSON.parse(stored) : [];
-      if (!Array.isArray(members)) members = [];
+      const baseMembers = FULL_MEMBERS_MEMORY_CACHE
+        ? [...FULL_MEMBERS_MEMORY_CACHE]
+        : (() => {
+            const stored = localStorage.getItem('mock_members');
+            const parsed = stored ? JSON.parse(stored) : [];
+            return Array.isArray(parsed) ? parsed : [];
+          })();
       const cleanId = String(cleanUserData.id || '');
       const cleanEmail =
         cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')
@@ -1305,7 +1447,7 @@ export const sheetsService = {
           : '';
       const prevEmail = userData.previousEmail ? String(userData.previousEmail).toLowerCase().trim() : '';
 
-      const idx = members.findIndex((m: any) => {
+      const idx = baseMembers.findIndex((m: any) => {
         if (!m) return false;
         const mId = m.id ? String(m.id) : '';
         const mEmail =
@@ -1313,10 +1455,11 @@ export const sheetsService = {
         return (cleanId && mId === cleanId) || (cleanEmail && mEmail === cleanEmail) || (prevEmail && mEmail === prevEmail);
       });
 
-      if (idx >= 0) members[idx] = { ...members[idx], ...cleanUserData };
-      else members.push(cleanUserData);
+      if (idx >= 0) baseMembers[idx] = { ...baseMembers[idx], ...cleanUserData };
+      else baseMembers.push(cleanUserData);
 
-      safeStorageSet('mock_members', sanitizeMemberList(applyMemberListOverrides(members)));
+      const updatedMembers = sanitizeMemberList(applyMemberListOverrides(baseMembers));
+      persistMembersCache(updatedMembers);
     } catch (e) {
       console.warn('Error updating local mock_members in saveMember:', e);
     }
@@ -1401,12 +1544,15 @@ export const sheetsService = {
         deleted.push(cleanId);
         safeStorageSet('hw_deleted_member_ids', deleted);
       }
-      const stored = localStorage.getItem('mock_members');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          safeStorageSet('mock_members', parsed.filter((m: any) => String(m.id) !== cleanId));
-        }
+      const currentMembers = FULL_MEMBERS_MEMORY_CACHE
+        ? [...FULL_MEMBERS_MEMORY_CACHE]
+        : (() => {
+            const stored = localStorage.getItem('mock_members');
+            const parsed = stored ? JSON.parse(stored) : [];
+            return Array.isArray(parsed) ? parsed : [];
+          })();
+      if (currentMembers.length > 0) {
+        persistMembersCache(currentMembers.filter((m: any) => String(m.id) !== cleanId));
       }
     } catch {}
     emitEvent('member_updated');
@@ -1421,41 +1567,75 @@ export const sheetsService = {
   },
 
   subscribeToMembers(callback: (members: User[]) => void): () => void {
-    try {
-      const cached = localStorage.getItem('mock_members');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(sanitizeMemberList(applyMemberListOverrides(parsed)));
-        }
+    const emitCurrentCache = () => {
+      if (FULL_MEMBERS_MEMORY_CACHE && FULL_MEMBERS_MEMORY_CACHE.length > 0) {
+        callback(FULL_MEMBERS_MEMORY_CACHE);
+        return;
       }
-    } catch {}
-
-    this.getMembers(false).then(fresh => {
-      if (fresh && fresh.length > 0) callback(fresh);
-    }).catch(() => {});
-
-    const handler = () => {
       try {
         const cached = localStorage.getItem('mock_members');
         if (cached) {
           const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed)) {
+          if (Array.isArray(parsed) && parsed.length > 0) {
             callback(sanitizeMemberList(applyMemberListOverrides(parsed)));
           }
         }
       } catch {}
     };
 
-    if (typeof window !== 'undefined') window.addEventListener('member_updated', handler);
+    emitCurrentCache();
+
+    // Always force a live Spreadsheet sync if remote hasn't been synced in this session yet
+    const needsFreshRemote = REMOTE_MEMBERS_FETCHED_AT === 0;
+    this.getMembers(needsFreshRemote).then(fresh => {
+      if (fresh && fresh.length > 0) callback(fresh);
+    }).catch(() => {});
+
+    const handler = () => {
+      emitCurrentCache();
+    };
+
+    const handleFocus = () => {
+      if (Date.now() - REMOTE_MEMBERS_FETCHED_AT > 30000) {
+        this.getMembers(true).then(fresh => {
+          if (fresh && fresh.length > 0) callback(fresh);
+        }).catch(() => {});
+      }
+    };
+
+    const pollInterval = typeof window !== 'undefined'
+      ? window.setInterval(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+            this.getMembers(true).then(fresh => {
+              if (fresh && fresh.length > 0) callback(fresh);
+            }).catch(() => {});
+          }
+        }, 60000)
+      : null;
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('member_updated', handler);
+      window.addEventListener('focus', handleFocus);
+    }
     return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('member_updated', handler);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('member_updated', handler);
+        window.removeEventListener('focus', handleFocus);
+      }
+      if (pollInterval !== null) window.clearInterval(pollInterval);
     };
   },
 
   subscribeToMember(memberId: string, callback: (member: User | null) => void): () => void {
     const cleanId = String(memberId || '').trim();
     const resolveFromCache = () => {
+      if (FULL_MEMBERS_MEMORY_CACHE && FULL_MEMBERS_MEMORY_CACHE.length > 0) {
+        const match = FULL_MEMBERS_MEMORY_CACHE.find((m: any) => String(m.id) === cleanId || String(m.uid) === cleanId);
+        if (match) {
+          callback(applyMemberOverrides(match));
+          return true;
+        }
+      }
       try {
         const stored = localStorage.getItem('mock_members');
         if (stored) {
@@ -3565,24 +3745,35 @@ export const sheetsService = {
             : `keg-${actTitle.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
       }
 
+      const rawUnsur = String(rawItem.unsur || '').trim();
+      const rawPtma =
+        rawUnsur && rawUnsur !== 'Qabilah PTMA'
+          ? ''
+          : String(rawItem.qabilahPtma !== undefined ? rawItem.qabilahPtma : rawItem.qabilah || '').trim();
+      const rawKta = String(rawItem.noKta || rawItem.nomorKta || '').trim();
+
       const normalizedItem = {
         ...rawItem,
         id: String(rawItem.id),
         activityId: actId,
         namaKegiatan: actTitle,
+        nama: itemNama,
         namaLengkap: itemNama,
+        noKta: rawKta,
+        nomorKta: rawKta,
         email: (rawItem.email || '').trim().toLowerCase(),
-        noHp: rawItem.noHp || rawItem.noWa || '',
-        noWa: rawItem.noWa || rawItem.noHp || '',
-        unsur: rawItem.unsur || '',
-        utusan: rawItem.utusan || '',
-        qabilahPtma: rawItem.qabilahPtma || rawItem.qabilah || '',
-        qabilah: rawItem.qabilah || rawItem.qabilahPtma || '',
-        asalKwarda: rawItem.asalKwarda || rawItem.utusan || '',
+        noHp: String(rawItem.noHp || rawItem.noWa || '').trim(),
+        noWa: String(rawItem.noWa || rawItem.noHp || '').trim(),
+        unsur: rawUnsur,
+        utusan: String(rawItem.utusan || '').trim(),
+        qabilahPtma: rawPtma,
+        qabilah: rawPtma,
+        asalKwarda: String(rawItem.asalKwarda || rawItem.utusan || '').trim(),
         jabatan: rawItem.jabatan || 'Peserta',
         kategoriUndangan: rawItem.kategoriUndangan || 'Tidak Ada / Umum',
         status: rawItem.status || 'approved',
-        tanggalDaftar: rawItem.tanggalDaftar || new Date().toISOString()
+        tanggalDaftar: rawItem.tanggalDaftar || new Date().toISOString(),
+        updatedAt: rawItem.updatedAt || ''
       };
 
       const itemPhone = normPhone(normalizedItem.noHp || normalizedItem.noWa);
@@ -3597,7 +3788,21 @@ export const sheetsService = {
       }
 
       if (existingIdx >= 0) {
-        deduped[existingIdx] = { ...deduped[existingIdx], ...normalizedItem };
+        const prevItem = deduped[existingIdx];
+        const prevTs = Date.parse(String(prevItem?.updatedAt || '')) || 0;
+        const nextTs = Date.parse(String(normalizedItem.updatedAt || '')) || 0;
+        // Preserve newer timestamped edit if incoming item is strictly older/un-timestamped
+        if (prevTs > 0 && nextTs > 0 && prevTs > nextTs) {
+          deduped[existingIdx] = { ...normalizedItem, ...prevItem };
+        } else {
+          deduped[existingIdx] = { ...prevItem, ...normalizedItem };
+        }
+        // Keep lookup maps updated with latest id/phone/name
+        byId.set(deduped[existingIdx].id, existingIdx);
+        const mergedPhone = normPhone(deduped[existingIdx].noHp || deduped[existingIdx].noWa);
+        const mergedName = normalizeParticipantName(deduped[existingIdx].namaLengkap);
+        if (mergedPhone && mergedPhone.length >= 7) byActPhone.set(`${actId}:${mergedPhone}`, existingIdx);
+        if (mergedName && mergedName.length >= 3) byActName.set(`${actId}:${mergedName}`, existingIdx);
       } else {
         const newIdx = deduped.length;
         deduped.push(normalizedItem);
@@ -3611,6 +3816,8 @@ export const sheetsService = {
   },
 
   subscribeToActivityApplications(callback: (apps: any[]) => void): () => void {
+    let lastRemoteFetch = 0;
+
     const emitCurrent = () => {
       try {
         const defaultApps = this.getDefaultActivityApplications();
@@ -3620,17 +3827,47 @@ export const sheetsService = {
     };
 
     emitCurrent();
-    this.getActivityApplications().then(callback).catch(() => {});
+    this.getActivityApplications(true)
+      .then((fresh) => {
+        lastRemoteFetch = Date.now();
+        callback(fresh);
+      })
+      .catch(() => {});
 
     const handler = () => emitCurrent();
-    if (typeof window !== 'undefined') window.addEventListener('activity_applications_updated', handler);
+
+    const handleFocus = () => {
+      if (Date.now() - lastRemoteFetch > 25000) {
+        lastRemoteFetch = Date.now();
+        this.getActivityApplications(true).then(callback).catch(() => {});
+      }
+    };
+
+    const pollInterval =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+              lastRemoteFetch = Date.now();
+              this.getActivityApplications(true).then(callback).catch(() => {});
+            }
+          }, 60000)
+        : null;
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('activity_applications_updated', handler);
+      window.addEventListener('focus', handleFocus);
+    }
     return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('activity_applications_updated', handler);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('activity_applications_updated', handler);
+        window.removeEventListener('focus', handleFocus);
+      }
+      if (pollInterval !== null) window.clearInterval(pollInterval);
     };
   },
 
-  async getActivityApplications(): Promise<any[]> {
-    return cachedFetch('activityApplications', async () => {
+  async getActivityApplications(forceRefresh = false): Promise<any[]> {
+    const fetcher = async () => {
       updateApiUrlFromStorage();
       const defaultApps = this.getDefaultActivityApplications();
       let localApps: any[] = [];
@@ -3639,31 +3876,54 @@ export const sheetsService = {
         if (!Array.isArray(localApps)) localApps = [];
       } catch {}
 
+      let customEdits: Record<string, any> = {};
+      try {
+        const rawEdits = localStorage.getItem('activity_app_custom_edits');
+        if (rawEdits) customEdits = JSON.parse(rawEdits) || {};
+      } catch {}
+
       let apiApps: any[] = [];
+      let fetchedFromApi = false;
       if (IS_API_VALID) {
-        const responseData = await fetchSheetsApi('getActivityApplications', {}, 15000);
-        if (Array.isArray(responseData) && responseData.length > 0) {
+        const responseData = await fetchSheetsApi('getActivityApplications', {}, 20000);
+        if (Array.isArray(responseData)) {
+          fetchedFromApi = true;
           apiApps = responseData
-            .map((item: any, idx: number) => ({
-              id: item.id || item.Id || `actreg-api-${idx}`,
-              activityId: item.activityId || item.activityid || item.kegiatanId || 'keg-silaturahmi-pelatih',
-              namaKegiatan: item.namaKegiatan || item.namakegiatan || item.title || '',
-              userId: item.userId || item.userid || '',
-              namaLengkap: item.namaLengkap || item.namalengkap || item.nama || '',
-              noKta: item.noKta || item.nokta || item.nomorKta || item.nomorkta || item.nomorKtaHwJateng || '',
-              nomorKta: item.noKta || item.nokta || item.nomorKta || item.nomorkta || item.nomorKtaHwJateng || '',
-              email: item.email || item.Email || '',
-              unsur: item.unsur || item.Unsur || '',
-              utusan: item.utusan || item.Utusan || '',
-              qabilahPtma: item.qabilahPtma || item.qabilahptma || '',
-              jabatan: item.jabatan || item.Jabatan || '',
-              kategoriUndangan: item.kategoriUndangan || item.kategoriundangan || '',
-              noHp: item.noHp || item.nohp || item.noWa || item.nowa || '',
-              asalKwarda: item.asalKwarda || item.asalkwarda || '',
-              qabilah: item.qabilah || item.Qabilah || '',
-              status: item.status || 'approved',
-              tanggalDaftar: item.tanggalDaftar || item.tanggaldaftar || new Date().toISOString()
-            }))
+            .map((item: any, idx: number) => {
+              const noKtaVal = String(
+                item.noKta || item.nokta || item.nomorKta || item.nomorkta || item.nomorKtaHwJateng || ''
+              ).trim();
+              const unsurVal = String(item.unsur || item.Unsur || '').trim();
+              const ptmaVal =
+                unsurVal && unsurVal !== 'Qabilah PTMA'
+                  ? ''
+                  : String(item.qabilahPtma || item.qabilahptma || item.qabilah || item.Qabilah || '').trim();
+              const phoneVal = String(item.noHp || item.nohp || item.noWa || item.nowa || '').trim();
+              const nameVal = String(item.namaLengkap || item.namalengkap || item.nama || '').trim();
+              return {
+                id: String(item.id || item.Id || `actreg-api-${idx}`),
+                activityId: item.activityId || item.activityid || item.kegiatanId || 'keg-silaturahmi-pelatih',
+                namaKegiatan: item.namaKegiatan || item.namakegiatan || item.title || '',
+                userId: item.userId || item.userid || '',
+                nama: nameVal,
+                namaLengkap: nameVal,
+                noKta: noKtaVal,
+                nomorKta: noKtaVal,
+                email: String(item.email || item.Email || '').trim(),
+                unsur: unsurVal,
+                utusan: String(item.utusan || item.Utusan || '').trim(),
+                qabilahPtma: ptmaVal,
+                jabatan: String(item.jabatan || item.Jabatan || '').trim(),
+                kategoriUndangan: String(item.kategoriUndangan || item.kategoriundangan || '').trim(),
+                noHp: phoneVal,
+                noWa: phoneVal,
+                asalKwarda: String(item.asalKwarda || item.asalkwarda || '').trim(),
+                qabilah: ptmaVal,
+                status: item.status || 'approved',
+                tanggalDaftar: item.tanggalDaftar || item.tanggaldaftar || new Date().toISOString(),
+                updatedAt: item.updatedAt || item.updatedat || ''
+              };
+            })
             .filter((item: any) => {
               const name = (item.namaLengkap || item.nama || '').trim();
               return name && name !== '-' && name.toLowerCase() !== 'tanpa nama' && item.status !== 'deleted';
@@ -3671,44 +3931,214 @@ export const sheetsService = {
         }
       }
 
-      const merged = this.deduplicateActivityApps([...defaultApps, ...localApps, ...apiApps]);
+      // Apply & prune local custom edit overrides once Spreadsheet reflects them
+      let editsChanged = false;
+      const nowMs = Date.now();
+      const pendingOverrides: any[] = [];
+
+      if (Object.keys(customEdits).length > 0) {
+        const apiById = new Map<string, any>();
+        apiApps.forEach((a) => apiById.set(String(a.id), a));
+
+        Object.entries(customEdits).forEach(([editKey, editRecord]) => {
+          if (!editRecord || !editRecord.id) {
+            delete customEdits[editKey];
+            editsChanged = true;
+            return;
+          }
+          const savedAt = Date.parse(String(editRecord.updatedAt || '')) || 0;
+          const matchedRemote = apiById.get(String(editRecord.id));
+
+          if (matchedRemote) {
+            const remoteMatchesEdit =
+              String(matchedRemote.namaLengkap || '').trim() === String(editRecord.namaLengkap || '').trim() &&
+              String(matchedRemote.noKta || '').trim() === String(editRecord.noKta || '').trim() &&
+              String(matchedRemote.noHp || '').trim() === String(editRecord.noHp || '').trim() &&
+              String(matchedRemote.unsur || '').trim() === String(editRecord.unsur || '').trim() &&
+              String(matchedRemote.utusan || '').trim() === String(editRecord.utusan || '').trim() &&
+              String(matchedRemote.jabatan || '').trim() === String(editRecord.jabatan || '').trim() &&
+              String(matchedRemote.kategoriUndangan || '').trim() === String(editRecord.kategoriUndangan || '').trim() &&
+              String(matchedRemote.email || '').trim().toLowerCase() === String(editRecord.email || '').trim().toLowerCase() &&
+              String(matchedRemote.activityId || '').trim() === String(editRecord.activityId || '').trim();
+
+            const remoteTs = Date.parse(String(matchedRemote.updatedAt || '')) || 0;
+            if (remoteMatchesEdit || (remoteTs > 0 && savedAt > 0 && remoteTs >= savedAt)) {
+              delete customEdits[editKey];
+              editsChanged = true;
+              return;
+            }
+          }
+
+          // Expire stale overrides after 10 minutes if remote is reachable
+          if (fetchedFromApi && savedAt > 0 && nowMs - savedAt > 10 * 60 * 1000) {
+            delete customEdits[editKey];
+            editsChanged = true;
+            return;
+          }
+
+          pendingOverrides.push(editRecord);
+        });
+
+        if (editsChanged) {
+          safeStorageSet('activity_app_custom_edits', customEdits);
+        }
+      }
+
+      // When live Spreadsheet data arrived, prefer Spreadsheet rows + any pending unpropagated edits (drop stale old local copies)
+      const baseList = fetchedFromApi
+        ? [...defaultApps, ...apiApps, ...pendingOverrides]
+        : [...defaultApps, ...localApps, ...pendingOverrides];
+
+      const merged = this.deduplicateActivityApps(baseList);
       safeStorageSet('activity_applications', merged);
       return merged;
-    }, 15000);
+    };
+
+    if (forceRefresh) {
+      clearSheetsCache('activityApplications');
+      const existingInFlight = IN_FLIGHT_PROMISES.get('activityApplications');
+      if (existingInFlight) return existingInFlight;
+      const p = fetcher()
+        .then((data) => {
+          MEMORY_CACHE.set('activityApplications', { data, timestamp: Date.now() });
+          IN_FLIGHT_PROMISES.delete('activityApplications');
+          return data;
+        })
+        .catch((err) => {
+          IN_FLIGHT_PROMISES.delete('activityApplications');
+          throw err;
+        });
+      IN_FLIGHT_PROMISES.set('activityApplications', p);
+      return p;
+    }
+
+    return cachedFetch('activityApplications', fetcher, 15000);
   },
 
   async registerActivity(appData: any): Promise<any> {
     clearSheetsCache('activityApplications');
     const actId = appData.activityId === 'keg-1' ? 'keg-silaturahmi-pelatih' : appData.activityId || 'keg-silaturahmi-pelatih';
     const cleanNoKta = String(appData.noKta || appData.nomorKta || '').trim();
+    const cleanName = String(appData.namaLengkap || appData.nama || 'Peserta Kegiatan').trim();
+    const cleanPhone = String(appData.noHp || appData.noWa || '').trim();
+    const cleanUnsur = String(appData.unsur || '').trim();
+    const cleanPtma =
+      cleanUnsur && cleanUnsur !== 'Qabilah PTMA'
+        ? ''
+        : String(appData.qabilahPtma || appData.qabilah || '').trim();
+    const nowIso = new Date().toISOString();
+
+    const originalId = String(appData._originalId || appData.originalId || appData.id || '').trim();
+    const originalNama = String(appData._originalNama || appData.originalNama || '').trim();
+    const originalNoHp = String(appData._originalNoHp || appData.originalNoHp || '').trim();
+    const originalActivityId = String(appData._originalActivityId || appData.originalActivityId || '').trim();
+
+    // Strip internal helper keys from stored record
+    const {
+      _originalId: _dropId,
+      _originalNama: _dropNama,
+      _originalNoHp: _dropHp,
+      _originalActivityId: _dropActId,
+      originalId: _dropOId,
+      originalNama: _dropONama,
+      originalNoHp: _dropOHp,
+      originalActivityId: _dropOActId,
+      ...restData
+    } = appData || {};
+
     const newApp = cleanData({
-      ...appData,
-      id: appData.id || `actreg-${Date.now()}`,
+      ...restData,
+      id: String(restData.id || originalId || `actreg-${Date.now()}`),
       activityId: actId,
-      namaLengkap: appData.namaLengkap || appData.nama || 'Peserta Kegiatan',
+      nama: cleanName,
+      namaLengkap: cleanName,
       noKta: cleanNoKta,
       nomorKta: cleanNoKta,
-      status: appData.status || 'approved',
-      tanggalDaftar: appData.tanggalDaftar || new Date().toISOString()
+      noHp: cleanPhone,
+      noWa: cleanPhone,
+      email: String(restData.email || '').trim().toLowerCase(),
+      unsur: cleanUnsur,
+      utusan: String(restData.utusan || '').trim(),
+      qabilahPtma: cleanPtma,
+      qabilah: cleanPtma,
+      asalKwarda: String(restData.asalKwarda || restData.utusan || '').trim(),
+      jabatan: String(restData.jabatan || 'Peserta').trim(),
+      kategoriUndangan: String(restData.kategoriUndangan || 'Tidak Ada / Umum').trim(),
+      status: restData.status || 'approved',
+      tanggalDaftar: restData.tanggalDaftar || nowIso,
+      updatedAt: nowIso
     });
 
+    // 1. Persist locally with NEW record placed LAST so it ALWAYS overwrites any old local copy
     try {
       const localApps = JSON.parse(localStorage.getItem('activity_applications') || '[]');
-      const merged = this.deduplicateActivityApps([newApp, ...(Array.isArray(localApps) ? localApps : [])]);
+      const existingArr = Array.isArray(localApps) ? localApps : [];
+      const normOrigName = normalizeParticipantName(originalNama);
+      const normOrigPhone = originalNoHp.replace(/\D/g, '').replace(/^(0|62)/, '');
+
+      const filteredLocal = existingArr.filter((item: any) => {
+        if (!item) return false;
+        const itemId = String(item.id || '').trim();
+        if (itemId === newApp.id || (originalId && itemId === originalId)) return false;
+        if (originalActivityId && String(item.activityId || '').trim() === originalActivityId) {
+          const itemNameNorm = normalizeParticipantName(item.namaLengkap || item.nama || '');
+          const itemPhoneNorm = String(item.noHp || item.noWa || '').replace(/\D/g, '').replace(/^(0|62)/, '');
+          if (normOrigName && itemNameNorm === normOrigName) return false;
+          if (normOrigPhone && normOrigPhone.length >= 7 && itemPhoneNorm === normOrigPhone) return false;
+        }
+        return true;
+      });
+
+      const merged = this.deduplicateActivityApps([...filteredLocal, newApp]);
       safeStorageSet('activity_applications', merged);
+
+      // Save edit override so rapid/concurrent GETs cannot revert edits before Spreadsheet propagation
+      const rawEdits = localStorage.getItem('activity_app_custom_edits');
+      const editsMap = rawEdits ? JSON.parse(rawEdits) || {} : {};
+      editsMap[newApp.id] = newApp;
+      safeStorageSet('activity_app_custom_edits', editsMap);
     } catch {}
 
     emitEvent('activity_applications_updated');
 
+    // 2. Sync realtime to Google Spreadsheet (with automatic retry & strict error reporting)
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      try {
-        await this.post({ action: 'registerActivity', ...newApp });
-        clearSheetsCache('activityApplications');
-      } catch (e) {
-        console.warn('registerActivity Sheets error:', e);
+      const sheetsPayload = {
+        action: 'registerActivity',
+        ...newApp,
+        ...(originalId ? { originalId } : {}),
+        ...(originalNama ? { originalNama } : {}),
+        ...(originalNoHp ? { originalNoHp } : {}),
+        ...(originalActivityId ? { originalActivityId } : {})
+      };
+
+      let lastErr: any = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const res = await postSheetsApi(sheetsPayload, 25000);
+          if (res && res.error) {
+            throw new Error(String(res.error));
+          }
+          clearSheetsCache('activityApplications');
+          lastErr = null;
+          break;
+        } catch (e: any) {
+          lastErr = e;
+          console.warn(`registerActivity Sheets attempt ${attempt} failed:`, e?.message || e);
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 700));
+          }
+        }
+      }
+
+      if (lastErr) {
+        throw new Error(
+          `Perubahan belum tersimpan ke Google Spreadsheet (${lastErr?.message || 'koneksi terputus'}). Silakan coba simpan ulang.`
+        );
       }
     }
+
     return newApp;
   },
 
@@ -3725,17 +4155,36 @@ export const sheetsService = {
       if (Array.isArray(localApps)) {
         safeStorageSet('activity_applications', localApps.filter((a: any) => String(a.id) !== cleanId));
       }
+      const rawEdits = localStorage.getItem('activity_app_custom_edits');
+      if (rawEdits) {
+        const editsMap = JSON.parse(rawEdits) || {};
+        if (editsMap[cleanId]) {
+          delete editsMap[cleanId];
+          safeStorageSet('activity_app_custom_edits', editsMap);
+        }
+      }
     } catch {}
 
     emitEvent('activity_applications_updated');
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
-      try {
-        await this.post({ action: 'deleteActivityApplication', id: cleanId });
-        clearSheetsCache('activityApplications');
-      } catch (e) {
-        console.warn('deleteActivityApplication Sheets error:', e);
+      let lastErr: any = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const res = await postSheetsApi({ action: 'deleteActivityApplication', id: cleanId }, 20000);
+          if (res && res.error) throw new Error(String(res.error));
+          clearSheetsCache('activityApplications');
+          lastErr = null;
+          break;
+        } catch (e: any) {
+          lastErr = e;
+          console.warn(`deleteActivityApplication Sheets attempt ${attempt} failed:`, e?.message || e);
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 600));
+        }
+      }
+      if (lastErr) {
+        console.warn('deleteActivityApplication Sheets error:', lastErr);
       }
     }
     return true;
