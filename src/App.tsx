@@ -27,29 +27,65 @@ import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import LoadingPage from './pages/LoadingPage';
 import { isAdminPortalUser, isDiklatAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (firstErr: any) {
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        return await factory();
+      } catch (secondErr: any) {
+        const msg = String(secondErr?.message || firstErr?.message || '');
+        const isChunkLoadErr =
+          msg.includes('Failed to fetch dynamically imported module') ||
+          msg.includes('Importing a module script failed') ||
+          msg.includes('dynamically imported module') ||
+          secondErr?.name === 'ChunkLoadError';
+
+        if (isChunkLoadErr && typeof window !== 'undefined') {
+          try {
+            const lastReload = Number(sessionStorage.getItem('hw_chunk_reload_at') || '0');
+            if (!lastReload || Date.now() - lastReload > 10000) {
+              sessionStorage.setItem('hw_chunk_reload_at', String(Date.now()));
+              window.location.reload();
+              return new Promise<{ default: T }>(() => {});
+            }
+          } catch {
+            // fallback to throwing so ErrorBoundary displays recovery UI
+          }
+        }
+        throw secondErr;
+      }
+    }
+  });
+}
+
 // Page components (keep HomePage & LoginPage eager for instant initial load; code-split heavy/secondary routes)
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
-const RegisterPage = lazy(() => import('./pages/RegisterPage'));
-const ProfilePage = lazy(() => import('./pages/ProfilePage'));
-const MateriPage = lazy(() => import('./pages/MateriPage'));
-const QuranPage = lazy(() => import('./pages/QuranPage'));
-const ToolsPage = lazy(() => import('./pages/ToolsPage'));
-const ContactPage = lazy(() => import('./pages/ContactPage'));
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
-const DoaPage = lazy(() => import('./pages/DoaPage'));
-const GalleryPage = lazy(() => import('./pages/GalleryPage'));
-const SosmedPage = lazy(() => import('./pages/SosmedPage'));
-const UpgradePage = lazy(() => import('./pages/UpgradePage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
-const PlaylistPage = lazy(() => import('./pages/PlaylistPage'));
-const DaftarPelatihanPage = lazy(() => import('./pages/DaftarPelatihanPage'));
-const PelatihanPage = lazy(() => import('./pages/PelatihanPage'));
-const KegiatanPage = lazy(() => import('./pages/KegiatanPage'));
-const PelatihNasionalPage = lazy(() => import('./pages/PelatihNasionalPage'));
-const KwardaPtmaPage = lazy(() => import('./pages/KwardaPtmaPage'));
-const ArticlesListPage = lazy(() => import('./pages/ArticlesListPage'));
-const ArticleDetailPage = lazy(() => import('./pages/ArticleDetailPage'));
+const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage'));
+const ProfilePage = lazyWithRetry(() => import('./pages/ProfilePage'));
+const MateriPage = lazyWithRetry(() => import('./pages/MateriPage'));
+const QuranPage = lazyWithRetry(() => import('./pages/QuranPage'));
+const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'));
+const ContactPage = lazyWithRetry(() => import('./pages/ContactPage'));
+const AdminDashboard = lazyWithRetry(() => import('./pages/AdminDashboard'));
+const DoaPage = lazyWithRetry(() => import('./pages/DoaPage'));
+const GalleryPage = lazyWithRetry(() => import('./pages/GalleryPage'));
+const SosmedPage = lazyWithRetry(() => import('./pages/SosmedPage'));
+const UpgradePage = lazyWithRetry(() => import('./pages/UpgradePage'));
+const AboutPage = lazyWithRetry(() => import('./pages/AboutPage'));
+const PlaylistPage = lazyWithRetry(() => import('./pages/PlaylistPage'));
+const DaftarPelatihanPage = lazyWithRetry(() => import('./pages/DaftarPelatihanPage'));
+const PelatihanPage = lazyWithRetry(() => import('./pages/PelatihanPage'));
+const KegiatanPage = lazyWithRetry(() => import('./pages/KegiatanPage'));
+const PelatihNasionalPage = lazyWithRetry(() => import('./pages/PelatihNasionalPage'));
+const KwardaPtmaPage = lazyWithRetry(() => import('./pages/KwardaPtmaPage'));
+const ArticlesListPage = lazyWithRetry(() => import('./pages/ArticlesListPage'));
+const ArticleDetailPage = lazyWithRetry(() => import('./pages/ArticleDetailPage'));
 
 const Header = React.memo(() => {
   const location = useLocation();
