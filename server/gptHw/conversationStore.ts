@@ -1,16 +1,20 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import {
+import type {
   GptAdminSettings,
   GptChatMessage,
   GptConversation,
+  GptCustomMateriItem,
   GptKnowledgeDocument,
   GptStoreData
 } from './types.ts';
 
-const STORE_DIR = path.resolve(process.cwd(), '.data');
-const STORE_PATH = path.resolve(STORE_DIR, 'gpt-hw-store.json');
+let activeStoreDir = path.resolve(process.cwd(), '.data');
+let activeStorePath = path.resolve(activeStoreDir, 'gpt-hw-store.json');
+const TMP_STORE_DIR = path.resolve(os.tmpdir(), 'satuhw-gpt-hw');
+const TMP_STORE_PATH = path.resolve(TMP_STORE_DIR, 'gpt-hw-store.json');
 
 export const DEFAULT_WELCOME_MESSAGE = `Halo! Saya GPT HW 👋
 
@@ -45,6 +49,7 @@ function createEmptyStore(): GptStoreData {
       lastQuestionAt: null
     },
     syncedMateri: [],
+    customMateri: [],
     deletedMateriIds: [],
     lastKnowledgeSyncAt: null
   };
@@ -55,54 +60,72 @@ let writeQueue: Promise<void> = Promise.resolve();
 
 async function loadStore(): Promise<GptStoreData> {
   if (cachedStore) return cachedStore;
-  try {
-    const raw = await fs.readFile(STORE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<GptStoreData>;
-    const empty = createEmptyStore();
-    const rawSettings: Partial<GptAdminSettings> = parsed.settings || {};
-    const migratedSubtitle =
-      !rawSettings.assistantSubtitle ||
-      rawSettings.assistantSubtitle === 'Asisten Pengetahuan Hizbul Wathan'
-        ? empty.settings.assistantSubtitle
-        : rawSettings.assistantSubtitle;
+  const candidatePaths = [activeStorePath, TMP_STORE_PATH];
+  for (const candidate of candidatePaths) {
+    try {
+      const raw = await fs.readFile(candidate, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<GptStoreData>;
+      const empty = createEmptyStore();
+      const rawSettings: Partial<GptAdminSettings> = parsed.settings || {};
+      const migratedSubtitle =
+        !rawSettings.assistantSubtitle ||
+        rawSettings.assistantSubtitle === 'Asisten Pengetahuan Hizbul Wathan'
+          ? empty.settings.assistantSubtitle
+          : rawSettings.assistantSubtitle;
 
-    cachedStore = {
-      settings: {
-        ...empty.settings,
-        ...rawSettings,
-        assistantSubtitle: migratedSubtitle,
-        model:
-          rawSettings.model === 'gemini-3.1-flash-lite' || rawSettings.model === 'gemini-4-hydrogen'
-            ? rawSettings.model
-            : 'gemini-4-hydrogen',
-        thinkingLevel: rawSettings.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'
-      },
-      conversations:
-        parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
-      stats: {
-        ...empty.stats,
-        ...(parsed.stats || {}),
-        uniqueUserIds: Array.isArray(parsed.stats?.uniqueUserIds) ? parsed.stats.uniqueUserIds : []
-      },
-      syncedMateri: Array.isArray(parsed.syncedMateri) ? parsed.syncedMateri : [],
-      deletedMateriIds: Array.isArray(parsed.deletedMateriIds) ? parsed.deletedMateriIds : [],
-      lastKnowledgeSyncAt: parsed.lastKnowledgeSyncAt || null
-    };
-    return cachedStore;
-  } catch {
-    cachedStore = createEmptyStore();
-    return cachedStore;
+      cachedStore = {
+        settings: {
+          ...empty.settings,
+          ...rawSettings,
+          assistantSubtitle: migratedSubtitle,
+          model:
+            rawSettings.model === 'gemini-3.1-flash-lite' || rawSettings.model === 'gemini-4-hydrogen'
+              ? rawSettings.model
+              : 'gemini-4-hydrogen',
+          thinkingLevel: rawSettings.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'
+        },
+        conversations:
+          parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
+        stats: {
+          ...empty.stats,
+          ...(parsed.stats || {}),
+          uniqueUserIds: Array.isArray(parsed.stats?.uniqueUserIds) ? parsed.stats.uniqueUserIds : []
+        },
+        syncedMateri: Array.isArray(parsed.syncedMateri) ? parsed.syncedMateri : [],
+        customMateri: Array.isArray(parsed.customMateri) ? parsed.customMateri : [],
+        deletedMateriIds: Array.isArray(parsed.deletedMateriIds) ? parsed.deletedMateriIds : [],
+        lastKnowledgeSyncAt: parsed.lastKnowledgeSyncAt || null
+      };
+      return cachedStore;
+    } catch {
+      // try next path
+    }
   }
+  cachedStore = createEmptyStore();
+  return cachedStore;
 }
 
 async function persistStore(store: GptStoreData): Promise<void> {
   cachedStore = store;
   writeQueue = writeQueue
     .then(async () => {
-      await fs.mkdir(STORE_DIR, { recursive: true });
-      const tmpPath = `${STORE_PATH}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-      await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), 'utf8');
-      await fs.rename(tmpPath, STORE_PATH);
+      try {
+        await fs.mkdir(activeStoreDir, { recursive: true });
+        const tmpPath = `${activeStorePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+        await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+        await fs.rename(tmpPath, activeStorePath);
+      } catch (primaryErr: any) {
+        if (activeStorePath !== TMP_STORE_PATH) {
+          activeStoreDir = TMP_STORE_DIR;
+          activeStorePath = TMP_STORE_PATH;
+          await fs.mkdir(activeStoreDir, { recursive: true });
+          const tmpPath = `${activeStorePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+          await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+          await fs.rename(tmpPath, activeStorePath);
+        } else {
+          throw primaryErr;
+        }
+      }
     })
     .catch((err) => {
       console.warn('[GPT HW Store] Persist warning:', err?.message || err);
@@ -297,4 +320,117 @@ export async function markKnowledgeSyncedNow(): Promise<string> {
   store.lastKnowledgeSyncAt = now;
   await persistStore(store);
   return now;
+}
+
+function sanitizeSafeHttpUrl(raw?: unknown): string | undefined {
+  const str = String(raw || '').trim();
+  if (!str) return undefined;
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 1000);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+export async function listCustomMateri(): Promise<GptCustomMateriItem[]> {
+  const store = await loadStore();
+  return [...(store.customMateri || [])].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+export async function upsertCustomMateri(input: {
+  id?: unknown;
+  judul?: unknown;
+  konten?: unknown;
+  kategori?: unknown;
+  pemateri?: unknown;
+  referensiUrl?: unknown;
+  active?: unknown;
+}): Promise<GptCustomMateriItem> {
+  const store = await loadStore();
+  const now = new Date().toISOString();
+  const judul = String(input.judul || '').trim().slice(0, 220);
+  const konten = String(input.konten || '').trim().slice(0, 30000);
+  if (!judul || !konten) {
+    throw new Error('Judul dan isi materi khusus wajib diisi.');
+  }
+
+  const requestedId = String(input.id || '').trim().slice(0, 96);
+  const existingIdx = requestedId
+    ? store.customMateri.findIndex((item) => item.id === requestedId)
+    : -1;
+
+  const item: GptCustomMateriItem = {
+    id:
+      existingIdx >= 0
+        ? store.customMateri[existingIdx].id
+        : requestedId && /^[a-zA-Z0-9_-]{3,80}$/.test(requestedId)
+          ? requestedId
+          : `gptk-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+    judul,
+    konten,
+    kategori: String(input.kategori || 'umum').trim().slice(0, 40) || 'umum',
+    pemateri: String(input.pemateri || '').trim().slice(0, 120) || undefined,
+    referensiUrl: sanitizeSafeHttpUrl(input.referensiUrl),
+    active: typeof input.active === 'boolean' ? input.active : true,
+    createdAt: existingIdx >= 0 ? store.customMateri[existingIdx].createdAt : now,
+    updatedAt: now
+  };
+
+  if (existingIdx >= 0) {
+    store.customMateri[existingIdx] = item;
+  } else {
+    store.customMateri.unshift(item);
+  }
+
+  // Ensure if re-created/edited it is not marked deleted
+  store.deletedMateriIds = store.deletedMateriIds.filter((dId) => dId !== item.id);
+  await persistStore(store);
+  return item;
+}
+
+export async function deleteCustomMateri(id: string): Promise<boolean> {
+  const store = await loadStore();
+  const cleanId = String(id || '').trim();
+  const before = store.customMateri.length;
+  store.customMateri = store.customMateri.filter((item) => item.id !== cleanId);
+  if (store.customMateri.length === before) return false;
+  await persistStore(store);
+  return true;
+}
+
+export async function mergeCustomMateriFromClient(items: Array<Record<string, unknown>>): Promise<void> {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const store = await loadStore();
+  let changed = false;
+  for (const raw of items.slice(0, 150)) {
+    const id = String(raw?.id || '').trim();
+    const judul = String(raw?.judul || '').trim().slice(0, 220);
+    const konten = String(raw?.konten || '').trim().slice(0, 30000);
+    if (!id || !judul || !konten) continue;
+    const exists = store.customMateri.some((c) => c.id === id);
+    if (!exists) {
+      const now = new Date().toISOString();
+      store.customMateri.push({
+        id: id.slice(0, 96),
+        judul,
+        konten,
+        kategori: String(raw?.kategori || 'umum').trim().slice(0, 40) || 'umum',
+        pemateri: String(raw?.pemateri || '').trim().slice(0, 120) || undefined,
+        referensiUrl: sanitizeSafeHttpUrl(raw?.referensiUrl),
+        active: raw?.active !== false,
+        createdAt: String(raw?.createdAt || now),
+        updatedAt: String(raw?.updatedAt || now)
+      });
+      changed = true;
+    }
+  }
+  if (changed) {
+    await persistStore(store);
+  }
 }

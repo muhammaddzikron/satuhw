@@ -1,13 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {
+import type {
+  GptCustomMateriItem,
   GptKnowledgeChunk,
   GptKnowledgeDocument,
   GptMateriSourceRef,
   GptSessionUser
 } from './types.ts';
 import { normalizeCategoryKey } from './accessControl.ts';
-import { getSyncedKnowledgeSnapshot, markKnowledgeSyncedNow } from './conversationStore.ts';
+import {
+  getSyncedKnowledgeSnapshot,
+  listCustomMateri,
+  markKnowledgeSyncedNow
+} from './conversationStore.ts';
 import { getValidatedAppsScriptUrl } from '../articleSeo.ts';
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -263,6 +268,7 @@ interface KnowledgeIndex {
   documents: GptKnowledgeDocument[];
   chunks: GptKnowledgeChunk[];
   categoryCounts: Record<string, number>;
+  customMateriCount: number;
   sheetsConnected: boolean;
 }
 
@@ -342,6 +348,37 @@ function normalizeRawMateriToDoc(
   };
 }
 
+function customMateriToDoc(item: GptCustomMateriItem): GptKnowledgeDocument | null {
+  const judul = sanitizeUntrustedKnowledgeText(item.judul);
+  const kontenRaw = sanitizeUntrustedKnowledgeText(item.konten);
+  if (!judul || !kontenRaw) return null;
+  const kategori = normalizeCategoryKey(item.kategori) || String(item.kategori || 'umum').toLowerCase().trim() || 'umum';
+  const pemateri = sanitizeUntrustedKnowledgeText(item.pemateri || '');
+  const refUrl = String(item.referensiUrl || '').trim();
+
+  const enrichedParts = [
+    `[Materi Khusus GPT HW]`,
+    `Judul Materi: ${judul}`,
+    `Kategori: ${getCategoryLabel(kategori)}`,
+    pemateri ? `Penyusun / Pemateri: ${pemateri}` : '',
+    refUrl ? `Tautan Referensi: ${refUrl}` : '',
+    `Isi Lengkap Materi Khusus:\n${kontenRaw}`
+  ].filter(Boolean);
+
+  return {
+    id: item.id,
+    judul,
+    konten: enrichedParts.join('\n'),
+    kategori,
+    kategoriLabel: getCategoryLabel(kategori),
+    pemateri: pemateri || undefined,
+    linkExternal: refUrl || undefined,
+    tanggal: item.updatedAt,
+    sourceType: 'khusus_gpt',
+    active: item.active !== false
+  };
+}
+
 async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex> {
   const now = Date.now();
   if (!forceRefresh && cachedIndex && now - cachedIndex.timestamp < INDEX_TTL_MS) {
@@ -352,7 +389,10 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
   }
 
   indexBuildInFlight = (async () => {
-    const { syncedMateri, deletedMateriIds } = await getSyncedKnowledgeSnapshot();
+    const [{ syncedMateri, deletedMateriIds }, localCustomMateri] = await Promise.all([
+      getSyncedKnowledgeSnapshot(),
+      listCustomMateri()
+    ]);
     const deletedSet = new Set(deletedMateriIds.map((id) => String(id).trim()));
     const docMap = new Map<string, GptKnowledgeDocument>();
 
@@ -399,10 +439,15 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       contentsUrl.searchParams.set('action', 'getContents');
       contentsUrl.searchParams.set('section', 'profil');
 
-      const [remoteMateri, remoteKwarda, remoteProfil] = await Promise.all([
+      const customGptUrl = new URL(baseUrl);
+      customGptUrl.searchParams.set('action', 'getContents');
+      customGptUrl.searchParams.set('section', 'gpt_khusus');
+
+      const [remoteMateri, remoteKwarda, remoteProfil, remoteCustomGpt] = await Promise.all([
         fetchJsonSafe(materiUrl.toString(), 6500),
         fetchJsonSafe(kwardaUrl.toString(), 6500),
-        fetchJsonSafe(contentsUrl.toString(), 5000)
+        fetchJsonSafe(contentsUrl.toString(), 5000),
+        fetchJsonSafe(customGptUrl.toString(), 5000)
       ]);
 
       const extractList = (res: unknown, keys: string[]): Array<Record<string, unknown>> => {
@@ -443,6 +488,28 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
           });
         }
       }
+
+      const remoteCustomRows = extractList(remoteCustomGpt, ['data', 'contents']);
+      for (const row of remoteCustomRows) {
+        const cId = String(row.id || '').trim();
+        const cJudul = String(row.field1 || row.judul || '').trim();
+        const cKonten = String(row.field2 || row.konten || '').trim();
+        if (!cId || !cJudul || !cKonten) continue;
+        const cStatus = String(row.field6 || row.status || 'active').trim().toLowerCase();
+        upsertDoc(
+          customMateriToDoc({
+            id: cId,
+            judul: cJudul,
+            konten: cKonten,
+            kategori: String(row.field3 || row.kategori || 'umum').trim(),
+            pemateri: String(row.field4 || row.pemateri || '').trim() || undefined,
+            referensiUrl: String(row.field5 || row.referensiUrl || '').trim() || undefined,
+            active: cStatus !== 'inactive' && cStatus !== 'deleted' && cStatus !== 'nonaktif',
+            createdAt: String(row.createdAt || new Date().toISOString()),
+            updatedAt: String(row.updatedAt || new Date().toISOString())
+          })
+        );
+      }
     }
 
     // 5. Apply admin-synced materials/updates and explicitly filter deleted IDs
@@ -454,11 +521,22 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
     }
 
+    // 6. Apply Admin-managed "Materi Khusus GPT HW" with highest priority
+    for (const cItem of localCustomMateri) {
+      if (deletedSet.has(cItem.id) || cItem.active === false) {
+        docMap.delete(cItem.id);
+      } else {
+        upsertDoc(customMateriToDoc(cItem));
+      }
+    }
+
     const documents = Array.from(docMap.values()).filter((d) => !deletedSet.has(d.id) && d.active);
     const chunks: GptKnowledgeChunk[] = [];
     const categoryCounts: Record<string, number> = {};
+    let customMateriCount = 0;
 
     for (const doc of documents) {
+      if (doc.sourceType === 'khusus_gpt') customMateriCount += 1;
       categoryCounts[doc.kategori] = (categoryCounts[doc.kategori] || 0) + 1;
       const parts = chunkText(doc.konten, 720, 120);
       const docTitleTokens = tokenizeText(doc.judul, true);
@@ -487,6 +565,7 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       documents,
       chunks,
       categoryCounts,
+      customMateriCount,
       sheetsConnected
     };
     cachedIndex = { timestamp: Date.now(), index };
@@ -590,8 +669,10 @@ export async function retrieveAuthorizedKnowledge(
       }
     }
 
-    // Slightly prioritize rich descriptive documents (profil, kurikulum, admin-written content) over stub link-only items
-    if (chunk.text.length > 220) {
+    // Prioritize Admin-curated Materi Khusus GPT HW first, then rich descriptive documents
+    if (chunk.sourceType === 'khusus_gpt') {
+      score *= 1.35;
+    } else if (chunk.text.length > 220) {
       score *= 1.15;
     }
 
@@ -671,6 +752,7 @@ export async function getKnowledgeStatusSummary(forceRefresh = false) {
     totalDocuments: index.documents.length,
     totalChunks: index.chunks.length,
     categoryCounts: index.categoryCounts,
+    customMateriCount: index.customMateriCount,
     sheetsConnected: index.sheetsConnected
   };
 }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { GptSessionUser } from './types.ts';
+import type { GptSessionUser } from './types.ts';
 import { getValidatedAppsScriptUrl } from '../articleSeo.ts';
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
@@ -8,7 +8,12 @@ const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
 function getSessionSecret(): string {
   const configured = (process.env.GPT_HW_SESSION_SECRET || '').trim();
-  return configured || EPHEMERAL_FALLBACK_SECRET;
+  if (configured) return configured;
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (geminiKey) {
+    return crypto.createHash('sha256').update(`satuhw-gpt-session:${geminiKey}`).digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_SECRET;
 }
 
 const TRAINING_ALIASES: Record<string, string> = {

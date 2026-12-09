@@ -4,6 +4,7 @@ import {
   GptChatMessage,
   GptConversation,
   GptConversationSummary,
+  GptCustomMateriItem,
   GptKnowledgeStatusData,
   GptSessionState,
   GptUsageStatsData
@@ -193,6 +194,7 @@ export const gptConversationService = {
   async syncAdminKnowledge(payload?: {
     materi?: any[];
     deletedIds?: string[];
+    customMateri?: any[];
   }): Promise<{
     success: boolean;
     knowledge: GptKnowledgeStatusData;
@@ -202,6 +204,44 @@ export const gptConversationService = {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify(payload || {})
+    });
+    return await parseJsonResponse(res);
+  },
+
+  async listCustomMateri(): Promise<GptCustomMateriItem[]> {
+    const res = await fetch('/api/gpt-hw/admin/custom-materi', {
+      method: 'GET',
+      headers: getAuthHeaders()
+    });
+    const data = await parseJsonResponse(res);
+    return Array.isArray(data.items) ? data.items : [];
+  },
+
+  async saveCustomMateri(payload: {
+    id?: string;
+    judul: string;
+    konten: string;
+    kategori: string;
+    pemateri?: string;
+    referensiUrl?: string;
+    active?: boolean;
+  }): Promise<{ item: GptCustomMateriItem; knowledge?: GptKnowledgeStatusData }> {
+    const isEdit = Boolean(payload.id);
+    const url = isEdit
+      ? `/api/gpt-hw/admin/custom-materi/${encodeURIComponent(payload.id!)}`
+      : '/api/gpt-hw/admin/custom-materi';
+    const res = await fetch(url, {
+      method: isEdit ? 'PUT' : 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    return await parseJsonResponse(res);
+  },
+
+  async deleteCustomMateri(id: string): Promise<{ success: boolean; knowledge?: GptKnowledgeStatusData }> {
+    const res = await fetch(`/api/gpt-hw/admin/custom-materi/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
     });
     return await parseJsonResponse(res);
   }

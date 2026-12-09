@@ -7,7 +7,19 @@ export interface GptMateriSourceRef {
   driveUrl?: string;
   linkExternal?: string;
   internalRoute: string;
-  sourceType: 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+}
+
+export interface GptCustomMateriItem {
+  id: string;
+  judul: string;
+  konten: string;
+  kategori: string;
+  pemateri?: string;
+  referensiUrl?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface GptKnowledgeDocument {
@@ -22,7 +34,7 @@ export interface GptKnowledgeDocument {
   driveUrl?: string;
   linkExternal?: string;
   tanggal?: string;
-  sourceType: 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
   active: boolean;
 }
 
@@ -35,7 +47,7 @@ export interface GptKnowledgeChunk {
   pemateri?: string;
   driveUrl?: string;
   linkExternal?: string;
-  sourceType: 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
   text: string;
   tokens: string[];
   titleTokens: string[];
@@ -100,6 +112,7 @@ export interface GptStoreData {
   conversations: Record<string, GptConversation>;
   stats: GptUsageStats;
   syncedMateri: GptKnowledgeDocument[];
+  customMateri: GptCustomMateriItem[];
   deletedMateriIds: string[];
   lastKnowledgeSyncAt: string | null;
 }

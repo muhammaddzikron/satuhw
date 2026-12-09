@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import {
+import type {
   GptAdminSettings,
   GptChatMessage,
   GptKnowledgeChunk,
@@ -40,6 +40,8 @@ function buildSystemInstruction(settings: GptAdminSettings, isQuizRequest: boole
     '',
     'FORMAT JAWABAN:',
     '- Gunakan struktur yang rapi (paragraf jelas, subjudul singkat jika perlu, poin bullet/penomoran, atau tabel sederhana bila membandingkan dua hal).',
+    '- Utamakan membaca uraian lengkap dari sumber bertanda [Materi Khusus GPT HW] apabila tersedia pada konteks.',
+    '- Apabila terdapat tautan berkas/link pada sumber di <knowledge_context> (misalnya Link Drive / Link Eksternal dari menu Materi), sarankan dan cantumkan link materi yang relevan agar anggota dapat membuka berkas materinya.',
     '- Jelaskan dengan bahasa sederhana dan berikan contoh kepanduan yang relevan apabila membantu pemahaman.',
     '- JANGAN hanya menyalin mentah teks konteks; rangkai secara jelas dan mendidik.',
     isQuizRequest
@@ -94,10 +96,13 @@ export async function generateGptHwReply(params: {
   const isQuizRequest = /(latihan\s*soal|buatkan\s*soal|contoh\s*soal|kuis|quiz|pre\s*test|post\s*test)/i.test(question);
 
   const contextBlock = chunks
-    .map(
-      (c, idx) =>
-        `[Materi #${idx + 1}]\nJudul: ${c.judul}\nKategori: ${c.kategoriLabel}\nIsi Referensi:\n${c.text}`
-    )
+    .map((c, idx) => {
+      const jenisTag = c.sourceType === 'khusus_gpt' ? 'Materi Khusus GPT HW' : 'Materi SATU HW';
+      const linkLine = c.driveUrl || c.linkExternal
+        ? `\nLink Materi: ${c.driveUrl || c.linkExternal}`
+        : '';
+      return `[${jenisTag} #${idx + 1}]\nJudul: ${c.judul}\nKategori: ${c.kategoriLabel}${linkLine}\nIsi Referensi:\n${c.text}`;
+    })
     .join('\n\n---\n\n');
 
   const recentHistory = history
@@ -172,8 +177,41 @@ export async function generateGptHwReply(params: {
   if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('403')) {
     throw new Error('Konfigurasi kunci API AI tidak valid. Silakan periksa panel Settings > Secrets.');
   }
-  if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429')) {
-    throw new Error('Kuota permintaan AI sementara penuh. Silakan coba beberapa saat lagi.');
+  if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429') || errMsg.includes('503')) {
+    const fallbackSections = chunks.slice(0, 4).map((c) => {
+      const tag = c.sourceType === 'khusus_gpt' ? 'Materi Khusus GPT HW' : 'Materi SATU HW';
+      const link = c.driveUrl || c.linkExternal;
+      const excerpt = c.text.replace(/\s+/g, ' ').trim().slice(0, 550);
+      return [
+        `### ${c.judul} (${c.kategoriLabel})`,
+        `- **Jenis Sumber:** ${tag}`,
+        excerpt ? `- **Ringkasan Materi:** ${excerpt}${c.text.length > 550 ? '...' : ''}` : '',
+        link ? `- **Link Materi:** [${c.judul}](${link})` : ''
+      ]
+        .filter(Boolean)
+        .join('\n');
+    });
+
+    const sourceList = sources
+      .map((s) => `- ${s.judul} (Kategori: ${s.kategoriLabel})`)
+      .join('\n');
+
+    return {
+      reply: [
+        'Berikut referensi materi yang ditemukan dari pustaka pengetahuan **SATU HW**:',
+        '',
+        ...fallbackSections,
+        '',
+        sourceList ? `**Sumber Materi:**\n${sourceList}` : '',
+        '',
+        '_(Catatan: Layanan AI generatif sedang menerima banyak permintaan, sehingga GPT HW menampilkan kutipan langsung dan tautan materi terkait dari database SATU HW.)_'
+      ]
+        .filter((line) => line !== undefined)
+        .join('\n')
+        .trim(),
+      sources,
+      notFound: false
+    };
   }
   throw new Error('Terjadi kendala saat memproses jawaban GPT HW. Silakan coba kembali.');
 }

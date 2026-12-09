@@ -11,6 +11,14 @@
   },
   "rewrites": [
     {
+      "source": "/api/gpt-hw/(.*)",
+      "destination": "/api/gpt-hw?__path=$1"
+    },
+    {
+      "source": "/api/gpt-hw",
+      "destination": "/api/gpt-hw"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },

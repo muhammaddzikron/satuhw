@@ -18,10 +18,43 @@ function isSafeExternalUrl(raw?: string): boolean {
  * Safe inline formatter supporting **bold**, *italic*, and `inline code` without HTML injection.
  */
 function renderInlineSegments(text: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  const tokenRegex = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
   const parts = text.split(tokenRegex);
   return parts.map((part, idx) => {
     const k = `${keyPrefix}-${idx}`;
+    const mdLinkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (mdLinkMatch && isSafeExternalUrl(mdLinkMatch[2])) {
+      return (
+        <a
+          key={k}
+          href={mdLinkMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-teal-700 underline decoration-teal-400/70 hover:text-teal-900 break-all"
+        >
+          {mdLinkMatch[1]}
+        </a>
+      );
+    }
+    if (/^https?:\/\/[^\s<>()]+$/.test(part)) {
+      const cleanUrl = part.replace(/[.,;:!?)]+$/, '');
+      const trailing = part.slice(cleanUrl.length);
+      if (isSafeExternalUrl(cleanUrl)) {
+        return (
+          <React.Fragment key={k}>
+            <a
+              href={cleanUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-teal-700 underline decoration-teal-400/70 hover:text-teal-900 break-all"
+            >
+              {cleanUrl}
+            </a>
+            {trailing}
+          </React.Fragment>
+        );
+      }
+    }
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
         <strong key={k} className="font-bold text-slate-900">
@@ -268,42 +301,57 @@ export const GPTMessageBubble: React.FC<GPTMessageBubbleProps> = ({
                   : isSafeExternalUrl(src.linkExternal)
                     ? src.linkExternal
                     : undefined;
+                const isCustomOnly = src.sourceType === 'khusus_gpt';
                 return (
                   <div
                     key={src.id}
                     className="flex items-center justify-between gap-2 bg-white/90 border border-emerald-100 rounded-lg px-2.5 py-1.5"
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenInternalSource(src)}
-                      className="min-w-0 flex-1 text-left group cursor-pointer"
-                    >
-                      <span className="block text-[11px] font-semibold text-slate-800 group-hover:text-teal-700 truncate">
-                        {src.judul}
-                      </span>
-                      <span className="block text-[10px] text-slate-500 truncate">
-                        {src.kategoriLabel}
-                      </span>
-                    </button>
-                    <div className="flex items-center gap-1 shrink-0">
+                    {isCustomOnly ? (
+                      <div className="min-w-0 flex-1 text-left">
+                        <span className="block text-[11px] font-semibold text-slate-800 truncate">
+                          {src.judul}
+                        </span>
+                        <span className="block text-[10px] text-teal-700 truncate">
+                          Materi Khusus GPT HW &bull; {src.kategoriLabel}
+                        </span>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => handleOpenInternalSource(src)}
-                        title="Buka di halaman SATU HW"
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-semibold transition-colors cursor-pointer"
+                        className="min-w-0 flex-1 text-left group cursor-pointer"
                       >
-                        Buka
-                        <ArrowUpRight size={11} />
+                        <span className="block text-[11px] font-semibold text-slate-800 group-hover:text-teal-700 truncate">
+                          {src.judul}
+                        </span>
+                        <span className="block text-[10px] text-slate-500 truncate">
+                          {src.kategoriLabel}
+                        </span>
                       </button>
+                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {!isCustomOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenInternalSource(src)}
+                          title="Buka di halaman SATU HW"
+                          className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-semibold transition-colors cursor-pointer"
+                        >
+                          Buka
+                          <ArrowUpRight size={11} />
+                        </button>
+                      )}
                       {extUrl && (
                         <a
                           href={extUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          title="Buka Dokumen / Drive"
-                          className="p-1 rounded-md text-slate-500 hover:text-sky-700 hover:bg-sky-50 transition-colors"
+                          title="Buka Dokumen / Link Materi"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-sky-700 bg-sky-50 hover:bg-sky-100 text-[10px] font-semibold transition-colors"
                         >
-                          <ExternalLink size={12} />
+                          Link
+                          <ExternalLink size={11} />
                         </a>
                       )}
                     </div>

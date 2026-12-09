@@ -7,7 +7,19 @@ export interface GptMateriSourceRef {
   driveUrl?: string;
   linkExternal?: string;
   internalRoute: string;
-  sourceType: 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+}
+
+export interface GptCustomMateriItem {
+  id: string;
+  judul: string;
+  konten: string;
+  kategori: string;
+  pemateri?: string;
+  referensiUrl?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface GptChatMessage {
@@ -86,5 +98,6 @@ export interface GptKnowledgeStatusData {
   totalDocuments: number;
   totalChunks: number;
   categoryCounts: Record<string, number>;
+  customMateriCount?: number;
   sheetsConnected: boolean;
 }
