@@ -16,7 +16,8 @@ import {
   buildActivityDirectUrl,
   buildActivityShareWhatsAppUrl,
   buildActivityParticipantsRecapText,
-  buildActivityParticipantsWhatsAppUrl
+  buildActivityParticipantsWhatsAppUrl,
+  hasActivityFee
 } from '../utils/activityUtils';
 import { 
   syncRolesAndPelatihan, 
@@ -640,29 +641,37 @@ export default function AdminDashboard() {
     setIsPreviewActivityModalOpen(true);
   };
 
+  const nonTrainingActivities = useMemo(
+    () => (activitiesList || []).filter((a: any) => !isOnlyTrainingActivity(a)),
+    [activitiesList]
+  );
+
+  const validActivityApplications = useMemo(() => {
+    if (!activityApplicationsList?.length || !nonTrainingActivities.length) return [];
+    return activityApplicationsList.filter((app: any) =>
+      nonTrainingActivities.some((act: any) => isParticipantOfActivity(app, act))
+    );
+  }, [activityApplicationsList, nonTrainingActivities]);
+
   const activityParticipantCountMap = useMemo(() => {
     const map: Record<string, number> = {};
-    if (!activityApplicationsList?.length) return map;
-    for (const app of activityApplicationsList) {
-      const actId = String(app.activityId || app.activity_id || app.kegiatanId || app.idKegiatan || '').trim().toLowerCase();
-      if (actId) {
-        map[actId] = (map[actId] || 0) + 1;
-        if (actId === 'keg-1') map['keg-silaturahmi-pelatih'] = (map['keg-silaturahmi-pelatih'] || 0) + 1;
-        if (actId === 'keg-silaturahmi-pelatih') map['keg-1'] = (map['keg-1'] || 0) + 1;
-      }
+    if (!activityApplicationsList?.length || !activitiesList?.length) return map;
+    for (const act of activitiesList) {
+      if (!act?.id) continue;
+      map[act.id] = activityApplicationsList.filter((app: any) => isParticipantOfActivity(app, act)).length;
     }
     return map;
-  }, [activityApplicationsList]);
+  }, [activityApplicationsList, activitiesList]);
 
   const displayedActivityApplications = useMemo(() => {
-    if (!activityApplicationsList?.length) return [];
+    if (!validActivityApplications?.length) return [];
     if (selectedActivityForParticipants === 'semua') {
-      return sortActivityAppsByDate(activityApplicationsList, true);
+      return sortActivityAppsByDate(validActivityApplications, true);
     }
-    const targetAct = activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
-    const filtered = activityApplicationsList.filter(app => isParticipantOfActivity(app, targetAct));
+    const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
+    const filtered = validActivityApplications.filter(app => isParticipantOfActivity(app, targetAct));
     return sortActivityAppsByDate(filtered, true);
-  }, [activityApplicationsList, selectedActivityForParticipants, activitiesList]);
+  }, [validActivityApplications, selectedActivityForParticipants, nonTrainingActivities, activitiesList]);
 
   // Registered Members Tab Filters & Pagination
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
@@ -3837,9 +3846,9 @@ export default function AdminDashboard() {
   };
 
   const exportActivityParticipantsToExcel = () => {
-    const rawList = activityApplicationsList.filter(app => {
+    const rawList = validActivityApplications.filter(app => {
       if (selectedActivityForParticipants === 'semua') return true;
-      const targetAct = activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
+      const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
       return isParticipantOfActivity(app, targetAct);
     });
     const list = sortActivityAppsByDate(rawList, true);
@@ -3883,9 +3892,9 @@ export default function AdminDashboard() {
   };
 
   const exportActivityParticipantsToPDF = () => {
-    const rawList = activityApplicationsList.filter(app => {
+    const rawList = validActivityApplications.filter(app => {
       if (selectedActivityForParticipants === 'semua') return true;
-      const targetAct = activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
+      const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
       return isParticipantOfActivity(app, targetAct);
     });
     const list = sortActivityAppsByDate(rawList, true);
@@ -6578,7 +6587,7 @@ export default function AdminDashboard() {
                     activitySubTab === 'peserta' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
                   }`}
                 >
-                  Peserta Terdaftar ({activityApplicationsList.length})
+                  Peserta Terdaftar ({validActivityApplications.length})
                 </button>
               </div>
 
@@ -6813,7 +6822,9 @@ export default function AdminDashboard() {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-bold text-gray-600 bg-gray-50 p-3 rounded-2xl border border-gray-100">
                                   <div className="break-words leading-snug">📅 {act.tanggal}</div>
                                   <div className="break-words leading-snug">📍 {act.lokasi}</div>
-                                  <div className="break-words leading-snug">💰 {act.biaya || 'Gratis'}</div>
+                                  {hasActivityFee(act) && (
+                                    <div className="break-words leading-snug">💰 {act.biaya}</div>
+                                  )}
                                   <div className="break-words leading-snug">👥 {act.kuota || 'Terbuka'}</div>
                                 </div>
                               </div>
@@ -6901,9 +6912,9 @@ export default function AdminDashboard() {
                         onChange={(e) => setSelectedActivityForParticipants(e.target.value)}
                         className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none w-full sm:w-auto focus:ring-2 focus:ring-hw-green/20"
                       >
-                        <option value="semua">Semua Kegiatan ({activityApplicationsList.length} Peserta)</option>
-                        {activitiesList.map(a => (
-                          <option key={a.id} value={a.id}>{a.namaKegiatan}</option>
+                        <option value="semua">Semua Kegiatan ({validActivityApplications.length} Peserta)</option>
+                        {nonTrainingActivities.map(a => (
+                          <option key={a.id} value={a.id}>{a.namaKegiatan} ({activityParticipantCountMap[a.id] || 0} Peserta)</option>
                         ))}
                       </select>
                     </div>
@@ -9128,7 +9139,7 @@ export default function AdminDashboard() {
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Link Dokumen Proposal / Juklak Juknis (Opsional)</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Link Dokumen Surat/ Proposal Kegiatan (Opsional)</label>
                   <input
                     type="text"
                     value={kegiatanFormData.proposalUrl}
@@ -9905,13 +9916,15 @@ export default function AdminDashboard() {
                       <span>{previewActivity.lokasi || previewActivity.location || '-'}</span>
                     </span>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Infaq / Biaya</span>
-                    <span className="font-black text-purple-700 flex items-start gap-1.5 mt-1 leading-snug break-words">
-                      <Tag size={14} className="shrink-0 mt-0.5" />
-                      <span>{previewActivity.biaya || 'Gratis'}</span>
-                    </span>
-                  </div>
+                  {hasActivityFee(previewActivity) && (
+                    <div>
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Infaq / Biaya</span>
+                      <span className="font-black text-purple-700 flex items-start gap-1.5 mt-1 leading-snug break-words">
+                        <Tag size={14} className="shrink-0 mt-0.5" />
+                        <span>{previewActivity.biaya}</span>
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Kapasitas / Kuota</span>
                     <span className="font-black text-emerald-800 flex items-start gap-1.5 mt-1 leading-snug break-words">
@@ -9998,8 +10011,8 @@ export default function AdminDashboard() {
                             <FileText size={18} />
                           </div>
                           <div>
-                            <h5 className="text-xs font-black text-gray-800">Proposal & Petunjuk Teknis</h5>
-                            <p className="text-[10px] text-emerald-800 font-semibold">Berkas resmi juklak / panduan kegiatan</p>
+                            <h5 className="text-xs font-black text-gray-800">Surat/ Proposal Kegiatan</h5>
+                            <p className="text-[10px] text-emerald-800 font-semibold">Berkas resmi surat / proposal pelaksanaan kegiatan</p>
                           </div>
                         </div>
                         <button
@@ -10014,7 +10027,8 @@ export default function AdminDashboard() {
                   );
                 })()}
 
-                {/* Rekening Pembayaran & Info Konfirmasi WA */}
+                {/* Rekening Pembayaran & Info Konfirmasi WA (Hanya jika kegiatan memiliki infaq/biaya) */}
+                {hasActivityFee(previewActivity) && (
                 <div className="bg-slate-900 text-white p-4.5 rounded-2xl space-y-3.5 border border-slate-800 shadow-md">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                     <div className="flex items-center gap-2">
@@ -10063,6 +10077,7 @@ export default function AdminDashboard() {
                     })()}
                   </div>
                 </div>
+                )}
 
                 {/* Section Pendaftaran (Eksternal vs Internal) */}
                 {isExternalRegistration(previewActivity) ? (
@@ -10195,7 +10210,7 @@ export default function AdminDashboard() {
               : null;
 
           const matchedParticipants = sortActivityAppsByDate(
-            (activityApplicationsList || []).filter((app: any) =>
+            (validActivityApplications || []).filter((app: any) =>
               targetActivityObj ? isParticipantOfActivity(app, targetActivityObj) : true
             ),
             true
@@ -10285,7 +10300,7 @@ export default function AdminDashboard() {
                         </option>
                       ))}
                       <option value="semua">
-                        Semua Kegiatan ({activityApplicationsList.length} Peserta)
+                        Semua Kegiatan ({validActivityApplications.length} Peserta)
                       </option>
                     </select>
                   </div>

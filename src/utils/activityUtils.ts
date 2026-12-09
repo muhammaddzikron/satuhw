@@ -506,4 +506,44 @@ export const buildActivityParticipantsWhatsAppUrl = (
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 };
 
+/**
+ * Returns true if the activity specifies a real infaq/fee (not empty, "-", "0", "Rp 0", or "Gratis").
+ */
+export const hasActivityFee = (activity: any): boolean => {
+  if (!activity) return false;
+  const raw = String(activity.biaya ?? activity.infaq ?? activity.fee ?? '').trim();
+  if (!raw) return false;
+
+  const cleaned = raw
+    .replace(/^(?:infaq|infak|biaya)\s*[:\-–—]?\s*/i, '')
+    .trim();
+  if (!cleaned) return false;
+
+  const lower = cleaned.toLowerCase();
+  if (
+    /^[-–—._/\\]+$/.test(lower) ||
+    lower === '0' ||
+    /^rp\.?\s*0+(?:[.,]0+)?(?:\s*,-)?$/.test(lower) ||
+    /^idr\.?\s*0+(?:[.,]0+)?$/.test(lower) ||
+    lower === 'gratis' ||
+    lower === 'free' ||
+    lower === 'tidak ada' ||
+    lower === 'tanpa biaya' ||
+    lower === 'tanpa infaq' ||
+    lower === 'tanpa infak' ||
+    lower === 'bebas biaya' ||
+    lower === 'tidak berbayar' ||
+    lower === 'non berbayar' ||
+    lower === 'n/a' ||
+    lower === 'na' ||
+    lower === 'none' ||
+    lower === 'kosong'
+  ) {
+    return false;
+  }
+
+  return true;
+};
+
+
 

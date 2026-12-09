@@ -9,7 +9,8 @@ import {
   isExternalRegistration,
   getExternalLinks,
   ExternalRegistrationLinkItem,
-  buildActivityShareWhatsAppUrl
+  buildActivityShareWhatsAppUrl,
+  hasActivityFee
 } from '../utils/activityUtils';
 import { 
   Calendar, 
@@ -463,23 +464,13 @@ export default function KegiatanPage() {
     ...activityCategoriesList.filter(c => c !== 'Semua' && c !== 'Kegiatan Saya' && c.toLowerCase() !== 'pelatihan' && c.toLowerCase() !== 'kegiatan pelatihan')
   ], [activityCategoriesList]);
 
-  // High-performance O(N) participant counting (excluding activities with external registration)
+  // Accurate participant counting per activity (excluding activities with external registration)
   const participantCountMap = useMemo(() => {
     const map: Record<string, number> = {};
-    if (!activityApps?.length) return map;
-    const extActSet = new Set(
-      activities
-        .filter(a => isExternalRegistration(a))
-        .map(a => String(a.id || '').toLowerCase().trim())
-    );
-
-    for (const app of activityApps) {
-      const actId = String(app.activityId || app.activity_id || app.kegiatanId || app.idKegiatan || '').trim().toLowerCase();
-      if (actId && !extActSet.has(actId)) {
-        map[actId] = (map[actId] || 0) + 1;
-        if (actId === 'keg-1' && !extActSet.has('keg-silaturahmi-pelatih')) map['keg-silaturahmi-pelatih'] = (map['keg-silaturahmi-pelatih'] || 0) + 1;
-        if (actId === 'keg-silaturahmi-pelatih' && !extActSet.has('keg-1')) map['keg-1'] = (map['keg-1'] || 0) + 1;
-      }
+    if (!activityApps?.length || !activities?.length) return map;
+    for (const act of activities) {
+      if (!act?.id || isExternalRegistration(act)) continue;
+      map[act.id] = activityApps.filter(app => isParticipantOfActivity(app, act)).length;
     }
     return map;
   }, [activityApps, activities]);
@@ -1037,10 +1028,12 @@ export default function KegiatanPage() {
                         <MapPin size={14} className="shrink-0 text-amber-600 mt-0.5" />
                         <span className="leading-snug break-words font-extrabold">{activity.lokasi}</span>
                       </div>
-                      <div className="flex items-start gap-1.5 text-purple-700">
-                        <Tag size={14} className="shrink-0 mt-0.5" />
-                        <span className="leading-snug">Infaq: {activity.biaya || 'Gratis'}</span>
-                      </div>
+                      {hasActivityFee(activity) && (
+                        <div className="flex items-start gap-1.5 text-purple-700">
+                          <Tag size={14} className="shrink-0 mt-0.5" />
+                          <span className="leading-snug">Infaq: {activity.biaya}</span>
+                        </div>
+                      )}
                       <div className="flex items-start gap-1.5 text-blue-700">
                         <Users size={14} className="shrink-0 mt-0.5" />
                         <span className="leading-snug">{activity.kuota || 'Terbuka'}</span>
@@ -1182,14 +1175,16 @@ export default function KegiatanPage() {
                       <span>{selectedActivity.lokasi}</span>
                     </span>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Infaq / Biaya</span>
-                    <span className="font-black text-purple-700 flex items-start gap-1.5 mt-1 leading-snug break-words">
-                      <Tag size={14} className="shrink-0 mt-0.5" />
-                      <span>{selectedActivity.biaya}</span>
-                    </span>
-                  </div>
-                  <div>
+                  {hasActivityFee(selectedActivity) && (
+                    <div>
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Infaq / Biaya</span>
+                      <span className="font-black text-purple-700 flex items-start gap-1.5 mt-1 leading-snug break-words">
+                        <Tag size={14} className="shrink-0 mt-0.5" />
+                        <span>{selectedActivity.biaya}</span>
+                      </span>
+                    </div>
+                  )}
+                  <div className={!hasActivityFee(selectedActivity) ? 'sm:col-span-2' : ''}>
                     <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Penyelenggara</span>
                     <span className="font-black text-blue-800 flex items-start gap-1.5 mt-1 leading-snug break-words">
                       <Award size={14} className="shrink-0 mt-0.5" />
@@ -1281,8 +1276,8 @@ export default function KegiatanPage() {
                             <FileText size={18} />
                           </div>
                           <div>
-                            <h5 className="text-xs font-black text-gray-800">Proposal & Petunjuk Teknis</h5>
-                            <p className="text-[10px] text-emerald-800 font-semibold">Berkas resmi petunjuk pelaksanaan kegiatan HW Jateng</p>
+                            <h5 className="text-xs font-black text-gray-800">Surat/ Proposal Kegiatan</h5>
+                            <p className="text-[10px] text-emerald-800 font-semibold">Berkas resmi surat / proposal pelaksanaan kegiatan HW Jateng</p>
                           </div>
                         </div>
                         <button
@@ -1300,7 +1295,8 @@ export default function KegiatanPage() {
                   );
                 })()}
 
-                {/* Rekening Pembayaran & Konfirmasi WA */}
+                {/* Rekening Pembayaran & Konfirmasi WA (Hanya ditampilkan jika kegiatan memiliki infaq/biaya) */}
+                {hasActivityFee(selectedActivity) && (
                 <div className="bg-slate-900 text-white p-4.5 rounded-2xl space-y-3.5 border border-slate-800 shadow-md">
                   <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                     <div className="flex items-center gap-2">
@@ -1349,6 +1345,7 @@ export default function KegiatanPage() {
                     })()}
                   </div>
                 </div>
+                )}
 
                 {/* DAFTAR PESERTA ATAU LINK EKSTERNAL (BAGIAN BAWAH POP UP KEGIATAN) */}
                 {isExternalRegistration(selectedActivity) ? (
@@ -1738,7 +1735,8 @@ export default function KegiatanPage() {
                     </div>
                   </div>
 
-                  {/* Rekening Kwarwil HW Jateng Payment Banner */}
+                  {/* Rekening Kwarwil HW Jateng Payment Banner (Hanya jika ada infaq/biaya) */}
+                  {hasActivityFee(regSuccess.activity) && (
                   <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-3xl text-left space-y-2.5">
                     <div className="flex items-center gap-2.5">
                       <div className="p-2 bg-emerald-600 text-white rounded-xl">
@@ -1757,7 +1755,7 @@ export default function KegiatanPage() {
                       return (
                         <>
                           <div className="bg-white p-3 rounded-2xl border border-emerald-100 space-y-1 shadow-xs">
-                            <p className="text-[9px] uppercase tracking-wider text-gray-400 font-bold">Transfer Infaq Kegiatan ({regSuccess.activity.biaya || 'Sesuai ketentuan'})</p>
+                            <p className="text-[9px] uppercase tracking-wider text-gray-400 font-bold">Transfer Infaq Kegiatan ({regSuccess.activity.biaya})</p>
                             <p className="text-xs font-bold text-emerald-800">{actRek}</p>
                             <div>
                               <CopyAccountButton accountNumber={actNum} showNumber={true} textClassName="text-sm font-black text-gray-900 tracking-wider font-mono" />
@@ -1780,6 +1778,7 @@ export default function KegiatanPage() {
                       );
                     })()}
                   </div>
+                  )}
 
                   {/* Question & Link Account Registration */}
                   <div className="p-4 bg-amber-50 border border-amber-200 rounded-3xl text-left space-y-2">
@@ -2667,15 +2666,15 @@ export default function KegiatanPage() {
                   </p>
                 </div>
 
-                {/* Proposal Section */}
+                {/* Surat/ Proposal Kegiatan Section */}
                 <div className="bg-sky-50/70 p-3.5 rounded-2xl border border-sky-150 space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-[10px] font-black uppercase tracking-wider text-sky-900 flex items-center gap-1">
-                      <FileText size={12} className="text-sky-700" /> Link / File Proposal Kegiatan
+                      <FileText size={12} className="text-sky-700" /> Link / File Surat/ Proposal Kegiatan
                     </label>
                     <label className="text-[10px] font-bold text-sky-700 hover:text-sky-900 cursor-pointer underline flex items-center gap-1">
                       <Upload size={10} />
-                      Unggah File Proposal
+                      Unggah Surat/ Proposal
                       <input
                         type="file"
                         accept=".pdf,.doc,.docx"
@@ -2703,7 +2702,7 @@ export default function KegiatanPage() {
                   />
                   {newActivityForm.proposalUrl && newActivityForm.proposalUrl.startsWith('data:') && (
                     <div className="flex items-center justify-between bg-emerald-100/80 text-emerald-800 text-[10px] px-2.5 py-1.5 rounded-lg border border-emerald-300 font-bold">
-                      <span>✓ File proposal terunggah & siap disimpan ({Math.round(newActivityForm.proposalUrl.length / 1024)} KB)</span>
+                      <span>✓ File surat/ proposal terunggah & siap disimpan ({Math.round(newActivityForm.proposalUrl.length / 1024)} KB)</span>
                       <button
                         type="button"
                         onClick={() => setNewActivityForm(prev => ({ ...prev, proposalUrl: '' }))}
@@ -2714,7 +2713,7 @@ export default function KegiatanPage() {
                     </div>
                   )}
                   <p className="text-[9px] font-semibold text-sky-700">
-                    * Kosongkan jika belum ada proposal. Disarankan memakai Link Google Drive / Dropbox jika ukuran file besar.
+                    * Kosongkan jika belum ada surat/ proposal. Disarankan memakai Link Google Drive / Dropbox jika ukuran file besar.
                   </p>
                 </div>
 
