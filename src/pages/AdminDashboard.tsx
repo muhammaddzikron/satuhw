@@ -275,7 +275,10 @@ import {
   parseSosmedList,
   parseKontakData,
   buildWaDigits,
-  formatPlatformLink
+  formatPlatformLink,
+  getSosmedDisplayName,
+  isSingletonContentSection,
+  pickLatestSingletonContent
 } from '../utils/contentUtils';
 
 const KABUPATEN_KOTA_JATENG = KWARDA_QABILAH_JATENG.map(item => item.name);
@@ -2816,6 +2819,9 @@ export default function AdminDashboard() {
           const target = selectedContentSectionRef.current;
           if (target === 'playlist') {
             setContentList(getAllPlaylistTracks(freshContents));
+          } else if (isSingletonContentSection(target)) {
+            const single = pickLatestSingletonContent(freshContents, target);
+            setContentList(single ? [single] : []);
           } else {
             setContentList(freshContents.filter(c => isContentSectionMatch(c.section, target)));
           }
@@ -2868,6 +2874,9 @@ export default function AdminDashboard() {
           });
         }
       }).catch(() => {});
+    } else if (isSingletonContentSection(section)) {
+      const single = pickLatestSingletonContent(contents, section);
+      setContentList(single ? [single] : []);
     } else {
       setContentList(contents.filter(c => isContentSectionMatch(c.section, section)));
     }
@@ -2907,44 +2916,47 @@ export default function AdminDashboard() {
           field5: resolved.description || content.field5 || ''
         });
       } else if (isSosmed) {
-        const parsedRows = parseSosmedList(content);
+        const parsedRows = parseSosmedList(content).map(r => ({
+          ...r,
+          name: getSosmedDisplayName(r)
+        }));
         setSosmedRows(parsedRows.length > 0 ? parsedRows : [
-          { id: `sm-${Date.now()}-1`, platform: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
-          { id: `sm-${Date.now()}-2`, platform: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
-          { id: `sm-${Date.now()}-3`, platform: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
+          { id: `sm-${Date.now()}-1`, platform: 'Instagram', name: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
+          { id: `sm-${Date.now()}-2`, platform: 'TikTok', name: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
+          { id: `sm-${Date.now()}-3`, platform: 'YouTube', name: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
         ]);
         setContentFormData({
-          field1: content.field1 || 'https://www.instagram.com/hwjateng',
-          field2: content.field2 || 'https://www.tiktok.com/@hwjateng',
-          field3: content.field3 || 'https://www.youtube.com/@hwjateng',
-          field4: content.field4 || 'https://chat.whatsapp.com/',
-          field5: content.field5 || ''
+          field1: String(content.field1 ?? 'https://www.instagram.com/hwjateng'),
+          field2: String(content.field2 ?? 'https://www.tiktok.com/@hwjateng'),
+          field3: String(content.field3 ?? 'https://www.youtube.com/@hwjateng'),
+          field4: String(content.field4 ?? 'https://chat.whatsapp.com/'),
+          field5: String(content.field5 ?? '')
         });
       } else if (isKontak) {
         const parsedKontak = parseKontakData(content);
         setContentFormData({
-          field1: parsedKontak.namaKontak,
-          field2: parsedKontak.noWa,
-          field3: parsedKontak.website,
-          field4: parsedKontak.alamatKantor,
-          field5: content.field5 || parsedKontak.mapsUrl
+          field1: String(parsedKontak.namaKontak || ''),
+          field2: String(parsedKontak.noWa || ''),
+          field3: String(parsedKontak.website || ''),
+          field4: String(parsedKontak.alamatKantor || ''),
+          field5: String(content.field5 ?? parsedKontak.mapsUrl ?? '')
         });
       } else {
         setContentFormData({
-          field1: content.field1 || '',
-          field2: content.field2 || '',
-          field3: content.field3 || '',
-          field4: content.field4 || '',
-          field5: content.field5 || ''
+          field1: String(content.field1 ?? ''),
+          field2: String(content.field2 ?? ''),
+          field3: String(content.field3 ?? ''),
+          field4: String(content.field4 ?? ''),
+          field5: String(content.field5 ?? '')
         });
       }
     } else {
       setEditingContent(null);
       if (isSosmed) {
         setSosmedRows([
-          { id: `sm-${Date.now()}-1`, platform: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
-          { id: `sm-${Date.now()}-2`, platform: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
-          { id: `sm-${Date.now()}-3`, platform: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
+          { id: `sm-${Date.now()}-1`, platform: 'Instagram', name: 'Instagram', url: 'https://www.instagram.com/hwjateng' },
+          { id: `sm-${Date.now()}-2`, platform: 'TikTok', name: 'TikTok', url: 'https://www.tiktok.com/@hwjateng' },
+          { id: `sm-${Date.now()}-3`, platform: 'YouTube', name: 'YouTube', url: 'https://www.youtube.com/@hwjateng' }
         ]);
         setContentFormData({
           field1: 'https://www.instagram.com/hwjateng',
@@ -3000,14 +3012,14 @@ export default function AdminDashboard() {
         }
       }
       if (isSosmed) {
-        const validRows = sosmedRows.filter(r => r.url.trim() !== '');
+        const validRows = sosmedRows.filter(r => String(r.url || '').trim() !== '');
         if (validRows.length === 0) {
           showToast('error', 'Minimal tambahkan satu link media sosial');
           return;
         }
       }
       if (isKontak) {
-        if (!contentFormData.field2.trim() && !contentFormData.field4.trim()) {
+        if (!String(contentFormData.field2 ?? '').trim() && !String(contentFormData.field4 ?? '').trim()) {
           showToast('error', 'Nomor WhatsApp atau Alamat Kantor harus diisi');
           return;
         }
@@ -3015,35 +3027,39 @@ export default function AdminDashboard() {
       
       try {
         const isList = ['galeri', 'playlist', 'doa'].includes(selectedContentSection);
-        let f1 = (contentFormData.field1 || '').trim();
-        let f2 = (contentFormData.field2 || '').trim();
-        let f3 = (contentFormData.field3 || '').trim();
-        let f4 = (contentFormData.field4 || '').trim();
-        let f5 = (contentFormData.field5 || '').trim();
+        let f1 = String(contentFormData.field1 ?? '').trim();
+        let f2 = String(contentFormData.field2 ?? '').trim();
+        let f3 = String(contentFormData.field3 ?? '').trim();
+        let f4 = String(contentFormData.field4 ?? '').trim();
+        let f5 = String(contentFormData.field5 ?? '').trim();
 
         if (isSosmed) {
           const cleanedRows = sosmedRows
-            .filter(r => r.url.trim() !== '')
-            .map(r => ({
-              id: r.id,
-              platform: r.platform,
-              customLabel: r.platform === 'Lainnya' ? (r.customLabel || 'Lainnya').trim() : undefined,
-              url: r.url.trim()
-            }));
-          const igRow = cleanedRows.find(r => r.platform.toLowerCase().includes('instagram'));
-          const ttRow = cleanedRows.find(r => r.platform.toLowerCase().includes('tiktok'));
-          const ytRow = cleanedRows.find(r => r.platform.toLowerCase().includes('youtube'));
+            .filter(r => String(r.url || '').trim() !== '')
+            .map((r, idx) => {
+              const displayName = getSosmedDisplayName(r);
+              return {
+                id: r.id || `sm-${Date.now()}-${idx}`,
+                platform: r.platform || 'Lainnya',
+                name: displayName,
+                customLabel: r.platform === 'Lainnya' ? displayName : (String(r.customLabel || '').trim() || undefined),
+                url: String(r.url || '').trim()
+              };
+            });
+          const igRow = cleanedRows.find(r => (r.name || r.platform).toLowerCase().includes('instagram'));
+          const ttRow = cleanedRows.find(r => (r.name || r.platform).toLowerCase().includes('tiktok'));
+          const ytRow = cleanedRows.find(r => (r.name || r.platform).toLowerCase().includes('youtube'));
           f1 = igRow ? igRow.url : (cleanedRows[0]?.url || f1);
           f2 = ttRow ? ttRow.url : (cleanedRows[1]?.url || f2);
           f3 = ytRow ? ytRow.url : (cleanedRows[2]?.url || f3);
-          f4 = (contentFormData.field4 || '').trim();
+          f4 = String(contentFormData.field4 ?? '').trim();
           f5 = JSON.stringify(cleanedRows);
         } else if (isKontak) {
-          f1 = (contentFormData.field1 || 'Kwartir Wilayah HW Jawa Tengah').trim();
-          f2 = (contentFormData.field2 || '').trim();
-          f3 = (contentFormData.field3 || '').trim();
-          f4 = (contentFormData.field4 || '').trim();
-          f5 = (contentFormData.field5 || '').trim();
+          f1 = String(contentFormData.field1 ?? '').trim() || 'Kwartir Wilayah HW Jawa Tengah';
+          f2 = String(contentFormData.field2 ?? '').trim();
+          f3 = String(contentFormData.field3 ?? '').trim();
+          f4 = String(contentFormData.field4 ?? '').trim();
+          f5 = String(contentFormData.field5 ?? '').trim();
         } else if (isPl || isGal) {
           // Detect swapped URL and Title ONLY for playlist and galeri
           const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
@@ -3094,8 +3110,8 @@ export default function AdminDashboard() {
 
         if (editingContent) {
           payload.id = editingContent.id;
-          payload.previousTitle = (editingContent.field2 || (editingContent as any).judul || (editingContent as any).title || '').toString().trim();
-          payload.previousUrl = (editingContent.field1 || (editingContent as any).url || (editingContent as any).videoUrl || (editingContent as any).audioUrl || '').toString().trim();
+          payload.previousTitle = String(editingContent.field2 ?? (editingContent as any).judul ?? (editingContent as any).title ?? '').trim();
+          payload.previousUrl = String(editingContent.field1 ?? (editingContent as any).url ?? (editingContent as any).videoUrl ?? (editingContent as any).audioUrl ?? '').trim();
         } else {
           // For single types, check if we already have one
           if (!isList && contentList.length > 0) {
@@ -3115,21 +3131,26 @@ export default function AdminDashboard() {
         payload.updatedAt = new Date().toISOString();
 
         const editTargetId = editingContent ? String(editingContent.id) : null;
-        const editTargetTitle = editingContent ? (editingContent.field2 || (editingContent as any).judul || (editingContent as any).title || '').trim().toLowerCase() : null;
+        const editTargetTitle = editingContent ? String(editingContent.field2 ?? (editingContent as any).judul ?? (editingContent as any).title ?? '').trim().toLowerCase() : null;
+        const isSingleton = isSingletonContentSection(selectedContentSection);
 
         const isMatchTarget = (c: any) => {
           if (!c) return false;
+          if (isSingleton && isContentSectionMatch(c.section, selectedContentSection)) return true;
           const cId = String(c.id || '');
           if (payload.id && cId === String(payload.id)) return true;
           if (editTargetId && cId === editTargetId) return true;
-          const cTitle = (c.field2 || c.judul || c.title || '').trim().toLowerCase();
+          const cTitle = String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase();
           if (editTargetTitle && cTitle === editTargetTitle) return true;
-          if (!editingContent && isPl && cTitle === payload.field2.trim().toLowerCase()) return true;
+          if (!editingContent && isPl && cTitle === String(payload.field2 ?? '').trim().toLowerCase()) return true;
           return false;
         };
 
         // Optimistic update in state
         setContents(prev => {
+          if (isSingleton) {
+            return [payload, ...prev.filter(c => !isContentSectionMatch(c?.section, selectedContentSection))];
+          }
           const idx = prev.findIndex(isMatchTarget);
           if (idx >= 0) {
             const next = [...prev];
@@ -3139,6 +3160,9 @@ export default function AdminDashboard() {
           return [payload, ...prev];
         });
         setContentList(prev => {
+          if (isSingleton) {
+            return [payload];
+          }
           const idx = prev.findIndex(isMatchTarget);
           if (idx >= 0) {
             const next = [...prev];
@@ -3201,10 +3225,16 @@ export default function AdminDashboard() {
           const cStored = localStorage.getItem('contents') || '[]';
           const parsedC = JSON.parse(cStored);
           if (Array.isArray(parsedC)) {
-            const cIdx = parsedC.findIndex(isMatchTarget);
-            if (cIdx >= 0) parsedC[cIdx] = payload;
-            else parsedC.unshift(payload);
-            localStorage.setItem('contents', JSON.stringify(parsedC));
+            if (isSingleton) {
+              const filteredC = parsedC.filter((c: any) => !isContentSectionMatch(c?.section, selectedContentSection));
+              filteredC.unshift(payload);
+              localStorage.setItem('contents', JSON.stringify(filteredC));
+            } else {
+              const cIdx = parsedC.findIndex(isMatchTarget);
+              if (cIdx >= 0) parsedC[cIdx] = payload;
+              else parsedC.unshift(payload);
+              localStorage.setItem('contents', JSON.stringify(parsedC));
+            }
           }
         } catch (e) {}
 
@@ -5987,60 +6017,67 @@ export default function AdminDashboard() {
                           </div>
                         ) : selectedContentSection === 'sosmed' ? (
                           <div className="space-y-4">
-                            {(Array.isArray(contentList) ? contentList : []).map((item, i) => {
-                              const links = parseSosmedList(item);
+                            {(() => {
+                              const singleSosmed = pickLatestSingletonContent(contentList, 'sosmed') || (Array.isArray(contentList) ? contentList[0] : null);
+                              if (!singleSosmed) return null;
+                              const links = parseSosmedList(singleSosmed);
                               return (
-                                <div key={`section-content-sosmed-${item.id || i}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
-                                  <div className="flex items-center justify-between gap-3">
+                                <div key={`section-content-sosmed-${singleSosmed.id || 'main'}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div>
                                       <h4 className="text-sm font-black text-gray-900">Daftar Media Sosial Resmi</h4>
-                                      <p className="text-[11px] text-gray-500">{links.length} saluran aktif • Grup WA: {item.field4 || '-'}</p>
+                                      <p className="text-[11px] text-gray-500">{links.length} saluran aktif • Grup WA: {singleSosmed.field4 || '-'}</p>
                                     </div>
                                     <button
                                       type="button"
-                                      onClick={() => handleOpenContentModal(item)}
+                                      onClick={() => handleOpenContentModal(singleSosmed)}
                                       className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                     >
                                       <Edit2 size={14} /> Edit Sosmed
                                     </button>
                                   </div>
                                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                                    {links.map((sm) => (
-                                      <a
-                                        key={sm.id}
-                                        href={formatPlatformLink(sm.customLabel || sm.platform, sm.url)}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="bg-white p-3.5 rounded-2xl border border-gray-200/80 hover:border-teal-400 transition-all flex items-center justify-between gap-2"
-                                      >
-                                        <div className="min-w-0">
-                                          <span className="text-[10px] font-black uppercase text-teal-700 tracking-wider block">
-                                            {sm.platform === 'Lainnya' && sm.customLabel ? sm.customLabel : sm.platform}
-                                          </span>
-                                          <span className="text-xs font-semibold text-gray-700 truncate block">{sm.url}</span>
-                                        </div>
-                                        <ExternalLink size={14} className="text-gray-400 shrink-0" />
-                                      </a>
-                                    ))}
+                                    {links.map((sm) => {
+                                      const displayName = getSosmedDisplayName(sm);
+                                      return (
+                                        <a
+                                          key={sm.id}
+                                          href={formatPlatformLink(displayName || sm.platform, sm.url)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="bg-white p-3.5 rounded-2xl border border-gray-200/80 hover:border-teal-400 transition-all flex items-center justify-between gap-2"
+                                        >
+                                          <div className="min-w-0">
+                                            <span className="text-[10px] font-black uppercase text-teal-700 tracking-wider block truncate">
+                                              {displayName}
+                                            </span>
+                                            <span className="text-xs font-semibold text-gray-700 truncate block">{sm.url}</span>
+                                          </div>
+                                          <ExternalLink size={14} className="text-gray-400 shrink-0" />
+                                        </a>
+                                      );
+                                    })}
                                   </div>
                                 </div>
                               );
-                            })}
+                            })()}
                           </div>
                         ) : selectedContentSection === 'kontak' ? (
                           <div className="space-y-4">
-                            {(Array.isArray(contentList) ? contentList : []).map((item, i) => {
-                              const kData = parseKontakData(item);
+                            {(() => {
+                              const singleKontak = pickLatestSingletonContent(contentList, 'kontak') || (Array.isArray(contentList) ? contentList[0] : null);
+                              if (!singleKontak) return null;
+                              const kData = parseKontakData(singleKontak);
                               return (
-                                <div key={`section-content-kontak-${item.id || i}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
-                                  <div className="flex items-center justify-between gap-3">
+                                <div key={`section-content-kontak-${singleKontak.id || 'main'}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-3">
                                     <div>
                                       <h4 className="text-sm font-black text-gray-900">{kData.namaKontak}</h4>
                                       <p className="text-[11px] text-gray-500">Informasi kontak, WhatsApp chat otomatis, alamat, dan Google Maps kantor</p>
                                     </div>
                                     <button
                                       type="button"
-                                      onClick={() => handleOpenContentModal(item)}
+                                      onClick={() => handleOpenContentModal(singleKontak)}
                                       className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                                     >
                                       <Edit2 size={14} /> Edit Kontak
@@ -6070,7 +6107,7 @@ export default function AdminDashboard() {
                                   </div>
                                 </div>
                               );
-                            })}
+                            })()}
                           </div>
                         ) : (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -10951,66 +10988,96 @@ export default function AdminDashboard() {
               ) : selectedContentSection === 'sosmed' ? (
                 <>
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-gray-700">Daftar Platform &amp; Link Media Sosial</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-bold text-gray-700 block">Daftar Nama &amp; Link Media Sosial</label>
+                        <p className="text-[10px] text-gray-400">Instagram, TikTok, YouTube, dan dapat ditambah custom sosmed lainnya</p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setSosmedRows(prev => [...prev, { id: `sm-${Date.now()}-${prev.length}`, platform: 'Instagram', url: '' }])}
-                        className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        onClick={() =>
+                          setSosmedRows(prev => [
+                            ...prev,
+                            {
+                              id: `sm-${Date.now()}-${prev.length}`,
+                              platform: 'Lainnya',
+                              name: '',
+                              customLabel: '',
+                              url: ''
+                            }
+                          ])
+                        }
+                        className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Plus size={13} /> Tambah Sosmed
                       </button>
                     </div>
 
-                    {sosmedRows.map((row, idx) => (
-                      <div key={row.id} className="p-3 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-2">
-                        <div className="flex items-center gap-2">
-                          <select
-                            value={row.platform}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, platform: val } : r));
-                            }}
-                            className="px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 outline-none cursor-pointer"
-                          >
-                            {SOSMED_PLATFORM_OPTIONS.map(opt => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                          {row.platform === 'Lainnya' && (
-                            <input
-                              type="text"
-                              placeholder="Nama Platform..."
-                              value={row.customLabel || ''}
+                    <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                      {sosmedRows.map((row, idx) => (
+                        <div key={row.id} className="p-3 bg-gray-50 rounded-2xl border border-gray-200/80 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={row.platform}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, customLabel: val } : r));
+                                setSosmedRows(prev =>
+                                  prev.map((r, rIdx) => {
+                                    if (rIdx !== idx) return r;
+                                    const nextName = val === 'Lainnya' ? (r.customLabel || '') : val;
+                                    return { ...r, platform: val, name: nextName, customLabel: val === 'Lainnya' ? nextName : '' };
+                                  })
+                                );
                               }}
-                              className="flex-1 p-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold outline-none"
+                              className="px-2.5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 outline-none cursor-pointer shrink-0"
+                            >
+                              {SOSMED_PLATFORM_OPTIONS.map(opt => (
+                                <option key={opt} value={opt}>{opt === 'Lainnya' ? 'Custom / Lainnya' : opt}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              placeholder="Nama Sosmed (misal: Instagram, Facebook, Telegram...)"
+                              value={row.name ?? (row.platform === 'Lainnya' ? (row.customLabel || '') : row.platform)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSosmedRows(prev =>
+                                  prev.map((r, rIdx) =>
+                                    rIdx === idx
+                                      ? {
+                                          ...r,
+                                          name: val,
+                                          customLabel: r.platform === 'Lainnya' ? val : r.customLabel
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              className="flex-1 min-w-0 p-2 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:border-emerald-500 outline-none"
                             />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setSosmedRows(prev => prev.filter((_, rIdx) => rIdx !== idx))}
-                            disabled={sosmedRows.length <= 1}
-                            className="p-2 text-gray-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer ml-auto"
-                            title="Hapus Baris"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setSosmedRows(prev => prev.filter((_, rIdx) => rIdx !== idx))}
+                              disabled={sosmedRows.length <= 1}
+                              className="p-2 text-gray-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer shrink-0"
+                              title="Hapus Baris"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Link Sosmed (contoh: https://www.instagram.com/hwjateng)"
+                            value={row.url}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, url: val } : r));
+                            }}
+                            className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium focus:border-emerald-500 outline-none"
+                          />
                         </div>
-                        <input
-                          type="text"
-                          placeholder="Masukkan URL atau @username (contoh: https://www.instagram.com/hwjateng)"
-                          value={row.url}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setSosmedRows(prev => prev.map((r, rIdx) => rIdx === idx ? { ...r, url: val } : r));
-                          }}
-                          className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium focus:border-emerald-500 outline-none"
-                        />
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
 
                   <div className="pt-2 border-t border-gray-100">

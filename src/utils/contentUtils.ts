@@ -1,6 +1,7 @@
 export interface SosmedLinkItem {
   id: string;
   platform: string;
+  name?: string;
   customLabel?: string;
   url: string;
 }
@@ -20,13 +21,30 @@ export const SOSMED_PLATFORM_OPTIONS = [
   'Instagram',
   'TikTok',
   'YouTube',
-  'Website',
   'Facebook',
-  'Threads',
   'X / Twitter',
+  'Threads',
+  'Telegram',
+  'Website',
   'WhatsApp',
   'Lainnya'
 ] as const;
+
+export const SINGLETON_CONTENT_SECTIONS = ['sosmed', 'kontak', 'running-text', 'profil'] as const;
+
+export const isSingletonContentSection = (section?: string | null): boolean => {
+  const s = String(section || '').trim().toLowerCase();
+  return (SINGLETON_CONTENT_SECTIONS as readonly string[]).includes(s);
+};
+
+export const getSosmedDisplayName = (item: Pick<SosmedLinkItem, 'platform' | 'name' | 'customLabel'>): string => {
+  const explicitName = String(item.name || '').trim();
+  if (explicitName) return explicitName;
+  const custom = String(item.customLabel || '').trim();
+  if (custom) return custom;
+  const plat = String(item.platform || '').trim();
+  return plat && plat !== 'Lainnya' ? plat : 'Media Sosial';
+};
 
 export const normalizeExternalUrl = (raw?: string, fallbackBase?: string): string => {
   const val = String(raw || '').trim();
@@ -46,33 +64,68 @@ export const formatPlatformLink = (platform: string, rawUrl?: string): string =>
   const val = String(rawUrl || '').trim();
   if (!val) return '';
   if (/^https?:\/\//i.test(val)) return val;
-  const p = platform.toLowerCase();
-  if (p.includes('instagram')) {
+  const p = String(platform || '').toLowerCase();
+  if (p.includes('instagram') || p === 'ig') {
     return `https://www.instagram.com/${val.replace(/^@/, '')}`;
   }
   if (p.includes('tiktok')) {
     const clean = val.replace(/^@/, '');
     return `https://www.tiktok.com/@${clean}`;
   }
-  if (p.includes('youtube')) {
+  if (p.includes('youtube') || p === 'yt') {
     if (val.startsWith('@')) return `https://www.youtube.com/${val}`;
     if (val.startsWith('UC')) return `https://www.youtube.com/channel/${val}`;
     return `https://www.youtube.com/@${val}`;
   }
-  if (p.includes('facebook')) {
+  if (p.includes('facebook') || p === 'fb') {
     return `https://www.facebook.com/${val.replace(/^@/, '')}`;
   }
   if (p.includes('threads')) {
     return `https://www.threads.net/@${val.replace(/^@/, '')}`;
   }
+  if (p.includes('telegram') || p === 'tg') {
+    return `https://t.me/${val.replace(/^@/, '')}`;
+  }
   if (p.includes('twitter') || p === 'x' || p.includes('x /')) {
     return `https://x.com/${val.replace(/^@/, '')}`;
   }
-  if (p.includes('whatsapp')) {
+  if (p.includes('whatsapp') || p === 'wa') {
     const digits = val.replace(/[^0-9]/g, '').replace(/^0/, '62');
     return digits ? `https://wa.me/${digits}` : val;
   }
   return `https://${val}`;
+};
+
+export const getSosmedVisualStyle = (platformOrName: string): {
+  kind: 'instagram' | 'tiktok' | 'youtube' | 'facebook' | 'twitter' | 'telegram' | 'whatsapp' | 'website' | 'other';
+  colorClass: string;
+} => {
+  const p = String(platformOrName || '').toLowerCase();
+  if (p.includes('instagram') || p === 'ig') {
+    return { kind: 'instagram', colorClass: 'bg-gradient-to-tr from-yellow-400 via-pink-500 to-purple-600' };
+  }
+  if (p.includes('tiktok')) {
+    return { kind: 'tiktok', colorClass: 'bg-slate-900' };
+  }
+  if (p.includes('youtube') || p === 'yt') {
+    return { kind: 'youtube', colorClass: 'bg-red-600' };
+  }
+  if (p.includes('facebook') || p === 'fb') {
+    return { kind: 'facebook', colorClass: 'bg-blue-600' };
+  }
+  if (p.includes('twitter') || p === 'x' || p.includes('x /')) {
+    return { kind: 'twitter', colorClass: 'bg-neutral-900' };
+  }
+  if (p.includes('telegram') || p === 'tg') {
+    return { kind: 'telegram', colorClass: 'bg-sky-500' };
+  }
+  if (p.includes('whatsapp') || p === 'wa') {
+    return { kind: 'whatsapp', colorClass: 'bg-emerald-600' };
+  }
+  if (p.includes('website') || p.includes('web') || p.includes('portal')) {
+    return { kind: 'website', colorClass: 'bg-teal-600' };
+  }
+  return { kind: 'other', colorClass: 'bg-gradient-to-tr from-indigo-600 to-sky-500' };
 };
 
 export const parseSosmedList = (sosmedContent: any): SosmedLinkItem[] => {
@@ -82,13 +135,20 @@ export const parseSosmedList = (sosmedContent: any): SosmedLinkItem[] => {
       const parsed = JSON.parse(field5);
       const arr = Array.isArray(parsed) ? parsed : [parsed];
       const cleaned = arr
-        .filter((item: any) => item && (item.platform || item.url))
-        .map((item: any, idx: number) => ({
-          id: String(item.id || `sm-${idx}-${Date.now()}`),
-          platform: String(item.platform || 'Lainnya').trim(),
-          customLabel: item.customLabel ? String(item.customLabel).trim() : '',
-          url: String(item.url || '').trim()
-        }));
+        .filter((item: any) => item && (item.platform || item.name || item.customLabel || item.url))
+        .map((item: any, idx: number) => {
+          const platform = String(item.platform || 'Lainnya').trim();
+          const customLabel = String(item.customLabel || '').trim();
+          const name = String(item.name || '').trim() || (platform === 'Lainnya' ? customLabel : platform);
+          return {
+            id: String(item.id || `sm-${idx}-${Date.now()}`),
+            platform,
+            name,
+            customLabel: platform === 'Lainnya' ? (customLabel || name) : customLabel,
+            url: String(item.url || '').trim()
+          };
+        })
+        .filter((item: SosmedLinkItem) => item.url !== '');
       if (cleaned.length > 0) return cleaned;
     } catch {
       // fall back to legacy field1..field3
@@ -99,16 +159,19 @@ export const parseSosmedList = (sosmedContent: any): SosmedLinkItem[] => {
     {
       id: 'sm-ig',
       platform: 'Instagram',
+      name: 'Instagram',
       url: String(sosmedContent?.field1 || 'https://www.instagram.com/hwjateng').trim()
     },
     {
       id: 'sm-tt',
       platform: 'TikTok',
+      name: 'TikTok',
       url: String(sosmedContent?.field2 || 'https://www.tiktok.com/@hwjateng').trim()
     },
     {
       id: 'sm-yt',
       platform: 'YouTube',
+      name: 'YouTube',
       url: String(sosmedContent?.field3 || 'https://www.youtube.com/@hwjateng').trim()
     }
   ];
@@ -116,8 +179,8 @@ export const parseSosmedList = (sosmedContent: any): SosmedLinkItem[] => {
   return defaults.filter(item => item.url !== '');
 };
 
-export const buildWaDigits = (rawPhone?: string): string => {
-  const digits = String(rawPhone || '').replace(/[^0-9]/g, '');
+export const buildWaDigits = (rawPhone?: any): string => {
+  const digits = String(rawPhone ?? '').replace(/[^0-9]/g, '');
   if (!digits) return '';
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
   if (digits.startsWith('8')) return `62${digits}`;
@@ -125,11 +188,11 @@ export const buildWaDigits = (rawPhone?: string): string => {
 };
 
 export const parseKontakData = (kontakContent: any): ParsedKontakData => {
-  const raw1 = String(kontakContent?.field1 || '').trim();
-  const raw2 = String(kontakContent?.field2 || '').trim();
-  const raw3 = String(kontakContent?.field3 || '').trim();
-  const raw4 = String(kontakContent?.field4 || '').trim();
-  const raw5 = String(kontakContent?.field5 || '').trim();
+  const raw1 = String(kontakContent?.field1 ?? '').trim();
+  const raw2 = String(kontakContent?.field2 ?? '').trim();
+  const raw3 = String(kontakContent?.field3 ?? '').trim();
+  const raw4 = String(kontakContent?.field4 ?? '').trim();
+  const raw5 = String(kontakContent?.field5 ?? '').trim();
 
   // Detect legacy swapped mock where field2='Semarang, Jawa Tengah' and field3='089688754000'
   const raw2HasDigits = /^\+?[0-9\s-]{8,}$/.test(raw2);
@@ -173,4 +236,54 @@ export const parseKontakData = (kontakContent: any): ParsedKontakData => {
     alamatKantor,
     mapsUrl
   };
+};
+
+const isMockSeedRecord = (item: any, section: string): boolean => {
+  if (!item) return true;
+  if (section === 'sosmed') {
+    const f4 = String(item.field4 || '');
+    const f5 = String(item.field5 || '').trim();
+    const f1 = String(item.field1 || '').trim();
+    if (f5.startsWith('[')) return false;
+    if (f4.includes('L7r0U0u0U0u0U0u0U0u0') || f1 === '@hw_pusat' || f1 === 'HW Jateng') return true;
+  }
+  if (section === 'kontak') {
+    const f2 = String(item.field2 || '').trim();
+    const f4 = String(item.field4 || '').trim();
+    if (f2 === 'Semarang, Jawa Tengah' && f4 === 'kwarwiljateng@gmail.com') return true;
+  }
+  return false;
+};
+
+/**
+ * Picks the single most authoritative record for a singleton section (sosmed, kontak, running-text, profil).
+ * Prefers records with structured field5 / latest updatedAt and deprioritizes legacy mock seeds.
+ */
+export const pickLatestSingletonContent = <T extends Record<string, any>>(
+  list: T[] | null | undefined,
+  section: string
+): T | null => {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const target = section.trim().toLowerCase();
+  const matches = list.filter((c) => c && String(c.section || '').trim().toLowerCase() === target);
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0];
+
+  const scored = [...matches].sort((a, b) => {
+    const aMock = isMockSeedRecord(a, target) ? 0 : 1;
+    const bMock = isMockSeedRecord(b, target) ? 0 : 1;
+    if (aMock !== bMock) return bMock - aMock;
+
+    const aHasStructured = target === 'sosmed' && String(a.field5 || '').trim().startsWith('[') ? 1 : 0;
+    const bHasStructured = target === 'sosmed' && String(b.field5 || '').trim().startsWith('[') ? 1 : 0;
+    if (aHasStructured !== bHasStructured) return bHasStructured - aHasStructured;
+
+    const aTime = a.updatedAt ? new Date(a.updatedAt).getTime() || 0 : 0;
+    const bTime = b.updatedAt ? new Date(b.updatedAt).getTime() || 0 : 0;
+    if (aTime !== bTime) return bTime - aTime;
+
+    return 0;
+  });
+
+  return scored[0];
 };

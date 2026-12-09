@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { Phone, Mail, Globe, MapPin, Instagram, Youtube, MessageCircle, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Phone, Globe, MapPin, MessageCircle, ChevronRight, ArrowLeft } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import LoadingPage from './LoadingPage';
+import { parseKontakData, pickLatestSingletonContent } from '../utils/contentUtils';
 
 const ContactItem = ({ icon: Icon, label, value, color, link }: { icon: any, label: string, value: string, color: string, link?: string }) => {
   const content = (
     <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex items-center gap-4 hover:shadow-md transition-all">
-      <div className={`w-12 h-12 rounded-2xl ${color} text-white flex items-center justify-center shadow-lg shadow-${color.split('-')[1]}-500/20`}>
+      <div className={`w-12 h-12 rounded-2xl ${color} text-white flex items-center justify-center shadow-lg`}>
         <Icon size={24} />
       </div>
       <div className="flex-1 min-w-0">
@@ -43,22 +43,32 @@ export default function ContactPage() {
     const fetchKontak = async () => {
       try {
         const data = await sheetsService.getContents('kontak');
-        if (data.length > 0) setKontak(data[0]);
+        const single = pickLatestSingletonContent(data, 'kontak') || (data.length > 0 ? data[0] : null);
+        if (single) setKontak(single);
       } finally {
         setLoading(false);
       }
     };
     fetchKontak();
+
+    const handleUpdated = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem('contents') || '[]');
+        const single = pickLatestSingletonContent(stored, 'kontak');
+        if (single) setKontak(single);
+      } catch {}
+    };
+    window.addEventListener('hw_contents_updated', handleUpdated);
+    window.addEventListener('contents_updated', handleUpdated);
+    return () => {
+      window.removeEventListener('hw_contents_updated', handleUpdated);
+      window.removeEventListener('contents_updated', handleUpdated);
+    };
   }, []);
 
   if (loading) return <LoadingPage />;
 
-  const rawWebsite = String(kontak?.field3 || '').trim();
-  const websiteLink = rawWebsite && rawWebsite !== 'www...'
-    ? (/^https?:\/\//i.test(rawWebsite) ? rawWebsite : `https://${rawWebsite}`)
-    : undefined;
-  const waDigits = String(kontak?.field2 || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent('Kwarwil HW Jateng Jl. Singosari No.33, Wonodri, Kota Semarang, Jawa Tengah 50242')}`;
+  const kontakInfo = parseKontakData(kontak);
 
   return (
     <div className="space-y-6 pb-14">
@@ -81,22 +91,22 @@ export default function ContactPage() {
           <ContactItem 
             icon={MessageCircle} 
             label="WhatsApp" 
-            value={kontak?.field2 || "+62 ..."} 
+            value={kontakInfo.noWa} 
             color="bg-emerald-600" 
-            link={waDigits ? `https://wa.me/${waDigits}` : undefined} 
+            link={kontakInfo.waLink} 
           />
           <ContactItem 
             icon={Phone} 
             label="Nama Kontak" 
-            value={kontak?.field1 || "Admin HW"} 
+            value={kontakInfo.namaKontak} 
             color="bg-teal-600" 
           />
           <ContactItem 
             icon={Globe} 
             label="Website Resmi" 
-            value={kontak?.field3 || "www.hwjateng.com"} 
+            value={kontakInfo.website} 
             color="bg-sky-600" 
-            link={websiteLink || "https://hwjateng.com"} 
+            link={kontakInfo.websiteLink} 
           />
         </div>
 
@@ -106,13 +116,13 @@ export default function ContactPage() {
               <MapPin size={30} />
             </div>
             <div className="space-y-1.5">
-              <h4 className="text-lg font-display font-bold">Kwarwil HW Jateng</h4>
+              <h4 className="text-lg font-display font-bold">{kontakInfo.namaKontak}</h4>
               <p className="text-xs text-white/80 leading-relaxed max-w-xs mx-auto">
-                Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242
+                {kontakInfo.alamatKantor}
               </p>
             </div>
             <a
-              href={mapsUrl}
+              href={kontakInfo.mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-block px-6 py-3 bg-white text-teal-900 font-bold text-xs rounded-xl shadow-lg hover:scale-105 transition-transform"

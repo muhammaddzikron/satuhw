@@ -54,7 +54,10 @@ import {
   FileText,
   AlertCircle,
   Mic,
-  CreditCard
+  CreditCard,
+  Facebook,
+  Twitter,
+  Send
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -63,6 +66,14 @@ import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
+import {
+  parseSosmedList,
+  parseKontakData,
+  formatPlatformLink,
+  getSosmedDisplayName,
+  getSosmedVisualStyle,
+  pickLatestSingletonContent
+} from '../utils/contentUtils';
 import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 import { HomeArticlesSection } from '../components/articles/HomeArticlesSection';
@@ -219,18 +230,18 @@ export default function HomePage() {
     try {
       const stored = JSON.parse(localStorage.getItem('contents') || '[]');
       if (Array.isArray(stored) && stored.length > 0) {
-        const sm = stored.find((c: any) => c.section === 'sosmed');
-        if (sm) return sm;
+        const sm = pickLatestSingletonContent(stored, 'sosmed');
+        if (sm) return sm as Content;
       }
     } catch {}
     const initialContents = sheetsService.getMockContents ? sheetsService.getMockContents() : [];
-    return initialContents.find((c: any) => c.section === 'sosmed') || {
+    return (pickLatestSingletonContent(initialContents, 'sosmed') as Content) || {
       id: 'sosmed-1',
       section: 'sosmed',
-      field1: '@hw_pusat',
-      field2: '@hw_pusat',
-      field3: 'UCHW-TV',
-      field4: 'https://chat.whatsapp.com/L7r0U0u0U0u0U0u0U0u0'
+      field1: 'https://www.instagram.com/hwjateng',
+      field2: 'https://www.tiktok.com/@hwjateng',
+      field3: 'https://www.youtube.com/@hwjateng',
+      field4: 'https://chat.whatsapp.com/'
     };
   });
 
@@ -238,18 +249,19 @@ export default function HomePage() {
     try {
       const stored = JSON.parse(localStorage.getItem('contents') || '[]');
       if (Array.isArray(stored) && stored.length > 0) {
-        const kt = stored.find((c: any) => c.section === 'kontak');
-        if (kt) return kt;
+        const kt = pickLatestSingletonContent(stored, 'kontak');
+        if (kt) return kt as Content;
       }
     } catch {}
     const initialContents = sheetsService.getMockContents ? sheetsService.getMockContents() : [];
-    return initialContents.find((c: any) => c.section === 'kontak') || {
+    return (pickLatestSingletonContent(initialContents, 'kontak') as Content) || {
       id: 'kontak-1',
       section: 'kontak',
       field1: 'Kwartir Wilayah HW Jawa Tengah',
-      field2: 'Semarang, Jawa Tengah',
-      field3: '089688754000',
-      field4: 'kwarwiljateng@gmail.com'
+      field2: '6289688754000',
+      field3: 'https://hwjateng.com',
+      field4: 'Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242',
+      field5: 'https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang'
     };
   });
 
@@ -393,16 +405,27 @@ export default function HomePage() {
         }).catch(() => {});
         const pl = contents.filter(c => isPlaylistSectionName(c?.section));
         setPlaylistItems(mergeAndNormalizePlaylist(pl));
-        const sm = contents.find(c => c.section === 'sosmed');
-        if (sm) setSosmed(sm);
-        const kt = contents.find(c => c.section === 'kontak');
-        if (kt) setKontak(kt);
-        const rt = contents.find(c => c.section === 'running-text');
-        if (rt?.field1) setRunningText(rt.field1);
+        const sm = pickLatestSingletonContent(contents, 'sosmed');
+        if (sm) setSosmed(sm as Content);
+        const kt = pickLatestSingletonContent(contents, 'kontak');
+        if (kt) setKontak(kt as Content);
+        const rt = pickLatestSingletonContent(contents, 'running-text');
+        if (rt?.field1) setRunningText(String(rt.field1));
       }
     });
-    // Also fetch all gallery videos and playlist on mount and when updated
+    // Also fetch all gallery videos, playlist, sosmed, and kontak on mount and when updated
     const refreshGalleryAndPlaylist = () => {
+      try {
+        const stored = JSON.parse(localStorage.getItem('contents') || '[]');
+        if (Array.isArray(stored) && stored.length > 0) {
+          const smLocal = pickLatestSingletonContent(stored, 'sosmed');
+          if (smLocal) setSosmed(smLocal as Content);
+          const ktLocal = pickLatestSingletonContent(stored, 'kontak');
+          if (ktLocal) setKontak(ktLocal as Content);
+          const rtLocal = pickLatestSingletonContent(stored, 'running-text');
+          if (rtLocal?.field1) setRunningText(String(rtLocal.field1));
+        }
+      } catch {}
       sheetsService.getGalleryVideos().then(vids => {
         if (Array.isArray(vids)) setGalleryItems(vids);
       }).catch(() => {});
@@ -2570,64 +2593,65 @@ export default function HomePage() {
               {/* Body */}
               <div className="p-5 space-y-4 overflow-y-auto flex-1">
                 <div className="grid grid-cols-1 gap-3">
-                  {[
-                    { 
-                      name: 'Instagram', 
-                      handle: sosmed?.field1 || '@hw_pusat', 
-                      icon: Instagram, 
-                      color: 'bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-500', 
-                      link: (typeof sosmed?.field1 === 'string' && sosmed.field1.startsWith('http')) ? sosmed.field1 : `https://instagram.com/${String(sosmed?.field1 || 'hw_pusat').replace('@', '')}` 
-                    },
-                    { 
-                      name: 'Tiktok', 
-                      handle: sosmed?.field2 || '@hw_pusat', 
-                      icon: Share2, 
-                      color: 'bg-black', 
-                      link: (typeof sosmed?.field2 === 'string' && sosmed.field2.startsWith('http')) ? sosmed.field2 : `https://tiktok.com/@${String(sosmed?.field2 || 'hw_pusat').replace('@', '')}` 
-                    },
-                    { 
-                      name: 'YouTube', 
-                      handle: sosmed?.field3 || 'Hizbul Wathan TV', 
-                      icon: Youtube, 
-                      color: 'bg-red-600', 
-                      link: (typeof sosmed?.field3 === 'string' && sosmed.field3.startsWith('http')) ? sosmed.field3 : `https://youtube.com/channel/${sosmed?.field3 || ''}` 
-                    },
-                  ].map((item) => (
-                    <a
-                      key={item.name}
-                      href={item.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-3 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100 hover:border-blue-300 hover:bg-white transition-all shadow-xs group"
-                    >
-                      <div className={`w-11 h-11 rounded-xl ${item.color} text-white flex items-center justify-center shadow-md shrink-0`}>
-                        <item.icon size={22} />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h4 className="font-bold text-gray-800 text-xs">{item.name}</h4>
-                        <p className="text-[11px] text-gray-400 font-medium truncate">{item.handle}</p>
-                      </div>
-                      <div className="text-gray-300 group-hover:text-blue-600 transition-colors">
-                        <ChevronRight size={18} />
-                      </div>
-                    </a>
-                  ))}
+                  {parseSosmedList(sosmed).map((item) => {
+                    const displayName = getSosmedDisplayName(item);
+                    const visual = getSosmedVisualStyle(displayName || item.platform);
+                    const link = formatPlatformLink(displayName || item.platform, item.url);
+                    const IconComp =
+                      visual.kind === 'instagram'
+                        ? Instagram
+                        : visual.kind === 'youtube'
+                        ? Youtube
+                        : visual.kind === 'facebook'
+                        ? Facebook
+                        : visual.kind === 'twitter'
+                        ? Twitter
+                        : visual.kind === 'telegram'
+                        ? Send
+                        : visual.kind === 'whatsapp'
+                        ? MessageCircle
+                        : visual.kind === 'website'
+                        ? Globe
+                        : Share2;
+                    return (
+                      <a
+                        key={item.id}
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100 hover:border-blue-300 hover:bg-white transition-all shadow-xs group"
+                      >
+                        <div className={`w-11 h-11 rounded-xl ${visual.colorClass} text-white flex items-center justify-center shadow-md shrink-0`}>
+                          <IconComp size={22} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h4 className="font-bold text-gray-800 text-xs truncate">{displayName}</h4>
+                          <p className="text-[11px] text-gray-400 font-medium truncate">{item.url}</p>
+                        </div>
+                        <div className="text-gray-300 group-hover:text-blue-600 transition-colors">
+                          <ChevronRight size={18} />
+                        </div>
+                      </a>
+                    );
+                  })}
                 </div>
 
-                <div className="p-4 bg-gray-900 rounded-2xl text-center space-y-3">
-                  <h4 className="text-white font-display font-bold text-xs">Join Community HW Jateng</h4>
-                  <p className="text-gray-400 text-[11px] leading-relaxed">
-                    Dapatkan info terbaru seputar kegiatan & materi HW langsung di WhatsApp.
-                  </p>
-                  <a
-                    href={sosmed?.field4 || 'https://chat.whatsapp.com/'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2.5 bg-gradient-to-r from-hw-green to-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg flex items-center justify-center gap-2 active:scale-98 transition-all"
-                  >
-                    <MessageCircle size={16} /> Gabung Grup WhatsApp
-                  </a>
-                </div>
+                {String(sosmed?.field4 || '').trim() && (
+                  <div className="p-4 bg-gray-900 rounded-2xl text-center space-y-3">
+                    <h4 className="text-white font-display font-bold text-xs">Join Community HW Jateng</h4>
+                    <p className="text-gray-400 text-[11px] leading-relaxed">
+                      Dapatkan info terbaru seputar kegiatan & materi HW langsung di WhatsApp.
+                    </p>
+                    <a
+                      href={String(sosmed?.field4 || 'https://chat.whatsapp.com/')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2.5 bg-gradient-to-r from-hw-green to-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg flex items-center justify-center gap-2 active:scale-98 transition-all"
+                    >
+                      <MessageCircle size={16} /> Gabung Grup WhatsApp
+                    </a>
+                  </div>
+                )}
               </div>
             </motion.div>
           </motion.div>
@@ -2636,7 +2660,9 @@ export default function HomePage() {
 
       {/* Modal Kontak & Hubungi Kami */}
       <AnimatePresence>
-        {showContactModal && (
+        {showContactModal && (() => {
+          const kontakInfo = parseKontakData(kontak);
+          return (
           <motion.div 
             key="home-contact-modal"
             initial={{ opacity: 0 }}
@@ -2675,7 +2701,7 @@ export default function HomePage() {
               <div className="p-5 space-y-4 overflow-y-auto flex-1">
                 <div className="space-y-2.5">
                   <a
-                    href={`https://wa.me/${String(kontak?.field2 || '').replace(/[^0-9]/g, '')}`}
+                    href={kontakInfo.waLink}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-3 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100 hover:border-emerald-400 hover:bg-white transition-all shadow-xs group"
@@ -2685,7 +2711,7 @@ export default function HomePage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-[9px] font-black text-gray-400 uppercase tracking-wider">WhatsApp Admin</p>
-                      <p className="text-xs font-bold text-gray-800 truncate">{kontak?.field2 || "+62 812-3456-7890"}</p>
+                      <p className="text-xs font-bold text-gray-800 truncate">{kontakInfo.noWa}</p>
                     </div>
                     <div className="text-gray-300 group-hover:text-emerald-600 transition-colors">
                       <ChevronRight size={18} />
@@ -2698,13 +2724,13 @@ export default function HomePage() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-[9px] font-black text-gray-400 uppercase tracking-wider">Nama Kontak</p>
-                      <p className="text-xs font-bold text-gray-800 truncate">{kontak?.field1 || "Admin HW Jateng"}</p>
+                      <p className="text-xs font-bold text-gray-800 truncate">{kontakInfo.namaKontak}</p>
                     </div>
                   </div>
 
-                  {kontak?.field3 && (
+                  {kontakInfo.website && (
                     <a
-                      href={(typeof kontak.field3 === 'string' && kontak.field3.startsWith('http')) ? kontak.field3 : `https://${kontak.field3}`}
+                      href={kontakInfo.websiteLink}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center gap-3 bg-gray-50/80 p-3.5 rounded-2xl border border-gray-100 hover:border-blue-400 hover:bg-white transition-all shadow-xs group"
@@ -2714,7 +2740,7 @@ export default function HomePage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-[9px] font-black text-gray-400 uppercase tracking-wider">Website Resmi</p>
-                        <p className="text-xs font-bold text-gray-800 truncate">{kontak.field3}</p>
+                        <p className="text-xs font-bold text-gray-800 truncate">{kontakInfo.website}</p>
                       </div>
                       <div className="text-gray-300 group-hover:text-blue-600 transition-colors">
                         <ChevronRight size={18} />
@@ -2729,13 +2755,13 @@ export default function HomePage() {
                       <MapPin size={22} />
                     </div>
                     <div>
-                      <h4 className="text-xs font-display font-bold">Kwarwil HW Jateng</h4>
+                      <h4 className="text-xs font-display font-bold">{kontakInfo.namaKontak}</h4>
                       <p className="text-[10px] text-white/70 leading-relaxed mt-0.5">
-                        Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242
+                        {kontakInfo.alamatKantor}
                       </p>
                     </div>
                     <a
-                      href="https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang"
+                      href={kontakInfo.mapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-block px-4 py-2 bg-white text-hw-dark font-bold text-[10px] rounded-lg shadow-sm hover:scale-105 transition-transform"
@@ -2747,7 +2773,8 @@ export default function HomePage() {
               </div>
             </motion.div>
           </motion.div>
-        )}
+          );
+        })()}
       </AnimatePresence>
     </div>
   );

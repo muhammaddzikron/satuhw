@@ -2409,15 +2409,25 @@ export const sheetsService = {
         if (!c) return;
         if (c.id && deletedIds.includes(String(c.id))) return;
         const item = defaultSection ? { ...c, section: c.section || defaultSection } : c;
-        const titleKey = (item.field2 || item.judul || item.title || '').toString().trim().toLowerCase();
-        const urlKey = (item.field1 || item.url || item.videoUrl || item.audioUrl || '').toString().trim().toLowerCase();
-        const idKey = (item.id || '').toString().trim().toLowerCase();
+        const isSingletonSec = ['sosmed', 'kontak', 'running-text', 'profil'].includes(String(item.section || '').trim().toLowerCase());
+        const singletonKey = isSingletonSec ? `singleton:${String(item.section || '').trim().toLowerCase()}` : '';
+        const titleKey = String(item.field2 ?? item.judul ?? item.title ?? '').trim().toLowerCase();
+        const urlKey = String(item.field1 ?? item.url ?? item.videoUrl ?? item.audioUrl ?? '').trim().toLowerCase();
+        const idKey = String(item.id ?? '').trim().toLowerCase();
         let existingKey = '';
-        if (idKey && contentMap.has(idKey)) existingKey = idKey;
-        else {
+        if (isSingletonSec) {
           for (const [k, v] of contentMap.entries()) {
-            const vTitle = (v.field2 || (v as any).judul || (v as any).title || '').toString().trim().toLowerCase();
-            const vUrl = (v.field1 || (v as any).url || (v as any).videoUrl || (v as any).audioUrl || '').toString().trim().toLowerCase();
+            if (isSectionMatch(item.section, v.section)) {
+              existingKey = k;
+              break;
+            }
+          }
+        } else if (idKey && contentMap.has(idKey)) {
+          existingKey = idKey;
+        } else {
+          for (const [k, v] of contentMap.entries()) {
+            const vTitle = String(v.field2 ?? (v as any).judul ?? (v as any).title ?? '').trim().toLowerCase();
+            const vUrl = String(v.field1 ?? (v as any).url ?? (v as any).videoUrl ?? (v as any).audioUrl ?? '').trim().toLowerCase();
             if (isSectionMatch(item.section, v.section) && ((titleKey && titleKey === vTitle) || (urlKey && urlKey === vUrl && isSectionMatch(item.section, 'galeri')))) {
               existingKey = k;
               break;
@@ -2428,9 +2438,21 @@ export const sheetsService = {
           const prev: any = contentMap.get(existingKey) || {};
           const prevTime = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
           const itemTime = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
-          // If local edit is explicitly newer than remote row (e.g. remote hasn't finished propagating), keep local values
-          if (isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
+          const prevIsDefaultSosmed = String(prev.section || '').toLowerCase() === 'sosmed' && (String(prev.field4 || '').includes('L7r0U0u0U0u0U0u0U0u0') || String(prev.field1 || '') === '@hw_pusat' || String(prev.field1 || '') === 'HW Jateng') && !String(prev.field5 || '').trim().startsWith('[');
+          const itemIsDefaultSosmed = String(item.section || '').toLowerCase() === 'sosmed' && (String(item.field4 || '').includes('L7r0U0u0U0u0U0u0U0u0') || String(item.field1 || '') === '@hw_pusat' || String(item.field1 || '') === 'HW Jateng') && !String(item.field5 || '').trim().startsWith('[');
+          const prevIsDefaultKontak = String(prev.section || '').toLowerCase() === 'kontak' && String(prev.field2 || '') === 'Semarang, Jawa Tengah' && String(prev.field4 || '') === 'kwarwiljateng@gmail.com';
+          const itemIsDefaultKontak = String(item.section || '').toLowerCase() === 'kontak' && String(item.field2 || '') === 'Semarang, Jawa Tengah' && String(item.field4 || '') === 'kwarwiljateng@gmail.com';
+
+          if ((prevIsDefaultSosmed && !itemIsDefaultSosmed) || (prevIsDefaultKontak && !itemIsDefaultKontak)) {
+            contentMap.set(existingKey, { ...item });
+          } else if ((!prevIsDefaultSosmed && itemIsDefaultSosmed) || (!prevIsDefaultKontak && itemIsDefaultKontak)) {
+            contentMap.set(existingKey, { ...prev });
+          } else if (isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
             contentMap.set(existingKey, { ...item, ...prev });
+          } else if (!isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
+            contentMap.set(existingKey, { ...item, ...prev });
+          } else if (isSingletonSec && itemTime > prevTime) {
+            contentMap.set(existingKey, { ...prev, ...item });
           } else {
             const merged: any = { ...prev };
             Object.entries(item).forEach(([k, v]) => {
@@ -2441,7 +2463,7 @@ export const sheetsService = {
             contentMap.set(existingKey, merged);
           }
         } else {
-          contentMap.set(idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
+          contentMap.set(singletonKey || idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
         }
       });
     };
@@ -2567,39 +2589,49 @@ export const sheetsService = {
     clearSheetsCache('galeri');
     updateApiUrlFromStorage();
 
-    const sec = (content.section || '').trim().toLowerCase();
+    const sec = String(content.section || '').trim().toLowerCase();
     const isPlaylist = ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes(sec);
     const isGallery = ['galeri', 'video', 'videos', 'gallery', 'youtube', 'media'].includes(sec);
+    const isSingleton = ['sosmed', 'kontak', 'running-text', 'profil'].includes(sec);
 
-    let f1 = (content.field1 || content.audioUrl || content.videoUrl || content.url || '').toString().trim();
-    let f2 = (content.field2 || content.judul || content.title || content.nama || '').toString().trim();
-    const f3 = (content.field3 || content.pencipta || content.creator || content.category || content.kategori || '').toString().trim();
-    const f4 = (content.field4 || content.date || content.tanggal || '').toString().trim();
-    const f5 = (content.field5 || content.lyrics || content.lirik || content.description || content.deskripsi || '').toString().trim();
+    let f1 = String(content.field1 ?? content.audioUrl ?? content.videoUrl ?? content.url ?? '').trim();
+    let f2 = String(content.field2 ?? content.judul ?? content.title ?? content.nama ?? '').trim();
+    const f3 = String(content.field3 ?? content.pencipta ?? content.creator ?? content.category ?? content.kategori ?? '').trim();
+    const f4 = String(content.field4 ?? content.date ?? content.tanggal ?? '').trim();
+    const f5 = String(content.field5 ?? content.lyrics ?? content.lirik ?? content.description ?? content.deskripsi ?? '').trim();
 
-    const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
-    const isUrl2 = f2.startsWith('http') || f2.includes('youtube.com') || f2.includes('youtu.be') || f2.endsWith('.mp3');
-    if (!isUrl1 && isUrl2) {
-      const temp = f1;
-      f1 = f2;
-      f2 = temp;
+    if (isPlaylist || isGallery) {
+      const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
+      const isUrl2 = f2.startsWith('http') || f2.includes('youtube.com') || f2.includes('youtu.be') || f2.endsWith('.mp3');
+      if (!isUrl1 && isUrl2) {
+        const temp = f1;
+        f1 = f2;
+        f2 = temp;
+      }
     }
 
     const prevTitle = String(content.previousTitle || content.oldTitle || '').trim().toLowerCase();
     const prevUrl = String(content.previousUrl || content.oldUrl || '').trim().toLowerCase();
     const nowIso = new Date().toISOString();
 
+    const resolvedTitle =
+      sec === 'sosmed'
+        ? 'Media Sosial Resmi'
+        : sec === 'kontak'
+        ? f1 || 'Kwartir Wilayah HW Jawa Tengah'
+        : f2;
+
     const normalized: any = cleanData({
       ...content,
-      id: content.id || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : `content-${Date.now()}`),
+      id: content.id || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : sec === 'sosmed' ? 'sosmed-1' : sec === 'kontak' ? 'kontak-1' : `content-${Date.now()}`),
       section: content.section || (isPlaylist ? 'playlist' : isGallery ? 'galeri' : 'konten'),
       field1: f1,
       field2: f2,
       field3: f3,
       field4: f4,
       field5: f5,
-      judul: f2,
-      title: f2,
+      judul: resolvedTitle,
+      title: resolvedTitle,
       updatedAt: nowIso
     });
 
@@ -2621,8 +2653,8 @@ export const sheetsService = {
         const pIdx = parsedPl.findIndex(
           (c: any) =>
             String(c.id) === String(normalized.id) ||
-            (prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
-            (normalized.field2 && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === normalized.field2.toLowerCase())
+            (prevTitle && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === prevTitle) ||
+            (normalized.field2 && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === String(normalized.field2).toLowerCase())
         );
         if (pIdx >= 0) parsedPl[pIdx] = { ...parsedPl[pIdx], ...normalized };
         else parsedPl.unshift(normalized);
@@ -2647,9 +2679,9 @@ export const sheetsService = {
         const gIdx = parsedGal.findIndex(
           (c: any) =>
             String(c.id) === String(normalized.id) ||
-            (prevUrl && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === prevUrl) ||
-            (prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
-            (normalized.field1 && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === normalized.field1.toLowerCase())
+            (prevUrl && String(c.field1 ?? c.url ?? c.videoUrl ?? '').trim().toLowerCase() === prevUrl) ||
+            (prevTitle && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === prevTitle) ||
+            (normalized.field1 && String(c.field1 ?? c.url ?? c.videoUrl ?? '').trim().toLowerCase() === String(normalized.field1).toLowerCase())
         );
         if (gIdx >= 0) parsedGal[gIdx] = { ...parsedGal[gIdx], ...normalized };
         else parsedGal.unshift(normalized);
@@ -2680,16 +2712,21 @@ export const sheetsService = {
         if (isGallery && ['galeri', 'gallery', 'video', 'videos'].includes(a)) return true;
         return false;
       };
-      const idx = parsed.findIndex(
-        (c: any) =>
-          String(c.id) === String(normalized.id) ||
-          (isSectionMatch(c.section, normalized.section) &&
-            ((prevTitle && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === prevTitle) ||
-              (prevUrl && (c.field1 || c.url || c.videoUrl || '').trim().toLowerCase() === prevUrl) ||
-              (normalized.field2 && (c.field2 || c.judul || c.title || '').trim().toLowerCase() === normalized.field2.toLowerCase())))
-      );
-      if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
-      else parsed.unshift(normalized);
+      if (isSingleton) {
+        parsed = parsed.filter((c: any) => !isSectionMatch(c?.section, normalized.section));
+        parsed.unshift(normalized);
+      } else {
+        const idx = parsed.findIndex(
+          (c: any) =>
+            String(c.id) === String(normalized.id) ||
+            (isSectionMatch(c.section, normalized.section) &&
+              ((prevTitle && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === prevTitle) ||
+                (prevUrl && String(c.field1 ?? c.url ?? c.videoUrl ?? '').trim().toLowerCase() === prevUrl) ||
+                (normalized.field2 && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === String(normalized.field2).toLowerCase())))
+        );
+        if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
+        else parsed.unshift(normalized);
+      }
       safeStorageSet('contents', parsed);
     } catch {}
 
