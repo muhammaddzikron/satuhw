@@ -399,35 +399,46 @@ export async function deleteCustomMateri(id: string): Promise<boolean> {
   const cleanId = String(id || '').trim();
   const before = store.customMateri.length;
   store.customMateri = store.customMateri.filter((item) => item.id !== cleanId);
-  if (store.customMateri.length === before) return false;
+  if (cleanId && !store.deletedMateriIds.includes(cleanId)) {
+    store.deletedMateriIds.push(cleanId);
+  }
   await persistStore(store);
-  return true;
+  return store.customMateri.length !== before;
 }
 
 export async function mergeCustomMateriFromClient(items: Array<Record<string, unknown>>): Promise<void> {
   if (!Array.isArray(items) || items.length === 0) return;
   const store = await loadStore();
+  const deletedSet = new Set(store.deletedMateriIds.map(String));
   let changed = false;
   for (const raw of items.slice(0, 150)) {
     const id = String(raw?.id || '').trim();
     const judul = String(raw?.judul || '').trim().slice(0, 220);
     const konten = String(raw?.konten || '').trim().slice(0, 30000);
-    if (!id || !judul || !konten) continue;
-    const exists = store.customMateri.some((c) => c.id === id);
-    if (!exists) {
-      const now = new Date().toISOString();
-      store.customMateri.push({
-        id: id.slice(0, 96),
-        judul,
-        konten,
-        kategori: String(raw?.kategori || 'umum').trim().slice(0, 40) || 'umum',
-        pemateri: String(raw?.pemateri || '').trim().slice(0, 120) || undefined,
-        referensiUrl: sanitizeSafeHttpUrl(raw?.referensiUrl),
-        active: raw?.active !== false,
-        createdAt: String(raw?.createdAt || now),
-        updatedAt: String(raw?.updatedAt || now)
-      });
+    if (!id || !judul || !konten || deletedSet.has(id)) continue;
+    const now = new Date().toISOString();
+    const incoming: GptCustomMateriItem = {
+      id: id.slice(0, 96),
+      judul,
+      konten,
+      kategori: String(raw?.kategori || 'umum').trim().slice(0, 40) || 'umum',
+      pemateri: String(raw?.pemateri || '').trim().slice(0, 120) || undefined,
+      referensiUrl: sanitizeSafeHttpUrl(raw?.referensiUrl),
+      active: raw?.active !== false,
+      createdAt: String(raw?.createdAt || now),
+      updatedAt: String(raw?.updatedAt || now)
+    };
+    const existingIdx = store.customMateri.findIndex((c) => c.id === id);
+    if (existingIdx < 0) {
+      store.customMateri.push(incoming);
       changed = true;
+    } else {
+      const existingTime = new Date(store.customMateri[existingIdx].updatedAt || 0).getTime();
+      const incomingTime = new Date(incoming.updatedAt || 0).getTime();
+      if (incomingTime > existingTime) {
+        store.customMateri[existingIdx] = incoming;
+        changed = true;
+      }
     }
   }
   if (changed) {

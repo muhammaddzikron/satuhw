@@ -408,16 +408,21 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
     // 1. Core curriculum & historical profile knowledge
     BUNDLED_CORE_DOCUMENTS.forEach(upsertDoc);
 
-    // 2. Bundled materi.json curriculum
-    try {
-      const materiJsonPath = path.resolve(process.cwd(), 'src/services/initialData/materi.json');
-      const rawJson = await fs.readFile(materiJsonPath, 'utf8');
-      const parsed = JSON.parse(rawJson);
-      if (Array.isArray(parsed)) {
-        parsed.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
+    // 2. Bundled materi.json curriculum (supports Vercel bundled __BUNDLED_MATERI_JSON__ or local fs)
+    const bundledMateri = (globalThis as any).__BUNDLED_MATERI_JSON__;
+    if (Array.isArray(bundledMateri)) {
+      bundledMateri.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
+    } else {
+      try {
+        const materiJsonPath = path.resolve(process.cwd(), 'src/services/initialData/materi.json');
+        const rawJson = await fs.readFile(materiJsonPath, 'utf8');
+        const parsed = JSON.parse(rawJson);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
+        }
+      } catch (err: any) {
+        console.warn('[GPT Knowledge] Could not read materi.json:', err?.message || err);
       }
-    } catch (err: any) {
-      console.warn('[GPT Knowledge] Could not read materi.json:', err?.message || err);
     }
 
     // 3. Extra default modules (Jati 2, Jari 1, Jari 2, Jawi, Sugli, Kwarda, PTMA)
@@ -490,25 +495,33 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
 
       const remoteCustomRows = extractList(remoteCustomGpt, ['data', 'contents']);
+      const remoteCustomMap = new Map<string, GptCustomMateriItem>();
       for (const row of remoteCustomRows) {
         const cId = String(row.id || '').trim();
         const cJudul = String(row.field1 || row.judul || '').trim();
         const cKonten = String(row.field2 || row.konten || '').trim();
         if (!cId || !cJudul || !cKonten) continue;
         const cStatus = String(row.field6 || row.status || 'active').trim().toLowerCase();
-        upsertDoc(
-          customMateriToDoc({
-            id: cId,
-            judul: cJudul,
-            konten: cKonten,
-            kategori: String(row.field3 || row.kategori || 'umum').trim(),
-            pemateri: String(row.field4 || row.pemateri || '').trim() || undefined,
-            referensiUrl: String(row.field5 || row.referensiUrl || '').trim() || undefined,
-            active: cStatus !== 'inactive' && cStatus !== 'deleted' && cStatus !== 'nonaktif',
-            createdAt: String(row.createdAt || new Date().toISOString()),
-            updatedAt: String(row.updatedAt || new Date().toISOString())
-          })
-        );
+        remoteCustomMap.set(cId, {
+          id: cId,
+          judul: cJudul,
+          konten: cKonten,
+          kategori: String(row.field3 || row.kategori || 'umum').trim(),
+          pemateri: String(row.field4 || row.pemateri || '').trim() || undefined,
+          referensiUrl: String(row.field5 || row.referensiUrl || '').trim() || undefined,
+          active: cStatus !== 'inactive' && cStatus !== 'deleted' && cStatus !== 'nonaktif',
+          createdAt: String(row.createdAt || new Date().toISOString()),
+          updatedAt: String(row.updatedAt || new Date().toISOString())
+        });
+      }
+
+      // Merge remote custom materials first
+      for (const item of remoteCustomMap.values()) {
+        if (deletedSet.has(item.id) || item.active === false) {
+          docMap.delete(item.id);
+        } else {
+          upsertDoc(customMateriToDoc(item));
+        }
       }
     }
 
@@ -521,11 +534,16 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
     }
 
-    // 6. Apply Admin-managed "Materi Khusus GPT HW" with highest priority
+    // 6. Apply Admin-managed "Materi Khusus GPT HW" from local store if newer than remote sheet row
     for (const cItem of localCustomMateri) {
       if (deletedSet.has(cItem.id) || cItem.active === false) {
         docMap.delete(cItem.id);
-      } else {
+        continue;
+      }
+      const existingDoc = docMap.get(cItem.id);
+      const localTime = cItem.updatedAt ? new Date(cItem.updatedAt).getTime() : 0;
+      const existingTime = existingDoc?.tanggal ? new Date(existingDoc.tanggal).getTime() : 0;
+      if (!existingDoc || localTime >= existingTime) {
         upsertDoc(customMateriToDoc(cItem));
       }
     }

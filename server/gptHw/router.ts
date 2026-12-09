@@ -45,7 +45,7 @@ function sanitizeUserQuestion(raw: unknown, maxLen: number): string {
 
 export function createGptHwRouter() {
   const router = express.Router();
-  router.use(express.json({ limit: '1mb' }));
+  router.use(express.json({ limit: '4mb' }));
 
   // 1. Exchange authenticated SATU HW member context for signed GPT HW session + public config
   router.post('/session', async (req, res: Response) => {

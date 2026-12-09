@@ -118,15 +118,35 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     if (!user) return;
     setLoading(true);
     try {
-      if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
-        await gptConversationService.initSession(user, token);
-      }
+      sheetsService.updateApiUrlFromStorage();
 
-      const [serverItems, sheetContents, syncRes] = await Promise.all([
-        gptConversationService.listCustomMateri().catch(() => [] as GptCustomMateriItem[]),
+      // 1. Always load directly from Google Spreadsheet (section: gpt_khusus) + local cache first
+      const [sheetContents, serverItems, syncRes] = await Promise.all([
         sheetsService.getContents('gpt_khusus').catch(() => []),
+        (async () => {
+          try {
+            if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
+              await gptConversationService.initSession(user, token);
+            }
+            return await gptConversationService.listCustomMateri();
+          } catch {
+            return [] as GptCustomMateriItem[];
+          }
+        })(),
         GPTKnowledgeService.syncKnowledgeIndex(user, token).catch(() => null)
       ]);
+
+      let deletedIds: string[] = [];
+      try {
+        const rawSettings = localStorage.getItem('hw_settings');
+        if (rawSettings) {
+          const parsed = JSON.parse(rawSettings);
+          if (Array.isArray(parsed?.deletedContentIds)) {
+            deletedIds = parsed.deletedContentIds.map(String);
+          }
+        }
+      } catch {}
+      const deletedSet = new Set(deletedIds);
 
       const sheetMapped: GptCustomMateriItem[] = (Array.isArray(sheetContents) ? sheetContents : [])
         .filter((c: any) => c && (c.field1 || c.judul) && (c.field2 || c.konten))
@@ -144,11 +164,21 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
 
       const localCached = readLocalCustomCache();
       const mergedMap = new Map<string, GptCustomMateriItem>();
-      [...localCached, ...sheetMapped, ...serverItems].forEach((item) => {
-        if (item?.id && item?.judul && item?.konten) {
+      const upsertNewest = (item: GptCustomMateriItem) => {
+        if (!item?.id || !item?.judul || !item?.konten || deletedSet.has(item.id)) return;
+        const prev = mergedMap.get(item.id);
+        if (!prev) {
+          mergedMap.set(item.id, item);
+          return;
+        }
+        const prevTs = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+        const nextTs = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
+        if (nextTs >= prevTs) {
           mergedMap.set(item.id, item);
         }
-      });
+      };
+
+      [...localCached, ...serverItems, ...sheetMapped].forEach(upsertNewest);
 
       const merged = Array.from(mergedMap.values()).sort(
         (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
@@ -210,6 +240,7 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     const judul = formJudul.trim();
     const konten = formKonten.trim();
     const refUrl = formReferensiUrl.trim();
+    const pemateriClean = formPemateri.trim();
 
     if (!judul || !konten) {
       setFeedback({ type: 'error', text: 'Judul dan isi materi khusus wajib diisi.' });
@@ -232,53 +263,82 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     setSaving(true);
     setFeedback(null);
     try {
-      if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
-        await gptConversationService.initSession(user, token);
-      }
+      const nowIso = new Date().toISOString();
+      const existingItem = editingId ? items.find((it) => it.id === editingId) : undefined;
+      const itemId = editingId || `gptk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      const res = await gptConversationService.saveCustomMateri({
-        id: editingId || undefined,
+      const localSavedItem: GptCustomMateriItem = {
+        id: itemId,
         judul,
         konten,
         kategori: formKategori,
-        pemateri: formPemateri.trim() || undefined,
+        pemateri: pemateriClean || undefined,
         referensiUrl: refUrl || undefined,
-        active: formActive
+        active: formActive,
+        createdAt: existingItem?.createdAt || nowIso,
+        updatedAt: nowIso
+      };
+
+      // 1. Save directly in real time to Google Spreadsheet (Contents sheet, section: gpt_khusus)
+      const sheetRes = await sheetsService.saveContent({
+        id: localSavedItem.id,
+        section: 'gpt_khusus',
+        type: 'article',
+        field1: localSavedItem.judul,
+        field2: localSavedItem.konten,
+        field3: localSavedItem.kategori,
+        field4: localSavedItem.pemateri || '',
+        field5: localSavedItem.referensiUrl || '',
+        field6: localSavedItem.active ? 'active' : 'inactive',
+        updatedAt: localSavedItem.updatedAt
       });
 
-      const savedItem = res.item;
+      const spreadsheetSynced = Boolean(sheetRes?.spreadsheetSynced);
 
-      // Persist backup to Google Sheets Contents (section: gpt_khusus) so serverless deployments stay in sync
-      sheetsService
-        .saveContent({
-          id: savedItem.id,
-          section: 'gpt_khusus',
-          type: 'article',
-          field1: savedItem.judul,
-          field2: savedItem.konten,
-          field3: savedItem.kategori,
-          field4: savedItem.pemateri || '',
-          field5: savedItem.referensiUrl || '',
-          field6: savedItem.active ? 'active' : 'inactive',
-          updatedAt: savedItem.updatedAt
-        })
-        .catch(() => {});
+      // 2. Sync to GPT HW backend API cleanly (non-fatal if backend is still warming up)
+      let syncedKnowledge = knowledge;
+      let aiServerSynced = false;
+      try {
+        if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
+          await gptConversationService.initSession(user, token);
+        }
+        const serverRes = await gptConversationService.saveCustomMateri({
+          id: localSavedItem.id,
+          judul: localSavedItem.judul,
+          konten: localSavedItem.konten,
+          kategori: localSavedItem.kategori,
+          pemateri: localSavedItem.pemateri,
+          referensiUrl: localSavedItem.referensiUrl,
+          active: localSavedItem.active
+        });
+        if (serverRes?.knowledge) syncedKnowledge = serverRes.knowledge;
+        aiServerSynced = true;
+      } catch {
+        // Fallback: spreadsheet & local cache remain saved; next sync picks it up automatically
+      }
 
       const nextList = editingId
-        ? items.map((it) => (it.id === savedItem.id ? savedItem : it))
-        : [savedItem, ...items.filter((it) => it.id !== savedItem.id)];
+        ? items.map((it) => (it.id === localSavedItem.id ? localSavedItem : it))
+        : [localSavedItem, ...items.filter((it) => it.id !== localSavedItem.id)];
       setItems(nextList);
       writeLocalCustomCache(nextList);
-      if (res.knowledge) setKnowledge(res.knowledge);
+      if (syncedKnowledge) setKnowledge(syncedKnowledge);
 
       window.dispatchEvent(new Event('gpt_hw_settings_updated'));
       setIsFormOpen(false);
       resetForm();
+
+      const syncSummary = spreadsheetSynced
+        ? aiServerSynced
+          ? 'Tersimpan real-time ke Google Spreadsheet & langsung aktif dibaca GPT HW.'
+          : 'Tersimpan real-time ke Google Spreadsheet.'
+        : 'Tersimpan di cache aplikasi (periksa URL Google Apps Script di Pengaturan jika ingin sinkronisasi Spreadsheet).';
+
       setFeedback({
         type: 'success',
         text: editingId
-          ? `Materi khusus "${savedItem.judul}" berhasil diperbarui dan langsung dibaca oleh GPT HW.`
-          : `Materi khusus "${savedItem.judul}" berhasil ditambahkan ke pengetahuan GPT HW.`
+          ? `Materi khusus "${localSavedItem.judul}" berhasil diperbarui. ${syncSummary}`
+          : `Materi khusus "${localSavedItem.judul}" berhasil ditambahkan. ${syncSummary}`
       });
     } catch (err: any) {
       setFeedback({
@@ -293,37 +353,49 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
   const handleToggleActive = async (item: GptCustomMateriItem) => {
     if (!user) return;
     try {
-      if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
-        await gptConversationService.initSession(user, token);
-      }
-      const res = await gptConversationService.saveCustomMateri({
-        id: item.id,
-        judul: item.judul,
-        konten: item.konten,
-        kategori: item.kategori,
-        pemateri: item.pemateri,
-        referensiUrl: item.referensiUrl,
-        active: !item.active
+      const nextActive = !item.active;
+      const nowIso = new Date().toISOString();
+      const updatedItem: GptCustomMateriItem = {
+        ...item,
+        active: nextActive,
+        updatedAt: nowIso
+      };
+
+      await sheetsService.saveContent({
+        id: updatedItem.id,
+        section: 'gpt_khusus',
+        type: 'article',
+        field1: updatedItem.judul,
+        field2: updatedItem.konten,
+        field3: updatedItem.kategori,
+        field4: updatedItem.pemateri || '',
+        field5: updatedItem.referensiUrl || '',
+        field6: updatedItem.active ? 'active' : 'inactive',
+        updatedAt: updatedItem.updatedAt
       });
-      const updated = res.item;
-      sheetsService
-        .saveContent({
-          id: updated.id,
-          section: 'gpt_khusus',
-          type: 'article',
-          field1: updated.judul,
-          field2: updated.konten,
-          field3: updated.kategori,
-          field4: updated.pemateri || '',
-          field5: updated.referensiUrl || '',
-          field6: updated.active ? 'active' : 'inactive',
-          updatedAt: updated.updatedAt
-        })
-        .catch(() => {});
-      const nextList = items.map((it) => (it.id === updated.id ? updated : it));
+
+      const nextList = items.map((it) => (it.id === updatedItem.id ? updatedItem : it));
       setItems(nextList);
       writeLocalCustomCache(nextList);
-      if (res.knowledge) setKnowledge(res.knowledge);
+
+      try {
+        if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
+          await gptConversationService.initSession(user, token);
+        }
+        const res = await gptConversationService.saveCustomMateri({
+          id: updatedItem.id,
+          judul: updatedItem.judul,
+          konten: updatedItem.konten,
+          kategori: updatedItem.kategori,
+          pemateri: updatedItem.pemateri,
+          referensiUrl: updatedItem.referensiUrl,
+          active: updatedItem.active
+        });
+        if (res.knowledge) setKnowledge(res.knowledge);
+      } catch {
+        // non-blocking
+      }
+
       window.dispatchEvent(new Event('gpt_hw_settings_updated'));
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'Gagal mengubah status materi khusus.' });
@@ -335,19 +407,30 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     setDeletingId(id);
     setFeedback(null);
     try {
-      if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
-        await gptConversationService.initSession(user, token);
-      }
-      const res = await gptConversationService.deleteCustomMateri(id);
-      sheetsService.deleteContent(id).catch(() => {});
+      const sheetRes = await sheetsService.deleteContent(id, { section: 'gpt_khusus' });
 
       const nextList = items.filter((it) => it.id !== id);
       setItems(nextList);
       writeLocalCustomCache(nextList);
       setConfirmDeleteId(null);
-      if (res.knowledge) setKnowledge(res.knowledge);
+
+      try {
+        if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
+          await gptConversationService.initSession(user, token);
+        }
+        const res = await gptConversationService.deleteCustomMateri(id);
+        if (res.knowledge) setKnowledge(res.knowledge);
+      } catch {
+        // non-blocking
+      }
+
       window.dispatchEvent(new Event('gpt_hw_settings_updated'));
-      setFeedback({ type: 'success', text: 'Materi khusus GPT HW berhasil dihapus.' });
+      setFeedback({
+        type: 'success',
+        text: sheetRes?.spreadsheetSynced
+          ? 'Materi khusus GPT HW berhasil dihapus dari Google Spreadsheet.'
+          : 'Materi khusus GPT HW berhasil dihapus.'
+      });
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'Gagal menghapus materi khusus.' });
     } finally {

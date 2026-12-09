@@ -1,5 +1,5 @@
 import express from 'express';
-import { createGptHwRouter } from '../server/gptHw/router.ts';
+import { createGptHwRouter } from './router.ts';
 
 const app = express();
 app.disable('x-powered-by');
@@ -7,7 +7,6 @@ app.use('/api/gpt-hw', createGptHwRouter());
 app.use('/', createGptHwRouter());
 
 export default function handler(req: any, res: any) {
-  // Support Vercel rewrite ?__path=... by normalizing req.url to /<subpath>
   try {
     const rawSubPath = req?.query?.__path;
     if (rawSubPath !== undefined) {
@@ -19,16 +18,16 @@ export default function handler(req: any, res: any) {
       req.url = `/${cleanPath}${qs ? `?${qs}` : ''}`;
     }
   } catch {
-    // keep original req.url
+    // preserve req.url
   }
 
-  // Vercel pre-parses req.body; mark req._body so Express express.json() won't hang or overwrite it
+  // Vercel pre-parses req.body before passing to the handler; mark req._body so express.json() doesn't hang
   if (req && req.body !== undefined) {
     if (typeof req.body === 'string') {
       try {
         req.body = req.body ? JSON.parse(req.body) : {};
       } catch {
-        // leave as-is
+        // leave string as-is
       }
     }
     req._body = true;
