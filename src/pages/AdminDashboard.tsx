@@ -9083,7 +9083,7 @@ export default function AdminDashboard() {
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-hw-green cursor-pointer"
                   >
                     <option value="umum">Umum (Semua Tingkat)</option>
-                    <option value="umum_pandu">Umum Pandu (Hanya anggota yang login)</option>
+                    <option value="umum_pandu">Umum Pandu (Khusus anggota dengan Nomor KTA HW Jateng)</option>
                     <option value="jati1">Jaya Melati 1 (Jati 1)</option>
                     <option value="jati2">Jaya Melati 2 (Jati 2)</option>
                     <option value="jari1">Jaya Matahari 1 (Jari 1)</option>

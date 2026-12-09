@@ -797,18 +797,36 @@ export default function HomePage() {
     </div>
   );
 
+  const canViewUmumPandu = React.useMemo(() => {
+    if (!isAuthenticated || !user) return false;
+    const isPriv =
+      user.role === 'admin' ||
+      user.role === 'superadmin' ||
+      user.role === 'admin_diklat' ||
+      user.role === 'diklat' ||
+      (user as any).activeRole === 'admin' ||
+      (user as any).activeRole === 'superadmin' ||
+      (user as any).adminType === 'diklat';
+    if (isPriv) return true;
+    const rawKta = String((user as any).noKta ?? (user as any).nomorKta ?? (user as any).nbm ?? '').trim();
+    const lower = rawKta.toLowerCase();
+    return Boolean(rawKta && rawKta !== '-' && lower !== 'null' && lower !== 'undefined');
+  }, [isAuthenticated, user]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
         if (searchQuery.trim().length > 1) {
           const q = searchQuery.trim().toLowerCase();
           
-          const filteredMateri = (materiList || []).filter(m => 
-            m && (m.kategori === 'umum' || m.kategori === 'umum_pandu') && (
+          const filteredMateri = (materiList || []).filter(m => {
+            if (!m) return false;
+            if (m.kategori === 'umum_pandu' && !canViewUmumPandu) return false;
+            return (m.kategori === 'umum' || m.kategori === 'umum_pandu') && (
               String(m.judul || '').toLowerCase().includes(q) ||
               String(m.konten || '').toLowerCase().includes(q)
-            )
-          ).slice(0, 15).map(item => ({ ...item, type: 'materi' }));
+            );
+          }).slice(0, 15).map(item => ({ ...item, type: 'materi' }));
 
           const filteredVideos = (galleryItems || []).filter(v => 
             v && String(v.field2 || '').toLowerCase().includes(q)
@@ -829,7 +847,7 @@ export default function HomePage() {
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, materiList, galleryItems, playlistItems]);
+  }, [searchQuery, materiList, galleryItems, playlistItems, canViewUmumPandu]);
 
   // Removed redundant line - activeTrainings is memoized above
 

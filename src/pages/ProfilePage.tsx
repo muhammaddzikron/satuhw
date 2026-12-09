@@ -27,7 +27,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { User, UserRole } from '../types';
 import { formatTempatTanggalLahir, normalizeDateForInput } from '../lib/utils';
-import { Navigate, Link } from 'react-router-dom';
+import { Navigate, Link, useLocation } from 'react-router-dom';
 import { cn, safeJsonParse } from '../lib/utils';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
@@ -70,14 +70,31 @@ const APPROVAL_ROLE_OPTIONS = [
 ];
 
 export default function ProfilePage() {
+  const location = useLocation();
   const { user, isAuthenticated, logout, updateUser, setAuth, activeRole, setActiveRole } = useAuthStore();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [isEditing, setIsEditing] = React.useState(false);
+  const [highlightKta, setHighlightKta] = React.useState(false);
+  const ktaInputRef = React.useRef<HTMLInputElement>(null);
   const [loading, setLoading] = React.useState(false);
   const [requestingRoleId, setRequestingRoleId] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
   const [trainingActivities, setTrainingActivities] = React.useState<any[]>([]);
   const isSuperAdminUser = Boolean(user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin')));
+
+  React.useEffect(() => {
+    const state = location.state as { openEdit?: boolean; focusKta?: boolean } | null;
+    if (state?.openEdit && !isSuperAdminUser) {
+      setIsEditing(true);
+      if (state.focusKta) {
+        setHighlightKta(true);
+        setTimeout(() => {
+          ktaInputRef.current?.focus();
+          ktaInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 180);
+      }
+    }
+  }, [location.state, isSuperAdminUser]);
 
   React.useEffect(() => {
     const loadSettings = async () => {
@@ -170,7 +187,7 @@ export default function ProfilePage() {
   // Form state
   const [formData, setFormData] = React.useState({
     namaLengkap: user?.namaLengkap || '',
-    noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
+    noKta: (user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '',
     tempatLahir: user?.tempatLahir || '',
     tanggalLahir: normalizeDateForInput(user?.tanggalLahir || (user as any)?.tanggallahir || ''),
     golongan: user?.golongan || 'Penghela',
@@ -194,7 +211,7 @@ export default function ProfilePage() {
       const rolesArr = Array.isArray(user.roles) ? user.roles : (user.role ? [user.role] : ['umum']);
       setFormData({
         namaLengkap: user.namaLengkap || '',
-        noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
+        noKta: (user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '',
         tempatLahir: user.tempatLahir || '',
         tanggalLahir: normalizeDateForInput(user.tanggalLahir || (user as any)?.tanggallahir || ''),
         golongan: user.golongan || 'Penghela',
@@ -242,7 +259,9 @@ export default function ProfilePage() {
             : (freshRoles[0] || 'umum'),
           upgradeRequests: Array.isArray(freshUpgrades) ? freshUpgrades : [],
           namaLengkap: freshUser.namaLengkap && freshUser.namaLengkap !== 'Tanpa Nama' ? freshUser.namaLengkap : currentUser.namaLengkap,
-          noKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (currentUser as any).noKta ?? '',
+          noKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (freshUser as any).nbm ?? (currentUser as any).noKta ?? '',
+          nomorKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (freshUser as any).nbm ?? (currentUser as any).noKta ?? '',
+          nbm: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (freshUser as any).nbm ?? (currentUser as any).nbm ?? '',
           tempatLahir: freshUser.tempatLahir ?? currentUser.tempatLahir ?? '',
           tanggalLahir: cleanTgl,
           noHp: freshUser.noHp ?? currentUser.noHp ?? '',
@@ -330,6 +349,7 @@ export default function ProfilePage() {
         ...formData,
         noKta: cleanNoKta,
         nomorKta: cleanNoKta,
+        nbm: cleanNoKta,
         previousEmail: user.email || '',
         previousName: user.namaLengkap || '',
         tempatLahir: (formData.tempatLahir ?? '').trim(),
@@ -365,6 +385,9 @@ export default function ProfilePage() {
       updateUser({
         ...user,
         ...formDataWithoutPassword,
+        noKta: cleanNoKta,
+        nomorKta: cleanNoKta,
+        nbm: cleanNoKta,
         tempatLahir: payload.tempatLahir,
         tanggalLahir: payload.tanggalLahir,
         role: payload.role as UserRole,
@@ -373,7 +396,8 @@ export default function ProfilePage() {
         golongan: payload.golongan,
         golonganPelatih: payload.golonganPelatih,
         photo: payload.photo
-      });
+      } as any);
+      setHighlightKta(false);
       
       // Fetch fresh profile immediately from Spreadsheet to ensure perfect sync
       await fetchFreshProfile(false);
@@ -728,16 +752,17 @@ export default function ProfilePage() {
                   className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nomor KTA HW Jateng</label>
+              <div className={`space-y-1 ${highlightKta ? 'p-3 -m-1 rounded-2xl bg-emerald-50/70 border border-emerald-300' : ''}`}>
+                <label className="text-[10px] font-black text-emerald-800 uppercase tracking-widest ml-1">Nomor KTA HW Jateng</label>
                 <input 
+                  ref={ktaInputRef}
                   type="text"
                   placeholder="Contoh: 11.33.0001"
                   value={formData.noKta || ''}
                   onChange={(e) => setFormData({...formData, noKta: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-mono font-bold focus:ring-2 focus:ring-hw-green transition-all"
+                  className={`w-full rounded-xl px-3 py-3 text-xs font-mono font-bold focus:ring-2 focus:ring-hw-green transition-all ${highlightKta ? 'bg-white border border-emerald-400 ring-2 ring-emerald-200' : 'bg-gray-50 border-none'}`}
                 />
-                <p className="text-[10px] text-gray-500 ml-1 leading-relaxed">
+                <p className="text-[10px] text-gray-600 ml-1 leading-relaxed">
                   Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
                   <a
                     href="https://kta.hwjateng.org"
@@ -1064,7 +1089,7 @@ export default function ProfilePage() {
                 <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Organisasi</h3>
                 <Award size={14} className="text-slate-300" />
               </div>
-              <ProfileItem icon={ShieldCheck} label="Nomor KTA HW Jateng" value={(user as any)?.noKta || (user as any)?.nomorKta || '-'} />
+              <ProfileItem icon={ShieldCheck} label="Nomor KTA HW Jateng" value={(user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '-'} />
               <ProfileItem icon={Award} label="Pelatihan Diikuti" value={user?.pelatihan?.join(', ') || 'Belum ada'} />
               <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
             </div>

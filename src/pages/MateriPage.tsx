@@ -17,7 +17,10 @@ import {
   Download,
   LogIn,
   ExternalLink,
-  MessageCircle
+  MessageCircle,
+  ShieldAlert,
+  UserCheck,
+  CreditCard
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -85,13 +88,25 @@ const UPGRADE_FEES_DEFAULT: Record<string, string> = {
   kwarda: 'Rp 0'
 };
 
+const hasValidKtaNumber = (u?: any): boolean => {
+  if (!u) return false;
+  const raw = String(u.noKta ?? u.nomorKta ?? u.nbm ?? '').trim();
+  if (!raw) return false;
+  const lower = raw.toLowerCase();
+  return raw !== '-' && lower !== 'null' && lower !== 'undefined';
+};
+
 const getUserRoleCategories = (user: any, apps: any[] = []): string[] => {
   if (!user) return ['umum'];
-  const categories = new Set<string>(['umum', 'umum_pandu']);
 
   const isPrivileged = user.role === 'admin' || user.role === 'superadmin' || user.role === 'admin_diklat' || user.role === 'diklat' || user.activeRole === 'admin' || user.activeRole === 'superadmin' || (user as any).adminType === 'diklat';
   if (isPrivileged) {
     return ['umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'];
+  }
+
+  const categories = new Set<string>(['umum']);
+  if (hasValidKtaNumber(user)) {
+    categories.add('umum_pandu');
   }
 
   const addCategoryByText = (txt?: string) => {
@@ -159,6 +174,7 @@ export default function MateriPage() {
   const { user, isAuthenticated, activeRole, updateUser } = useAuthStore();
   const isSuperAdmin = activeRole === 'superadmin' || user?.role === 'superadmin';
   const isPrivileged = isSuperAdmin || activeRole === 'admin' || user?.role === 'admin' || user?.role === 'admin_diklat' || user?.role === 'diklat';
+  const hasKtaNumber = useMemo(() => hasValidKtaNumber(user), [user]);
 
   const [materi, setMateri] = useState<Materi[]>([]);
   const [loading, setLoading] = useState(true);
@@ -191,6 +207,39 @@ export default function MateriPage() {
     };
     fetchSettings();
   }, []);
+
+  // Silently sync latest member KTA number from Spreadsheet so newly updated KTA unlocks Umum Pandu immediately
+  useEffect(() => {
+    if (!isAuthenticated || !user || isPrivileged) return;
+    let isMounted = true;
+    const syncMemberKta = async () => {
+      try {
+        const members = await sheetsService.getMembers(false);
+        if (!isMounted || !Array.isArray(members)) return;
+        const fresh = members.find(
+          (m) =>
+            (m.id && user.id && String(m.id) === String(user.id)) ||
+            (m.email && user.email && m.email.toLowerCase().trim() === user.email.toLowerCase().trim())
+        );
+        if (fresh) {
+          const freshKta = String((fresh as any).noKta ?? (fresh as any).nomorKta ?? (fresh as any).nbm ?? '').trim();
+          const currentKta = String((user as any).noKta ?? (user as any).nomorKta ?? (user as any).nbm ?? '').trim();
+          if (freshKta !== currentKta) {
+            updateUser({
+              ...user,
+              noKta: freshKta,
+              nomorKta: freshKta,
+              nbm: freshKta,
+            } as any);
+          }
+        }
+      } catch (e) {}
+    };
+    syncMemberKta();
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated, user?.id, user?.email, isPrivileged]);
 
   useEffect(() => {
     if (location.state?.searchQuery) {
@@ -268,22 +317,30 @@ export default function MateriPage() {
       if (found) {
         const normFoundCat = normalizeTrainingKey(found.kategori) || String(found.kategori || 'umum').toLowerCase().trim();
         if (normFoundCat !== 'umum' && !isAuthenticated) {
-          setShowLoginPromptModal(found);
+          if (normFoundCat === 'umum_pandu') {
+            setFilter('umum_pandu');
+            setSearch('');
+          } else {
+            setShowLoginPromptModal(found);
+          }
         } else if (!hasAccess(found.kategori)) {
           setFilter(normFoundCat === 'ptma' ? 'kwarda' : normFoundCat);
+          if (normFoundCat === 'umum_pandu') {
+            setSearch('');
+          }
         } else {
           setSelectedMateri(found);
         }
       }
     }
-  }, [location.state?.selectedMateriId, materi, isAuthenticated]);
+  }, [location.state?.selectedMateriId, materi, isAuthenticated, hasKtaNumber]);
 
   const hasAccess = (cat: string) => {
     if (!cat || cat === 'semua') return true;
     if (isSuperAdmin || isPrivileged) return true;
     const normCat = normalizeTrainingKey(cat) || cat.toLowerCase().trim();
     if (normCat === 'umum') return true;
-    if (normCat === 'umum_pandu') return isAuthenticated;
+    if (normCat === 'umum_pandu') return isAuthenticated && hasKtaNumber;
     if (!isAuthenticated) return false;
 
     const userCategories = getUserRoleCategories(user, trainingApps).map(c => normalizeTrainingKey(c) || c.toLowerCase().trim());
@@ -296,12 +353,19 @@ export default function MateriPage() {
     return userCategories.includes(normCat);
   };
 
+  const canViewUmumPandu = isSuperAdmin || isPrivileged || (isAuthenticated && hasKtaNumber);
+
   const filteredMateri = useMemo(() => {
     return (materi || []).filter(m => {
       if (!m || !m.judul) return false;
       const searchStr = String(search || '').toLowerCase().trim();
       const kat = normalizeTrainingKey(m.kategori) || String(m.kategori || 'umum').toLowerCase().trim();
       const currentFilter = normalizeTrainingKey(filter) || String(filter || 'semua').toLowerCase().trim();
+
+      // Anggota yang belum melengkapi Nomor KTA HW Jateng tidak dapat melihat materi Umum Pandu
+      if (kat === 'umum_pandu' && !canViewUmumPandu) {
+        return false;
+      }
       
       let matchFilter = true;
       if (currentFilter !== 'semua') {
@@ -333,7 +397,7 @@ export default function MateriPage() {
 
       return matchFilter && matchSearch;
     });
-  }, [materi, filter, search]);
+  }, [materi, filter, search, canViewUmumPandu]);
 
   const handleItemClick = (item: Materi) => {
     if (!item) return;
@@ -406,7 +470,8 @@ export default function MateriPage() {
 
   if (loading) return <LoadingPage />;
 
-  const noAccess = filter !== 'semua' && !hasAccess(filter) && !search;
+  const isUmumPanduLocked = filter === 'umum_pandu' && !canViewUmumPandu;
+  const noAccess = isUmumPanduLocked || (filter !== 'semua' && !hasAccess(filter) && !search);
 
   return (
     <div className="space-y-6 pb-10">
@@ -493,19 +558,23 @@ export default function MateriPage() {
       <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
-            {MATERI_FILTER_TABS.map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setFilter(tab.key)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  filter === tab.key 
-                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
-                  : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            {MATERI_FILTER_TABS.map((tab) => {
+              const showLockBadge = tab.key === 'umum_pandu' && !canViewUmumPandu;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => setFilter(tab.key)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                    filter === tab.key 
+                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
+                    : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
+                  }`}
+                >
+                  {showLockBadge && <Lock size={12} className={filter === tab.key ? 'text-amber-200' : 'text-amber-600'} />}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
           {!noAccess && (
             <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
@@ -515,62 +584,190 @@ export default function MateriPage() {
         </div>
       </div>
 
+      {/* Inline KTA Notification Banner on 'Semua' tab when logged-in member hasn't filled Nomor KTA HW Jateng */}
+      {isAuthenticated && !canViewUmumPandu && filter === 'semua' && (
+        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldAlert size={20} />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-xs sm:text-sm font-display font-bold text-amber-950">
+                Materi Umum Pandu Terkunci — Nomor KTA HW Jateng Belum Dilengkapi
+              </h4>
+              <p className="text-xs text-amber-900/85 leading-relaxed">
+                Untuk dapat melihat <strong>Materi Umum Pandu</strong>, silakan masukkan <strong>Nomor KTA HW Jateng</strong> pada menu <strong>Profil Data Anggota</strong>. Jika belum mempunyai KTA HW Jateng, silakan mendaftar melalui{' '}
+                <a
+                  href="https://kta.hwjateng.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                >
+                  https://kta.hwjateng.org
+                </a>.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('/profile', { state: { openEdit: true, focusKta: true } })}
+              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+            >
+              <UserCheck size={14} />
+              Isi Nomor KTA
+            </button>
+            <a
+              href="https://kta.hwjateng.org"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 bg-white hover:bg-amber-100/70 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+            >
+              Daftar KTA
+              <ExternalLink size={13} />
+            </a>
+          </div>
+        </div>
+      )}
+
       {/* Materi Horizontal Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {noAccess ? (
-          <div className="col-span-full bg-white rounded-3xl p-8 sm:p-10 text-center space-y-6 shadow-sm border border-gray-100 max-w-2xl mx-auto w-full">
-            <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-2 border border-rose-100">
-              <Lock size={40} />
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-xl font-display font-bold text-gray-800">Maaf Belum mempunyai Akses</h3>
-              <p className="text-sm text-gray-500 max-w-xs mx-auto">
-                Materi kategori <span className="font-bold text-hw-green">{ROLE_DISPLAY[filter] || filter}</span> hanya tersedia untuk anggota dengan akses khusus.
-              </p>
-            </div>
+          isUmumPanduLocked ? (
+            <div className="col-span-full bg-white rounded-3xl p-7 sm:p-10 text-center space-y-6 shadow-sm border border-amber-200/80 max-w-2xl mx-auto w-full">
+              <div className="w-20 h-20 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto border border-amber-200 shadow-xs">
+                <CreditCard size={38} />
+              </div>
 
-            {hasRequestedUpgrade ? (
-              <div className="space-y-4 max-w-sm mx-auto pt-2">
-                <div className="p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-left space-y-2 shadow-sm">
-                  <div className="flex items-center gap-2 text-amber-800 font-bold text-xs">
-                    <Clock size={18} className="text-amber-600 shrink-0" />
-                    <span>Telah Mengajukan Upgrade</span>
-                  </div>
-                  <p className="text-xs text-amber-700 leading-relaxed">
-                    Anda telah mengajukan upgrade untuk tingkat <span className="font-extrabold text-amber-900">{ROLE_DISPLAY[filter] || filter}</span> dengan biaya <span className="font-extrabold text-amber-900">{categoryFee}</span>. Silakan tunggu proses verifikasi dari petugas.
-                  </p>
-                </div>
-                
-                <div className="flex flex-col gap-2">
-                  <button 
-                    disabled
-                    className="w-full py-3.5 rounded-2xl bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed border border-amber-200"
-                  >
-                    <Clock size={16} />
-                    Menunggu Verifikasi Petugas
-                  </button>
-                  {waNumber && (
-                    <button
-                      type="button"
-                      onClick={() => handleWhatsAppConfirm(filter, categoryFee)}
-                      className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-600/10 cursor-pointer"
-                    >
-                      <MessageCircle size={16} />
-                      Konfirmasi via WhatsApp Admin
-                    </button>
+              <div className="space-y-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                  <Lock size={12} /> Materi Umum Pandu Terkunci
+                </span>
+                <h3 className="text-xl font-display font-black text-slate-900">
+                  Lengkapi Nomor KTA HW Jateng
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
+                  {isAuthenticated ? (
+                    <>
+                      Materi kategori <span className="font-bold text-teal-700">Umum Pandu</span> hanya dapat dilihat oleh anggota yang telah melengkapi <span className="font-bold text-slate-900">Nomor KTA HW Jateng</span>.
+                    </>
+                  ) : (
+                    <>
+                      Materi kategori <span className="font-bold text-teal-700">Umum Pandu</span> khusus untuk anggota yang telah login dan melengkapi <span className="font-bold text-slate-900">Nomor KTA HW Jateng</span> di Profil Data Anggota.
+                    </>
                   )}
+                </p>
+              </div>
+
+              <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl p-4 sm:p-5 text-left space-y-2.5 max-w-lg mx-auto">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert size={18} className="text-emerald-700 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5 text-xs text-slate-700 leading-relaxed">
+                    <p>
+                      <strong className="text-slate-900">Sudah memiliki KTA HW Jateng?</strong> Silakan masukkan Nomor KTA HW Jateng Anda di menu <strong>Profil Data Anggota</strong> agar Materi Umum Pandu langsung terbuka.
+                    </p>
+                    <p>
+                      <strong className="text-slate-900">Belum mempunyai KTA HW Jateng?</strong> Silakan mendaftar secara resmi melalui tautan:{' '}
+                      <a
+                        href="https://kta.hwjateng.org"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-emerald-700 hover:text-emerald-900 underline underline-offset-2 break-all"
+                      >
+                        https://kta.hwjateng.org
+                      </a>
+                    </p>
+                  </div>
                 </div>
               </div>
-            ) : (
-              <button 
-                onClick={() => handleUpgradeRequest(filter)}
-                className="w-full max-w-xs mx-auto py-4 rounded-2xl bg-hw-green text-white font-bold shadow-lg shadow-hw-green/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-              >
-                <Award size={20} />
-                UPGRADE SEKARANG
-              </button>
-            )}
-          </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-lg mx-auto pt-1">
+                {isAuthenticated ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/profile', { state: { openEdit: true, focusKta: true } })}
+                    className="w-full sm:flex-1 py-3.5 px-5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-md shadow-emerald-700/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <UserCheck size={16} />
+                    Masukkan Nomor KTA di Profil
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/login')}
+                    className="w-full sm:flex-1 py-3.5 px-5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-md shadow-emerald-700/15 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogIn size={16} />
+                    Login Anggota Sekarang
+                  </button>
+                )}
+
+                <a
+                  href="https://kta.hwjateng.org"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:flex-1 py-3.5 px-5 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs transition-all flex items-center justify-center gap-2"
+                >
+                  <span>Daftar di kta.hwjateng.org</span>
+                  <ExternalLink size={14} />
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="col-span-full bg-white rounded-3xl p-8 sm:p-10 text-center space-y-6 shadow-sm border border-gray-100 max-w-2xl mx-auto w-full">
+              <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-2 border border-rose-100">
+                <Lock size={40} />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xl font-display font-bold text-gray-800">Maaf Belum mempunyai Akses</h3>
+                <p className="text-sm text-gray-500 max-w-xs mx-auto">
+                  Materi kategori <span className="font-bold text-hw-green">{ROLE_DISPLAY[filter] || filter}</span> hanya tersedia untuk anggota dengan akses khusus.
+                </p>
+              </div>
+
+              {hasRequestedUpgrade ? (
+                <div className="space-y-4 max-w-sm mx-auto pt-2">
+                  <div className="p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-left space-y-2 shadow-sm">
+                    <div className="flex items-center gap-2 text-amber-800 font-bold text-xs">
+                      <Clock size={18} className="text-amber-600 shrink-0" />
+                      <span>Telah Mengajukan Upgrade</span>
+                    </div>
+                    <p className="text-xs text-amber-700 leading-relaxed">
+                      Anda telah mengajukan upgrade untuk tingkat <span className="font-extrabold text-amber-900">{ROLE_DISPLAY[filter] || filter}</span> dengan biaya <span className="font-extrabold text-amber-900">{categoryFee}</span>. Silakan tunggu proses verifikasi dari petugas.
+                    </p>
+                  </div>
+                  
+                  <div className="flex flex-col gap-2">
+                    <button 
+                      disabled
+                      className="w-full py-3.5 rounded-2xl bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed border border-amber-200"
+                    >
+                      <Clock size={16} />
+                      Menunggu Verifikasi Petugas
+                    </button>
+                    {waNumber && (
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppConfirm(filter, categoryFee)}
+                        className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-600/10 cursor-pointer"
+                      >
+                        <MessageCircle size={16} />
+                        Konfirmasi via WhatsApp Admin
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => handleUpgradeRequest(filter)}
+                  className="w-full max-w-xs mx-auto py-4 rounded-2xl bg-hw-green text-white font-bold shadow-lg shadow-hw-green/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Award size={20} />
+                  UPGRADE SEKARANG
+                </button>
+              )}
+            </div>
+          )
         ) : filteredMateri.length > 0 ? (
           filteredMateri.map((item, index) => (
             <motion.div
