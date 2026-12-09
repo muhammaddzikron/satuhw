@@ -190,7 +190,7 @@ export default function ProfilePage() {
     noKta: (user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '',
     tempatLahir: user?.tempatLahir || '',
     tanggalLahir: normalizeDateForInput(user?.tanggalLahir || (user as any)?.tanggallahir || ''),
-    golongan: user?.golongan || 'Penghela',
+    golongan: user?.golongan === 'Pelatih' ? 'Dewasa' : (user?.golongan || 'Penghela'),
     golonganPelatih: (user as any)?.golonganPelatih || (['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].includes(user?.golongan || '') ? user?.golongan : 'Penghela'),
     pendidikan: user?.pendidikan || 'SMA/SMK/MA',
     noHp: user?.noHp || '',
@@ -214,7 +214,7 @@ export default function ProfilePage() {
         noKta: (user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '',
         tempatLahir: user.tempatLahir || '',
         tanggalLahir: normalizeDateForInput(user.tanggalLahir || (user as any)?.tanggallahir || ''),
-        golongan: user.golongan || 'Penghela',
+        golongan: user.golongan === 'Pelatih' ? 'Dewasa' : (user.golongan || 'Penghela'),
         golonganPelatih: (user as any)?.golonganPelatih || (['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].includes(user.golongan || '') ? user.golongan : 'Penghela'),
         pendidikan: user.pendidikan || 'SMA/SMK/MA',
         noHp: user.noHp || '',
@@ -883,11 +883,11 @@ export default function ProfilePage() {
               <div className="space-y-1">
                 <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Golongan HW</label>
                 <select 
-                  value={formData.golongan || 'Pengenal'}
+                  value={formData.golongan === 'Pelatih' ? 'Dewasa' : (formData.golongan || 'Pengenal')}
                   onChange={(e) => setFormData({...formData, golongan: e.target.value})}
                   className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all outline-none"
                 >
-                  {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa', 'Pembina'].map(g => (
+                  {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa'].map(g => (
                     <option key={g} value={g}>{g}</option>
                   ))}
                 </select>

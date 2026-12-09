@@ -3471,7 +3471,7 @@ export default function AdminDashboard() {
         role: member.role || synced.primaryRole,
         roles: synced.roles,
         jenisKelamin: member.jenisKelamin || 'L',
-        golongan: member.golongan || 'Penghela',
+        golongan: member.golongan === 'Pelatih' ? 'Dewasa' : (member.golongan || 'Penghela'),
         golonganPelatih: (member as any)?.golonganPelatih || (['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].includes(member?.golongan || '') ? member.golongan : 'Penghela'),
         pelatihan: synced.pelatihan,
         pendidikan: member.pendidikan || 'SMA/SMK/MA',
@@ -5465,16 +5465,6 @@ export default function AdminDashboard() {
                   )}
                   <button 
                     type="button"
-                    onClick={handleRestoreDefaultMateri}
-                    disabled={isRestoringMateri}
-                    className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-2xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                    title="Pulihkan dan isi ulang materi kurikulum standar HW (Jati 1, Jati 2, Jari 1, Jari 2, Jawi, Sugli, Kwarda, PTMA, Umum)"
-                  >
-                    <RefreshCw size={14} className={isRestoringMateri ? 'animate-spin' : ''} />
-                    <span>{isRestoringMateri ? 'Memulihkan...' : 'Pulihkan Materi Default'}</span>
-                  </button>
-                  <button 
-                    type="button"
                     onClick={() => handleOpenMateriModal()}
                     className="px-5 py-2.5 bg-hw-dark text-white rounded-2xl shadow-lg shadow-hw-dark/20 flex items-center gap-2 text-xs font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer"
                   >
@@ -5533,7 +5523,7 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-          <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {materiList
               .filter(m => {
                 const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
@@ -5551,8 +5541,8 @@ export default function AdminDashboard() {
                 return matchFilter && matchSearch;
               })
               .map((m, i) => (
-              <div key={`materi-card-${m.id}-${m.kategori}-${i}`} className="bg-gray-50/50 p-4 rounded-3xl border border-gray-100 flex items-center gap-4 group hover:bg-white hover:shadow-xl hover:shadow-hw-dark/5 transition-all">
-                <div className="w-16 h-16 rounded-2xl bg-gray-200 overflow-hidden shrink-0">
+              <div key={`materi-card-${m.id}-${m.kategori}-${i}`} className="bg-gray-50/60 p-3.5 sm:p-4 rounded-3xl border border-gray-100 flex items-center gap-3.5 group hover:bg-white hover:border-emerald-200/70 hover:shadow-xl hover:shadow-hw-dark/5 transition-all">
+                <div className="w-14 h-14 rounded-2xl bg-gray-200 overflow-hidden shrink-0">
                   <img src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)} alt={m.judul} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                 </div>
                     <div className="flex-1 min-w-0">
@@ -5628,17 +5618,6 @@ export default function AdminDashboard() {
                     <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
                       {materiList.length === 0 ? 'Data Materi Belum Tersedia / Kosong' : 'Tidak ada materi yang sesuai filter'}
                     </p>
-                    {materiList.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={handleRestoreDefaultMateri}
-                        disabled={isRestoringMateri}
-                        className="mt-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-2xl text-xs font-bold shadow-md hover:shadow-lg transition-all inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <RefreshCw size={14} className={isRestoringMateri ? 'animate-spin' : ''} />
-                        <span>Pulihkan & Muat Materi Kurikulum HW</span>
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -5655,26 +5634,89 @@ export default function AdminDashboard() {
                     <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Sesuaikan isi aplikasi Anda</p>
                   </div>
                   
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {[
-                      { id: 'profil', label: 'Halaman Profil', icon: Globe, desc: 'Ubah teks tentang HW' },
-                      { id: 'galeri', label: 'Galeri Video', icon: Youtube, desc: 'Kelola video Youtube' },
-                      { id: 'playlist', label: 'Playlist Audio', icon: Music, desc: 'Kelola file mp3/audio' },
-                      { id: 'doa', label: 'Kumpulan Doa', icon: BookOpen, desc: 'Kelola doa harian & spiritual' },
-                      { id: 'sosmed', label: 'Media Sosial', icon: Share2, desc: 'Update link sosmed' },
-                      { id: 'kontak', label: 'Info Kontak', icon: Phone, desc: 'Update info qabilah' },
-                      { id: 'running-text', label: 'Teks Berjalan', icon: FileText, desc: 'Update teks pengumuman berjalan' }
+                      {
+                        id: 'profil',
+                        label: 'Halaman Profil',
+                        icon: Globe,
+                        desc: 'Ubah teks tentang HW',
+                        cardClass: 'bg-gradient-to-br from-emerald-50 via-teal-50/70 to-white border-emerald-200/80 hover:border-emerald-400 hover:shadow-emerald-500/10',
+                        iconClass: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-emerald-500/30',
+                        titleClass: 'text-emerald-950',
+                        descClass: 'text-emerald-700/80',
+                        arrowClass: 'text-emerald-400 group-hover:text-emerald-600'
+                      },
+                      {
+                        id: 'galeri',
+                        label: 'Galeri Video',
+                        icon: Youtube,
+                        desc: 'Kelola video Youtube',
+                        cardClass: 'bg-gradient-to-br from-rose-50 via-pink-50/70 to-white border-rose-200/80 hover:border-rose-400 hover:shadow-rose-500/10',
+                        iconClass: 'bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-rose-500/30',
+                        titleClass: 'text-rose-950',
+                        descClass: 'text-rose-700/80',
+                        arrowClass: 'text-rose-400 group-hover:text-rose-600'
+                      },
+                      {
+                        id: 'playlist',
+                        label: 'Playlist Audio',
+                        icon: Music,
+                        desc: 'Kelola file mp3/audio',
+                        cardClass: 'bg-gradient-to-br from-violet-50 via-purple-50/70 to-white border-violet-200/80 hover:border-violet-400 hover:shadow-violet-500/10',
+                        iconClass: 'bg-gradient-to-br from-violet-500 to-purple-600 text-white shadow-violet-500/30',
+                        titleClass: 'text-violet-950',
+                        descClass: 'text-violet-700/80',
+                        arrowClass: 'text-violet-400 group-hover:text-violet-600'
+                      },
+                      {
+                        id: 'sosmed',
+                        label: 'Media Sosial',
+                        icon: Share2,
+                        desc: 'Update link sosmed',
+                        cardClass: 'bg-gradient-to-br from-sky-50 via-blue-50/70 to-white border-sky-200/80 hover:border-sky-400 hover:shadow-sky-500/10',
+                        iconClass: 'bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sky-500/30',
+                        titleClass: 'text-sky-950',
+                        descClass: 'text-sky-700/80',
+                        arrowClass: 'text-sky-400 group-hover:text-sky-600'
+                      },
+                      {
+                        id: 'kontak',
+                        label: 'Info Kontak',
+                        icon: Phone,
+                        desc: 'Update info qabilah',
+                        cardClass: 'bg-gradient-to-br from-amber-50 via-orange-50/70 to-white border-amber-200/80 hover:border-amber-400 hover:shadow-amber-500/10',
+                        iconClass: 'bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-amber-500/30',
+                        titleClass: 'text-amber-950',
+                        descClass: 'text-amber-700/80',
+                        arrowClass: 'text-amber-400 group-hover:text-amber-600'
+                      },
+                      {
+                        id: 'running-text',
+                        label: 'Teks Berjalan',
+                        icon: FileText,
+                        desc: 'Update teks pengumuman berjalan',
+                        cardClass: 'bg-gradient-to-br from-indigo-50 via-cyan-50/70 to-white border-indigo-200/80 hover:border-indigo-400 hover:shadow-indigo-500/10',
+                        iconClass: 'bg-gradient-to-br from-indigo-500 to-cyan-600 text-white shadow-indigo-500/30',
+                        titleClass: 'text-indigo-950',
+                        descClass: 'text-indigo-700/80',
+                        arrowClass: 'text-indigo-400 group-hover:text-indigo-600'
+                      }
                     ].map((item) => (
                       <button 
                         key={item.id} 
+                        type="button"
                         onClick={() => handleSelectSection(item.id)}
-                        className="bg-gray-50 p-6 rounded-[2rem] border border-gray-100 group hover:bg-white hover:shadow-xl hover:shadow-hw-dark/5 hover:-translate-y-1 transition-all text-left"
+                        className={`p-6 rounded-[2rem] border group hover:shadow-xl hover:-translate-y-1 transition-all text-left cursor-pointer relative overflow-hidden ${item.cardClass}`}
                       >
-                        <div className="w-12 h-12 rounded-2xl bg-white border border-gray-100 shadow-sm flex items-center justify-center text-hw-dark mb-4 group-hover:bg-hw-dark group-hover:text-white transition-all">
-                          <item.icon size={24} />
+                        <div className="flex items-start justify-between gap-3 mb-4">
+                          <div className={`w-12 h-12 rounded-2xl shadow-lg flex items-center justify-center group-hover:scale-110 transition-transform duration-300 ${item.iconClass}`}>
+                            <item.icon size={24} />
+                          </div>
+                          <ChevronRight size={18} className={`mt-1 transition-transform duration-300 group-hover:translate-x-1 ${item.arrowClass}`} />
                         </div>
-                        <h4 className="text-sm font-bold text-gray-800 mb-1">{item.label}</h4>
-                        <p className="text-xs text-gray-500">{item.desc}</p>
+                        <h4 className={`text-sm font-extrabold mb-1 ${item.titleClass}`}>{item.label}</h4>
+                        <p className={`text-xs font-medium ${item.descClass}`}>{item.desc}</p>
                       </button>
                     ))}
                   </div>
@@ -8740,15 +8782,16 @@ export default function AdminDashboard() {
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">Golongan</label>
                 <select
-                  value={formData.golongan}
+                  value={formData.golongan === 'Pelatih' ? 'Dewasa' : (formData.golongan || 'Penghela')}
                   onChange={(e) => setFormData(f => ({ ...f, golongan: e.target.value }))}
                   className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
                 >
+                  <option value="Tunas Athfal">Tunas Athfal</option>
                   <option value="Athfal">Athfal</option>
                   <option value="Pengenal">Pengenal</option>
                   <option value="Penghela">Penghela</option>
                   <option value="Penuntun">Penuntun</option>
-                  <option value="Pelatih">Pelatih</option>
+                  <option value="Dewasa">Dewasa</option>
                 </select>
               </div>
               <div>
