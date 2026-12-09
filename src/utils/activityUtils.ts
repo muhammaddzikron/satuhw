@@ -1,3 +1,5 @@
+import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
+
 export const isParticipantOfActivity = (app: any, activity: any): boolean => {
   if (!app) return false;
   if (!activity || activity === 'semua') return true;
@@ -393,18 +395,18 @@ export const isExternalRegistration = (activity: any): boolean => {
 };
 
 /**
- * Builds a direct shareable URL pointing straight to a specific activity
- * inside the HashRouter-based Kegiatan page so participants can register directly.
+ * Builds a clean, crawler-friendly direct shareable URL pointing straight to a specific activity
+ * (e.g. https://www.satuhw.com/kegiatan?id=keg-...) so WhatsApp/social crawlers receive
+ * server-rendered Open Graph thumbnail metadata while browsers seamlessly open the detail view.
  */
 export const buildActivityDirectUrl = (activity?: any): string => {
   if (typeof window === 'undefined') return '';
   const origin = window.location.origin;
-  const pathname = window.location.pathname || '/';
   const actId = String(typeof activity === 'string' ? activity : (activity?.id || '')).trim();
   if (!actId || actId === 'semua') {
-    return `${origin}${pathname}#/kegiatan`;
+    return `${origin}/kegiatan`;
   }
-  return `${origin}${pathname}#/kegiatan?id=${encodeURIComponent(actId)}`;
+  return `${origin}/kegiatan?id=${encodeURIComponent(actId)}`;
 };
 
 /**
@@ -464,8 +466,153 @@ export const formatParticipantOriginLabel = (app: any): string => {
 };
 
 /**
- * Builds the formatted WhatsApp recap text listing registered participants
- * along with the direct registration link to the activity.
+ * Resolves the official Kwarda (codes 01-35) or Qabilah PTMA (codes 36-58) code
+ * for an activity participant without falsely matching Kwarwil/DSW/Luar Jateng
+ * or confusing Kabupaten vs Kota names.
+ */
+const matchParticipantOrgCode = (app: any): string | null => {
+  if (!app) return null;
+  const unsur = String(app?.unsur || '').trim().toLowerCase();
+  const utusan = String(app?.utusan || app?.asalKwarda || '').trim();
+  const qabilahPtma = String(app?.qabilahPtma || '').trim();
+
+  // Exclude non-Kwarda / non-PTMA institutional delegations
+  if (
+    unsur.includes('kwarwil') ||
+    unsur.includes('dsw') ||
+    unsur.includes('dewan sugl') ||
+    unsur.includes('luar jawa tengah') ||
+    unsur === 'umum'
+  ) {
+    return null;
+  }
+
+  const kwardaList = KWARDA_QABILAH_JATENG.slice(0, 35);
+  const ptmaList = KWARDA_QABILAH_JATENG.slice(35);
+
+  const normalizeText = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/^kwarda\s+hw\s+/i, '')
+      .replace(/^kwarda\s+/i, '')
+      .replace(/^qabilah\s+ptma\s+/i, '')
+      .replace(/^qabilah\s+/i, '')
+      .replace(/\bkab\.\s*/gi, 'kabupaten ')
+      .replace(/\bkab\s+/gi, 'kabupaten ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const tryMatchPtma = (raw: string): string | null => {
+    const clean = normalizeText(raw);
+    if (!clean || clean === '-' || clean === 'qabilah ptma') return null;
+    for (const item of ptmaList) {
+      const itemLow = item.name.toLowerCase();
+      const baseName = itemLow.replace(/\s*\([^)]+\)\s*/g, '').trim();
+      const acroMatch = itemLow.match(/\(([^)]+)\)/);
+      const acro = acroMatch ? acroMatch[1].toLowerCase() : '';
+      if (
+        clean === itemLow ||
+        clean === baseName ||
+        (acro && (clean === acro || new RegExp(`\\b${acro}\\b`, 'i').test(clean))) ||
+        clean.includes(baseName) ||
+        baseName.includes(clean)
+      ) {
+        return item.code;
+      }
+    }
+    return null;
+  };
+
+  const tryMatchKwarda = (raw: string): string | null => {
+    const clean = normalizeText(raw);
+    if (
+      !clean ||
+      clean === '-' ||
+      clean === 'kwarda hw' ||
+      clean.includes('kwarwil') ||
+      clean.includes('dsw') ||
+      clean.includes('dewan sugl') ||
+      clean.includes('luar jawa tengah') ||
+      clean === 'jawa tengah' ||
+      clean === 'jateng'
+    ) {
+      return null;
+    }
+
+    // 1. Exact full name match (e.g. "kabupaten pekalongan" or "kota pekalongan")
+    const exact = kwardaList.find((item) => item.name.toLowerCase() === clean);
+    if (exact) return exact.code;
+
+    // 2. Explicit Kota vs Kabupaten disambiguation
+    const isKota = clean.startsWith('kota ') || clean.endsWith(' kota');
+    const isKab = clean.startsWith('kabupaten ') || clean.endsWith(' kabupaten');
+
+    if (isKota) {
+      const kotaMatch = kwardaList.slice(29, 35).find((item) => {
+        const core = item.name.toLowerCase().replace(/^kota\s+/i, '').trim();
+        return clean === `kota ${core}` || clean.includes(core);
+      });
+      if (kotaMatch) return kotaMatch.code;
+      return null;
+    }
+
+    if (isKab) {
+      const kabMatch = kwardaList.slice(0, 29).find((item) => {
+        const core = item.name.toLowerCase().replace(/^kabupaten\s+/i, '').trim();
+        return clean === `kabupaten ${core}` || clean.includes(core);
+      });
+      if (kabMatch) return kabMatch.code;
+      return null;
+    }
+
+    // 3. Bare city/regency name fallback (e.g. "Klaten", "Solo", "Surakarta", "Salatiga")
+    if (clean === 'solo' || clean === 'surakarta') return '34';
+    if (clean === 'salatiga') return '32';
+    const bareMatch = kwardaList.find((item) => {
+      const core = item.name.toLowerCase().replace(/^(kabupaten|kota)\s+/i, '').trim();
+      return clean === core;
+    });
+    if (bareMatch) return bareMatch.code;
+
+    return null;
+  };
+
+  if (unsur === 'qabilah ptma') {
+    return tryMatchPtma(qabilahPtma) || tryMatchPtma(utusan);
+  }
+
+  if (unsur === 'kwarda hw') {
+    return tryMatchKwarda(utusan);
+  }
+
+  return tryMatchPtma(qabilahPtma) || tryMatchPtma(utusan) || tryMatchKwarda(utusan);
+};
+
+/**
+ * Returns the formatted list of official Kwarda HW & Qabilah PTMA delegations
+ * that do not yet have any registered participants in the given list.
+ */
+export const getUnregisteredKwardaAndPtma = (participants: any[]): string[] => {
+  const safeList = Array.isArray(participants) ? participants : [];
+  const registeredCodes = new Set<string>();
+
+  safeList.forEach((app) => {
+    const code = matchParticipantOrgCode(app);
+    if (code) registeredCodes.add(code);
+  });
+
+  return KWARDA_QABILAH_JATENG
+    .filter((item) => !registeredCodes.has(item.code))
+    .map((item) => {
+      const codeNum = parseInt(item.code, 10);
+      return codeNum <= 35 ? `Kwarda HW ${item.name}` : item.name;
+    });
+};
+
+/**
+ * Builds the formatted WhatsApp recap text listing registered participants,
+ * direct registration link to the activity, and the list of Kwarda / Qabilah PTMA
+ * that have not yet registered.
  */
 export const buildActivityParticipantsRecapText = (
   activity: any | null,
@@ -494,6 +641,17 @@ export const buildActivityParticipantsRecapText = (
 
   lines.push('');
   lines.push(`Pendaftaran melalui link: ${directUrl}`);
+
+  const unregisteredList = getUnregisteredKwardaAndPtma(safeList);
+  lines.push('');
+  lines.push('Daftar Kwarda/ Qabilah PTMA yang belum mendaftar');
+  if (unregisteredList.length === 0) {
+    lines.push('(Semua Kwarda & Qabilah PTMA sudah mendaftar)');
+  } else {
+    unregisteredList.forEach((orgName, idx) => {
+      lines.push(`${idx + 1}. ${orgName}`);
+    });
+  }
 
   return lines.join('\n');
 };

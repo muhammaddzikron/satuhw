@@ -128,16 +128,33 @@ const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'em
   );
 });
 
-const FeatureCard = React.memo(({ to, icon: Icon, label }: { to: string, icon: any, label: string }) => (
+const FeatureCard = React.memo(({
+  to,
+  icon: Icon,
+  label,
+  cardTone = 'bg-gradient-to-r from-emerald-50 via-teal-50/75 to-sky-50/40 border-emerald-200/80 hover:border-emerald-300',
+  iconTone = 'from-emerald-600 via-teal-600 to-sky-600',
+  chevronTone = 'text-emerald-600'
+}: {
+  to: string;
+  icon: any;
+  label: string;
+  cardTone?: string;
+  iconTone?: string;
+  chevronTone?: string;
+}) => (
   <Link
     to={to}
-    className="group flex items-center gap-3.5 bg-white px-4 py-3.5 rounded-xl border border-slate-200/80 hover:border-teal-300 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 active:scale-[0.99] transition-all touch-manipulation min-h-[54px]"
+    className={cn(
+      "group flex items-center gap-3.5 px-4 py-3.5 rounded-2xl border shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 touch-manipulation min-h-[60px]",
+      cardTone
+    )}
   >
-    <div className="w-9 h-9 bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white rounded-xl flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
-      <Icon size={17} strokeWidth={2} />
+    <div className={cn("w-10 h-10 bg-gradient-to-br text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform", iconTone)}>
+      <Icon size={18} strokeWidth={2} />
     </div>
-    <span className="text-xs sm:text-sm font-medium text-slate-800 group-hover:text-teal-950 flex-1 truncate transition-colors">{label}</span>
-    <ChevronRight size={15} className="text-slate-400 group-hover:text-teal-700 group-hover:translate-x-0.5 transition-all shrink-0" />
+    <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-slate-950 flex-1 truncate transition-colors">{label}</span>
+    <ChevronRight size={16} className={cn("opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0", chevronTone)} />
   </Link>
 ));
 
@@ -661,8 +678,46 @@ export default function HomePage() {
     </>
   );
 
+  const PLAYLIST_ROW_PALETTES = [
+    {
+      row: 'bg-gradient-to-r from-emerald-50 via-teal-50/75 to-white border-emerald-200/80 hover:border-emerald-300',
+      activeRow: 'bg-gradient-to-r from-emerald-100 via-teal-100/90 to-emerald-50/70 border-emerald-400 ring-1 ring-emerald-300/60',
+      btn: 'from-emerald-600 to-teal-500',
+      accentText: 'text-emerald-700',
+      eq: 'from-emerald-600 to-teal-500'
+    },
+    {
+      row: 'bg-gradient-to-r from-sky-50 via-blue-50/75 to-white border-sky-200/80 hover:border-sky-300',
+      activeRow: 'bg-gradient-to-r from-sky-100 via-blue-100/90 to-sky-50/70 border-sky-400 ring-1 ring-sky-300/60',
+      btn: 'from-sky-500 to-blue-600',
+      accentText: 'text-sky-700',
+      eq: 'from-sky-500 to-blue-600'
+    },
+    {
+      row: 'bg-gradient-to-r from-amber-50 via-orange-50/75 to-white border-amber-200/80 hover:border-amber-300',
+      activeRow: 'bg-gradient-to-r from-amber-100 via-orange-100/90 to-amber-50/70 border-amber-400 ring-1 ring-amber-300/60',
+      btn: 'from-amber-500 to-orange-500',
+      accentText: 'text-amber-700',
+      eq: 'from-amber-500 to-orange-500'
+    },
+    {
+      row: 'bg-gradient-to-r from-violet-50 via-indigo-50/75 to-white border-violet-200/80 hover:border-violet-300',
+      activeRow: 'bg-gradient-to-r from-violet-100 via-indigo-100/90 to-violet-50/70 border-violet-400 ring-1 ring-violet-300/60',
+      btn: 'from-violet-500 to-indigo-600',
+      accentText: 'text-violet-700',
+      eq: 'from-violet-500 to-indigo-600'
+    },
+    {
+      row: 'bg-gradient-to-r from-rose-50 via-pink-50/75 to-white border-rose-200/80 hover:border-rose-300',
+      activeRow: 'bg-gradient-to-r from-rose-100 via-pink-100/90 to-rose-50/70 border-rose-400 ring-1 ring-rose-300/60',
+      btn: 'from-rose-500 to-pink-600',
+      accentText: 'text-rose-700',
+      eq: 'from-rose-500 to-pink-600'
+    }
+  ];
+
   const renderPlaylistPreview = () => (
-    <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+    <div className="bg-gradient-to-br from-emerald-50/50 via-white to-sky-50/60 rounded-2xl border border-teal-200/70 p-2.5 space-y-2 shadow-xs">
       {playlistItems.length === 0 ? (
         <div className="p-6 flex items-center justify-center">
           <p className="text-xs font-medium text-slate-400">Belum ada daftar lagu</p>
@@ -674,14 +729,15 @@ export default function HomePage() {
           const title = rawTrack.title || rawTrack.field2 || fallbackMeta.title;
           const creator = rawTrack.creator || rawTrack.field3 || fallbackMeta.creator;
           const vocalist = rawTrack.vocalist || rawTrack.field4 || fallbackMeta.vocalist;
+          const palette = PLAYLIST_ROW_PALETTES[idx % PLAYLIST_ROW_PALETTES.length];
 
           return (
             <div
               key={rawTrack.id || idx}
               onClick={() => handlePlayTrack(idx)}
               className={cn(
-                "px-3.5 py-3 transition-colors flex items-center gap-3 group cursor-pointer min-h-[58px]",
-                isCurrent ? "bg-gradient-to-r from-emerald-50/80 to-sky-50/80" : "hover:bg-slate-50"
+                "px-3 py-2.5 rounded-xl border transition-all duration-150 flex items-center gap-3 group cursor-pointer min-h-[56px] hover:shadow-xs",
+                isCurrent ? palette.activeRow : palette.row
               )}
             >
               <button
@@ -691,21 +747,19 @@ export default function HomePage() {
                   handlePlayTrack(idx);
                 }}
                 className={cn(
-                  "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer",
-                  isCurrent && isPlaying
-                    ? "bg-gradient-to-br from-emerald-600 to-sky-600 text-white shadow-sm"
-                    : "bg-gradient-to-br from-emerald-50 to-sky-50 text-teal-700 border border-teal-100 group-hover:from-emerald-600 group-hover:to-sky-600 group-hover:text-white group-hover:border-transparent"
+                  "w-9 h-9 rounded-xl bg-gradient-to-br text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform cursor-pointer",
+                  palette.btn
                 )}
                 title={isCurrent && isPlaying ? "Jeda" : "Putar"}
               >
-                {isCurrent && isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" className="ml-0.5" />}
+                {isCurrent && isPlaying ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" className="ml-0.5" />}
               </button>
 
               <div className="flex-1 min-w-0">
-                <h4 className={cn("text-xs sm:text-sm truncate", isCurrent ? "font-semibold text-teal-900" : "font-medium text-slate-800")}>
+                <h4 className={cn("text-xs sm:text-sm truncate transition-colors", isCurrent ? cn("font-bold", palette.accentText) : "font-semibold text-slate-800 group-hover:text-slate-950")}>
                   {title}
                 </h4>
-                <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                <p className="text-[11px] text-slate-600/90 truncate mt-0.5">
                   Cipt. {creator}{vocalist ? ` · ${vocalist}` : ''}
                 </p>
               </div>
@@ -717,12 +771,12 @@ export default function HomePage() {
                       key={i}
                       animate={{ height: ['30%', '100%', '30%'] }}
                       transition={{ repeat: Infinity, duration: h + 0.4, delay: i * 0.1 }}
-                      className="w-0.5 rounded-full bg-gradient-to-t from-emerald-600 to-sky-500"
+                      className={cn("w-0.5 rounded-full bg-gradient-to-t", palette.eq)}
                     />
                   ))}
                 </div>
               ) : (
-                <span className="text-[11px] font-medium text-slate-400 group-hover:text-teal-700 transition-colors pr-1 shrink-0">
+                <span className={cn("text-[11px] font-semibold opacity-75 group-hover:opacity-100 transition-opacity pr-1 shrink-0", palette.accentText)}>
                   Putar
                 </span>
               )}
@@ -734,7 +788,7 @@ export default function HomePage() {
         <Link
           to="/playlist"
           state={{ selectedTrackId: currentTrackIndex !== null ? playlistItems[currentTrackIndex]?.id : undefined }}
-          className="flex items-center justify-center gap-1.5 py-3 text-xs font-semibold text-teal-700 hover:bg-gradient-to-r hover:from-emerald-50/70 hover:to-sky-50/70 transition-colors"
+          className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-100/80 via-teal-100/80 to-sky-100/80 hover:from-emerald-200/80 hover:to-sky-200/80 text-xs font-bold text-teal-900 transition-colors"
         >
           <span>Lihat Semua {playlistItems.length} Lagu HW</span>
           <ChevronRight size={14} />
@@ -809,63 +863,63 @@ export default function HomePage() {
         <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
       </div>
-      <div className="bg-white rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+      <div className="space-y-2.5">
         <button
           type="button"
           onClick={() => setShowTrainingModal(true)}
-          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors text-left cursor-pointer group"
+          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border border-emerald-200/85 hover:border-emerald-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 text-left cursor-pointer group"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <GraduationCap size={19} />
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Pelatihan HW Jateng</h4>
-            <p className="text-xs text-slate-500 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-emerald-950 transition-colors">Pelatihan HW Jateng</h4>
+            <p className="text-xs text-slate-600 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
           </div>
-          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+          <ChevronRight size={16} className="text-emerald-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </button>
 
         <Link
           to="/pelatih-nasional"
-          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/80 to-cyan-50/40 border border-sky-200/85 hover:border-sky-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-600 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Award size={19} />
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Direktori Pelatih Nasional</h4>
-            <p className="text-xs text-slate-500 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-sky-950 transition-colors">Direktori Pelatih Nasional</h4>
+            <p className="text-xs text-slate-600 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
           </div>
-          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+          <ChevronRight size={16} className="text-sky-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </Link>
 
         <Link
           to="/kegiatan"
-          className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+          className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50/40 border border-amber-200/85 hover:border-amber-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Calendar size={19} />
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Agenda & Kegiatan</h4>
-            <p className="text-xs text-slate-500 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-amber-950 transition-colors">Agenda & Kegiatan</h4>
+            <p className="text-xs text-slate-600 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
           </div>
-          <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+          <ChevronRight size={16} className="text-amber-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </Link>
 
         {isAuthenticated && (
           <Link
             to="/kwarda-ptma"
-            className="w-full px-4 py-3.5 flex items-center gap-3.5 hover:bg-gradient-to-r hover:from-emerald-50/40 hover:to-sky-50/40 transition-colors group"
+            className="w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-violet-50/80 to-purple-50/40 border border-indigo-200/85 hover:border-indigo-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group"
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-700 to-blue-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
               <Building2 size={19} />
             </div>
             <div className="flex-1 min-w-0">
-              <h4 className="text-sm font-semibold text-slate-900 group-hover:text-teal-900 transition-colors">Kwarda & Qabilah PTMA</h4>
-              <p className="text-xs text-slate-500 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
+              <h4 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-950 transition-colors">Kwarda & Qabilah PTMA</h4>
+              <p className="text-xs text-slate-600 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
             </div>
-            <ChevronRight size={16} className="text-slate-400 group-hover:text-teal-700 shrink-0 transition-colors" />
+            <ChevronRight size={16} className="text-indigo-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
           </Link>
         )}
       </div>
@@ -879,10 +933,38 @@ export default function HomePage() {
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
       </div>
       <div className={cn("grid gap-2.5", isSideBySide ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-1")}>
-        <FeatureCard to="/quran" icon={Book} label="Al-Qur'an Digital (Kemenag)" />
-        <FeatureCard to="/tools?type=morse" icon={Zap} label="Penerjemah Sandi Morse" />
-        <FeatureCard to="/tools?type=semafor" icon={Share2} label="Penerjemah Semafor" />
-        <FeatureCard to="/tools?type=translate" icon={Languages} label="Penerjemah Bahasa" />
+        <FeatureCard
+          to="/quran"
+          icon={Book}
+          label="Al-Qur'an Digital (Kemenag)"
+          cardTone="bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border-emerald-200/85 hover:border-emerald-300"
+          iconTone="from-emerald-600 to-teal-600"
+          chevronTone="text-emerald-600"
+        />
+        <FeatureCard
+          to="/tools?type=morse"
+          icon={Zap}
+          label="Penerjemah Sandi Morse"
+          cardTone="bg-gradient-to-r from-amber-50 via-yellow-50/80 to-orange-50/40 border-amber-200/85 hover:border-amber-300"
+          iconTone="from-amber-500 to-orange-500"
+          chevronTone="text-amber-600"
+        />
+        <FeatureCard
+          to="/tools?type=semafor"
+          icon={Share2}
+          label="Penerjemah Semafor"
+          cardTone="bg-gradient-to-r from-rose-50 via-pink-50/80 to-red-50/40 border-rose-200/85 hover:border-rose-300"
+          iconTone="from-rose-500 to-pink-600"
+          chevronTone="text-rose-600"
+        />
+        <FeatureCard
+          to="/tools?type=translate"
+          icon={Languages}
+          label="Penerjemah Bahasa"
+          cardTone="bg-gradient-to-r from-sky-50 via-indigo-50/80 to-blue-50/40 border-sky-200/85 hover:border-sky-300"
+          iconTone="from-sky-500 to-indigo-600"
+          chevronTone="text-sky-600"
+        />
       </div>
     </section>
   );

@@ -387,3 +387,184 @@ export function buildSitemapXml(origin: string, articles: ServerArticleRecord[])
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlsXml}\n</urlset>\n`;
 }
+
+export interface ServerActivityRecord {
+  id: string;
+  namaKegiatan: string;
+  kategori: string;
+  tanggal: string;
+  lokasi: string;
+  deskripsi: string;
+  gambarUrl: string;
+  status: string;
+}
+
+let cachedActivitiesList: { fetchedAt: number; items: ServerActivityRecord[] } | null = null;
+
+function normalizeServerActivity(raw: Record<string, unknown>): ServerActivityRecord | null {
+  const id = String(raw?.id || raw?.Id || raw?.ID || '').trim();
+  const namaKegiatan = String(raw?.namaKegiatan || raw?.title || raw?.judul || '').trim();
+  if (!id && !namaKegiatan) return null;
+
+  const rawImg = String(
+    raw?.gambarUrl ||
+      raw?.imageUrl ||
+      raw?.gambar ||
+      raw?.posterUrl ||
+      raw?.coverImage ||
+      raw?.thumbnailUrl ||
+      ''
+  ).trim();
+
+  return {
+    id,
+    namaKegiatan: namaKegiatan || 'Kegiatan HW Jateng',
+    kategori: String(raw?.kategori || raw?.category || 'Kegiatan HW').trim(),
+    tanggal: String(raw?.tanggal || raw?.tanggalPelatihan || raw?.startDate || '').trim(),
+    lokasi: String(raw?.lokasi || raw?.lokasiPelatihan || raw?.location || '').trim(),
+    deskripsi: String(raw?.deskripsi || raw?.description || '').trim(),
+    gambarUrl: resolveCrawlerImageUrl(rawImg),
+    status: String(raw?.status || 'Buka').trim()
+  };
+}
+
+function isSameActivityId(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (
+    (x === 'keg-silaturahmi-pelatih' || x === 'keg-1') &&
+    (y === 'keg-silaturahmi-pelatih' || y === 'keg-1')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function fetchActivityByIdFromSheet(
+  activityId: string
+): Promise<ServerActivityRecord | null> {
+  const cleanId = String(activityId || '').trim();
+  if (!cleanId || cleanId.length > 200) return null;
+
+  const now = Date.now();
+  if (cachedActivitiesList && now - cachedActivitiesList.fetchedAt < CACHE_TTL_MS) {
+    const hit = cachedActivitiesList.items.find((a) => isSameActivityId(a.id, cleanId));
+    if (hit) return hit;
+  }
+
+  const baseUrl = getValidatedAppsScriptUrl();
+  if (!baseUrl) return null;
+
+  const collected: ServerActivityRecord[] = [];
+  const seenIds = new Set<string>();
+
+  const pushRawList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const norm = normalizeServerActivity(item as Record<string, unknown>);
+      if (norm && norm.id && !seenIds.has(norm.id.toLowerCase())) {
+        seenIds.add(norm.id.toLowerCase());
+        collected.push(norm);
+      }
+    }
+  };
+
+  // 1. Primary fetch from Activities sheet
+  const actUrl = new URL(baseUrl);
+  actUrl.searchParams.set('action', 'getActivities');
+  const actData = (await fetchJsonWithTimeout(actUrl.toString())) as Record<string, unknown> | null;
+  if (Array.isArray(actData)) {
+    pushRawList(actData);
+  } else if (actData) {
+    pushRawList(actData.data);
+    pushRawList(actData.activities);
+  }
+
+  let matched = collected.find((a) => isSameActivityId(a.id, cleanId)) || null;
+
+  // 2. Fallback check in Settings (generalActivities / trainingActivities) if not found
+  if (!matched) {
+    const settingsUrl = new URL(baseUrl);
+    settingsUrl.searchParams.set('action', 'getSettings');
+    const settingsData = (await fetchJsonWithTimeout(settingsUrl.toString())) as Record<string, unknown> | null;
+    const settingsPayload = (settingsData?.data || settingsData || {}) as Record<string, unknown>;
+    pushRawList(settingsPayload?.generalActivities);
+    pushRawList(settingsPayload?.trainingActivities);
+    matched = collected.find((a) => isSameActivityId(a.id, cleanId)) || null;
+  }
+
+  if (collected.length > 0) {
+    cachedActivitiesList = { fetchedAt: now, items: collected };
+  }
+
+  return matched;
+}
+
+export function injectActivityMetaIntoHtml(
+  html: string,
+  activity: ServerActivityRecord | null,
+  origin: string,
+  requestedId?: string
+): string {
+  const safeOrigin = resolveSafeOrigin(origin);
+
+  if (!activity) {
+    const title = 'Agenda & Kegiatan HW Jateng | SATU HW';
+    const description =
+      'Informasi resmi agenda, rapat, silaturahmi, perkemahan, dan musyawarah Gerakan Kepanduan Hizbul Wathan Jawa Tengah.';
+    const url = requestedId
+      ? `${safeOrigin}/kegiatan?id=${encodeURIComponent(requestedId)}`
+      : `${safeOrigin}/kegiatan`;
+    const tags = [
+      `<link rel="canonical" href="${escapeHtml(url)}" />`,
+      `<meta property="og:type" content="website" />`,
+      `<meta property="og:site_name" content="SATU HW" />`,
+      `<meta property="og:title" content="${escapeHtml(title)}" />`,
+      `<meta property="og:description" content="${escapeHtml(description)}" />`,
+      `<meta property="og:image" content="${escapeHtml(DEFAULT_SITE_IMAGE)}" />`,
+      `<meta property="og:image:secure_url" content="${escapeHtml(DEFAULT_SITE_IMAGE)}" />`,
+      `<meta property="og:url" content="${escapeHtml(url)}" />`,
+      `<meta name="twitter:card" content="summary_large_image" />`,
+      `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
+      `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
+      `<meta name="twitter:image" content="${escapeHtml(DEFAULT_SITE_IMAGE)}" />`
+    ].join('\n    ');
+    return replaceOrInjectHeadMeta(html, title, description, tags);
+  }
+
+  const title = activity.namaKegiatan;
+  const fullTitle = `${title} | SATU HW`;
+  const metaParts: string[] = [];
+  if (activity.tanggal) metaParts.push(activity.tanggal);
+  if (activity.lokasi) metaParts.push(activity.lokasi);
+  const descBody = stripHtmlToExcerpt(activity.deskripsi, 140);
+  if (descBody) metaParts.push(descBody);
+  const description =
+    metaParts.join(' · ') ||
+    `Pendaftaran & informasi resmi kegiatan ${title} — Kwartir Wilayah Hizbul Wathan Jawa Tengah.`;
+  const image = activity.gambarUrl || DEFAULT_SITE_IMAGE;
+  const canonicalUrl = `${safeOrigin}/kegiatan?id=${encodeURIComponent(activity.id)}`;
+
+  const tags = [
+    `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="SATU HW" />`,
+    `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:image" content="${escapeHtml(image)}" />`,
+    `<meta property="og:image:secure_url" content="${escapeHtml(image)}" />`,
+    `<meta property="og:image:alt" content="${escapeHtml(title)}" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtml(image)}" />`
+  ].join('\n    ');
+
+  return replaceOrInjectHeadMeta(html, fullTitle, description, tags);
+}

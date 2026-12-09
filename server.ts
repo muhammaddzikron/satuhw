@@ -6,8 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildSitemapXml,
+  fetchActivityByIdFromSheet,
   fetchPublishedArticleBySlugFromSheet,
   fetchPublishedArticlesFromSheet,
+  injectActivityMetaIntoHtml,
   injectArticleMetaIntoHtml,
   resolveSafeOrigin
 } from './server/articleSeo.ts';
@@ -94,6 +96,26 @@ async function startServer() {
       const origin = getRequestOrigin(req);
       const baseHtml = await renderBaseHtml(req.originalUrl);
       const html = injectArticleMetaIntoHtml(baseHtml, null, origin);
+      res.status(200);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.send(html);
+    } catch {
+      const fallbackHtml = await renderBaseHtml('/');
+      res.status(200).type('text/html').send(fallbackHtml);
+    }
+  });
+
+  // Crawler-friendly Open Graph thumbnail & metadata for /kegiatan?id=...
+  app.get('/kegiatan', async (req: Request, res: Response) => {
+    try {
+      const rawId = String(req.query.id || req.query.kegiatan || req.query.activityId || '').trim();
+      const origin = getRequestOrigin(req);
+      const [baseHtml, activity] = await Promise.all([
+        renderBaseHtml(req.originalUrl),
+        rawId ? fetchActivityByIdFromSheet(rawId) : Promise.resolve(null)
+      ]);
+      const html = injectActivityMetaIntoHtml(baseHtml, activity, origin, rawId);
       res.status(200);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
