@@ -240,7 +240,9 @@ import {
   Mic,
   Volume2,
   Newspaper,
-  Lock
+  Lock,
+  Clock,
+  ArrowRightLeft
 } from 'lucide-react';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
 import KwardaPtmaPage from './KwardaPtmaPage';
@@ -695,6 +697,24 @@ export default function AdminDashboard() {
   const [memberFilterGender, setMemberFilterGender] = useState<'semua' | 'L' | 'P'>('semua');
   const [memberPage, setMemberPage] = useState(1);
   const [memberPageSize] = useState(25);
+
+  // Bulk Selection & Batch Actions State (Anggota & Peserta Kegiatan)
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [bulkMemberGolongan, setBulkMemberGolongan] = useState('');
+  const [bulkMemberRole, setBulkMemberRole] = useState('');
+  const [bulkMemberBusy, setBulkMemberBusy] = useState(false);
+
+  const [selectedActivityParticipantIds, setSelectedActivityParticipantIds] = useState<string[]>([]);
+  const [bulkTargetActivityId, setBulkTargetActivityId] = useState('');
+  const [bulkActivityBusy, setBulkActivityBusy] = useState(false);
+
+  const [bulkConfirmModal, setBulkConfirmModal] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [bulkConfirmRunning, setBulkConfirmRunning] = useState(false);
 
   const [selectedContentSection, setSelectedContentSection] = useState<string | null>(null);
   const [contents, setContents] = useState<Content[]>([]);
@@ -3684,6 +3704,251 @@ export default function AdminDashboard() {
     }
   };
 
+  // === BULK ACTIONS: DATA ANGGOTA ===
+  const handleBulkUpdateMembersStatus = async (activate: boolean) => {
+    const selectedSet = new Set(selectedMemberIds);
+    const targets = members.filter(m => selectedSet.has(String(m.id)));
+    if (targets.length === 0 || bulkMemberBusy) return;
+    setBulkMemberBusy(true);
+    setBackgroundProcessingText(`${activate ? 'Mengaktifkan' : 'Menonaktifkan'} ${targets.length} anggota...`);
+    try {
+      const updatesMap = new Map<string, any>();
+      targets.forEach(m => {
+        updatesMap.set(String(m.id), {
+          ...m,
+          previousEmail: m.email || '',
+          previousName: m.namaLengkap || m.nama || '',
+          isVerified: activate,
+          status: activate ? 'approved' : 'pending',
+          statusAktivasi: activate ? 'Aktif' : 'Menunggu',
+          updatedAt: new Date().toISOString()
+        });
+      });
+      setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
+      for (const updated of updatesMap.values()) {
+        await sheetsService.saveMember(updated);
+      }
+      invalidateMasterMembersCache();
+      setSelectedMemberIds([]);
+      showToast('success', `${targets.length} anggota berhasil ${activate ? 'diaktifkan' : 'diubah menjadi Menunggu Verifikasi'}!`);
+    } catch (err: any) {
+      showToast('error', 'Sebagian perubahan gagal disinkronkan: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setBulkMemberBusy(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  const handleBulkMoveMembersGolongan = async () => {
+    if (!bulkMemberGolongan) return;
+    const selectedSet = new Set(selectedMemberIds);
+    const targets = members.filter(m => selectedSet.has(String(m.id)));
+    if (targets.length === 0 || bulkMemberBusy) return;
+    setBulkMemberBusy(true);
+    setBackgroundProcessingText(`Memindahkan ${targets.length} anggota ke golongan ${bulkMemberGolongan}...`);
+    try {
+      const updatesMap = new Map<string, any>();
+      targets.forEach(m => {
+        updatesMap.set(String(m.id), {
+          ...m,
+          previousEmail: m.email || '',
+          previousName: m.namaLengkap || m.nama || '',
+          golongan: bulkMemberGolongan,
+          updatedAt: new Date().toISOString()
+        });
+      });
+      setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
+      for (const updated of updatesMap.values()) {
+        await sheetsService.saveMember(updated);
+      }
+      invalidateMasterMembersCache();
+      setSelectedMemberIds([]);
+      setBulkMemberGolongan('');
+      showToast('success', `${targets.length} anggota berhasil dipindahkan ke golongan ${bulkMemberGolongan}!`);
+    } catch (err: any) {
+      showToast('error', 'Gagal memindahkan golongan anggota: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setBulkMemberBusy(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  const handleBulkAddMembersRole = async () => {
+    if (!bulkMemberRole) return;
+    const selectedSet = new Set(selectedMemberIds);
+    const targets = members.filter(m => selectedSet.has(String(m.id)));
+    if (targets.length === 0 || bulkMemberBusy) return;
+    setBulkMemberBusy(true);
+    setBackgroundProcessingText(`Menambahkan hak akses ${bulkMemberRole} ke ${targets.length} anggota...`);
+    try {
+      const updatesMap = new Map<string, any>();
+      targets.forEach(m => {
+        const curRoles = parseRolesField(m.roles, m.role);
+        const curPel = Array.isArray(m.pelatihan)
+          ? m.pelatihan
+          : typeof m.pelatihan === 'string'
+            ? m.pelatihan.split(',').map((s: string) => s.trim()).filter(Boolean)
+            : [];
+        const synced = syncRolesAndPelatihan(Array.from(new Set([...curRoles, bulkMemberRole])), curPel, m.role);
+        updatesMap.set(String(m.id), {
+          ...m,
+          previousEmail: m.email || '',
+          previousName: m.namaLengkap || m.nama || '',
+          role: synced.primaryRole || m.role,
+          roles: synced.roles,
+          pelatihan: synced.pelatihan,
+          updatedAt: new Date().toISOString()
+        });
+      });
+      setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
+      for (const updated of updatesMap.values()) {
+        await sheetsService.saveMember(updated);
+      }
+      invalidateMasterMembersCache();
+      setSelectedMemberIds([]);
+      setBulkMemberRole('');
+      showToast('success', `Hak akses berhasil ditambahkan ke ${targets.length} anggota!`);
+    } catch (err: any) {
+      showToast('error', 'Gagal memperbarui hak akses anggota: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setBulkMemberBusy(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  const handleBulkDeleteMembers = () => {
+    const selectedSet = new Set(selectedMemberIds);
+    const targets = members.filter(m => selectedSet.has(String(m.id)));
+    if (targets.length === 0 || bulkMemberBusy) return;
+    setBulkConfirmModal({
+      title: `Hapus ${targets.length} Data Anggota?`,
+      description: `Sebanyak ${targets.length} anggota yang dipilih akan dihapus secara permanen dari daftar anggota dan Google Spreadsheet.`,
+      confirmLabel: `Ya, Hapus ${targets.length} Anggota`,
+      onConfirm: async () => {
+        setBulkMemberBusy(true);
+        setBackgroundProcessingText(`Menghapus ${targets.length} anggota dari Spreadsheet...`);
+        try {
+          const deleteIds = new Set(targets.map(m => String(m.id)));
+          setMembers(prev => prev.filter(m => !deleteIds.has(String(m.id))));
+          for (const target of targets) {
+            await sheetsService.deleteMember(String(target.id));
+          }
+          invalidateMasterMembersCache();
+          try {
+            const fresh = await sheetsService.getMembers(true);
+            if (Array.isArray(fresh)) setMembers(fresh);
+          } catch {}
+          setSelectedMemberIds([]);
+          showToast('success', `${targets.length} data anggota berhasil dihapus!`);
+        } catch (err: any) {
+          showToast('error', 'Gagal menghapus beberapa anggota: ' + (err?.message || 'Cek koneksi'));
+        } finally {
+          setBulkMemberBusy(false);
+          setBackgroundProcessingText(null);
+        }
+      }
+    });
+  };
+
+  // === BULK ACTIONS: DATA PESERTA KEGIATAN ===
+  const handleBulkUpdateActivityParticipantsStatus = async (nextStatus: 'approved' | 'pending') => {
+    const selectedSet = new Set(selectedActivityParticipantIds);
+    const targets = activityApplicationsList.filter(a => selectedSet.has(String(a.id)));
+    if (targets.length === 0 || bulkActivityBusy) return;
+    setBulkActivityBusy(true);
+    setBackgroundProcessingText(`Memperbarui status ${targets.length} peserta kegiatan...`);
+    try {
+      const updatesMap = new Map<string, any>();
+      targets.forEach(app => {
+        updatesMap.set(String(app.id), {
+          ...app,
+          status: nextStatus,
+          updatedAt: new Date().toISOString()
+        });
+      });
+      setActivityApplicationsList(prev => prev.map(a => updatesMap.get(String(a.id)) || a));
+      for (const updated of updatesMap.values()) {
+        await sheetsService.registerActivity(updated);
+      }
+      setSelectedActivityParticipantIds([]);
+      showToast('success', `Status ${targets.length} peserta kegiatan diubah menjadi ${nextStatus === 'approved' ? 'Disetujui (Aktif)' : 'Pending'}!`);
+    } catch (err: any) {
+      showToast('error', 'Gagal memperbarui status peserta kegiatan: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setBulkActivityBusy(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  const handleBulkMoveActivityParticipants = async () => {
+    if (!bulkTargetActivityId) return;
+    const matchedAct = nonTrainingActivities.find((a: any) => String(a.id) === String(bulkTargetActivityId));
+    if (!matchedAct) return;
+    const selectedSet = new Set(selectedActivityParticipantIds);
+    const targets = activityApplicationsList.filter(a => selectedSet.has(String(a.id)));
+    if (targets.length === 0 || bulkActivityBusy) return;
+    setBulkActivityBusy(true);
+    setBackgroundProcessingText(`Memindahkan ${targets.length} peserta ke ${matchedAct.namaKegiatan}...`);
+    try {
+      const updatesMap = new Map<string, any>();
+      targets.forEach(app => {
+        updatesMap.set(String(app.id), {
+          ...app,
+          activityId: matchedAct.id,
+          namaKegiatan: matchedAct.namaKegiatan || matchedAct.title || app.namaKegiatan,
+          updatedAt: new Date().toISOString()
+        });
+      });
+      setActivityApplicationsList(prev => prev.map(a => updatesMap.get(String(a.id)) || a));
+      for (const updated of updatesMap.values()) {
+        await sheetsService.registerActivity(updated);
+      }
+      const freshApps = await sheetsService.getActivityApplications(true).catch(() => null);
+      if (Array.isArray(freshApps) && freshApps.length > 0) {
+        setActivityApplicationsList(sortActivityAppsByDate(freshApps, true));
+      }
+      setSelectedActivityParticipantIds([]);
+      setBulkTargetActivityId('');
+      showToast('success', `${targets.length} peserta berhasil dipindahkan ke "${matchedAct.namaKegiatan}"!`);
+    } catch (err: any) {
+      showToast('error', 'Gagal memindahkan peserta kegiatan: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setBulkActivityBusy(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
+  const handleBulkDeleteActivityParticipants = () => {
+    const selectedSet = new Set(selectedActivityParticipantIds);
+    const targets = activityApplicationsList.filter(a => selectedSet.has(String(a.id)));
+    if (targets.length === 0 || bulkActivityBusy) return;
+    setBulkConfirmModal({
+      title: `Hapus ${targets.length} Peserta Kegiatan?`,
+      description: `Sebanyak ${targets.length} data peserta kegiatan yang dipilih akan dihapus dari daftar kegiatan dan Google Spreadsheet.`,
+      confirmLabel: `Ya, Hapus ${targets.length} Peserta`,
+      onConfirm: async () => {
+        setBulkActivityBusy(true);
+        setBackgroundProcessingText(`Menghapus ${targets.length} peserta kegiatan...`);
+        try {
+          const deleteIds = new Set(targets.map(a => String(a.id)));
+          setActivityApplicationsList(prev => prev.filter(a => !deleteIds.has(String(a.id))));
+          for (const target of targets) {
+            await sheetsService.deleteActivityApplication(String(target.id));
+          }
+          const updatedApps = await sheetsService.getActivityApplications(true).catch(() => null);
+          if (Array.isArray(updatedApps)) setActivityApplicationsList(sortActivityAppsByDate(updatedApps, true));
+          setSelectedActivityParticipantIds([]);
+          showToast('success', `${targets.length} peserta kegiatan berhasil dihapus!`);
+        } catch (err: any) {
+          showToast('error', 'Gagal menghapus peserta kegiatan: ' + (err?.message || 'Cek koneksi'));
+        } finally {
+          setBulkActivityBusy(false);
+          setBackgroundProcessingText(null);
+        }
+      }
+    });
+  };
+
   // Super Admin: Appoint an existing member as Super Admin or Admin Petugas
   const handleAppointStaffAdmin = async () => {
     if (!isSuperAdminAccount) {
@@ -5231,6 +5496,122 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
+              {/* Bulk Action Bar for Registered Members */}
+              {(() => {
+                const existingMemberIds = new Set(members.map(m => String(m.id)));
+                const activeSelectedMembers = selectedMemberIds.filter(id => existingMemberIds.has(id));
+                if (activeSelectedMembers.length === 0) return null;
+                return (
+                  <div className="mx-5 sm:mx-6 mt-5 bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold tabular-nums">
+                          {activeSelectedMembers.length} anggota dipilih
+                        </span>
+                        {filteredRegisteredMembers.length > paginatedRegisteredMembers.length && activeSelectedMembers.length < filteredRegisteredMembers.length && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedMemberIds(filteredRegisteredMembers.map(m => String(m.id)))}
+                            className="text-emerald-800 hover:underline font-bold cursor-pointer"
+                          >
+                            Pilih semua {filteredRegisteredMembers.length} hasil filter
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberIds([])}
+                          className="text-gray-500 hover:text-gray-800 font-semibold cursor-pointer"
+                        >
+                          Batal Pilih
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={bulkMemberBusy}
+                          onClick={() => handleBulkUpdateMembersStatus(true)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 size={13} /> Aktifkan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bulkMemberBusy}
+                          onClick={() => handleBulkUpdateMembersStatus(false)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <Clock size={13} /> Pending
+                        </button>
+                        <button
+                          type="button"
+                          disabled={bulkMemberBusy}
+                          onClick={handleBulkDeleteMembers}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 size={13} /> Hapus ({activeSelectedMembers.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-emerald-200/70 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
+                          <ArrowRightLeft size={13} /> Pindahkan Golongan:
+                        </span>
+                        <select
+                          value={bulkMemberGolongan}
+                          onChange={(e) => setBulkMemberGolongan(e.target.value)}
+                          className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-gray-800 outline-none"
+                        >
+                          <option value="">-- Pilih Golongan --</option>
+                          <option value="Tunas Athfal">Tunas Athfal</option>
+                          <option value="Athfal">Athfal</option>
+                          <option value="Pengenal">Pengenal</option>
+                          <option value="Penghela">Penghela</option>
+                          <option value="Penuntun">Penuntun</option>
+                          <option value="Dewasa">Dewasa</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={bulkMemberBusy || !bulkMemberGolongan}
+                          onClick={handleBulkMoveMembersGolongan}
+                          className="px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-emerald-900">Tambah Role:</span>
+                        <select
+                          value={bulkMemberRole}
+                          onChange={(e) => setBulkMemberRole(e.target.value)}
+                          className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-gray-800 outline-none"
+                        >
+                          <option value="">-- Pilih Role --</option>
+                          <option value="umum">Umum</option>
+                          <option value="sugli">Dewan Sugli</option>
+                          <option value="jati1">Jaya Melati 1</option>
+                          <option value="jati2">Jaya Melati 2</option>
+                          <option value="jari1">Jaya Matahari 1</option>
+                          <option value="jawi">Jaya Pertiwi</option>
+                          <option value="kwarda">Kwarda / PTMA</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={bulkMemberBusy || !bulkMemberRole}
+                          onClick={handleBulkAddMembersRole}
+                          className="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Members Table & Responsive Cards */}
               <div className="p-5 sm:p-6">
                 {paginatedRegisteredMembers.length === 0 ? (
@@ -5243,6 +5624,26 @@ export default function AdminDashboard() {
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-gray-100 text-[10px] font-black text-gray-400 uppercase tracking-wider">
+                          <th className="py-3 pl-3 pr-2 w-10">
+                            <input
+                              type="checkbox"
+                              checked={
+                                paginatedRegisteredMembers.length > 0 &&
+                                paginatedRegisteredMembers.every(m => selectedMemberIds.includes(String(m.id)))
+                              }
+                              onChange={() => {
+                                const pageIds = paginatedRegisteredMembers.map(m => String(m.id));
+                                const allChecked = pageIds.every(id => selectedMemberIds.includes(id));
+                                if (allChecked) {
+                                  setSelectedMemberIds(prev => prev.filter(id => !pageIds.includes(id)));
+                                } else {
+                                  setSelectedMemberIds(prev => Array.from(new Set([...prev, ...pageIds])));
+                                }
+                              }}
+                              aria-label="Pilih semua anggota di halaman ini"
+                              className="w-4 h-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                            />
+                          </th>
                           <th className="py-3 px-3">Anggota</th>
                           <th className="py-3 px-3">WhatsApp &amp; Asal</th>
                           <th className="py-3 px-3">Golongan</th>
@@ -5259,9 +5660,24 @@ export default function AdminDashboard() {
                             : safeJsonParse(m.upgradeRequests, []);
                           const isAct = Boolean(m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved');
                           const waDigits = buildWaDigits(m.noHp);
+                          const mId = String(m.id);
+                          const isMemberSelected = selectedMemberIds.includes(mId);
 
                           return (
-                            <tr key={`mem-row-${m.id || idx}`} className="hover:bg-emerald-50/30 transition-colors">
+                            <tr key={`mem-row-${m.id || idx}`} className={`${isMemberSelected ? 'bg-emerald-50/50' : 'hover:bg-emerald-50/30'} transition-colors`}>
+                              <td className="py-3.5 pl-3 pr-2">
+                                <input
+                                  type="checkbox"
+                                  checked={isMemberSelected}
+                                  onChange={() =>
+                                    setSelectedMemberIds(prev =>
+                                      prev.includes(mId) ? prev.filter(x => x !== mId) : [...prev, mId]
+                                    )
+                                  }
+                                  aria-label={`Pilih ${m.namaLengkap || 'anggota'}`}
+                                  className="w-4 h-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                                />
+                              </td>
                               <td className="py-3.5 px-3">
                                 <div className="flex items-center gap-3 min-w-[180px]">
                                   <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black shrink-0 overflow-hidden border border-emerald-200/60">
@@ -6760,6 +7176,78 @@ export default function AdminDashboard() {
                         showToast('success', `Status pembayaran diubah menjadi ${nextPay}.`);
                       }}
                       onDelete={(app) => handleDeleteTrainingParticipant(app.id, app.nama || app.namaLengkap)}
+                      onBulkUpdateStatus={async (apps, nextStatus) => {
+                        setBackgroundProcessingText(`Memperbarui status ${apps.length} peserta pelatihan...`);
+                        try {
+                          const updatesMap = new Map<string, any>();
+                          apps.forEach(a => {
+                            updatesMap.set(String(a.id), { ...a, status: nextStatus, updatedAt: new Date().toISOString() });
+                          });
+                          setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
+                          for (const updated of updatesMap.values()) {
+                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
+                          }
+                          showToast('success', `${apps.length} peserta pelatihan berhasil diubah menjadi ${nextStatus === 'approved' ? 'Terverifikasi' : 'Menunggu'}!`);
+                        } finally {
+                          setBackgroundProcessingText(null);
+                        }
+                      }}
+                      onBulkUpdatePayment={async (apps, nextPayment) => {
+                        setBackgroundProcessingText(`Memperbarui status pembayaran ${apps.length} peserta...`);
+                        try {
+                          const updatesMap = new Map<string, any>();
+                          apps.forEach(a => {
+                            updatesMap.set(String(a.id), { ...a, statusPembayaran: nextPayment, updatedAt: new Date().toISOString() });
+                          });
+                          setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
+                          for (const updated of updatesMap.values()) {
+                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
+                          }
+                          showToast('success', `Pembayaran ${apps.length} peserta diubah menjadi ${nextPayment}!`);
+                        } finally {
+                          setBackgroundProcessingText(null);
+                        }
+                      }}
+                      onBulkMoveTraining={async (apps, targetActivity) => {
+                        setBackgroundProcessingText(`Memindahkan ${apps.length} peserta ke ${targetActivity.namaKegiatan}...`);
+                        try {
+                          const updatesMap = new Map<string, any>();
+                          apps.forEach(a => {
+                            updatesMap.set(String(a.id), {
+                              ...a,
+                              activityId: targetActivity.id || a.activityId,
+                              pelatihanAkanDiikuti: targetActivity.namaKegiatan || a.pelatihanAkanDiikuti,
+                              jenisPelatihan: targetActivity.jenisPelatihan || a.jenisPelatihan,
+                              lokasiPelatihan: targetActivity.lokasi || a.lokasiPelatihan,
+                              tanggalPelatihan: targetActivity.tanggal || a.tanggalPelatihan,
+                              biayaPelatihan: targetActivity.biaya || a.biayaPelatihan,
+                              updatedAt: new Date().toISOString()
+                            });
+                          });
+                          setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
+                          for (const updated of updatesMap.values()) {
+                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
+                          }
+                          showToast('success', `${apps.length} peserta berhasil dipindahkan ke "${targetActivity.namaKegiatan}"!`);
+                        } finally {
+                          setBackgroundProcessingText(null);
+                        }
+                      }}
+                      onBulkDelete={async (apps) => {
+                        setBackgroundProcessingText(`Menghapus ${apps.length} peserta pelatihan...`);
+                        try {
+                          const delIds = new Set(apps.map(a => String(a.id)));
+                          setTrainingApps(prev => prev.filter(x => !delIds.has(String(x.id))));
+                          for (const app of apps) {
+                            await sheetsService.updateTrainingStatus(String(app.id), 'deleted');
+                          }
+                          const tApps = await sheetsService.getTrainingApplications().catch(() => null);
+                          if (Array.isArray(tApps)) setTrainingApps(tApps);
+                          showToast('success', `${apps.length} peserta pelatihan berhasil dihapus!`);
+                        } finally {
+                          setBackgroundProcessingText(null);
+                        }
+                      }}
                       onSendWaTagihan={(app) => setWaTagihanApp(app)}
                       onExportExcel={(rows) => exportTrainingParticipantsToExcel(rows)}
                       onExportPdf={(rows) => exportTrainingParticipantsToPDF(rows)}
@@ -7270,23 +7758,148 @@ export default function AdminDashboard() {
                     </div>
                   </div>
 
+                  {/* Bulk Action Bar for Activity Participants */}
+                  {(() => {
+                    const existingAppIds = new Set(activityApplicationsList.map(a => String(a.id)));
+                    const activeSelectedActIds = selectedActivityParticipantIds.filter(id => existingAppIds.has(id));
+                    if (activeSelectedActIds.length === 0) return null;
+                    return (
+                      <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold tabular-nums">
+                              {activeSelectedActIds.length} peserta dipilih
+                            </span>
+                            {displayedActivityApplications.length > paginatedActivityApps.length && activeSelectedActIds.length < displayedActivityApplications.length && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedActivityParticipantIds(displayedActivityApplications.map((a: any) => String(a.id)))}
+                                className="text-emerald-800 hover:underline font-bold cursor-pointer"
+                              >
+                                Pilih semua {displayedActivityApplications.length} peserta
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedActivityParticipantIds([])}
+                              className="text-gray-500 hover:text-gray-800 font-semibold cursor-pointer"
+                            >
+                              Batal Pilih
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={bulkActivityBusy}
+                              onClick={() => handleBulkUpdateActivityParticipantsStatus('approved')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 size={13} /> Aktifkan / Setujui
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bulkActivityBusy}
+                              onClick={() => handleBulkUpdateActivityParticipantsStatus('pending')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Clock size={13} /> Pending
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bulkActivityBusy}
+                              onClick={handleBulkDeleteActivityParticipants}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 size={13} /> Hapus ({activeSelectedActIds.length})
+                            </button>
+                          </div>
+                        </div>
+
+                        {nonTrainingActivities.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70 text-xs">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
+                              <ArrowRightLeft size={13} /> Pindahkan ke Kegiatan:
+                            </span>
+                            <select
+                              value={bulkTargetActivityId}
+                              onChange={(e) => setBulkTargetActivityId(e.target.value)}
+                              className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-gray-800 outline-none max-w-xs"
+                            >
+                              <option value="">-- Pilih Kegiatan Tujuan --</option>
+                              {nonTrainingActivities.map((act: any) => (
+                                <option key={act.id} value={String(act.id)}>
+                                  {act.namaKegiatan}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={bulkActivityBusy || !bulkTargetActivityId}
+                              onClick={handleBulkMoveActivityParticipants}
+                              className="px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                            >
+                              Pindahkan
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* Responsive Container */}
                   <div className="bg-white rounded-3xl border border-gray-150 overflow-hidden shadow-xs">
                     {/* 1. Mobile Card View (Visible on small screens) */}
                     <div className="block md:hidden divide-y divide-gray-100">
+                      {paginatedActivityApps.length > 0 && (
+                        <div className="px-4 py-2.5 bg-gray-50 flex items-center justify-between text-xs">
+                          <label className="inline-flex items-center gap-2 font-bold text-gray-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))}
+                              onChange={() => {
+                                const pageIds = paginatedActivityApps.map((a: any) => String(a.id));
+                                const allChecked = pageIds.every((id: string) => selectedActivityParticipantIds.includes(id));
+                                if (allChecked) {
+                                  setSelectedActivityParticipantIds(prev => prev.filter(id => !pageIds.includes(id)));
+                                } else {
+                                  setSelectedActivityParticipantIds(prev => Array.from(new Set([...prev, ...pageIds])));
+                                }
+                              }}
+                              className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                            />
+                            <span>Pilih Semua di Halaman Ini</span>
+                          </label>
+                        </div>
+                      )}
                       {paginatedActivityApps.map((app, index) => {
                         const itemIndex = (activityPage - 1) * activityPageSize + index;
+                        const appIdStr = String(app.id);
+                        const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
                         return (
-                          <div key={app.id || index} className="p-4 space-y-2 hover:bg-gray-50/80 transition-colors">
+                          <div key={app.id || index} className={`p-4 space-y-2 transition-colors ${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'}`}>
                             <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-0.5">
-                                <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">#{itemIndex + 1} • {app.namaKegiatan || 'Kegiatan HW'}</span>
-                                <h4 className="text-sm font-black text-gray-900">{app.namaLengkap}</h4>
-                                {(app.noKta || app.nomorKta) && (
-                                  <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
-                                    KTA HW Jateng: {app.noKta || app.nomorKta}
-                                  </span>
-                                )}
+                              <div className="flex items-start gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={isAppSelected}
+                                  onChange={() =>
+                                    setSelectedActivityParticipantIds(prev =>
+                                      prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
+                                    )
+                                  }
+                                  aria-label={`Pilih ${app.namaLengkap || 'peserta'}`}
+                                  className="mt-1 w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700 shrink-0"
+                                />
+                                <div className="space-y-0.5">
+                                  <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">#{itemIndex + 1} • {app.namaKegiatan || 'Kegiatan HW'}</span>
+                                  <h4 className="text-sm font-black text-gray-900">{app.namaLengkap}</h4>
+                                  {(app.noKta || app.nomorKta) && (
+                                    <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
+                                      KTA HW Jateng: {app.noKta || app.nomorKta}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                               <span className="text-[10px] text-gray-400 font-mono shrink-0">
                                 {app.tanggalDaftar ? new Date(app.tanggalDaftar).toLocaleDateString('id-ID') : '-'}
@@ -7337,10 +7950,30 @@ export default function AdminDashboard() {
 
                     {/* Desktop Table View */}
                     <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-[900px]">
+                      <table className="w-full text-left border-collapse min-w-[920px]">
                         <thead>
                           <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                            <th className="p-4 pl-6 w-12 text-center">No</th>
+                            <th className="p-4 pl-5 pr-2 w-10">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  paginatedActivityApps.length > 0 &&
+                                  paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))
+                                }
+                                onChange={() => {
+                                  const pageIds = paginatedActivityApps.map((a: any) => String(a.id));
+                                  const allChecked = pageIds.every((id: string) => selectedActivityParticipantIds.includes(id));
+                                  if (allChecked) {
+                                    setSelectedActivityParticipantIds(prev => prev.filter(id => !pageIds.includes(id)));
+                                  } else {
+                                    setSelectedActivityParticipantIds(prev => Array.from(new Set([...prev, ...pageIds])));
+                                  }
+                                }}
+                                aria-label="Pilih semua peserta kegiatan di halaman ini"
+                                className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                              />
+                            </th>
+                            <th className="p-4 w-12 text-center">No</th>
                             <th className="p-4">Peserta Kegiatan</th>
                             <th className="p-4">Unsur / Utusan</th>
                             <th className="p-4">Jabatan</th>
@@ -7352,9 +7985,24 @@ export default function AdminDashboard() {
                         <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
                           {paginatedActivityApps.map((app: any, index: number) => {
                             const itemIndex = (activityPage - 1) * activityPageSize + index;
+                            const appIdStr = String(app.id);
+                            const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
                             return (
-                              <tr key={app.id || index} className="hover:bg-gray-50/80 transition-colors">
-                                <td className="p-4 pl-6 text-center font-bold text-gray-400">
+                              <tr key={app.id || index} className={`${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'} transition-colors`}>
+                                <td className="p-4 pl-5 pr-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={isAppSelected}
+                                    onChange={() =>
+                                      setSelectedActivityParticipantIds(prev =>
+                                        prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
+                                      )
+                                    }
+                                    aria-label={`Pilih ${app.namaLengkap || app.nama || 'peserta'}`}
+                                    className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                                  />
+                                </td>
+                                <td className="p-4 text-center font-bold text-gray-400">
                                   {itemIndex + 1}
                                 </td>
                                 <td className="p-4">
@@ -11384,6 +12032,49 @@ export default function AdminDashboard() {
                 className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold uppercase cursor-pointer"
               >
                 Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BULK ACTION CONFIRMATION MODAL */}
+      {bulkConfirmModal && (
+        <div className="fixed inset-0 z-[115] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl p-6 space-y-4 text-left">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-900">{bulkConfirmModal.title}</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">{bulkConfirmModal.description}</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={bulkConfirmRunning}
+                onClick={() => setBulkConfirmModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={bulkConfirmRunning}
+                onClick={async () => {
+                  setBulkConfirmRunning(true);
+                  try {
+                    await bulkConfirmModal.onConfirm();
+                    setBulkConfirmModal(null);
+                  } finally {
+                    setBulkConfirmRunning(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {bulkConfirmRunning ? 'Memproses...' : bulkConfirmModal.confirmLabel}
               </button>
             </div>
           </div>

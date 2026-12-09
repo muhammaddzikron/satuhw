@@ -80,26 +80,26 @@ import { HomeArticlesSection } from '../components/articles/HomeArticlesSection'
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
-    ? `bg-gradient-to-br ${gradient} text-white shadow-sm shadow-teal-900/10 group-hover:scale-105 group-hover:shadow-md`
+    ? `bg-gradient-to-br ${gradient} text-white shadow-md shadow-slate-900/10 ring-1 ring-inset ring-white/20 group-hover:scale-110 group-hover:shadow-lg`
     : accent === 'amber'
-      ? 'bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-sm group-hover:scale-105'
+      ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-slate-900/10 group-hover:scale-110'
       : accent === 'slate'
-        ? 'bg-gradient-to-br from-slate-700 to-sky-700 text-white shadow-sm group-hover:scale-105'
-        : 'bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-sm group-hover:scale-105';
+        ? 'bg-gradient-to-br from-indigo-600 to-violet-700 text-white shadow-md shadow-slate-900/10 group-hover:scale-110'
+        : 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-slate-900/10 group-hover:scale-110';
 
   const cardInner = (
     <div
       className={cn(
-        "p-3.5 rounded-2xl border transition-all duration-150 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5",
+        "p-3.5 rounded-2xl border transition-all duration-200 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5",
         surface === 'onDark'
           ? "bg-white/95 hover:bg-white border-white/70 shadow-md shadow-emerald-950/15 hover:shadow-lg hover:-translate-y-0.5"
-          : "bg-white border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5"
+          : "bg-white border-slate-200/80 hover:border-slate-300 hover:shadow-md hover:shadow-slate-900/5 hover:-translate-y-0.5"
       )}
     >
-      <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 shrink-0", iconTone)}>
-        <Icon size={20} strokeWidth={2} />
+      <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-200 shrink-0", iconTone)}>
+        <Icon size={20} strokeWidth={2.1} />
       </div>
-      <h3 className="font-display font-semibold text-xs text-slate-800 group-hover:text-teal-900 leading-tight tracking-tight line-clamp-2 transition-colors">
+      <h3 className="font-display font-semibold text-xs text-slate-800 group-hover:text-slate-950 leading-tight tracking-tight line-clamp-2 transition-colors">
         {label}
       </h3>
     </div>
@@ -1675,15 +1675,15 @@ export default function HomePage() {
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
-          <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-600 to-teal-500" />
-          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-teal-600 to-cyan-500" />
-          <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-cyan-600 to-sky-500" />
-          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
-          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
-          <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-emerald-600 to-teal-600" />
-          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-600 to-sky-600" />
-          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-sky-500 to-blue-600" />
-          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-teal-700 to-sky-700" />
+          <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-500 to-teal-600" />
+          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-pink-500 to-rose-600" />
+          <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-violet-500 to-purple-600" />
+          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
+          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+          <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-cyan-500 to-sky-600" />
+          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-lime-500 to-emerald-600" />
+          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-fuchsia-500 to-pink-600" />
+          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-red-500 to-rose-600" />
         </div>
       </section>
 
@@ -1711,19 +1711,19 @@ export default function HomePage() {
                 </Link>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
-                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-slate-800 to-sky-800" />
-                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
-                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
-                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
-                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-600 to-teal-500" />
-                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-cyan-600 to-sky-500" />
+                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
+                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
+                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
+                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
+                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
                 {isSuperAdmin && (
-                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-600 to-indigo-600" />
+                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-500 to-blue-600" />
                 )}
                 {isSuperAdmin && (
-                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-slate-700 to-slate-900" />
+                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-orange-500 to-red-500" />
                 )}
-                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-500 to-cyan-600" />
               </div>
             </section>
           );
@@ -1792,11 +1792,11 @@ export default function HomePage() {
               </div>
 
               <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-                <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-600 to-teal-500" />
-                <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
-                <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
-                <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
-                <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+                <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
+                <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
+                <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+                <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-rose-500 to-pink-600" />
               </div>
             </div>
           </section>

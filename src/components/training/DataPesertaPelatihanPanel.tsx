@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search, Plus, FileSpreadsheet, FileText, CheckCircle2, Clock, XCircle,
-  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet
+  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft
 } from 'lucide-react';
 import { normalizeTrainingKey } from '../../utils/trainingUtils';
 import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
@@ -17,6 +17,10 @@ interface DataPesertaPelatihanPanelProps {
   onReject: (app: any) => void;
   onTogglePayment: (app: any) => Promise<void>;
   onDelete: (app: any) => Promise<void>;
+  onBulkUpdateStatus?: (apps: any[], nextStatus: 'approved' | 'pending') => Promise<void>;
+  onBulkUpdatePayment?: (apps: any[], nextPayment: 'Lunas' | 'Belum Lunas') => Promise<void>;
+  onBulkMoveTraining?: (apps: any[], targetActivity: any) => Promise<void>;
+  onBulkDelete?: (apps: any[]) => Promise<void>;
   onSendWaTagihan: (app: any) => void;
   onExportExcel: (filteredRows: any[]) => void;
   onExportPdf: (filteredRows: any[]) => void;
@@ -33,6 +37,10 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   onReject,
   onTogglePayment,
   onDelete,
+  onBulkUpdateStatus,
+  onBulkUpdatePayment,
+  onBulkMoveTraining,
+  onBulkDelete,
   onSendWaTagihan,
   onExportExcel,
   onExportPdf
@@ -50,6 +58,12 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   const [detailApp, setDetailApp] = useState<any | null>(null);
   const [confirmDeleteApp, setConfirmDeleteApp] = useState<any | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Bulk selection state
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkTargetActivityId, setBulkTargetActivityId] = useState('');
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
 
   const resolveMember = (app: any) => {
     if (!app) return null;
@@ -174,9 +188,51 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
     setBusyId(confirmDeleteApp.id);
     try {
       await onDelete(confirmDeleteApp);
+      setSelectedIds(prev => prev.filter(id => id !== String(confirmDeleteApp.id)));
       setConfirmDeleteApp(null);
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const validSelectedIds = useMemo(() => {
+    const existing = new Set(trainingApps.map(a => String(a.id)));
+    return selectedIds.filter(id => existing.has(id));
+  }, [selectedIds, trainingApps]);
+
+  const selectedApps = useMemo(() => {
+    const set = new Set(validSelectedIds);
+    return trainingApps.filter(a => set.has(String(a.id)));
+  }, [trainingApps, validSelectedIds]);
+
+  const allPageSelected =
+    paginatedRows.length > 0 && paginatedRows.every(row => validSelectedIds.includes(String(row.id)));
+
+  const toggleSelectPage = () => {
+    const pageIds = paginatedRows.map(r => String(r.id));
+    if (allPageSelected) {
+      setSelectedIds(prev => prev.filter(id => !pageIds.includes(id)));
+    } else {
+      setSelectedIds(prev => Array.from(new Set([...prev, ...pageIds])));
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  };
+
+  const availableTrainingActivities = useMemo(() => {
+    return Array.isArray(settings?.trainingActivities) ? settings.trainingActivities.filter((a: any) => a && (a.id || a.namaKegiatan)) : [];
+  }, [settings?.trainingActivities]);
+
+  const runBulkAction = async (fn: () => Promise<void>, clearSelection = true) => {
+    if (selectedApps.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await fn();
+      if (clearSelection) setSelectedIds([]);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -328,12 +384,150 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
         </div>
       </div>
 
+      {/* Bulk Action Bar */}
+      {validSelectedIds.length > 0 && (
+        <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 shadow-xs flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold tabular-nums">
+                {validSelectedIds.length} dipilih
+              </span>
+              {filteredApps.length > paginatedRows.length && validSelectedIds.length < filteredApps.length && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(filteredApps.map(a => String(a.id)))}
+                  className="text-emerald-800 hover:underline font-semibold cursor-pointer"
+                >
+                  Pilih semua {filteredApps.length} hasil filter
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+              >
+                Batal Pilih
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  runBulkAction(async () => {
+                    if (onBulkUpdateStatus) {
+                      await onBulkUpdateStatus(selectedApps, 'approved');
+                    } else {
+                      for (const app of selectedApps) await onApprove(app);
+                    }
+                  })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 size={13} /> Aktifkan / Verifikasi
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  runBulkAction(async () => {
+                    if (onBulkUpdateStatus) {
+                      await onBulkUpdateStatus(selectedApps, 'pending');
+                    } else {
+                      for (const app of selectedApps) await onSetPending(app);
+                    }
+                  })
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Clock size={13} /> Menunggu
+              </button>
+              {onBulkUpdatePayment && (
+                <>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => runBulkAction(() => onBulkUpdatePayment(selectedApps, 'Lunas'))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Wallet size={13} /> Lunas
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => runBulkAction(() => onBulkUpdatePayment(selectedApps, 'Belum Lunas'))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Belum Lunas
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setConfirmBulkDeleteOpen(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 size={13} /> Hapus ({validSelectedIds.length})
+              </button>
+            </div>
+          </div>
+
+          {onBulkMoveTraining && availableTrainingActivities.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70 text-xs">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
+                <ArrowRightLeft size={13} /> Pindahkan ke Pelatihan:
+              </span>
+              <select
+                value={bulkTargetActivityId}
+                onChange={(e) => setBulkTargetActivityId(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-xs font-semibold text-slate-800 outline-none max-w-xs"
+              >
+                <option value="">-- Pilih Pelatihan Tujuan --</option>
+                {availableTrainingActivities.map((act: any) => (
+                  <option key={act.id || act.namaKegiatan} value={String(act.id || act.namaKegiatan)}>
+                    {act.namaKegiatan}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={bulkBusy || !bulkTargetActivityId}
+                onClick={() => {
+                  const targetAct = availableTrainingActivities.find(
+                    (a: any) => String(a.id || a.namaKegiatan) === bulkTargetActivityId
+                  );
+                  if (!targetAct) return;
+                  runBulkAction(async () => {
+                    await onBulkMoveTraining(selectedApps, targetAct);
+                    setBulkTargetActivityId('');
+                  });
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+              >
+                {bulkBusy ? 'Memproses...' : 'Pindahkan'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Table */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 pl-4 pr-2 w-10">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectPage}
+                    aria-label="Pilih semua peserta pelatihan di halaman ini"
+                    className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                  />
+                </th>
                 <th className="py-3 px-4">Peserta</th>
                 <th className="py-3 px-4">Kontak</th>
                 <th className="py-3 px-4">Kwarda &amp; Qabilah</th>
@@ -346,7 +540,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
             <tbody className="divide-y divide-slate-100 text-xs">
               {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
                     Tidak ada data peserta pelatihan yang sesuai filter.
                   </td>
                 </tr>
@@ -364,9 +558,19 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   const statusStr = String(app.status || 'pending').toLowerCase();
                   const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
                   const regDate = app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : (app.tanggalPelatihan || '-');
+                  const isSelected = validSelectedIds.includes(String(app.id));
 
                   return (
-                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                    <tr key={app.id} className={`${isSelected ? 'bg-emerald-50/50' : 'hover:bg-slate-50/70'} transition-colors`}>
+                      <td className="py-3 pl-4 pr-2">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(String(app.id))}
+                          aria-label={`Pilih ${displayName}`}
+                          className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                        />
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
@@ -661,6 +865,52 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                 className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
               >
                 {busyId ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {confirmBulkDeleteOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl p-5 space-y-4 text-left">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">Hapus {validSelectedIds.length} Peserta Pelatihan?</h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  Sebanyak <span className="font-bold text-slate-900">{validSelectedIds.length} data pendaftaran pelatihan</span> yang dipilih akan dihapus dari daftar pelatihan dan Spreadsheet. Data akun utama di menu Anggota tetap aman.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setConfirmBulkDeleteOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  runBulkAction(async () => {
+                    if (onBulkDelete) {
+                      await onBulkDelete(selectedApps);
+                    } else {
+                      for (const app of selectedApps) await onDelete(app);
+                    }
+                    setConfirmBulkDeleteOpen(false);
+                  })
+                }
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {bulkBusy ? 'Menghapus...' : `Ya, Hapus ${validSelectedIds.length} Peserta`}
               </button>
             </div>
           </div>
