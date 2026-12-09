@@ -30,18 +30,37 @@ export const useAuthStore = create<AuthState>()(
       updateUser: (updatedUser) => 
         set((state) => {
           const newUser = state.user ? { ...state.user, ...updatedUser } : null;
+          const approvedRoles: UserRole[] = newUser
+            ? (Array.isArray(newUser.roles) && newUser.roles.length > 0
+                ? newUser.roles
+                : [newUser.role || 'umum'])
+            : [];
+          const candidateActive = updatedUser.activeRole || state.activeRole || newUser?.role || null;
           const resolvedActiveRole = newUser?.role === 'superadmin'
-            ? (updatedUser.activeRole && updatedUser.activeRole !== 'umum' ? updatedUser.activeRole : 'superadmin')
-            : (updatedUser.activeRole || state.activeRole || newUser?.role || null);
+            ? (updatedUser.activeRole && updatedUser.activeRole !== 'umum' && approvedRoles.includes(updatedUser.activeRole)
+                ? updatedUser.activeRole
+                : 'superadmin')
+            : (candidateActive && approvedRoles.includes(candidateActive)
+                ? candidateActive
+                : (newUser?.role || approvedRoles[0] || null));
           return { 
-            user: newUser,
+            user: newUser ? { ...newUser, activeRole: (resolvedActiveRole || newUser.role || 'umum') as UserRole } : null,
             activeRole: resolvedActiveRole
           };
         }),
-      setActiveRole: (role) => set((state) => ({
-        activeRole: role,
-        user: state.user ? { ...state.user, activeRole: role } : null
-      })),
+      setActiveRole: (role) => set((state) => {
+        if (!state.user) return state;
+        const approvedRoles: UserRole[] = Array.isArray(state.user.roles) && state.user.roles.length > 0
+          ? state.user.roles
+          : [state.user.role || 'umum'];
+        if (!approvedRoles.includes(role) && state.user.role !== role) {
+          return state;
+        }
+        return {
+          activeRole: role,
+          user: { ...state.user, activeRole: role }
+        };
+      }),
     }),
     {
       name: 'hw-materi-auth',

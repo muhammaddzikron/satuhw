@@ -16,12 +16,10 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
-import { useAuthStore } from '../store/useAuthStore';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const { setAuth } = useAuthStore();
   const [searchParams] = useSearchParams();
   const location = useLocation();
   
@@ -132,18 +130,14 @@ export default function RegisterPage() {
         throw new Error(`Email "${cleanEmail}" sudah terdaftar. Silakan login atau gunakan email lain.`);
       }
 
-      // 2. Register account & synchronize directly to Google Spreadsheet
+      // 2. Register account & synchronize directly to Google Spreadsheet (starts as role 'umum' & pending Admin activation)
       const cleanNoKta = (formData.noKta || '').trim();
-      const regResult = await sheetsService.register({
+      await sheetsService.register({
         ...formData,
         email: cleanEmail,
         noKta: cleanNoKta,
         nomorKta: cleanNoKta
       });
-
-      if (regResult?.user) {
-        setAuth(regResult.user, regResult.token || `sheets-token-${regResult.user.id}`);
-      }
 
       setIsSuccess(true);
     } catch (err: any) {
@@ -167,14 +161,14 @@ export default function RegisterPage() {
         <div className="space-y-2">
           <h2 className="text-2xl font-display font-black text-slate-800">Pendaftaran Akun Berhasil!</h2>
           <p className="text-slate-500 text-xs sm:text-sm">
-            Akun SATU HW Jateng Anda telah aktif dan siap digunakan untuk mengakses seluruh fitur aplikasi.
+            Data pendaftaran Anda telah tersimpan dengan role <strong>Umum</strong> dan sedang <strong>Menunggu Aktivasi oleh Admin / Super Admin</strong>.
           </p>
         </div>
 
         {/* ACCOUNT INFO CARD */}
         <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm w-full space-y-4 text-left">
           <div className="border-b border-gray-100 pb-3">
-            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">DATA LOGIN ANDA</span>
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">DATA PENDAFTARAN ANDA</span>
             <div className="text-xs space-y-1 text-gray-600">
               <p>Nama: <strong className="text-gray-800">{formData.namaLengkap}</strong></p>
               <p>Email: <strong className="text-gray-800">{formData.email}</strong></p>
@@ -183,35 +177,27 @@ export default function RegisterPage() {
                 <p>Nomor KTA HW Jateng: <strong className="text-teal-700 font-mono">{formData.noKta.trim()}</strong></p>
               )}
               <p>Wilayah: <strong className="text-gray-800">{formData.asalKwarda}{formData.qabilah ? ` — ${formData.qabilah}` : ''}</strong></p>
+              <p>Role Awal: <strong className="text-teal-700">Umum</strong></p>
+              <p>Status Akun: <strong className="text-amber-700">Menunggu Aktivasi Admin / Super Admin</strong></p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 bg-emerald-50 border border-emerald-100 rounded-2xl p-3.5 text-xs text-emerald-800 font-medium">
-            <ShieldCheck size={18} className="text-emerald-600 shrink-0" />
-            <span>Akun Anda sudah aktif dan tersimpan di database SATU HW Jateng.</span>
+          <div className="flex items-center gap-2.5 bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-900 font-medium">
+            <ShieldCheck size={18} className="text-amber-600 shrink-0" />
+            <span>Hak aktivasi akun dan penetapan role sepenuhnya berada di Admin / Super Admin. Setelah akun diaktifkan, Anda dapat langsung masuk menggunakan email dan password Anda.</span>
           </div>
         </div>
 
         <button 
           type="button"
-          onClick={async () => {
+          onClick={() => {
             const redirectUrl = (location.state as any)?.redirectTo;
             const activityState = (location.state as any)?.activity;
-            try {
-              const { user, token } = await sheetsService.login(formData.email, formData.password || '12345hw');
-              setAuth(user, token);
-              if (redirectUrl) {
-                navigate(redirectUrl, { state: { activity: activityState } });
-              } else {
-                navigate('/');
-              }
-            } catch (e) {
-              navigate('/login', { state: { redirectTo: redirectUrl, activity: activityState, email: formData.email } });
-            }
+            navigate('/login', { state: { redirectTo: redirectUrl, activity: activityState, email: formData.email } });
           }}
           className="w-full py-4 rounded-2xl gradient-bg text-white font-bold shadow-xl flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
         >
-          Masuk Sekarang &amp; Jelajahi Aplikasi <ChevronRight size={18} />
+          Menuju Halaman Login <ChevronRight size={18} />
         </button>
       </motion.div>
     );

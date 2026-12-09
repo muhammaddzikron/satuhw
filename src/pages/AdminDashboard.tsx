@@ -50,7 +50,7 @@ import {
   markAllNotificationsAsRead, 
   buildAllNotifications 
 } from '../utils/notificationUtils';
-import { isAdminPortalUser, isSuperAdminUser, matchesAssignedTrainer } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, canManageMemberRoles, matchesAssignedTrainer } from '../utils/authRoles';
 import {
   ACTIVITY_UNSUR_OPTIONS,
   ACTIVITY_JABATAN_OPTIONS,
@@ -499,6 +499,7 @@ export default function AdminDashboard() {
   const isPelatihUser = isRealAdmin || isAppointedJayaMatahariTrainer;
 
   const isSuperAdminAccount = isSuperAdminUser(user);
+  const canManageRoles = canManageMemberRoles(user);
 
   const [activeTab, setActiveTabState] = useState(() => {
     const tabParam = searchParams.get('tab');
@@ -3542,7 +3543,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
       const rawRoles = parseRolesField(member.roles, member.role);
       const pelatihanArr = Array.isArray(member.pelatihan) ? member.pelatihan : (typeof member.pelatihan === 'string' ? member.pelatihan.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
-      const synced = syncRolesAndPelatihan(rawRoles, pelatihanArr, member.role);
+      const synced = syncRolesAndPelatihan(rawRoles, pelatihanArr, member.role, true);
 
       const rawTanggal = member.tanggalLahir || (member as any)?.tanggallahir || '';
       const normTanggal = normalizeDateForInput(rawTanggal);
@@ -3691,6 +3692,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         delete (payload as any).password;
       }
       
+      if (!canManageRoles) {
+        showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengubah role dan aktivasi anggota.');
+        return;
+      }
+
       // Prevent non-superadmin (Admin Petugas) from granting superadmin or admin staff roles
       const isSuperAdmin = isSuperAdminAccount;
       const existingMemberRoles = editingMember ? parseRolesField(editingMember.roles, editingMember.role) : [];
@@ -3726,21 +3732,23 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       setIsModalOpen(false);
 
       // Realtime save & force-refresh directly from Google Spreadsheet
-      const saveRes = await sheetsService.saveMember(payload);
+      const saveRes = await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
+      if (saveRes && saveRes.error) {
+        throw new Error(saveRes.error);
+      }
       try {
         const freshMembers = await sheetsService.getMembers(true);
         if (Array.isArray(freshMembers)) setMembers(freshMembers);
       } catch {}
 
       showToast(
-        'success',
-        editingMember
-          ? (isStaffModal ? 'Data staff admin berhasil diperbarui & tersinkron ke Spreadsheet!' : 'Data anggota berhasil diperbarui & tersinkron realtime ke Spreadsheet!')
-          : (isStaffModal ? 'Staff admin baru berhasil ditambahkan & tersinkron ke Spreadsheet!' : 'Anggota baru berhasil ditambahkan & tersinkron realtime ke Spreadsheet!')
+        saveRes && saveRes.synced === false ? 'info' : 'success',
+        saveRes && saveRes.synced === false
+          ? 'Data tersimpan di cache lokal, sinkronisasi Google Spreadsheet tertunda.'
+          : editingMember
+          ? (isStaffModal ? 'Data staff admin berhasil diperbarui & tersinkron real-time ke Spreadsheet!' : 'Role & data anggota berhasil diperbarui secara real-time ke Spreadsheet!')
+          : (isStaffModal ? 'Staff admin baru berhasil ditambahkan & tersinkron ke Spreadsheet!' : 'Anggota baru berhasil ditambahkan & tersinkron real-time ke Spreadsheet!')
       );
-      if (saveRes && saveRes.synced === false) {
-        console.warn('saveMember synced locally, spreadsheet sync pending');
-      }
     } catch (error: any) {
       console.error('Save member error:', error);
       showToast('error', 'Gagal menyimpan data: ' + (error.message || 'Error tidak diketahui'));
@@ -3770,6 +3778,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   // === BULK ACTIONS: DATA ANGGOTA ===
   const handleBulkUpdateMembersStatus = async (activate: boolean) => {
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengaktifkan/menonaktifkan anggota.');
+      return;
+    }
     const selectedSet = new Set(selectedMemberIds);
     const targets = members.filter(m => selectedSet.has(String(m.id)));
     if (targets.length === 0 || bulkMemberBusy) return;
@@ -3784,17 +3796,21 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           previousName: m.namaLengkap || m.nama || '',
           isVerified: activate,
           status: activate ? 'approved' : 'pending',
-          statusAktivasi: activate ? 'Aktif' : 'Menunggu',
+          statusAktivasi: activate ? 'Aktif' : 'Belum Aktif',
           updatedAt: new Date().toISOString()
         });
       });
       setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
       for (const updated of updatesMap.values()) {
-        await sheetsService.saveMember(updated);
+        await sheetsService.saveMember(updated, { allowRoleAndActivationChange: true });
       }
       invalidateMasterMembersCache();
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
       setSelectedMemberIds([]);
-      showToast('success', `${targets.length} anggota berhasil ${activate ? 'diaktifkan' : 'diubah menjadi Menunggu Verifikasi'}!`);
+      showToast('success', `${targets.length} anggota berhasil ${activate ? 'diaktifkan' : 'diubah menjadi Menunggu Verifikasi'} & tersinkron real-time!`);
     } catch (err: any) {
       showToast('error', 'Sebagian perubahan gagal disinkronkan: ' + (err?.message || 'Cek koneksi'));
     } finally {
@@ -3805,6 +3821,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const handleBulkMoveMembersGolongan = async () => {
     if (!bulkMemberGolongan) return;
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengubah data anggota.');
+      return;
+    }
     const selectedSet = new Set(selectedMemberIds);
     const targets = members.filter(m => selectedSet.has(String(m.id)));
     if (targets.length === 0 || bulkMemberBusy) return;
@@ -3823,9 +3843,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       });
       setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
       for (const updated of updatesMap.values()) {
-        await sheetsService.saveMember(updated);
+        await sheetsService.saveMember(updated, { allowRoleAndActivationChange: false });
       }
       invalidateMasterMembersCache();
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
       setSelectedMemberIds([]);
       setBulkMemberGolongan('');
       showToast('success', `${targets.length} anggota berhasil dipindahkan ke golongan ${bulkMemberGolongan}!`);
@@ -3839,6 +3863,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const handleBulkAddMembersRole = async () => {
     if (!bulkMemberRole) return;
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengubah role anggota.');
+      return;
+    }
+    if (!isSuperAdminAccount && (bulkMemberRole === 'admin' || bulkMemberRole === 'superadmin')) {
+      showToast('error', 'Hanya Super Admin yang berwenang memberikan role Admin atau Super Admin.');
+      return;
+    }
     const selectedSet = new Set(selectedMemberIds);
     const targets = members.filter(m => selectedSet.has(String(m.id)));
     if (targets.length === 0 || bulkMemberBusy) return;
@@ -3853,7 +3885,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           : typeof m.pelatihan === 'string'
             ? m.pelatihan.split(',').map((s: string) => s.trim()).filter(Boolean)
             : [];
-        const synced = syncRolesAndPelatihan(Array.from(new Set([...curRoles, bulkMemberRole])), curPel, m.role);
+        const synced = syncRolesAndPelatihan(Array.from(new Set([...curRoles, bulkMemberRole])), curPel, m.role, true);
         updatesMap.set(String(m.id), {
           ...m,
           previousEmail: m.email || '',
@@ -3866,12 +3898,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       });
       setMembers(prev => prev.map(m => updatesMap.get(String(m.id)) || m));
       for (const updated of updatesMap.values()) {
-        await sheetsService.saveMember(updated);
+        await sheetsService.saveMember(updated, { allowRoleAndActivationChange: true });
       }
       invalidateMasterMembersCache();
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {}
       setSelectedMemberIds([]);
       setBulkMemberRole('');
-      showToast('success', `Hak akses berhasil ditambahkan ke ${targets.length} anggota!`);
+      showToast('success', `Hak akses berhasil ditambahkan ke ${targets.length} anggota & tersinkron real-time!`);
     } catch (err: any) {
       showToast('error', 'Gagal memperbarui hak akses anggota: ' + (err?.message || 'Cek koneksi'));
     } finally {
@@ -4039,7 +4075,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         isVerified: true
       };
       setMembers(prev => prev.map(m => (m.id === payload.id ? { ...m, ...payload } : m)));
-      await sheetsService.saveMember(payload);
+      await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -4080,7 +4116,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         adminAppointedBySuperAdmin: true
       };
       setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
-      await sheetsService.saveMember(payload);
+      await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -4117,7 +4153,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         adminAppointedBySuperAdmin: false
       };
       setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
-      await sheetsService.saveMember(payload);
+      await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -4132,6 +4168,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const handleToggleVerifyMember = async (member: any) => {
     if (!member) return;
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengaktifkan/menonaktifkan anggota.');
+      return;
+    }
     const nextVerified = !member.isVerified;
     const updatedMember = {
       ...member,
@@ -4144,10 +4184,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
     setBackgroundProcessingText('Menyinkronkan status verifikasi ke Google Spreadsheet...');
     try {
-      await sheetsService.saveMember(updatedMember);
+      const saveRes = await sheetsService.saveMember(updatedMember, { allowRoleAndActivationChange: true });
+      if (saveRes && saveRes.error) throw new Error(saveRes.error);
       const fresh = await sheetsService.getMembers(true);
       if (Array.isArray(fresh)) setMembers(fresh);
-      showToast('success', nextVerified ? `${member.namaLengkap} berhasil diaktifkan & tersinkron ke Spreadsheet!` : `Status ${member.namaLengkap} diubah ke Menunggu.`);
+      showToast('success', nextVerified ? `${member.namaLengkap} berhasil diaktifkan & tersinkron real-time ke Spreadsheet!` : `Status ${member.namaLengkap} diubah ke Menunggu Verifikasi.`);
     } catch (e: any) {
       showToast('error', 'Gagal memperbarui status verifikasi: ' + (e?.message || 'Error'));
     } finally {
@@ -4157,9 +4198,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const handleApproveUpgradeMember = async (member: any, roleKey: string) => {
     if (!member || !roleKey) return;
-    const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
-    if (!isSuperAdmin) {
-      showToast('error', 'Hanya Super Admin yang berwenang menyetujui pengajuan role anggota.');
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang menyetujui pengajuan role anggota.');
+      return;
+    }
+    if (!isSuperAdminAccount && (roleKey === 'admin' || roleKey === 'superadmin')) {
+      showToast('error', 'Hanya Super Admin yang berwenang menyetujui role Admin atau Super Admin.');
       return;
     }
 
@@ -4185,10 +4229,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
     setBackgroundProcessingText('Menyetujui pengajuan role & menyinkronkan ke Google Spreadsheet...');
     try {
-      await sheetsService.saveMember(updatedMember);
+      const saveRes = await sheetsService.saveMember(updatedMember, { allowRoleAndActivationChange: true });
+      if (saveRes && saveRes.error) throw new Error(saveRes.error);
       const fresh = await sheetsService.getMembers(true);
       if (Array.isArray(fresh)) setMembers(fresh);
-      showToast('success', `Pengajuan role ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} disetujui & tersinkron realtime ke Spreadsheet!`);
+      showToast('success', `Pengajuan role ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} disetujui & tersinkron real-time ke Spreadsheet!`);
     } catch (e: any) {
       showToast('error', 'Gagal menyetujui pengajuan role: ' + (e?.message || 'Error'));
     } finally {
@@ -4198,9 +4243,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const handleRejectUpgradeMember = async (member: any, roleKey: string) => {
     if (!member || !roleKey) return;
-    const isSuperAdmin = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
-    if (!isSuperAdmin) {
-      showToast('error', 'Hanya Super Admin yang berwenang menolak pengajuan role anggota.');
+    if (!canManageRoles) {
+      showToast('error', 'Hanya Admin atau Super Admin yang berwenang menolak pengajuan role anggota.');
       return;
     }
 
@@ -4215,7 +4259,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
     setBackgroundProcessingText('Memperbarui penolakan pengajuan role ke Google Spreadsheet...');
     try {
-      await sheetsService.saveMember(updatedMember);
+      const saveRes = await sheetsService.saveMember(updatedMember, { allowRoleAndActivationChange: true });
+      if (saveRes && saveRes.error) throw new Error(saveRes.error);
       const fresh = await sheetsService.getMembers(true);
       if (Array.isArray(fresh)) setMembers(fresh);
       showToast('info', `Pengajuan role ${ROLE_LABELS[roleKey] || roleKey} untuk ${member.namaLengkap} ditolak & tersinkron ke Spreadsheet.`);
@@ -4308,10 +4353,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       
       // In a real app we would verify current password on backend
       // Here we just update the user record
-      await sheetsService.saveMember({
-        ...user,
-        password: passwordFormData.newPassword
-      });
+      await sheetsService.saveMember(
+        {
+          ...user,
+          password: passwordFormData.newPassword
+        },
+        { allowRoleAndActivationChange: false }
+      );
       
       setPasswordMessage({ type: 'success', text: 'Password berhasil diperbarui' });
       setPasswordFormData({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -5371,7 +5419,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       .slice(0, 6)
                       .map((m, idx) => {
                         const reqs: string[] = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
-                        const canApproveRole = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+                        const canApproveRole = canManageRoles;
                         return (
                           <div key={`pending-upg-${m.id || idx}`} className="bg-white p-3 rounded-2xl border border-purple-200/80 flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-2">
@@ -5404,7 +5452,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                       </button>
                                     </>
                                   ) : (
-                                    <span className="text-[10px] font-semibold text-amber-700">Khusus Super Admin</span>
+                                    <span className="text-[10px] font-semibold text-amber-700">Khusus Admin / Super Admin</span>
                                   )}
                                 </div>
                               ))}
@@ -5826,7 +5874,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   {Array.isArray(upgradeReqs) && upgradeReqs.length > 0 && (
                                     <div className="flex flex-col gap-1">
                                       {upgradeReqs.map((reqKey: string) => {
-                                        const canApproveRole = user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin'));
+                                        const canApproveRole = canManageRoles;
                                         return (
                                           <div key={`${m.id}-upg-${reqKey}`} className="flex items-center gap-1 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
                                             <span className="text-[10px] font-bold text-purple-800">
@@ -5838,7 +5886,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                                   type="button"
                                                   onClick={() => handleApproveUpgradeMember(m, reqKey)}
                                                   className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
-                                                  title="Setujui Pengajuan Role (Super Admin)"
+                                                  title="Setujui Pengajuan Role (Admin / Super Admin)"
                                                 >
                                                   <Check size={10} />
                                                 </button>
@@ -5846,13 +5894,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                                   type="button"
                                                   onClick={() => handleRejectUpgradeMember(m, reqKey)}
                                                   className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
-                                                  title="Tolak Pengajuan Role (Super Admin)"
+                                                  title="Tolak Pengajuan Role (Admin / Super Admin)"
                                                 >
                                                   <X size={10} />
                                                 </button>
                                               </>
                                             ) : (
-                                              <span className="text-[9px] font-bold text-amber-700">(ACC Super Admin)</span>
+                                              <span className="text-[9px] font-bold text-amber-700">(ACC Admin / Super Admin)</span>
                                             )}
                                           </div>
                                         );
@@ -9612,15 +9660,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 </p>
               </div>
 
-              {/* SEKSI ROLE & HAK AKSES SALING SINKRON */}
+              {/* SEKSI ROLE & HAK AKSES (KHUSUS ADMIN / SUPER ADMIN) */}
               <div className="col-span-1 sm:col-span-2 bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200/80 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-black text-emerald-900 uppercase tracking-wider">
                     <Shield size={14} className="text-emerald-700" />
-                    <span>Role & Hak Akses Materi (Saling Sinkron)</span>
+                    <span>Role & Hak Akses Materi (Kendali Admin)</span>
                   </div>
                   <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/90 px-2 py-0.5 rounded-md border border-emerald-200">
-                    Otomatis Sinkron
+                    Real-time Spreadsheet
                   </span>
                 </div>
 

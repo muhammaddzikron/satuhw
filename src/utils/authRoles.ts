@@ -60,6 +60,72 @@ export const isAdminPortalUser = (user?: User | null): boolean => {
 };
 
 /**
+ * Canonical allowlist of valid SATU HW member/staff role keys.
+ * Prevents corrupted training/event slugs (e.g. "pelatihanjayamelati1solo") from ever becoming roles.
+ */
+export const VALID_MEMBER_ROLES = new Set<string>([
+  'umum',
+  'umum_pandu',
+  'jati1',
+  'jati2',
+  'jari1',
+  'jari2',
+  'jawi',
+  'sugli',
+  'kwarda',
+  'ptma',
+  'pelatih',
+  'diklat',
+  'admin',
+  'superadmin',
+]);
+
+/**
+ * Member roles that regular members are allowed to REQUEST (activation strictly by Admin / Super Admin).
+ */
+export const REQUESTABLE_MEMBER_ROLES = new Set<string>([
+  'jati1',
+  'jati2',
+  'jari1',
+  'jari2',
+  'jawi',
+  'sugli',
+  'kwarda',
+  'ptma',
+]);
+
+export const isValidMemberRole = (role?: unknown): boolean => {
+  const key = normalizeRoleStr(role);
+  return Boolean(key && VALID_MEMBER_ROLES.has(key));
+};
+
+/**
+ * Strictly checks whether a user is allowed to modify member roles, approve/reject role requests,
+ * or activate/deactivate member accounts. Only Admin & Super Admin are permitted.
+ */
+export const canManageMemberRoles = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return true;
+
+  const role = normalizeRoleStr(user.role);
+  if (role === 'admin' || role === 'diklat' || role === 'admin_diklat') return true;
+
+  if (Array.isArray(user.roles) && user.roles.some((r) => {
+    const nr = normalizeRoleStr(r);
+    return nr === 'admin' || nr === 'superadmin';
+  })) {
+    return true;
+  }
+
+  const adminType = normalizeRoleStr((user as any).adminType);
+  if (adminType && ['admin', 'diklat', 'materi', 'medkom'].includes(adminType)) {
+    return true;
+  }
+
+  return false;
+};
+
+/**
  * Strictly matches whether a trainer entry matches a given user (full name, NBM, or exact email).
  * Prevents loose single-word collisions from granting trainer/admin navigation to regular members.
  */

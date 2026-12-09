@@ -7,13 +7,13 @@ import { sheetsService } from '../services/sheetsService';
 import { cn } from '../lib/utils';
 
 const ROLE_OPTIONS = [
-  { id: 'jati1', title: 'Jaya Melati 1 (Jati 1)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 1. Pengajuan wajib disetujui Super Admin.' },
-  { id: 'jati2', title: 'Jaya Melati 2 (Jati 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 2. Pengajuan wajib disetujui Super Admin.' },
-  { id: 'jari1', title: 'Jaya Matahari 1 (Jari 1)', price: 'Rp 50.000', description: 'Akses penuh materi & modul pelatih tingkat Jaya Matahari 1. Pengajuan wajib disetujui Super Admin.' },
-  { id: 'jawi', title: 'Jaya Pertiwi (Jawi)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Pertiwi. Pengajuan wajib disetujui Super Admin.' },
-  { id: 'sugli', title: 'Dewan Sugli', price: 'Rp 0', description: 'Akses manajemen materi Dewan Sugli dan koordinasi daerah. Wajib persetujuan Super Admin (lampirkan SK via WhatsApp).' },
-  { id: 'kwarda', title: 'Kwarda / Qabilah PTMA', price: 'Rp 0', description: 'Akses manajemen data dan materi tingkat Kwarda / Qabilah PTMA. Wajib persetujuan Super Admin (lampirkan SK via WhatsApp).' },
-  { id: 'jari2', title: 'Jaya Matahari 2 (Jari 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 2. Pengajuan wajib disetujui Super Admin.' },
+  { id: 'jati1', title: 'Jaya Melati 1 (Jati 1)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 1. Pengajuan wajib diaktifkan Admin / Super Admin.' },
+  { id: 'jati2', title: 'Jaya Melati 2 (Jati 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 2. Pengajuan wajib diaktifkan Admin / Super Admin.' },
+  { id: 'jari1', title: 'Jaya Matahari 1 (Jari 1)', price: 'Rp 50.000', description: 'Akses penuh materi & modul pelatih tingkat Jaya Matahari 1. Pengajuan wajib diaktifkan Admin / Super Admin.' },
+  { id: 'jawi', title: 'Jaya Pertiwi (Jawi)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Pertiwi. Pengajuan wajib diaktifkan Admin / Super Admin.' },
+  { id: 'sugli', title: 'Dewan Sugli', price: 'Rp 0', description: 'Akses manajemen materi Dewan Sugli dan koordinasi daerah. Wajib aktivasi Admin / Super Admin (lampirkan SK via WhatsApp).' },
+  { id: 'kwarda', title: 'Kwarda / Qabilah PTMA', price: 'Rp 0', description: 'Akses manajemen data dan materi tingkat Kwarda / Qabilah PTMA. Wajib aktivasi Admin / Super Admin (lampirkan SK via WhatsApp).' },
+  { id: 'jari2', title: 'Jaya Matahari 2 (Jari 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 2. Pengajuan wajib diaktifkan Admin / Super Admin.' },
 ];
 
 export default function UpgradePage() {
@@ -92,7 +92,7 @@ export default function UpgradePage() {
       if (res.success) {
         setMessage({ 
           type: 'success', 
-          text: 'Pengajuan role berhasil dikirim ke Google Spreadsheet! Mohon tunggu persetujuan dari Super Admin.' 
+          text: 'Pengajuan role berhasil dikirim ke Google Spreadsheet! Mohon tunggu aktivasi dari Admin / Super Admin.' 
         });
         
         const currentRequests = Array.isArray(user.upgradeRequests) ? user.upgradeRequests : [];
@@ -149,7 +149,7 @@ export default function UpgradePage() {
           <div className="bg-white/15 backdrop-blur-xs p-3.5 rounded-2xl border border-white/20 flex gap-3 items-center max-w-md">
             <Info className="text-emerald-100 shrink-0" size={18} />
             <p className="text-xs text-white/95 font-medium leading-relaxed">
-              Pilih role yang Anda ajukan. Seluruh pengajuan akan masuk ke antrian dan <strong>wajib disetujui oleh Super Admin</strong> sebelum akses aktif.
+              Anggota hanya dapat mengajukan role di halaman ini. Seluruh pengajuan masuk ke antrian dan <strong>hak aktivasi sepenuhnya di Admin / Super Admin</strong>.
             </p>
           </div>
         </div>
@@ -202,7 +202,7 @@ export default function UpgradePage() {
                   <div>
                     <h4 className="font-display font-black text-slate-800 text-lg leading-tight">{option.title}</h4>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">
-                      {isRequested ? 'Menunggu Persetujuan Super Admin' : 'Wajib Persetujuan Super Admin'}
+                      {isRequested ? 'Menunggu Aktivasi Admin / Super Admin' : 'Aktivasi oleh Admin / Super Admin'}
                     </p>
                   </div>
                   <div className="text-base font-black text-teal-700 bg-emerald-50 border border-teal-100 px-3 py-1 rounded-xl shrink-0">
@@ -227,7 +227,7 @@ export default function UpgradePage() {
               ) : (
                 <div className="flex items-center justify-center gap-2 text-amber-800 text-xs font-bold bg-amber-50 border border-amber-200 p-3 rounded-xl">
                   <CheckCircle2 size={16} className="text-amber-600" />
-                  Menunggu Persetujuan Super Admin
+                  Menunggu Aktivasi Admin / Super Admin
                 </div>
               )}
             </div>

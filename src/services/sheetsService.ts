@@ -47,9 +47,21 @@ import {
   isSameActivity,
   isValidMemberName
 } from '../utils/memberUtils';
+import {
+  canManageMemberRoles,
+  isSuperAdminUser,
+  isValidMemberRole,
+  REQUESTABLE_MEMBER_ROLES
+} from '../utils/authRoles';
+import { useAuthStore } from '../store/useAuthStore';
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
+
+export interface SaveMemberOptions {
+  allowRoleAndActivationChange?: boolean;
+  isNewRegistration?: boolean;
+}
 
 interface CacheItem<T> {
   data: T;
@@ -89,6 +101,8 @@ function compactMembersForLocalStorage(members: User[]): any[] {
     if (m.noHp) out.noHp = m.noHp;
     if (m.sosmed) out.sosmed = m.sosmed;
     if (m.status) out.status = m.status;
+    if (m.statusAktivasi) out.statusAktivasi = m.statusAktivasi;
+    if (m.statusPembayaran) out.statusPembayaran = m.statusPembayaran;
     if (Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0) out.upgradeRequests = m.upgradeRequests;
     if (typeof m.photo === 'string' && m.photo && !m.photo.startsWith('data:')) out.photo = m.photo;
     if (m.updatedAt) out.updatedAt = m.updatedAt;
@@ -152,9 +166,18 @@ const cachedFetch = async <T>(
   return promise;
 };
 
+const REALTIME_MEMBER_CHANNEL = 'satuhw_realtime_members';
+
 const emitEvent = (eventName: string, detail?: any) => {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(detail !== undefined ? new CustomEvent(eventName, { detail }) : new Event(eventName));
+    if (eventName === 'member_updated' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel(REALTIME_MEMBER_CHANNEL);
+        ch.postMessage({ type: 'member_updated', memberId: detail?.id || null, email: detail?.email || null, ts: Date.now() });
+        ch.close();
+      } catch {}
+    }
   }
 };
 
@@ -454,8 +477,16 @@ export const sheetsService = {
           this.post({ action: 'login', email: cleanEmail, password: cleanPass }),
           new Promise((_, reject) => setTimeout(() => reject(new Error('API Timeout')), 6000))
         ]);
+        if (res && res.error) {
+          throw new Error(String(res.error));
+        }
         if (res && res.user) {
-          let finalUser = applyMemberOverrides(this.mapUser(res.user));
+          // Trust live Spreadsheet response directly on login (do not let stale local overrides revert roles/status)
+          let finalUser = this.mapUser(res.user);
+          const isRemoteAdmin = canManageMemberRoles(finalUser);
+          if (!isRemoteAdmin && !finalUser.isVerified) {
+            throw new Error('Akun Anda belum diaktifkan oleh Admin / Super Admin. Silakan tunggu aktivasi.');
+          }
           try {
             const stored = localStorage.getItem('mock_members');
             let parsed = stored ? JSON.parse(stored) : [];
@@ -480,7 +511,15 @@ export const sheetsService = {
           return { token: res.token || `sheets-token-${finalUser.id}`, user: finalUser };
         }
       } catch (err: any) {
-        console.warn('Google Sheets login fallback to local cache:', err?.message || err);
+        const msg = String(err?.message || '');
+        if (
+          msg.toLowerCase().includes('belum diverifikasi') ||
+          msg.toLowerCase().includes('belum diaktifkan') ||
+          msg.toLowerCase().includes('email atau password salah')
+        ) {
+          throw err;
+        }
+        console.warn('Google Sheets login fallback to local cache:', msg || err);
       }
     }
 
@@ -728,6 +767,9 @@ export const sheetsService = {
 
       if (isValid) {
         const mapped = applyMemberOverrides(this.mapUser(found));
+        if (!isAdmin && mapped.isVerified === false) {
+          throw new Error('Akun Anda belum diaktifkan oleh Admin / Super Admin. Silakan tunggu aktivasi.');
+        }
         return { token: `sheets-local-${mapped.email || mapped.id}`, user: mapped };
       }
       throw new Error('Password yang Anda masukkan salah.');
@@ -782,10 +824,12 @@ export const sheetsService = {
     }
 
     const cleanNoKta = String(userData.noKta || userData.nomorKta || '').trim();
+    const nowIso = new Date().toISOString();
+    // New member accounts ALWAYS start as 'umum' and pending activation — only Admin / Super Admin can activate or assign roles
     const newMember: User = {
       id: userData.id || `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`,
       email: cleanEmail,
-      namaLengkap: userData.namaLengkap || '',
+      namaLengkap: toProperName(userData.namaLengkap || '') || userData.namaLengkap || '',
       noKta: cleanNoKta,
       tempatLahir: userData.tempatLahir || '',
       tanggalLahir: userData.tanggalLahir || '',
@@ -796,35 +840,73 @@ export const sheetsService = {
       alamat: userData.alamat || '',
       noHp: userData.noHp || '',
       sosmed: userData.sosmed || '',
-      statusPembayaran: 'Lunas',
-      statusAktivasi: 'Aktif',
-      status: 'approved',
-      isVerified: true,
+      statusPembayaran: 'Belum Bayar',
+      statusAktivasi: 'Belum Aktif',
+      status: 'pending',
+      isVerified: false,
       role: 'umum',
       roles: ['umum'],
       activeRole: 'umum',
+      upgradeRequests: [],
       photo: finalPhoto,
       pelatihan: Array.isArray(userData.pelatihan) ? userData.pelatihan : [],
-      pendidikan: userData.pendidikan || ''
+      pendidikan: userData.pendidikan || '',
+      updatedAt: nowIso
     };
     (newMember as any).nomorKta = cleanNoKta;
+    (newMember as any).nbm = cleanNoKta;
     (newMember as any).password = cleanPass;
 
-    await this.saveMember(newMember);
-
+    updateApiUrlFromStorage();
+    let syncedRemote = false;
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'register', ...newMember, noKta: cleanNoKta, nomorKta: cleanNoKta, password: cleanPass });
+        const regRes = await this.post({
+          action: 'register',
+          ...newMember,
+          noKta: cleanNoKta,
+          nomorKta: cleanNoKta,
+          nbm: cleanNoKta,
+          roles: JSON.stringify(['umum']),
+          role: 'umum',
+          isVerified: false,
+          statusAktivasi: 'Belum Aktif',
+          status: 'pending',
+          password: cleanPass
+        });
+        if (regRes && !regRes.error) {
+          syncedRemote = true;
+          if (regRes.id) newMember.id = String(regRes.id);
+        }
       } catch (err: any) {
         console.warn('Google Sheets register warning:', err);
       }
     }
 
+    if (!syncedRemote) {
+      await this.saveMember(newMember, { isNewRegistration: true });
+    } else {
+      // Update local cache cleanly without double-posting saveMember
+      clearSheetsCache('members');
+      try {
+        const baseMembers = FULL_MEMBERS_MEMORY_CACHE
+          ? [...FULL_MEMBERS_MEMORY_CACHE]
+          : (() => {
+              const stored = localStorage.getItem('mock_members');
+              const parsed = stored ? JSON.parse(stored) : [];
+              return Array.isArray(parsed) ? parsed : [];
+            })();
+        baseMembers.push(newMember);
+        persistMembersCache(sanitizeMemberList(baseMembers), REMOTE_MEMBERS_FETCHED_AT > 0);
+      } catch {}
+      emitEvent('member_updated', newMember);
+    }
+
     return {
       success: true,
       user: newMember,
-      token: `sheets-token-${newMember.id}`,
-      message: 'Registrasi berhasil tersimpan.'
+      requiresActivation: true,
+      message: 'Pendaftaran berhasil tersimpan. Akun Anda menunggu aktivasi oleh Admin / Super Admin.'
     };
   },
 
@@ -838,27 +920,31 @@ export const sheetsService = {
       try {
         localStorage.setItem('hw_super_admin_password', cleanPass);
       } catch {}
-      // Also persist to Spreadsheet record for admin@hw.org if API is configured
       try {
-        await this.saveMember({
-          ...userObj,
-          id: userObj.id || 'super-admin',
-          email: userObj.email || 'admin@hw.org',
-          role: 'superadmin',
-          roles: Array.isArray(userObj.roles) && userObj.roles.length > 0 ? userObj.roles : ['superadmin'],
-          password: cleanPass
-        });
+        await this.saveMember(
+          {
+            ...userObj,
+            id: userObj.id || 'super-admin',
+            email: userObj.email || 'admin@hw.org',
+            role: 'superadmin',
+            roles: Array.isArray(userObj.roles) && userObj.roles.length > 0 ? userObj.roles : ['superadmin'],
+            password: cleanPass
+          },
+          { allowRoleAndActivationChange: true }
+        );
       } catch (err) {
         console.warn('Super admin password spreadsheet sync warning:', err);
       }
       return { success: true, message: 'Password Super Admin berhasil diperbarui.' };
     }
 
-    // Appointed Super Admin member account -> update password in Spreadsheet & local cache
-    await this.saveMember({
-      ...userObj,
-      password: cleanPass
-    });
+    await this.saveMember(
+      {
+        ...userObj,
+        password: cleanPass
+      },
+      { allowRoleAndActivationChange: false }
+    );
     return { success: true, message: 'Password Super Admin berhasil diperbarui dan tersinkron ke Spreadsheet.' };
   },
 
@@ -1343,14 +1429,17 @@ export const sheetsService = {
     return cachedFetch('members', fetcher, 15000);
   },
 
-  async saveMember(userData: any): Promise<any> {
+  async saveMember(userData: any, options: SaveMemberOptions = {}): Promise<any> {
     clearSheetsCache('members');
     invalidateMemberOverridesCache();
     invalidateMasterMembersCache();
 
-    const rawRoles = parseRolesField(userData.roles, userData.role);
-    const synced = syncRolesAndPelatihan(rawRoles, userData.pelatihan, userData.role, true);
-    const primaryRole = synced.primaryRole;
+    const actor = useAuthStore.getState().user;
+    const actorIsAdmin = canManageMemberRoles(actor);
+    const actorIsSuperAdmin = isSuperAdminUser(actor);
+    const canModifyProtectedFields = Boolean(options.allowRoleAndActivationChange && actorIsAdmin);
+    const isNewRegistration = Boolean(options.isNewRegistration);
+
     const properName = toProperName(userData.namaLengkap || userData.nama);
     const rawId =
       userData.id !== undefined && userData.id !== null && String(userData.id).trim() !== ''
@@ -1358,6 +1447,97 @@ export const sheetsService = {
         : userData.email
         ? `user-${userData.email.toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}`
         : `user-${Date.now()}`;
+
+    // Look up existing authoritative member record in cache so non-admin saves can NEVER mutate roles or activation
+    const cachedList = FULL_MEMBERS_MEMORY_CACHE
+      ? [...FULL_MEMBERS_MEMORY_CACHE]
+      : (() => {
+          try {
+            const stored = localStorage.getItem('mock_members');
+            const parsed = stored ? JSON.parse(stored) : [];
+            return Array.isArray(parsed) ? parsed : [];
+          } catch {
+            return [];
+          }
+        })();
+
+    const cleanEmailLookup =
+      userData.email && !String(userData.email).startsWith('member_') && !String(userData.email).startsWith('user_')
+        ? String(userData.email).toLowerCase().trim()
+        : '';
+    const prevEmailLookup = userData.previousEmail ? String(userData.previousEmail).toLowerCase().trim() : '';
+
+    const existingMember = cachedList.find((m: any) => {
+      if (!m) return false;
+      const mId = m.id ? String(m.id).trim() : '';
+      const mEmail =
+        m.email && !String(m.email).startsWith('member_') && !String(m.email).startsWith('user_')
+          ? String(m.email).toLowerCase().trim()
+          : '';
+      return (rawId && mId === rawId) || (cleanEmailLookup && mEmail === cleanEmailLookup) || (prevEmailLookup && mEmail === prevEmailLookup);
+    });
+
+    let effectiveRolesInput: any;
+    let effectivePrimaryRoleInput: any;
+    let effectiveActiveRole: any;
+    let effectiveIsVerified: boolean;
+    let effectiveStatusAktivasi: string;
+    let effectiveStatus: string;
+
+    if (canModifyProtectedFields) {
+      // Authorized Admin / Super Admin role & activation edit
+      const requestedRoles = parseRolesField(userData.roles, userData.role);
+      const existingRoles = existingMember ? parseRolesField(existingMember.roles, existingMember.role) : [];
+      // Defense-in-depth: only Super Admin may grant or escalate admin / superadmin roles
+      const safeRequestedRoles = actorIsSuperAdmin
+        ? requestedRoles
+        : requestedRoles.filter(r => {
+            if (r === 'superadmin') return existingRoles.includes('superadmin');
+            if (r === 'admin') return existingRoles.includes('admin');
+            return true;
+          });
+      effectiveRolesInput = safeRequestedRoles.length > 0 ? safeRequestedRoles : ['umum'];
+      effectivePrimaryRoleInput =
+        userData.role && safeRequestedRoles.includes(userData.role) ? userData.role : effectiveRolesInput[0];
+      effectiveIsVerified =
+        userData.isVerified !== undefined
+          ? Boolean(userData.isVerified)
+          : existingMember?.isVerified !== undefined
+          ? Boolean(existingMember.isVerified)
+          : false;
+      effectiveStatusAktivasi =
+        userData.statusAktivasi || (effectiveIsVerified ? 'Aktif' : 'Belum Aktif');
+      effectiveStatus =
+        userData.status || (effectiveIsVerified ? 'approved' : 'pending');
+      effectiveActiveRole =
+        userData.activeRole && effectiveRolesInput.includes(userData.activeRole)
+          ? userData.activeRole
+          : effectivePrimaryRoleInput;
+    } else if (isNewRegistration && !existingMember) {
+      // New self-registration ALWAYS starts as 'umum' & pending activation
+      effectiveRolesInput = ['umum'];
+      effectivePrimaryRoleInput = 'umum';
+      effectiveActiveRole = 'umum';
+      effectiveIsVerified = false;
+      effectiveStatusAktivasi = 'Belum Aktif';
+      effectiveStatus = 'pending';
+    } else {
+      // Non-admin save (profile update, photo update, training sync, etc.):
+      // STRICTLY preserve existing authoritative roles & activation status — never allow self-escalation!
+      const authSource = existingMember || (actor && (String(actor.id) === rawId || (cleanEmailLookup && String(actor.email || '').toLowerCase().trim() === cleanEmailLookup)) ? actor : null);
+      effectiveRolesInput = authSource ? parseRolesField(authSource.roles, authSource.role) : ['umum'];
+      effectivePrimaryRoleInput = authSource?.role && isValidMemberRole(authSource.role) ? authSource.role : effectiveRolesInput[0];
+      effectiveActiveRole =
+        authSource?.activeRole && effectiveRolesInput.includes(authSource.activeRole)
+          ? authSource.activeRole
+          : effectivePrimaryRoleInput;
+      effectiveIsVerified = authSource?.isVerified !== undefined ? Boolean(authSource.isVerified) : false;
+      effectiveStatusAktivasi = authSource?.statusAktivasi || (effectiveIsVerified ? 'Aktif' : 'Belum Aktif');
+      effectiveStatus = authSource?.status || (effectiveIsVerified ? 'approved' : 'pending');
+    }
+
+    const synced = syncRolesAndPelatihan(effectiveRolesInput, userData.pelatihan ?? existingMember?.pelatihan ?? [], effectivePrimaryRoleInput, true);
+    const primaryRole = synced.primaryRole;
 
     let finalPhoto = userData.photo || '';
     if (isBase64Image(finalPhoto)) {
@@ -1374,6 +1554,8 @@ export const sheetsService = {
       ? userData.upgradeRequests
       : typeof userData.upgradeRequests === 'string' && userData.upgradeRequests.trim().startsWith('[')
       ? (() => { try { return JSON.parse(userData.upgradeRequests); } catch { return []; } })()
+      : Array.isArray(existingMember?.upgradeRequests)
+      ? existingMember.upgradeRequests
       : [];
 
     const hasExplicitNoKta =
@@ -1384,23 +1566,42 @@ export const sheetsService = {
       : String((userData as any).noKta ?? (userData as any).nomorKta ?? userData.nbm ?? '').trim();
 
     const cleanUserData: User = {
+      ...(existingMember || {}),
       ...userData,
       id: rawId,
-      namaLengkap: properName || userData.namaLengkap || 'Anggota HW',
-      tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || ''),
+      namaLengkap: properName || userData.namaLengkap || existingMember?.namaLengkap || 'Anggota HW',
+      tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || existingMember?.tanggalLahir || ''),
       photo: finalPhoto,
       noKta: cleanNoKta,
       nomorKta: cleanNoKta,
       nbm: cleanNoKta,
-      role: primaryRole,
-      roles: synced.roles,
+      role: primaryRole as UserRole,
+      roles: synced.roles as UserRole[],
       pelatihan: synced.pelatihan,
       upgradeRequests: cleanUpgradeReqs,
-      activeRole: userData.activeRole || primaryRole,
+      activeRole: (effectiveActiveRole && synced.roles.includes(effectiveActiveRole) ? effectiveActiveRole : primaryRole) as UserRole,
+      isVerified: effectiveIsVerified,
+      statusAktivasi: effectiveStatusAktivasi as any,
+      status: effectiveStatus as any,
       updatedAt: nowIso
     } as any;
 
-    // Persist override & mock_members cache
+    const clearMemberOverrideKeys = () => {
+      try {
+        const storedOverrides = localStorage.getItem('member_custom_edits');
+        if (!storedOverrides) return;
+        const overrides = JSON.parse(storedOverrides) || {};
+        const idStr = String(cleanUserData.id).trim();
+        const idClean = idStr.replace(/^user-/, '');
+        [idStr, idClean, idClean ? `user-${idClean}` : '', cleanEmailLookup, prevEmailLookup]
+          .filter(Boolean)
+          .forEach(k => delete overrides[k]);
+        safeStorageSet('member_custom_edits', overrides);
+        invalidateMemberOverridesCache();
+      } catch {}
+    };
+
+    // Short-lived optimistic override buffer while Spreadsheet write is in flight
     try {
       const storedOverrides = localStorage.getItem('member_custom_edits');
       const overrides = storedOverrides ? JSON.parse(storedOverrides) : {};
@@ -1409,37 +1610,24 @@ export const sheetsService = {
       if (idStr) overrides[idStr] = cleanUserData;
       if (idClean) overrides[idClean] = cleanUserData;
       if (idClean) overrides[`user-${idClean}`] = cleanUserData;
-      if (cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')) {
-        overrides[cleanUserData.email.toLowerCase().trim()] = cleanUserData;
+      if (cleanEmailLookup) {
+        overrides[cleanEmailLookup] = cleanUserData;
       }
-      if (userData.previousEmail && String(userData.previousEmail).toLowerCase().trim() !== String(cleanUserData.email || '').toLowerCase().trim()) {
-        delete overrides[String(userData.previousEmail).toLowerCase().trim()];
+      if (prevEmailLookup && prevEmailLookup !== cleanEmailLookup) {
+        delete overrides[prevEmailLookup];
       }
       safeStorageSet('member_custom_edits', overrides);
       invalidateMemberOverridesCache();
     } catch {}
 
     try {
-      const baseMembers = FULL_MEMBERS_MEMORY_CACHE
-        ? [...FULL_MEMBERS_MEMORY_CACHE]
-        : (() => {
-            const stored = localStorage.getItem('mock_members');
-            const parsed = stored ? JSON.parse(stored) : [];
-            return Array.isArray(parsed) ? parsed : [];
-          })();
-      const cleanId = String(cleanUserData.id || '');
-      const cleanEmail =
-        cleanUserData.email && !cleanUserData.email.startsWith('member_') && !cleanUserData.email.startsWith('user_')
-          ? cleanUserData.email.toLowerCase().trim()
-          : '';
-      const prevEmail = userData.previousEmail ? String(userData.previousEmail).toLowerCase().trim() : '';
-
+      const baseMembers = [...cachedList];
       const idx = baseMembers.findIndex((m: any) => {
         if (!m) return false;
         const mId = m.id ? String(m.id) : '';
         const mEmail =
           m.email && !m.email.startsWith('member_') && !m.email.startsWith('user_') ? m.email.toLowerCase().trim() : '';
-        return (cleanId && mId === cleanId) || (cleanEmail && mEmail === cleanEmail) || (prevEmail && mEmail === prevEmail);
+        return (rawId && mId === rawId) || (cleanEmailLookup && mEmail === cleanEmailLookup) || (prevEmailLookup && mEmail === prevEmailLookup);
       });
 
       if (idx >= 0) baseMembers[idx] = { ...baseMembers[idx], ...cleanUserData };
@@ -1451,6 +1639,15 @@ export const sheetsService = {
       console.warn('Error updating local mock_members in saveMember:', e);
     }
 
+    // If edited member is the currently logged-in user, sync useAuthStore immediately
+    if (
+      actor &&
+      ((actor.id && String(actor.id) === String(cleanUserData.id)) ||
+        (actor.email && cleanEmailLookup && String(actor.email).toLowerCase().trim() === cleanEmailLookup))
+    ) {
+      useAuthStore.getState().updateUser(cleanUserData);
+    }
+
     emitEvent('member_updated', cleanUserData);
 
     updateApiUrlFromStorage();
@@ -1460,6 +1657,10 @@ export const sheetsService = {
         ...cleanUserData,
         previousEmail: userData.previousEmail || '',
         previousName: userData.previousName || '',
+        preserveProtectedFields: !canModifyProtectedFields,
+        actorRole: canModifyProtectedFields ? (actorIsSuperAdmin ? 'superadmin' : 'admin') : 'member',
+        actorId: actor?.id || '',
+        actorEmail: actor?.email || '',
         nama: cleanUserData.namaLengkap,
         noWa: cleanUserData.noHp ?? '',
         noHp: cleanUserData.noHp ?? '',
@@ -1472,7 +1673,7 @@ export const sheetsService = {
         alamat: cleanUserData.alamat ?? '',
         sosmed: cleanUserData.sosmed ?? '',
         foto: cleanUserData.photo ?? '',
-        role: JSON.stringify(rolesArr),
+        role: primaryRole,
         roles: JSON.stringify(rolesArr),
         hakAkses: rolesArr.join(', '),
         roleJson: JSON.stringify(rolesArr),
@@ -1480,11 +1681,20 @@ export const sheetsService = {
         pelatihan: JSON.stringify(Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan : []),
         pelatihanJson: JSON.stringify(Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan : []),
         upgradeRequests: JSON.stringify(cleanUpgradeReqs),
+        isVerified: effectiveIsVerified,
+        statusAktivasi: effectiveStatusAktivasi,
+        status: effectiveStatus,
         updatedAt: nowIso
       };
       try {
         const res = await this.post({ action: 'saveMember', ...payload });
+        if (res && res.error) {
+          return { success: false, synced: false, error: res.error, message: res.error, member: cleanUserData };
+        }
+        // Remote Spreadsheet write succeeded — clear local override buffer so Spreadsheet stays authoritative
+        clearMemberOverrideKeys();
         clearSheetsCache('members');
+        emitEvent('member_updated', cleanUserData);
         return { success: true, synced: true, message: 'Data anggota tersimpan realtime ke Google Spreadsheet', member: cleanUserData, ...res };
       } catch (err: any) {
         console.warn('Google Sheets saveMember warning:', err);
@@ -1495,14 +1705,13 @@ export const sheetsService = {
     return { success: true, synced: false, message: 'Tersimpan di cache lokal', member: cleanUserData };
   },
 
-  async updateMember(idOrUser: string | Partial<User>, maybeUpdates?: Partial<User>): Promise<any> {
+  async updateMember(idOrUser: string | Partial<User>, maybeUpdates?: Partial<User>, options?: SaveMemberOptions): Promise<any> {
     clearSheetsCache('members');
     const mergedData: any =
       typeof idOrUser === 'string'
         ? { id: idOrUser, ...(maybeUpdates || {}) }
         : { ...(idOrUser || {}), ...(maybeUpdates || {}) };
 
-    // Merge with existing member record so fields aren't wiped
     try {
       const stored = localStorage.getItem('mock_members');
       if (stored) {
@@ -1514,12 +1723,12 @@ export const sheetsService = {
               (mergedData.email && m.email && m.email.toLowerCase() === mergedData.email.toLowerCase())
           );
           if (existing) {
-            return this.saveMember({ ...existing, ...mergedData });
+            return this.saveMember({ ...existing, ...mergedData }, options);
           }
         }
       }
     } catch {}
-    return this.saveMember(mergedData);
+    return this.saveMember(mergedData, options);
   },
 
   async deleteMember(id: string): Promise<any> {
@@ -1618,11 +1827,21 @@ export const sheetsService = {
 
   subscribeToMember(memberId: string, callback: (member: User | null) => void): () => void {
     const cleanId = String(memberId || '').trim();
+    const getMatch = (list: any[]): User | null => {
+      const currentEmail = String(useAuthStore.getState().user?.email || '').trim().toLowerCase();
+      const match = list.find(
+        (m: any) =>
+          (cleanId && (String(m.id) === cleanId || String(m.uid) === cleanId)) ||
+          (currentEmail && m.email && String(m.email).trim().toLowerCase() === currentEmail)
+      );
+      return match ? applyMemberOverrides(match) : null;
+    };
+
     const resolveFromCache = () => {
       if (FULL_MEMBERS_MEMORY_CACHE && FULL_MEMBERS_MEMORY_CACHE.length > 0) {
-        const match = FULL_MEMBERS_MEMORY_CACHE.find((m: any) => String(m.id) === cleanId || String(m.uid) === cleanId);
+        const match = getMatch(FULL_MEMBERS_MEMORY_CACHE);
         if (match) {
-          callback(applyMemberOverrides(match));
+          callback(match);
           return true;
         }
       }
@@ -1631,9 +1850,9 @@ export const sheetsService = {
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            const match = parsed.find((m: any) => String(m.id) === cleanId || String(m.uid) === cleanId);
+            const match = getMatch(parsed);
             if (match) {
-              callback(applyMemberOverrides(match));
+              callback(match);
               return true;
             }
           }
@@ -1642,28 +1861,74 @@ export const sheetsService = {
       return false;
     };
 
-    if (!resolveFromCache()) {
-      this.getMembers(false)
+    const refreshFromRemote = () => {
+      this.getMembers(true)
         .then(list => {
-          const match = list.find(m => String(m.id) === cleanId || String(m.uid) === cleanId);
-          callback(match || null);
+          const match = getMatch(list);
+          if (match) callback(match);
         })
-        .catch(() => callback(null));
-    }
+        .catch(() => {});
+    };
+
+    resolveFromCache();
+    // Always sync fresh role/activation status from Google Spreadsheet on mount
+    refreshFromRemote();
 
     const handler = () => {
       resolveFromCache();
     };
-    if (typeof window !== 'undefined') window.addEventListener('member_updated', handler);
+
+    const handleFocusOrVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        if (Date.now() - REMOTE_MEMBERS_FETCHED_AT > 8000) {
+          refreshFromRemote();
+        }
+      }
+    };
+
+    let broadcastChannel: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      try {
+        broadcastChannel = new BroadcastChannel(REALTIME_MEMBER_CHANNEL);
+        broadcastChannel.onmessage = () => {
+          refreshFromRemote();
+        };
+      } catch {}
+    }
+
+    const pollInterval =
+      typeof window !== 'undefined'
+        ? window.setInterval(() => {
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+              refreshFromRemote();
+            }
+          }, 25000)
+        : null;
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('member_updated', handler);
+      window.addEventListener('focus', handleFocusOrVisible);
+      document.addEventListener('visibilitychange', handleFocusOrVisible);
+    }
     return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('member_updated', handler);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('member_updated', handler);
+        window.removeEventListener('focus', handleFocusOrVisible);
+        document.removeEventListener('visibilitychange', handleFocusOrVisible);
+      }
+      if (pollInterval !== null) window.clearInterval(pollInterval);
+      if (broadcastChannel) {
+        try { broadcastChannel.close(); } catch {}
+      }
     };
   },
 
   async requestUpgrade(userId: string, category: string, userObj?: any): Promise<any> {
     try {
-      const cleanCat = String(category || '').trim().toLowerCase();
-      if (!cleanCat) return { success: false, message: 'Role pengajuan tidak valid.' };
+      const cleanCat = normalizeTrainingKey(String(category || '').trim().toLowerCase());
+      if (!cleanCat || !REQUESTABLE_MEMBER_ROLES.has(cleanCat)) {
+        return { success: false, message: 'Role pengajuan tidak valid atau tidak dapat diajukan secara mandiri.' };
+      }
 
       const members = await this.getMembers(true);
       let memberToUpdate: any = members.find(
@@ -1676,38 +1941,48 @@ export const sheetsService = {
         memberToUpdate = { ...userObj, id: userId };
       }
 
-      let updatedRequests: string[] = [];
-      if (memberToUpdate) {
-        const currentRequests = Array.isArray(memberToUpdate.upgradeRequests) ? [...memberToUpdate.upgradeRequests] : [];
-        if (!currentRequests.includes(cleanCat)) {
-          currentRequests.push(cleanCat);
-        }
-        updatedRequests = currentRequests;
-        await this.saveMember({
-          ...memberToUpdate,
-          ...(userObj || {}),
-          // Keep existing approved roles authoritative — never auto-grant requested role
-          roles: memberToUpdate.roles || userObj?.roles || [memberToUpdate.role || userObj?.role || 'umum'],
-          role: memberToUpdate.role || userObj?.role || 'umum',
-          id: memberToUpdate.id || userId,
-          upgradeRequests: updatedRequests
-        });
+      const currentRequests = Array.isArray(memberToUpdate?.upgradeRequests) ? [...memberToUpdate.upgradeRequests] : [];
+      if (!currentRequests.includes(cleanCat)) {
+        currentRequests.push(cleanCat);
       }
+      const updatedRequests = currentRequests;
 
+      // Update ONLY upgradeRequests — NEVER alter approved roles or activation status!
+      let remoteSynced = false;
       updateApiUrlFromStorage();
       if (IS_API_VALID) {
-        await this.post({
-          action: 'requestUpgrade',
-          userId,
-          category: cleanCat,
-          email: memberToUpdate?.email || userObj?.email || ''
-        }).catch(e => console.error('requestUpgrade API error:', e));
+        try {
+          const reqRes = await this.post({
+            action: 'requestUpgrade',
+            userId: memberToUpdate?.id || userId,
+            category: cleanCat,
+            email: memberToUpdate?.email || userObj?.email || ''
+          });
+          if (reqRes && !reqRes.error) {
+            remoteSynced = true;
+          }
+        } catch (e) {
+          console.error('requestUpgrade API error:', e);
+        }
       }
+
+      if (memberToUpdate) {
+        await this.saveMember(
+          {
+            ...memberToUpdate,
+            id: memberToUpdate.id || userId,
+            upgradeRequests: updatedRequests
+          },
+          { allowRoleAndActivationChange: false }
+        );
+      }
+
       clearSheetsCache('members');
       return {
         success: true,
+        synced: remoteSynced,
         upgradeRequests: updatedRequests,
-        message: 'Pengajuan role berhasil dikirim ke Google Spreadsheet dan menunggu persetujuan Super Admin!'
+        message: 'Pengajuan role berhasil dikirim ke Google Spreadsheet dan menunggu persetujuan Admin / Super Admin!'
       };
     } catch (e: any) {
       console.error('requestUpgrade error:', e);
@@ -1870,42 +2145,52 @@ export const sheetsService = {
           if (appData.pelatihanAkanDiikuti && !pelatihanList.includes(appData.pelatihanAkanDiikuti)) {
             pelatihanList.push(appData.pelatihanAkanDiikuti);
           }
-          await this.saveMember({
-            ...m,
-            namaLengkap: appData.nama || m.namaLengkap,
-            email: appData.email || m.email,
-            noHp: appData.noWa || appData.noHp || m.noHp,
-            nbm: appData.nbm || (m as any).nbm || '',
-            tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
-            tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
-            jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
-            qabilah: appData.qabilah || m.qabilah,
-            asalKwarda: appData.asalDaerah || m.asalKwarda,
-            golongan: appData.golonganAnggota || m.golongan,
-            pelatihan: pelatihanList,
-            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : m.statusPembayaran || 'Belum Bayar'),
-            statusAktivasi: isApprovedOrLunas ? 'Aktif' : m.statusAktivasi || 'Belum Aktif',
-            isVerified: isApprovedOrLunas ? true : m.isVerified
-          });
+          // NEVER modify existing member roles or activation status during training application sync
+          await this.saveMember(
+            {
+              ...m,
+              namaLengkap: appData.nama || m.namaLengkap,
+              email: appData.email || m.email,
+              noHp: appData.noWa || appData.noHp || m.noHp,
+              nbm: appData.nbm || (m as any).nbm || '',
+              tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
+              tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
+              jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
+              qabilah: appData.qabilah || m.qabilah,
+              asalKwarda: appData.asalDaerah || m.asalKwarda,
+              golongan: appData.golonganAnggota || m.golongan,
+              pelatihan: pelatihanList,
+              statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : m.statusPembayaran || 'Belum Bayar')
+            },
+            { allowRoleAndActivationChange: false }
+          );
         } else if (appData.nama && appData.nama.trim()) {
-          await this.saveMember({
-            id: userId || `user-manual-${Date.now()}`,
-            namaLengkap: appData.nama.trim(),
-            email: appData.email || '',
-            noHp: appData.noWa || appData.noHp || '',
-            nbm: appData.nbm || '',
-            tempatLahir: appData.tempatLahir || '',
-            tanggalLahir: appData.tanggalLahir || '',
-            jenisKelamin: appData.jenisKelamin || 'L',
-            qabilah: appData.qabilah || '',
-            asalKwarda: appData.asalDaerah || '',
-            golongan: appData.golonganAnggota || 'Pengenal',
-            pelatihan: appData.pelatihanAkanDiikuti ? [appData.pelatihanAkanDiikuti] : [],
-            statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
-            statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
-            isVerified: isApprovedOrLunas,
-            createdAt: new Date().toISOString()
-          });
+          // New member created from training registration starts as 'umum' & pending activation
+          await this.saveMember(
+            {
+              id: userId || `user-manual-${Date.now()}`,
+              namaLengkap: appData.nama.trim(),
+              email: appData.email || '',
+              noHp: appData.noWa || appData.noHp || '',
+              nbm: appData.nbm || '',
+              tempatLahir: appData.tempatLahir || '',
+              tanggalLahir: appData.tanggalLahir || '',
+              jenisKelamin: appData.jenisKelamin || 'L',
+              qabilah: appData.qabilah || '',
+              asalKwarda: appData.asalDaerah || '',
+              golongan: appData.golonganAnggota || 'Pengenal',
+              pelatihan: appData.pelatihanAkanDiikuti ? [appData.pelatihanAkanDiikuti] : [],
+              role: 'umum',
+              roles: ['umum'],
+              activeRole: 'umum',
+              statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
+              statusAktivasi: 'Belum Aktif',
+              status: 'pending',
+              isVerified: false,
+              createdAt: new Date().toISOString()
+            },
+            { isNewRegistration: true }
+          );
         }
       } catch (err) {
         console.error('Error syncing member in saveTrainingApplicationAndSyncMember:', err);
@@ -2035,25 +2320,24 @@ export const sheetsService = {
             (updated.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(updated.nama).toLowerCase().trim())
         );
         if (m) {
+          // Record training history ONLY — NEVER inject training names into roles or auto-activate accounts!
+          // Member roles and account activation can ONLY be changed explicitly by Admin / Super Admin in Data Anggota.
           const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
           if (updated.pelatihanAkanDiikuti && !pelatihanList.includes(updated.pelatihanAkanDiikuti)) {
             pelatihanList.push(updated.pelatihanAkanDiikuti);
           }
-          const roleName = updated.pelatihanAkanDiikuti ? updated.pelatihanAkanDiikuti.toLowerCase().replace(/\s+/g, '') : '';
-          const roles: string[] = Array.isArray(m.roles) ? [...m.roles] : [m.role || 'umum'];
-          if (roleName && !roles.includes(roleName)) roles.push(roleName);
 
-          await this.saveMember({
-            ...m,
-            isVerified: true,
-            statusAktivasi: 'Aktif',
-            statusPembayaran: 'Lunas',
-            roles,
-            pelatihan: pelatihanList
-          });
+          await this.saveMember(
+            {
+              ...m,
+              statusPembayaran: 'Lunas',
+              pelatihan: pelatihanList
+            },
+            { allowRoleAndActivationChange: false }
+          );
         }
       } catch (err) {
-        console.error('Error updating member on training approval:', err);
+        console.error('Error updating member training history on approval:', err);
       }
     }
 

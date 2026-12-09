@@ -64,6 +64,7 @@ const APPROVAL_ROLE_OPTIONS = [
   { id: 'jati1', label: 'Jaya Melati 1 (Jati 1)', desc: 'Akses materi & modul tingkat Jaya Melati 1' },
   { id: 'jati2', label: 'Jaya Melati 2 (Jati 2)', desc: 'Akses materi & modul tingkat Jaya Melati 2' },
   { id: 'jari1', label: 'Jaya Matahari 1 (Jari 1)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 1' },
+  { id: 'jari2', label: 'Jaya Matahari 2 (Jari 2)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 2' },
   { id: 'jawi', label: 'Jaya Pertiwi (Jawi)', desc: 'Akses materi & modul tingkat Jaya Pertiwi' },
   { id: 'sugli', label: 'Dewan Sugli', desc: 'Akses koordinasi & materi Dewan Sugli' },
   { id: 'kwarda', label: 'Kwarda / Qabilah PTMA', desc: 'Akses pengelolaan Kwarda & Qabilah PTMA' }
@@ -133,7 +134,7 @@ export default function ProfilePage() {
 
       if (!isEditing && user) {
         const updatedUser = { ...user, photo: uploaded.url };
-        await sheetsService.saveMember(updatedUser);
+        await sheetsService.saveMember(updatedUser, { allowRoleAndActivationChange: false });
         updateUser({ photo: finalPhotoUrl });
         setMessage({
           type: 'success',
@@ -299,7 +300,7 @@ export default function ProfilePage() {
         updateUser({ ...user, upgradeRequests: nextReqs });
         setMessage({
           type: 'success',
-          text: `Pengajuan role ${roleLabel} berhasil dikirim ke Google Spreadsheet dan menunggu persetujuan Super Admin.`
+          text: `Pengajuan role ${roleLabel} berhasil dikirim ke Google Spreadsheet dan menunggu aktivasi oleh Admin / Super Admin.`
         });
         await fetchFreshProfile(false);
       } else {
@@ -333,12 +334,10 @@ export default function ProfilePage() {
         throw new Error('Akun Super Admin (Demo) tidak dapat diubah datanya.');
       }
       
-      // Only Super Admin may directly modify their own roles; regular members must request role approval
-      const approvedRoles = isSuperAdminUser
-        ? ((formData.roles && formData.roles.length > 0) ? formData.roles : (user?.roles || [user?.role || 'umum']))
-        : (Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [user?.role || 'umum']);
-      const primaryRole = isSuperAdminUser ? (formData.role || approvedRoles[0] || 'umum') : (user?.role || approvedRoles[0] || 'umum');
-      const isJM = approvedRoles.includes('jari1') || approvedRoles.includes('jari2') || approvedRoles.includes('jaya_matahari_1') || approvedRoles.includes('jaya_matahari_2') || primaryRole === 'jari1' || primaryRole === 'jari2';
+      // Member profile edits NEVER alter approved roles or account activation status (strictly Admin / Super Admin only)
+      const approvedRoles: string[] = Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles.map(String) : [String(user?.role || 'umum')];
+      const primaryRole = String(user?.role || approvedRoles[0] || 'umum');
+      const isJM = approvedRoles.some((r) => ['jari1', 'jari2', 'jayamatahari1', 'jayamatahari2'].includes(r.toLowerCase())) || primaryRole === 'jari1' || primaryRole === 'jari2';
       const synced = syncRolesAndPelatihan(approvedRoles, formData.pelatihan || user?.pelatihan || [], primaryRole, true);
 
       const cleanTgl = normalizeDateForInput(formData.tanggalLahir || '');
@@ -373,8 +372,8 @@ export default function ProfilePage() {
         delete (payload as any).password;
       }
       
-      // Save member via sheetsService (persists realtime to Google Spreadsheet + local cache)
-      const res = await sheetsService.saveMember(payload);
+      // Save member via sheetsService with role & activation fields strictly locked
+      const res = await sheetsService.saveMember(payload, { allowRoleAndActivationChange: false });
       
       if (res && res.error) {
         throw new Error(res.error);
@@ -842,7 +841,7 @@ export default function ProfilePage() {
                     ))}
                   </div>
                   <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
-                    Perubahan atau penambahan role akses (<strong>Jati 1, Jati 2, Jari 1, Jawi, Dewan Sugli, Kwarda / Qabilah PTMA</strong>) dilakukan melalui pengajuan dan wajib disetujui oleh <strong>Super Admin</strong>.
+                    Perubahan atau penambahan role akses (<strong>Jati 1, Jati 2, Jari 1, Jari 2, Jawi, Dewan Sugli, Kwarda / Qabilah PTMA</strong>) hanya dapat diajukan oleh anggota dan hak aktivasi sepenuhnya di <strong>Admin / Super Admin</strong>.
                   </p>
                 </div>
               )}
@@ -1102,7 +1101,7 @@ export default function ProfilePage() {
                 <div>
                   <h3 className="text-sm font-display font-black text-slate-900">Pengajuan Hak Akses Role</h3>
                   <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                    Ajukan akses role di bawah ini. Setiap pengajuan akan diverifikasi dan wajib disetujui oleh <strong>Super Admin</strong>.
+                    Anggota hanya dapat mengajukan akses role di bawah ini. Hak persetujuan &amp; aktivasi sepenuhnya berada di <strong>Admin / Super Admin</strong>.
                   </p>
                 </div>
                 <Link

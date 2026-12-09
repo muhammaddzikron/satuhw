@@ -1,5 +1,6 @@
 import { normalizeDateForInput } from '../lib/utils';
 import { DEFAULT_50_QUESTIONS, TestQuestion, TestSubmission } from '../data/trainingQuestions';
+import { isValidMemberRole } from './authRoles';
 
 /**
  * Utility functions and constants for Training Levels (Tingkatan Pelatihan & Parameter Pelatih HW).
@@ -352,15 +353,16 @@ export const isPelatihanSelected = (pelatihanList: string[] = [], key: string): 
 };
 
 /**
- * Synchronizes roles and pelatihan arrays bidirectionally so that:
- * 1. Hak Akses (Role) automatically grants & checks the corresponding training in Pelatihan Diikuti.
- * 2. Any training in Pelatihan Diikuti is reflected in Hak Akses (Role) without ambiguity.
+ * Normalizes roles and pelatihan arrays cleanly while keeping Hak Akses (Role) strictly authoritative:
+ * - Member roles MUST NEVER be auto-added or escalated from `pelatihan` history strings.
+ * - Only canonical SATU HW role keys (`isValidMemberRole`) are allowed in `roles`.
+ * - Training history (`pelatihan`) is preserved cleanly without mutating access roles.
  */
 export const syncRolesAndPelatihan = (
   rawRoles: any,
   rawPelatihan: any,
   explicitPrimaryRole?: string,
-  rolesAuthoritative: boolean = false
+  _rolesAuthoritative: boolean = true
 ): { roles: string[]; pelatihan: string[]; primaryRole: string } => {
   const rolesSet = new Set<string>();
 
@@ -382,11 +384,11 @@ export const syncRolesAndPelatihan = (
       }
       trimmed.split(',').forEach(s => {
         const norm = normalizeTrainingKey(s);
-        if (norm) rolesSet.add(norm);
+        if (norm && isValidMemberRole(norm)) rolesSet.add(norm);
       });
     } else {
       const norm = normalizeTrainingKey(String(r));
-      if (norm) rolesSet.add(norm);
+      if (norm && isValidMemberRole(norm)) rolesSet.add(norm);
     }
   };
   addRole(rawRoles);
@@ -422,93 +424,31 @@ export const syncRolesAndPelatihan = (
   };
   addPelatihan(rawPelatihan);
 
-  if (rolesAuthoritative) {
-    // When roles are authoritative (e.g. administrative role configuration):
-    // Synchronize pelatihan strictly with the designated roles
-    const trainingRolesMapping = [
-      { roleKey: 'jati1', trainingName: 'Jati 1', pattern: /(jati\s*1|melati\s*1)/i },
-      { roleKey: 'jati2', trainingName: 'Jati 2', pattern: /(jati\s*2|melati\s*2)/i },
-      { roleKey: 'jari1', trainingName: 'Jari 1', pattern: /(jari\s*1|matahari\s*1)/i },
-      { roleKey: 'jari2', trainingName: 'Jari 2', pattern: /(jari\s*2|matahari\s*2)/i },
-      { roleKey: 'jawi', trainingName: 'Jawi', pattern: /(jawi|pertiwi)/i }
-    ];
+  // One-way only (approved role -> ensure corresponding training badge exists in pelatihan).
+  // NEVER infer or auto-add roles from pelatihan history!
+  const trainingRolesMapping = [
+    { roleKey: 'jati1', trainingName: 'Jati 1', pattern: /(jati\s*1|melati\s*1)/i },
+    { roleKey: 'jati2', trainingName: 'Jati 2', pattern: /(jati\s*2|melati\s*2)/i },
+    { roleKey: 'jari1', trainingName: 'Jari 1', pattern: /(jari\s*1|matahari\s*1)/i },
+    { roleKey: 'jari2', trainingName: 'Jari 2', pattern: /(jari\s*2|matahari\s*2)/i },
+    { roleKey: 'jawi', trainingName: 'Jawi', pattern: /(jawi|pertiwi)/i }
+  ];
 
-    trainingRolesMapping.forEach(({ roleKey, trainingName, pattern }) => {
-      const hasRole = Array.from(rolesSet).some(r => r === roleKey || r.includes(roleKey));
-      if (hasRole) {
-        if (!Array.from(pelatihanSet).some(p => pattern.test(p))) {
-          pelatihanSet.add(trainingName);
-        }
-      } else {
-        // Role was intentionally removed -> remove corresponding training so it doesn't resurrect
-        Array.from(pelatihanSet).forEach(p => {
-          if (pattern.test(p)) {
-            pelatihanSet.delete(p);
-          }
-        });
+  trainingRolesMapping.forEach(({ roleKey, trainingName, pattern }) => {
+    if (rolesSet.has(roleKey)) {
+      if (!Array.from(pelatihanSet).some(p => pattern.test(p))) {
+        pelatihanSet.add(trainingName);
       }
-    });
-    // Step 2 is skipped because roles are authoritative and must not be altered by old training history
-  } else {
-    // 1. Sync from roles to pelatihan (Role Hak Akses -> Pelatihan Diikuti)
-    rolesSet.forEach(r => {
-      const cleanR = r.toLowerCase().trim();
-      if (cleanR === 'jati1' || cleanR === 'jaya_melati_1' || cleanR === 'jayamelati1' || cleanR.includes('melati 1') || cleanR.includes('jati 1')) {
-        if (!Array.from(pelatihanSet).some(p => isPelatihanSelected([p], 'Jati 1'))) {
-          pelatihanSet.add('Jati 1');
-        }
-      }
-      if (cleanR === 'jati2' || cleanR === 'jaya_melati_2' || cleanR === 'jayamelati2' || cleanR.includes('melati 2') || cleanR.includes('jati 2')) {
-        if (!Array.from(pelatihanSet).some(p => isPelatihanSelected([p], 'Jati 2'))) {
-          pelatihanSet.add('Jati 2');
-        }
-      }
-      if (cleanR === 'jari1' || cleanR === 'jaya_matahari_1' || cleanR === 'jayamatahari1' || cleanR.includes('matahari 1') || cleanR.includes('jari 1')) {
-        if (!Array.from(pelatihanSet).some(p => isPelatihanSelected([p], 'Jari 1'))) {
-          pelatihanSet.add('Jari 1');
-        }
-      }
-      if (cleanR === 'jari2' || cleanR === 'jaya_matahari_2' || cleanR === 'jayamatahari2' || cleanR.includes('matahari 2') || cleanR.includes('jari 2')) {
-        if (!Array.from(pelatihanSet).some(p => isPelatihanSelected([p], 'Jari 2'))) {
-          pelatihanSet.add('Jari 2');
-        }
-      }
-      if (cleanR === 'jawi' || cleanR === 'jaya_pertiwi' || cleanR === 'jayapertiwi' || cleanR.includes('pertiwi')) {
-        if (!Array.from(pelatihanSet).some(p => isPelatihanSelected([p], 'Jawi'))) {
-          pelatihanSet.add('Jawi');
-        }
-      }
-    });
-
-    // 2. Sync from pelatihan to roles (Pelatihan Diikuti -> Hak Akses Role)
-    pelatihanSet.forEach(p => {
-      const cleanP = p.toLowerCase().trim();
-      if (cleanP.includes('jati 1') || cleanP.includes('melati 1') || cleanP === 'jati1') {
-        rolesSet.add('jati1');
-      }
-      if (cleanP.includes('jati 2') || cleanP.includes('melati 2') || cleanP === 'jati2') {
-        rolesSet.add('jati2');
-      }
-      if (cleanP.includes('jari 1') || cleanP.includes('matahari 1') || cleanP === 'jari1') {
-        rolesSet.add('jari1');
-      }
-      if (cleanP.includes('jari 2') || cleanP.includes('matahari 2') || cleanP === 'jari2') {
-        rolesSet.add('jari2');
-      }
-      if (cleanP.includes('jawi') || cleanP.includes('pertiwi')) {
-        rolesSet.add('jawi');
-      }
-    });
-  }
+    }
+  });
 
   if (rolesSet.size === 0) rolesSet.add('umum');
 
   const finalRoles = Array.from(rolesSet);
   let primaryRole = 'umum';
 
-  // If explicit primary role was given and exists in finalRoles, prioritize it
   const normExplicit = explicitPrimaryRole ? normalizeTrainingKey(explicitPrimaryRole) : '';
-  if (normExplicit && finalRoles.includes(normExplicit)) {
+  if (normExplicit && isValidMemberRole(normExplicit) && finalRoles.includes(normExplicit)) {
     primaryRole = normExplicit;
   } else {
     const rolePriority = ['superadmin', 'admin', 'diklat', 'admin_diklat', 'kwarda', 'admin_kwarda', 'sugli', 'dewan_sugli', 'jari2', 'jari1', 'jati2', 'jati1', 'jawi', 'umum'];

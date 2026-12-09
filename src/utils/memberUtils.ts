@@ -1,5 +1,6 @@
 import { User, UserRole } from '../types';
 import { normalizeTrainingKey, syncRolesAndPelatihan } from './trainingUtils';
+import { isValidMemberRole } from './authRoles';
 import { toProperName } from './nameUtils';
 import { normalizeDateForInput } from '../lib/utils';
 
@@ -59,7 +60,7 @@ export function parseRolesField(rolesVal: any, roleVal: any): UserRole[] {
   const addRole = (r: any) => {
     if (!r) return;
     const norm = normalizeTrainingKey(r);
-    if (norm && !result.includes(norm as UserRole)) {
+    if (norm && isValidMemberRole(norm) && !result.includes(norm as UserRole)) {
       result.push(norm as UserRole);
     }
   };
@@ -150,12 +151,19 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
   };
   const memberTs = parseTs(member.updatedAt || member.updatedat);
   const ovTs = ov ? parseTs(ov.updatedAt || ov.updatedat) : 0;
-  const shouldUseOverride = Boolean(ov && (memberTs === 0 || ovTs > memberTs));
+  // Local override acts ONLY as a short-lived optimistic write buffer (max 2 minutes)
+  // and ONLY if strictly newer than remote Spreadsheet timestamp.
+  const isFreshOptimisticBuffer = ovTs > 0 && (Date.now() - ovTs) < 120_000;
+  const shouldUseOverride = Boolean(ov && isFreshOptimisticBuffer && ovTs > memberTs);
 
   const base = shouldUseOverride ? { ...member, ...ov } : member;
   const rawRoles = parseRolesField(base.roles, base.role);
   const synced = syncRolesAndPelatihan(rawRoles, base.pelatihan || [], base.role, true);
   const properName = toProperName(base.namaLengkap || base.nama);
+  const resolvedActiveRole =
+    base.activeRole && synced.roles.includes(base.activeRole)
+      ? base.activeRole
+      : synced.primaryRole;
 
   return {
     ...base,
@@ -164,7 +172,7 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
     roles: synced.roles,
     role: synced.primaryRole,
     pelatihan: synced.pelatihan,
-    activeRole: base.activeRole || synced.primaryRole,
+    activeRole: resolvedActiveRole,
   };
 }
 

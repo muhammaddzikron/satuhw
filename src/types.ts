@@ -37,6 +37,7 @@ export interface User {
   password?: string;
   tempatLahir?: string;
   tanggalLahir?: string;
+  updatedAt?: string;
 }
 
 export interface Materi {

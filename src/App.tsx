@@ -573,14 +573,22 @@ export default function App() {
     };
   }, []);
 
-  // Synchronization of current logged-in user profile from Spreadsheet
+  // Real-time synchronization of current logged-in user roles, activation & profile from Spreadsheet
   useEffect(() => {
     if (isAuthenticated && user?.id && user.id !== 'super-admin' && user.role !== 'superadmin') {
       const unsub = sheetsService.subscribeToMember(user.id, (freshUser) => {
         if (freshUser) {
           const currentUser = useAuthStore.getState().user;
           if (currentUser) {
-            // Check if any profile property has changed
+            const freshRoles = Array.isArray(freshUser.roles) && freshUser.roles.length > 0
+              ? freshUser.roles
+              : [freshUser.role || 'umum'];
+            const nextPrimaryRole = freshUser.role || freshRoles[0] || 'umum';
+            const nextActiveRole =
+              currentUser.activeRole && freshRoles.includes(currentUser.activeRole)
+                ? currentUser.activeRole
+                : nextPrimaryRole;
+
             const isChanged = 
               freshUser.namaLengkap !== currentUser.namaLengkap ||
               freshUser.photo !== currentUser.photo ||
@@ -588,22 +596,29 @@ export default function App() {
               freshUser.alamat !== currentUser.alamat ||
               freshUser.qabilah !== currentUser.qabilah ||
               freshUser.asalKwarda !== currentUser.asalKwarda ||
-              freshUser.role !== currentUser.role ||
-              freshUser.isVerified !== currentUser.isVerified ||
+              nextPrimaryRole !== currentUser.role ||
+              nextActiveRole !== currentUser.activeRole ||
+              Boolean(freshUser.isVerified) !== Boolean(currentUser.isVerified) ||
               freshUser.statusAktivasi !== currentUser.statusAktivasi ||
+              freshUser.status !== currentUser.status ||
               freshUser.statusPembayaran !== currentUser.statusPembayaran ||
               freshUser.tempatLahir !== currentUser.tempatLahir ||
               freshUser.tanggalLahir !== currentUser.tanggalLahir ||
-              JSON.stringify(freshUser.roles) !== JSON.stringify(currentUser.roles) ||
-              JSON.stringify(freshUser.upgradeRequests) !== JSON.stringify(currentUser.upgradeRequests);
+              JSON.stringify(freshRoles) !== JSON.stringify(currentUser.roles) ||
+              JSON.stringify(freshUser.upgradeRequests || []) !== JSON.stringify(currentUser.upgradeRequests || []);
 
             if (isChanged) {
               updateUser({
                 ...currentUser,
                 ...freshUser,
+                role: nextPrimaryRole as any,
+                roles: freshRoles as any,
+                activeRole: nextActiveRole as any,
+                isVerified: Boolean(freshUser.isVerified),
                 namaLengkap: freshUser.namaLengkap || currentUser.namaLengkap,
                 photo: freshUser.photo || currentUser.photo || '',
-                statusAktivasi: freshUser.statusAktivasi || currentUser.statusAktivasi || 'Belum Aktif',
+                statusAktivasi: freshUser.statusAktivasi || (freshUser.isVerified ? 'Aktif' : 'Belum Aktif'),
+                status: freshUser.status || (freshUser.isVerified ? 'approved' : 'pending'),
                 statusPembayaran: freshUser.statusPembayaran || currentUser.statusPembayaran || 'Belum Bayar',
                 tempatLahir: freshUser.tempatLahir || currentUser.tempatLahir || '',
                 tanggalLahir: freshUser.tanggalLahir || currentUser.tanggalLahir || ''
