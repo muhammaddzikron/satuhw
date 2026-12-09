@@ -41,7 +41,7 @@ export const GPTChatHeader: React.FC<GPTChatHeaderProps> = ({
               Aktif
             </span>
           </div>
-          <p className="text-[11px] text-sky-100/90 truncate">{subtitle}</p>
+          <p className="text-[10px] leading-snug text-sky-100/95 line-clamp-2 mt-0.5">{subtitle}</p>
         </div>
       </div>
 

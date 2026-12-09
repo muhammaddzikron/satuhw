@@ -21,7 +21,8 @@ Silakan tanyakan apa saja seputar materi, sejarah, organisasi, kepanduan, ketera
 export const DEFAULT_GPT_SETTINGS: GptAdminSettings = {
   enabled: true,
   assistantName: 'GPT HW',
-  assistantSubtitle: 'Asisten Pengetahuan Hizbul Wathan',
+  assistantSubtitle:
+    'Asisten Sahabat HW yang menjadi teman belajar, bertanya, dan mencari referensi materi Hizbul Wathan.',
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'LOW',
@@ -58,15 +59,23 @@ async function loadStore(): Promise<GptStoreData> {
     const raw = await fs.readFile(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as Partial<GptStoreData>;
     const empty = createEmptyStore();
+    const rawSettings: Partial<GptAdminSettings> = parsed.settings || {};
+    const migratedSubtitle =
+      !rawSettings.assistantSubtitle ||
+      rawSettings.assistantSubtitle === 'Asisten Pengetahuan Hizbul Wathan'
+        ? empty.settings.assistantSubtitle
+        : rawSettings.assistantSubtitle;
+
     cachedStore = {
       settings: {
         ...empty.settings,
-        ...(parsed.settings || {}),
+        ...rawSettings,
+        assistantSubtitle: migratedSubtitle,
         model:
-          parsed.settings?.model === 'gemini-3.1-flash-lite' || parsed.settings?.model === 'gemini-4-hydrogen'
-            ? parsed.settings.model
+          rawSettings.model === 'gemini-3.1-flash-lite' || rawSettings.model === 'gemini-4-hydrogen'
+            ? rawSettings.model
             : 'gemini-4-hydrogen',
-        thinkingLevel: parsed.settings?.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'
+        thinkingLevel: rawSettings.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'
       },
       conversations:
         parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
@@ -117,7 +126,7 @@ export async function updateGptSettings(patch: Partial<GptAdminSettings>): Promi
         : store.settings.assistantName,
     assistantSubtitle:
       typeof patch.assistantSubtitle === 'string' && patch.assistantSubtitle.trim()
-        ? patch.assistantSubtitle.trim().slice(0, 120)
+        ? patch.assistantSubtitle.trim().slice(0, 220)
         : store.settings.assistantSubtitle,
     welcomeMessage:
       typeof patch.welcomeMessage === 'string' && patch.welcomeMessage.trim()

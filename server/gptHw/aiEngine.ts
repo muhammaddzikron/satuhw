@@ -116,47 +116,55 @@ export async function generateGptHwReply(params: {
     .join('\n');
 
   const thinkingLevel = settings.thinkingLevel === 'MEDIUM' ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
-  const modelName = settings.model === 'gemini-3.1-flash-lite' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+  const primaryModel = settings.model === 'gemini-3.1-flash-lite' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+  const fallbackModel = primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.1-flash-lite' : 'gemini-4-hydrogen';
+  const candidateModels = [primaryModel, fallbackModel];
 
   let lastError: any = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: promptParts,
-        config: {
-          systemInstruction: buildSystemInstruction(settings, isQuizRequest),
-          thinkingConfig: {
-            thinkingLevel
+  for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+    const modelName = candidateModels[mIdx];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: promptParts,
+          config: {
+            systemInstruction: buildSystemInstruction(settings, isQuizRequest),
+            thinkingConfig: {
+              thinkingLevel
+            }
           }
+        });
+
+        const answerText = (response.text || '').trim();
+        if (!answerText) {
+          return {
+            reply: NOT_FOUND_RESPONSE,
+            sources: [],
+            notFound: true
+          };
         }
-      });
 
-      const answerText = (response.text || '').trim();
-      if (!answerText) {
+        const isNotFound = answerText.includes('belum menemukan informasi tersebut dalam materi yang tersedia di SATU HW');
         return {
-          reply: NOT_FOUND_RESPONSE,
-          sources: [],
-          notFound: true
+          reply: answerText,
+          sources: isNotFound ? [] : sources,
+          notFound: isNotFound
         };
+      } catch (err: any) {
+        lastError = err;
+        const msg = String(err?.message || '');
+        const status = err?.status || err?.code;
+        if (attempt === 0 && (status === 503 || status === 500 || msg.includes('fetch') || msg.includes('timeout'))) {
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        // On quota/rate-limit/404/unavailable for this model, try fallback model
+        if (status === 429 || status === 503 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+          break;
+        }
+        break;
       }
-
-      const isNotFound = answerText.includes('belum menemukan informasi tersebut dalam materi yang tersedia di SATU HW');
-      return {
-        reply: answerText,
-        sources: isNotFound ? [] : sources,
-        notFound: isNotFound
-      };
-    } catch (err: any) {
-      lastError = err;
-      const msg = String(err?.message || '');
-      const status = err?.status || err?.code;
-      // Retry transient 5xx/network errors once
-      if (attempt === 0 && (status === 503 || status === 500 || msg.includes('fetch') || msg.includes('timeout'))) {
-        await new Promise((r) => setTimeout(r, 700));
-        continue;
-      }
-      break;
     }
   }
 

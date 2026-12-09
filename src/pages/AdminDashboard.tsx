@@ -242,9 +242,19 @@ import {
   Newspaper,
   Lock,
   Clock,
-  ArrowRightLeft
+  ArrowRightLeft,
+  AlignJustify
 } from 'lucide-react';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
+import { RichTextEditor } from '../components/articles/RichTextEditor';
+import { articleService } from '../services/articleService';
+import {
+  applyJustifyToHtml,
+  generateArticleExcerpt,
+  isSafeHttpUrl,
+  plainTextToJustifiedHtml,
+  sanitizeArticleHtml
+} from '../utils/articleUtils';
 import { GPTAdminSettings } from '../components/gptHw/GPTAdminSettings';
 import { GPTKnowledgeService } from '../services/gptHw/gptKnowledgeService';
 import KwardaPtmaPage from './KwardaPtmaPage';
@@ -726,6 +736,7 @@ export default function AdminDashboard() {
   const [selectedLyricsTrack, setSelectedLyricsTrack] = useState<{ title: string; lyrics: string; creator?: string; vocalist?: string } | null>(null);
   const [playlistSearchQuery, setPlaylistSearchQuery] = useState('');
   const [sosmedRows, setSosmedRows] = useState<SosmedLinkItem[]>([]);
+  const [uploadingProfilCover, setUploadingProfilCover] = useState(false);
   const [contentFormData, setContentFormData] = useState({
     field1: '',
     field2: '',
@@ -2904,9 +2915,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const DEFAULT_PROFIL_ARTICLE_TEXT = `Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.
+
+Nama “Hizbul Wathan” berasal dari bahasa Arab yang berarti “Pembela Tanah Air” atau “Golongan Pecinta Tanah Air”. Organisasi ini berakar dari gerakan kepanduan yang dirintis oleh KH Ahmad Dahlan pada tahun 1918. Awalnya bernama Padvinder Muhammadiyah, kemudian pada 30 Januari 1920 resmi menggunakan nama Hizbul Wathan.
+
+Sebagai gerakan kepanduan Islam, HW menjadikan Al-Qur’an dan As-Sunnah sebagai landasan utama dalam membentuk karakter generasi muda. Melalui berbagai kegiatan kepanduan, pelatihan kepemimpinan, pengabdian masyarakat, petualangan alam terbuka, dan pendidikan keterampilan hidup, HW berupaya melahirkan kader yang beriman, berilmu, berakhlak, serta memiliki semangat pengabdian kepada agama, bangsa, dan kemanusiaan.
+
+Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah merupakan struktur kepemimpinan Hizbul Wathan tingkat Provinsi Jawa Tengah yang bertugas mengoordinasikan, membina, dan mengembangkan gerakan kepanduan Hizbul Wathan di seluruh kabupaten dan kota di Jawa Tengah.
+
+Sebagai salah satu wilayah dengan basis Muhammadiyah yang kuat, HW Jawa Tengah memiliki peran strategis dalam kaderisasi generasi muda melalui pendidikan kepanduan yang berlandaskan nilai-nilai Islam berkemajuan. Kwarwil HW Jawa Tengah menjadi pusat koordinasi berbagai program pelatihan, pengembangan kader, kegiatan kepanduan, serta penguatan organisasi di tingkat daerah hingga qabilah.
+
+Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah pembinaan generasi muda Muhammadiyah yang unggul, berkarakter, dan berdaya saing. Dengan semangat kepanduan Islami, Kwarwil HW Jawa Tengah terus bergerak dan menggerakkan kader-kader terbaik untuk menjadi pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah dalam mewujudkan masyarakat Islam yang sebenar-benarnya.`;
+
   const handleOpenContentModal = (content?: Content) => {
     const isSosmed = selectedContentSection === 'sosmed' || content?.section === 'sosmed';
     const isKontak = selectedContentSection === 'kontak' || content?.section === 'kontak';
+    const isProfil = selectedContentSection === 'profil' || content?.section === 'profil';
 
     if (content) {
       setEditingContent(content);
@@ -2963,6 +2987,18 @@ export default function AdminDashboard() {
           field4: String(parsedKontak.alamatKantor || ''),
           field5: String(content.field5 ?? parsedKontak.mapsUrl ?? '')
         });
+      } else if (isProfil) {
+        const rawProfil = String(content.field2 ?? '').trim();
+        const normalizedProfilHtml = rawProfil
+          ? plainTextToJustifiedHtml(rawProfil)
+          : plainTextToJustifiedHtml(DEFAULT_PROFIL_ARTICLE_TEXT);
+        setContentFormData({
+          field1: String(content.field1 ?? ''),
+          field2: normalizedProfilHtml,
+          field3: String(content.field3 ?? ''),
+          field4: String(content.field4 ?? ''),
+          field5: String(content.field5 ?? '')
+        });
       } else {
         setContentFormData({
           field1: String(content.field1 ?? ''),
@@ -2995,6 +3031,14 @@ export default function AdminDashboard() {
           field4: 'Jl. Singosari No.33, Wonodri, Kec. Semarang Sel., Kota Semarang, Jawa Tengah 50242',
           field5: 'https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang'
         });
+      } else if (isProfil) {
+        setContentFormData({
+          field1: '',
+          field2: plainTextToJustifiedHtml(DEFAULT_PROFIL_ARTICLE_TEXT),
+          field3: 'Profil Gerakan Kepanduan',
+          field4: '',
+          field5: ''
+        });
       } else {
         setContentFormData({
           field1: '',
@@ -3015,6 +3059,7 @@ export default function AdminDashboard() {
       const isPl = selectedContentSection === 'playlist';
       const isSosmed = selectedContentSection === 'sosmed';
       const isKontak = selectedContentSection === 'kontak';
+      const isProfil = selectedContentSection === 'profil';
 
       // Validation for list types
       if (isGal) {
@@ -3043,6 +3088,15 @@ export default function AdminDashboard() {
       if (isKontak) {
         if (!String(contentFormData.field2 ?? '').trim() && !String(contentFormData.field4 ?? '').trim()) {
           showToast('error', 'Nomor WhatsApp atau Alamat Kantor harus diisi');
+          return;
+        }
+      }
+      if (isProfil) {
+        const sanitizedCheck = sanitizeArticleHtml(String(contentFormData.field2 ?? '').trim());
+        const plainCheck = generateArticleExcerpt(sanitizedCheck, 200);
+        const hasImgCheck = /<img\s/i.test(sanitizedCheck);
+        if (!plainCheck && !hasImgCheck) {
+          showToast('error', 'Isi artikel halaman profil tidak boleh kosong');
           return;
         }
       }
@@ -3082,6 +3136,8 @@ export default function AdminDashboard() {
           f3 = String(contentFormData.field3 ?? '').trim();
           f4 = String(contentFormData.field4 ?? '').trim();
           f5 = String(contentFormData.field5 ?? '').trim();
+        } else if (isProfil) {
+          f2 = sanitizeArticleHtml(f2);
         } else if (isPl || isGal) {
           // Detect swapped URL and Title ONLY for playlist and galeri
           const isUrl1 = f1.startsWith('http') || f1.includes('youtube.com') || f1.includes('youtu.be') || f1.endsWith('.mp3');
@@ -3101,8 +3157,8 @@ export default function AdminDashboard() {
           field3: f3,
           field4: f4,
           field5: f5,
-          judul: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : f2),
-          title: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : f2)
+          judul: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : isProfil ? (f3 || 'Profil Hizbul Wathan') : f2),
+          title: isSosmed ? 'Media Sosial Resmi' : (isKontak ? f1 : isProfil ? (f3 || 'Profil Hizbul Wathan') : f2)
         };
 
         if (isPl) {
@@ -3147,6 +3203,8 @@ export default function AdminDashboard() {
               ? 'sosmed-1'
               : isKontak
               ? 'kontak-1'
+              : isProfil
+              ? 'profil-1'
               : Date.now().toString();
           }
         }
@@ -6565,6 +6623,66 @@ export default function AdminDashboard() {
                                       <a href={kData.mapsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline truncate block">
                                         {kData.mapsUrl}
                                       </a>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        ) : selectedContentSection === 'profil' ? (
+                          <div className="space-y-4">
+                            {(() => {
+                              const singleProfil = pickLatestSingletonContent(contentList, 'profil') || (Array.isArray(contentList) ? contentList[0] : null);
+                              if (!singleProfil) return null;
+                              const coverPreview = isSafeHttpUrl(singleProfil.field1) ? singleProfil.field1 : '';
+                              const headingTitle = (singleProfil.field3 || '').trim() || 'Profil Gerakan Kepanduan Hizbul Wathan';
+                              const excerptText = generateArticleExcerpt(String(singleProfil.field2 || ''), 280) || 'Artikel profil belum memiliki teks.';
+                              const imgCount = (String(singleProfil.field2 || '').match(/<img\b/gi) || []).length;
+
+                              return (
+                                <div key={`section-content-profil-${singleProfil.id || 'main'}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                      <h4 className="text-sm font-black text-gray-900">{headingTitle}</h4>
+                                      <p className="text-[11px] text-gray-500">
+                                        Artikel Halaman Profil &bull; {imgCount} gambar sisipan dalam artikel
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Link
+                                        to="/about"
+                                        className="px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                                      >
+                                        <ExternalLink size={13} /> Lihat Profil
+                                      </Link>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenContentModal(singleProfil)}
+                                        className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                      >
+                                        <Edit2 size={14} /> Edit Artikel Profil
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="bg-white p-4 rounded-2xl border border-gray-200/80 flex flex-col sm:flex-row gap-4 items-start">
+                                    {coverPreview && (
+                                      <img
+                                        src={coverPreview}
+                                        alt={headingTitle}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full sm:w-40 h-24 rounded-xl object-cover border border-gray-100 shrink-0"
+                                      />
+                                    )}
+                                    <div className="flex-1 min-w-0 space-y-1.5">
+                                      <p className="text-xs text-gray-700 leading-relaxed text-justify">
+                                        {excerptText}
+                                      </p>
+                                      {coverPreview && (
+                                        <p className="text-[10px] font-mono text-gray-400 truncate">
+                                          Sampul Banner: {coverPreview}
+                                        </p>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -11535,7 +11653,7 @@ export default function AdminDashboard() {
       {/* 13. CONTENT MODAL */}
       {isContentModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className={`bg-white rounded-3xl ${['playlist', 'sosmed', 'kontak'].includes(selectedContentSection || '') ? 'max-w-lg' : 'max-w-md'} w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8`}>
+          <div className={`bg-white rounded-3xl ${selectedContentSection === 'profil' ? 'max-w-4xl' : ['playlist', 'sosmed', 'kontak'].includes(selectedContentSection || '') ? 'max-w-lg' : 'max-w-md'} w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8`}>
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="text-base font-black text-gray-900">
                 {selectedContentSection === 'playlist'
@@ -11546,13 +11664,15 @@ export default function AdminDashboard() {
                   ? 'Kelola Media Sosial Resmi'
                   : selectedContentSection === 'kontak'
                   ? 'Kelola Info Kontak & Sekretariat'
+                  : selectedContentSection === 'profil'
+                  ? 'Kelola Artikel Halaman Profil Hizbul Wathan'
                   : (editingContent ? 'Edit Konten' : 'Tambah Konten Baru')}
               </h3>
               <button onClick={() => setIsContentModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
                 <X size={18} />
               </button>
             </div>
-            <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+            <div className={`space-y-3 ${selectedContentSection === 'profil' ? 'max-h-[75vh]' : 'max-h-[68vh]'} overflow-y-auto pr-1`}>
               {selectedContentSection === 'playlist' ? (
                 <>
                   <div>
@@ -11912,6 +12032,123 @@ export default function AdminDashboard() {
                       onChange={(e) => setContentFormData(f => ({ ...f, field4: e.target.value }))}
                       className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:bg-white focus:border-hw-green outline-none leading-relaxed"
                     />
+                  </div>
+                </>
+              ) : selectedContentSection === 'profil' ? (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-gray-700 block mb-1">
+                        Judul Bagian Profil (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Contoh: Profil Gerakan Kepanduan"
+                        value={contentFormData.field3}
+                        onChange={(e) => setContentFormData(f => ({ ...f, field3: e.target.value }))}
+                        className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold focus:bg-white focus:border-hw-green outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-gray-700 block mb-1">
+                        Gambar Sampul Banner (URL / Upload Drive)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="https://..."
+                          value={contentFormData.field1}
+                          onChange={(e) => setContentFormData(f => ({ ...f, field1: e.target.value }))}
+                          className="flex-1 min-w-0 p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:border-hw-green outline-none"
+                        />
+                        <label className="px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0">
+                          {uploadingProfilCover ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                          <span>{uploadingProfilCover ? 'Upload...' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                            className="hidden"
+                            disabled={uploadingProfilCover}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              setUploadingProfilCover(true);
+                              try {
+                                const uploaded = await articleService.uploadArticleImage(file, 'thumbnail', 'profil-hw');
+                                setContentFormData(f => ({ ...f, field1: uploaded.url }));
+                                showToast('success', 'Gambar sampul profil berhasil diunggah!');
+                              } catch (err: any) {
+                                showToast('error', err?.message || 'Gagal mengunggah gambar sampul.');
+                              } finally {
+                                setUploadingProfilCover(false);
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {contentFormData.field1 && isSafeHttpUrl(contentFormData.field1) && (
+                    <div className="flex items-center gap-3 p-2.5 rounded-xl bg-gray-50 border border-gray-200">
+                      <img
+                        src={contentFormData.field1}
+                        alt="Preview Sampul Profil"
+                        referrerPolicy="no-referrer"
+                        className="w-24 h-14 rounded-lg object-cover border border-gray-200 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-bold text-gray-700">Preview Gambar Sampul Banner</p>
+                        <p className="text-[10px] font-mono text-gray-400 truncate">{contentFormData.field1}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-gray-700">
+                        Isi Artikel Profil (Dapat Sisipkan Gambar &amp; Rata Kanan-Kiri) <span className="text-rose-500">*</span>
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContentFormData(f => ({
+                              ...f,
+                              field2: applyJustifyToHtml(f.field2)
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[11px] font-bold cursor-pointer"
+                        >
+                          <AlignJustify size={12} />
+                          Rata Kanan-Kiri Semua
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setContentFormData(f => ({
+                              ...f,
+                              field2: plainTextToJustifiedHtml(DEFAULT_PROFIL_ARTICLE_TEXT)
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                        >
+                          <FileText size={12} />
+                          Muat Teks Profil Default
+                        </button>
+                      </div>
+                    </div>
+
+                    <RichTextEditor
+                      value={contentFormData.field2}
+                      onChange={(html) => setContentFormData(f => ({ ...f, field2: html }))}
+                      titleHint="profil-hizbul-wathan"
+                      placeholder="Tulis artikel Profil Hizbul Wathan di sini. Gunakan ikon gambar untuk menyisipkan foto/ilustrasi dan tombol Rata Kanan-Kiri (Justify) untuk perataan paragraf..."
+                    />
+                    <p className="text-[10px] text-gray-500">
+                      Gunakan ikon <strong>Gambar</strong> di toolbar untuk mengunggah foto dari perangkat atau memasukkan URL gambar (dengan pilihan ukuran &amp; posisi), serta tombol <strong>Rata Kanan-Kiri (Justify)</strong> untuk perataan teks.
+                    </p>
                   </div>
                 </>
               ) : (

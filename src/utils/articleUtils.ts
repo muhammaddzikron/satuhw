@@ -13,7 +13,7 @@ const ALLOWED_HTML_TAGS = [
 ];
 
 const ALLOWED_HTML_ATTR = [
-  'href', 'target', 'rel', 'src', 'alt', 'title', 'width', 'height', 'style', 'class', 'loading', 'referrerpolicy'
+  'href', 'target', 'rel', 'src', 'alt', 'title', 'width', 'height', 'style', 'class', 'loading', 'referrerpolicy', 'align'
 ];
 
 const ALLOWED_STYLE_PROPS = new Set([
@@ -112,12 +112,20 @@ export function sanitizeArticleHtml(dirtyHtml?: string | null): string {
     if (!wrapper) return clean;
 
     wrapper.querySelectorAll('*').forEach((el) => {
-      const styleAttr = el.getAttribute('style');
-      if (styleAttr) {
-        const sanitizedStyle = sanitizeInlineStyle(styleAttr);
-        if (sanitizedStyle) el.setAttribute('style', sanitizedStyle);
-        else el.removeAttribute('style');
+      const legacyAlign = (el.getAttribute('align') || '').trim().toLowerCase();
+      if (legacyAlign) {
+        el.removeAttribute('align');
       }
+
+      const styleAttr = el.getAttribute('style') || '';
+      let sanitizedStyle = sanitizeInlineStyle(styleAttr);
+      if (legacyAlign && ALLOWED_TEXT_ALIGN.has(legacyAlign) && !sanitizedStyle.includes('text-align')) {
+        sanitizedStyle = sanitizedStyle
+          ? `${sanitizedStyle}; text-align: ${legacyAlign}`
+          : `text-align: ${legacyAlign}`;
+      }
+      if (sanitizedStyle) el.setAttribute('style', sanitizedStyle);
+      else el.removeAttribute('style');
 
       if (el.tagName === 'A') {
         const href = (el.getAttribute('href') || '').trim();
@@ -146,6 +154,55 @@ export function sanitizeArticleHtml(dirtyHtml?: string | null): string {
     });
 
     return wrapper.innerHTML;
+  } catch {
+    return clean;
+  }
+}
+
+/**
+ * Converts plain-text paragraphs into clean, justified HTML paragraphs.
+ */
+export function plainTextToJustifiedHtml(plainText?: string | null): string {
+  const raw = String(plainText || '').replace(/\r\n/g, '\n').trim();
+  if (!raw) return '';
+  if (/<[a-z][\s\S]*>/i.test(raw)) {
+    return sanitizeArticleHtml(raw);
+  }
+  const paragraphs = raw
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return paragraphs
+    .map((p) => {
+      const escaped = p
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return `<p style="text-align: justify;">${escaped}</p>`;
+    })
+    .join('');
+}
+
+/**
+ * Applies text-align: justify to text blocks (p, div, blockquote, li) inside sanitized article HTML.
+ */
+export function applyJustifyToHtml(html?: string | null): string {
+  const clean = sanitizeArticleHtml(html || '');
+  if (!clean || typeof window === 'undefined' || typeof DOMParser === 'undefined') return clean;
+  try {
+    const doc = new DOMParser().parseFromString(`<div>${clean}</div>`, 'text/html');
+    const wrapper = doc.body.firstElementChild;
+    if (!wrapper) return clean;
+    wrapper.querySelectorAll('p, blockquote, li').forEach((el) => {
+      const prevStyle = el.getAttribute('style') || '';
+      const cleaned = prevStyle
+        .split(';')
+        .map((s) => s.trim())
+        .filter((s) => s && !s.toLowerCase().startsWith('text-align:'))
+        .join('; ');
+      el.setAttribute('style', cleaned ? `${cleaned}; text-align: justify` : 'text-align: justify');
+    });
+    return sanitizeArticleHtml(wrapper.innerHTML);
   } catch {
     return clean;
   }

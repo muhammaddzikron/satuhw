@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { BookOpen, MapPin, Calendar, Users, Shield, Flag, ArrowLeft, Award, Compass } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
+import { sanitizeArticleHtml } from '../utils/articleUtils';
 import LoadingPage from './LoadingPage';
 
 const DEFAULT_PROFIL = `Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.
@@ -42,18 +43,26 @@ export default function AboutPage() {
 
   if (loading) return <LoadingPage />;
 
-  const isOldDefault = content?.field2 && (
-    content.field2.includes('(disingkat HW)') ||
-    (
-      content.field2.includes('Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah') &&
-      !content.field2.includes('Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir')
+  const hasHtmlMarkup = Boolean(content?.field2 && /<[a-z][\s\S]*>/i.test(content.field2));
+  const isOldDefault = !hasHtmlMarkup && Boolean(
+    content?.field2 && (
+      content.field2.includes('(disingkat HW)') ||
+      (
+        content.field2.includes('Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah') &&
+        !content.field2.includes('Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir')
+      )
     )
   );
   const rawProfilText = (!content?.field2 || isOldDefault) ? DEFAULT_PROFIL : content.field2;
-  const profilParagraphs = rawProfilText
-    .split('\n')
-    .map((p) => p.trim())
-    .filter((p) => p !== '' && !REMOVED_PROFIL_LINES.has(p));
+  const isRichArticleHtml = /<[a-z][\s\S]*>/i.test(rawProfilText);
+  const sanitizedProfilHtml = isRichArticleHtml ? sanitizeArticleHtml(rawProfilText) : '';
+  const profilParagraphs = !isRichArticleHtml
+    ? rawProfilText
+        .split('\n')
+        .map((p) => p.trim())
+        .filter((p) => p !== '' && !REMOVED_PROFIL_LINES.has(p))
+    : [];
+  const profilHeading = (content?.field3 || '').trim() || 'Profil Gerakan Kepanduan';
   const coverUrl = content?.field1 && !content.field1.includes('unsplash.com') ? content.field1 : '';
 
   return (
@@ -179,20 +188,27 @@ export default function AboutPage() {
                 <Shield size={20} />
               </div>
               <div>
-                <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">Profil Gerakan Kepanduan</h3>
+                <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">{profilHeading}</h3>
                 <p className="text-xs text-slate-500">Jati Diri, Sejarah &amp; Kiprah di Jawa Tengah</p>
               </div>
             </div>
             <Award size={20} className="text-teal-600 hidden sm:block" />
           </div>
 
-          <div className="text-sm text-slate-700 leading-relaxed space-y-4 text-justify">
-            {profilParagraphs.map((p, i) => (
-              <p key={`p-${i}`}>
-                {p}
-              </p>
-            ))}
-          </div>
+          {isRichArticleHtml ? (
+            <div
+              className="article-prose profil-prose max-w-none"
+              dangerouslySetInnerHTML={{ __html: sanitizedProfilHtml }}
+            />
+          ) : (
+            <div className="text-sm text-slate-700 leading-relaxed space-y-4 text-justify">
+              {profilParagraphs.map((p, i) => (
+                <p key={`p-${i}`}>
+                  {p}
+                </p>
+              ))}
+            </div>
+          )}
         </motion.div>
       </div>
     </div>

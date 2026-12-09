@@ -428,7 +428,8 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       const profilRows = extractList(remoteProfil, ['data', 'contents']);
       const latestProfil = profilRows[0];
       if (latestProfil && typeof latestProfil.field2 === 'string' && latestProfil.field2.trim().length > 80) {
-        const cleanProfil = sanitizeUntrustedKnowledgeText(latestProfil.field2);
+        const plainProfil = latestProfil.field2.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const cleanProfil = sanitizeUntrustedKnowledgeText(plainProfil);
         if (cleanProfil && !cleanProfil.includes('Selamat Datang di Materi HW')) {
           upsertDoc({
             id: 'kb-sheet-profil-hw',

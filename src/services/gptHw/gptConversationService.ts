@@ -37,8 +37,12 @@ export const gptConversationService = {
     memorySessionUserId = null;
   },
 
-  hasSessionForUser(userId?: string): boolean {
-    return Boolean(memorySessionToken && userId && memorySessionUserId === userId);
+  hasSessionForUser(userId?: string, email?: string): boolean {
+    if (!memorySessionToken || !memorySessionUserId) return false;
+    const candidateId =
+      String(userId || '').trim() ||
+      (email ? `user-${String(email).trim().toLowerCase().replace(/[^a-zA-Z0-9]/g, '_')}` : '');
+    return Boolean(candidateId && memorySessionUserId === candidateId);
   },
 
   async initSession(
@@ -46,18 +50,61 @@ export const gptConversationService = {
     authToken: string | null,
     trainingApps: Array<Record<string, unknown>> = []
   ): Promise<GptSessionState> {
+    const cleanId = String(user.id || '').trim();
+    const cleanEmail = String(user.email || '').trim().toLowerCase();
+    const resolvedFallbackId =
+      cleanId || (cleanEmail ? `user-${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}` : '');
+
+    // Send only lightweight identity & role metadata (avoid large base64 photo strings causing HTTP 413)
+    const sanitizedUser = {
+      id: cleanId || resolvedFallbackId,
+      email: cleanEmail,
+      namaLengkap: user.namaLengkap,
+      nama: (user as any).nama,
+      role: user.role,
+      roles: user.roles,
+      activeRole: user.activeRole,
+      adminType: user.adminType,
+      noKta: user.noKta,
+      nomorKta: user.nomorKta,
+      nbm: user.nbm,
+      pelatihan: user.pelatihan,
+      golongan: user.golongan,
+      golonganPelatih: (user as any).golonganPelatih,
+      isVerified: user.isVerified,
+      status: user.status
+    };
+
+    const compactApps = (Array.isArray(trainingApps) ? trainingApps : [])
+      .filter((app) => {
+        if (!app || typeof app !== 'object') return false;
+        const appUid = String(app.userId || '').trim();
+        const appMail = String(app.email || '').trim().toLowerCase();
+        return (cleanId && appUid === cleanId) || (cleanEmail && appMail === cleanEmail);
+      })
+      .slice(0, 15)
+      .map((app) => ({
+        userId: app.userId,
+        email: app.email,
+        pelatihanAkanDiikuti: app.pelatihanAkanDiikuti,
+        jenisPelatihan: app.jenisPelatihan,
+        status: app.status,
+        statusPembayaran: app.statusPembayaran,
+        statusKelulusan: app.statusKelulusan
+      }));
+
     const res = await fetch('/api/gpt-hw/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        user,
-        authToken: authToken || `sheets-token-${user.id}`,
-        trainingApps: trainingApps.slice(0, 25)
+        user: sanitizedUser,
+        authToken: (authToken || `sheets-token-${resolvedFallbackId}`).slice(0, 1024),
+        trainingApps: compactApps
       })
     });
     const data = await parseJsonResponse(res);
     memorySessionToken = data.sessionToken;
-    memorySessionUserId = data.user?.userId || user.id;
+    memorySessionUserId = data.user?.userId || resolvedFallbackId;
     return {
       user: data.user,
       config: data.config

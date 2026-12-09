@@ -57,9 +57,49 @@ export function normalizeCategoryKey(raw?: unknown): string {
   return String(raw).toLowerCase().trim();
 }
 
+function getFieldCI(u: Record<string, unknown> | null | undefined, keys: string[]): unknown {
+  if (!u || typeof u !== 'object') return undefined;
+  for (const k of keys) {
+    const v = u[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+  }
+  const rawKeys = Object.keys(u);
+  for (const target of keys) {
+    const cleanTarget = target.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const matchedKey = rawKeys.find((rk) => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === cleanTarget);
+    if (matchedKey) {
+      const v = u[matchedKey];
+      if (v !== undefined && v !== null && String(v).trim() !== '') return v;
+    }
+  }
+  return undefined;
+}
+
+function parseListField(val: unknown): string[] {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.map((r) => String(r || '').trim().toLowerCase()).filter(Boolean);
+  const str = String(val).trim();
+  if (!str) return [];
+  if (str.startsWith('[') && str.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(str);
+      if (Array.isArray(parsed)) {
+        return parsed.map((r) => String(r || '').trim().toLowerCase()).filter(Boolean);
+      }
+    } catch {
+      // fallback to split
+    }
+  }
+  return str
+    .split(/[,;|]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function hasValidKtaNumber(u: Record<string, unknown> | null | undefined): boolean {
   if (!u) return false;
-  const raw = String(u.noKta ?? u.nomorKta ?? u.nbm ?? '').trim();
+  const rawVal = getFieldCI(u, ['noKta', 'nomorKta', 'nomorKtaHwJateng', 'Nomor KTA HW Jateng', 'Nomor KTA', 'nbm', 'noNbm']);
+  const raw = String(rawVal ?? '').trim();
   if (!raw) return false;
   const lower = raw.toLowerCase();
   return raw !== '-' && lower !== 'null' && lower !== 'undefined';
@@ -67,10 +107,10 @@ export function hasValidKtaNumber(u: Record<string, unknown> | null | undefined)
 
 export function isAdminUserRecord(u: Record<string, unknown> | null | undefined): { isAdmin: boolean; isSuperAdmin: boolean } {
   if (!u) return { isAdmin: false, isSuperAdmin: false };
-  const role = String(u.role || '').trim().toLowerCase();
-  const activeRole = String(u.activeRole || '').trim().toLowerCase();
-  const adminType = String(u.adminType || '').trim().toLowerCase();
-  const roles = Array.isArray(u.roles) ? u.roles.map((r) => String(r || '').trim().toLowerCase()) : [];
+  const role = String(getFieldCI(u, ['role']) || '').trim().toLowerCase();
+  const activeRole = String(getFieldCI(u, ['activeRole']) || '').trim().toLowerCase();
+  const adminType = String(getFieldCI(u, ['adminType']) || '').trim().toLowerCase();
+  const roles = parseListField(getFieldCI(u, ['roles', 'hakAkses', 'Hak Akses']));
 
   const isSuperAdmin =
     role === 'superadmin' ||
@@ -157,9 +197,9 @@ export function resolveAllowedCategories(
 // Short cache for member verification against Google Sheets
 let cachedMembersLookup: { fetchedAt: number; members: Array<Record<string, unknown>> } | null = null;
 
-async function fetchMembersFromSheetForAuth(): Promise<Array<Record<string, unknown>>> {
+async function fetchMembersFromSheetForAuth(forceRefresh = false): Promise<Array<Record<string, unknown>>> {
   const now = Date.now();
-  if (cachedMembersLookup && now - cachedMembersLookup.fetchedAt < 120_000) {
+  if (!forceRefresh && cachedMembersLookup && now - cachedMembersLookup.fetchedAt < 120_000) {
     return cachedMembersLookup.members;
   }
   const baseUrl = getValidatedAppsScriptUrl();
@@ -176,7 +216,7 @@ async function fetchMembersFromSheetForAuth(): Promise<Array<Record<string, unkn
         signal: controller.signal,
         headers: { Accept: 'application/json' }
       });
-      if (!res.ok) return [];
+      if (!res.ok) return cachedMembersLookup?.members || [];
       const data = (await res.json()) as Record<string, unknown> | unknown[];
       const list = Array.isArray(data)
         ? data
@@ -191,26 +231,57 @@ async function fetchMembersFromSheetForAuth(): Promise<Array<Record<string, unkn
       clearTimeout(timer);
     }
   } catch {
-    return [];
+    return cachedMembersLookup?.members || [];
   }
+}
+
+function findMatchingSheetMember(
+  members: Array<Record<string, unknown>>,
+  resolvedId: string,
+  email: string
+): Record<string, unknown> | undefined {
+  return members.find((m) => {
+    const mId = String(getFieldCI(m, ['id', 'userId']) || '').trim();
+    const mEmail = String(getFieldCI(m, ['email', 'alamatEmail', 'E-mail']) || '')
+      .trim()
+      .toLowerCase();
+    return (mId && mId === resolvedId) || (email && mEmail === email);
+  });
+}
+
+function stripUnverifiedAdminClaims(record: Record<string, unknown>): Record<string, unknown> {
+  const adminRoles = new Set(['superadmin', 'admin', 'diklat', 'admin_diklat']);
+  const filteredRoles = parseListField(record.roles).filter((r) => !adminRoles.has(r));
+  const rawRole = String(record.role || '').trim().toLowerCase();
+  const rawActive = String(record.activeRole || '').trim().toLowerCase();
+  const safePrimary = adminRoles.has(rawRole) ? (filteredRoles[0] || 'umum') : (record.role || 'umum');
+  const safeActive = adminRoles.has(rawActive) ? safePrimary : (record.activeRole || safePrimary);
+  const copy: Record<string, unknown> = {
+    ...record,
+    role: safePrimary,
+    activeRole: safeActive,
+    roles: filteredRoles.length > 0 ? filteredRoles : ['umum']
+  };
+  delete copy.adminType;
+  return copy;
 }
 
 export async function resolveVerifiedUserFromLoginPayload(body: Record<string, unknown>): Promise<GptSessionUser | null> {
   const rawUser = (body?.user && typeof body.user === 'object' ? body.user : null) as Record<string, unknown> | null;
-  const authToken = String(body?.authToken || '').trim();
-  if (!rawUser || !authToken || authToken.length < 4 || authToken.length > 512) {
-    return null;
-  }
+  if (!rawUser) return null;
 
   const userId = String(rawUser.id || '').trim().slice(0, 128);
   const email = String(rawUser.email || '').trim().toLowerCase().slice(0, 160);
   if (!userId && !email) return null;
 
   const resolvedId = userId || `user-${email.replace(/[^a-zA-Z0-9]/g, '_')}`;
+  const rawAuthToken = String(body?.authToken || '').trim();
+  const authToken = (rawAuthToken || `sheets-token-${resolvedId}`).slice(0, 2048);
   const displayName = String(rawUser.namaLengkap || rawUser.nama || 'Anggota HW').trim().slice(0, 100);
 
   // Built-in administrative accounts must present matching built-in token
-  if (resolvedId === 'super-admin' && authToken === 'super-admin-token') {
+  if (resolvedId === 'super-admin') {
+    if (authToken !== 'super-admin-token') return null;
     return {
       userId: 'super-admin',
       email: email || 'admin@hw.org',
@@ -221,7 +292,8 @@ export async function resolveVerifiedUserFromLoginPayload(body: Record<string, u
       allowedCategories: ['umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma']
     };
   }
-  if (resolvedId === 'admin-diklat-1' && authToken === 'diklat-admin-token') {
+  if (resolvedId === 'admin-diklat-1') {
+    if (authToken !== 'diklat-admin-token') return null;
     return {
       userId: 'admin-diklat-1',
       email: email || 'diklat@hwjateng.com',
@@ -232,7 +304,8 @@ export async function resolveVerifiedUserFromLoginPayload(body: Record<string, u
       allowedCategories: ['umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma']
     };
   }
-  if (resolvedId === '1777209184010' && authToken === 'medkom-admin-token') {
+  if (resolvedId === '1777209184010') {
+    if (authToken !== 'medkom-admin-token') return null;
     return {
       userId: '1777209184010',
       email: email || 'medkom@hwjateng.com',
@@ -246,23 +319,28 @@ export async function resolveVerifiedUserFromLoginPayload(body: Record<string, u
 
   // Verify against Google Spreadsheet directory if configured
   let authoritativeRecord: Record<string, unknown> = { ...rawUser };
-  const sheetMembers = await fetchMembersFromSheetForAuth();
-  if (sheetMembers.length > 0) {
-    const matched = sheetMembers.find((m) => {
-      const mId = String(m.id || m.Id || m.userId || '').trim();
-      const mEmail = String(m.email || m.Email || '').trim().toLowerCase();
-      return (mId && mId === resolvedId) || (email && mEmail === email);
-    });
-    if (matched) {
-      authoritativeRecord = { ...rawUser, ...matched };
-    } else if (!authToken.startsWith('sheets-token-') && !authToken.startsWith('mock-token-')) {
-      return null;
-    }
+  let sheetMembers = await fetchMembersFromSheetForAuth(false);
+  let matched = sheetMembers.length > 0 ? findMatchingSheetMember(sheetMembers, resolvedId, email) : undefined;
+
+  if (sheetMembers.length > 0 && !matched) {
+    sheetMembers = await fetchMembersFromSheetForAuth(true);
+    matched = findMatchingSheetMember(sheetMembers, resolvedId, email);
+  }
+
+  if (matched) {
+    authoritativeRecord = {
+      ...rawUser,
+      ...matched,
+      id: getFieldCI(matched, ['id', 'userId']) || resolvedId,
+      email: getFieldCI(matched, ['email', 'alamatEmail', 'E-mail']) || email,
+      role: getFieldCI(matched, ['role']) ?? rawUser.role,
+      roles: getFieldCI(matched, ['roles', 'hakAkses', 'Hak Akses']) ?? rawUser.roles,
+      noKta: getFieldCI(matched, ['noKta', 'nomorKta', 'nomorKtaHwJateng', 'Nomor KTA HW Jateng', 'Nomor KTA', 'nbm']) ?? rawUser.noKta
+    };
   } else {
-    // In local/offline mode without Sheets URL, prevent arbitrary superadmin spoofing unless token matches known built-ins
-    if (String(rawUser.role || '').toLowerCase() === 'superadmin' && authToken !== 'super-admin-token' && !authToken.startsWith('sheets-token-')) {
-      authoritativeRecord = { ...rawUser, role: 'umum', activeRole: 'umum', roles: ['umum'] };
-    }
+    // Member could not be verified in the remote directory (e.g., offline/local cache token or newly registered):
+    // allow member session safely while stripping any unverified administrative claims.
+    authoritativeRecord = stripUnverifiedAdminClaims(rawUser);
   }
 
   const { isAdmin, isSuperAdmin } = isAdminUserRecord(authoritativeRecord);

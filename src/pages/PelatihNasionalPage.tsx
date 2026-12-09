@@ -70,15 +70,20 @@ export default function PelatihNasionalPage() {
     };
   }, []);
 
-  // Helper to check if a member is Super Admin system account
+  // Helper to check if a member is Super Admin / system account
   const isSuperAdminAccount = (m: User): boolean => {
     if (!m) return false;
     const email = String(m.email || '').toLowerCase().trim();
     const nama = String(m.namaLengkap || '').toLowerCase().trim();
     const id = String(m.id || '').toLowerCase().trim();
+    const role = String(m.role || '').toLowerCase().trim();
 
     return (
       id === 'admin-1' ||
+      id === 'super-admin' ||
+      id === 'admin-diklat-1' ||
+      id === '1777209184010' ||
+      role === 'superadmin' ||
       email === 'admin@hwjateng.com' ||
       email === 'admin@hw.org' ||
       email === 'admin@hw.or.id' ||
@@ -88,18 +93,13 @@ export default function PelatihNasionalPage() {
     );
   };
 
-  // Flatten any string/array/JSON/comma-separated role & training fields into normalized tokens
+  // Flatten ONLY role / hak-akses fields (roles, role, activeRole, hakAkses) into normalized tokens
   const extractPelatihTokens = (m: User): string[] => {
     const sources = [
-      m.role,
       m.roles,
+      m.role,
       m.activeRole,
-      (m as any).hakAkses,
-      (m as any).golonganPelatih,
-      m.pelatihan,
-      m.golongan,
-      (m as any).tingkat,
-      (m as any).tingkatan
+      (m as any).hakAkses
     ];
 
     const tokens: string[] = [];
@@ -148,7 +148,6 @@ export default function PelatihNasionalPage() {
     const tokens = extractPelatihTokens(m);
     let hasJM1 = false;
     let hasJM2 = false;
-    let hasGeneralJayaMatahari = false;
 
     for (const rawTok of tokens) {
       const tok = rawTok.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -167,9 +166,11 @@ export default function PelatihNasionalPage() {
       if (
         compact === 'jari1' ||
         compact === 'jayamatahari1' ||
+        compact === 'jayarintisan1' ||
         compact === 'jmt1' ||
         /\bjari\s*(?:1|i)\b/i.test(tok) ||
         /\bjaya\s*matahari\s*(?:1|i)\b/i.test(tok) ||
+        /\bjaya\s*rintisan\s*(?:1|i)\b/i.test(tok) ||
         /\bjmt\s*1\b/i.test(tok)
       ) {
         hasJM1 = true;
@@ -178,20 +179,18 @@ export default function PelatihNasionalPage() {
       if (
         compact === 'jari2' ||
         compact === 'jayamatahari2' ||
+        compact === 'jayarintisan2' ||
         compact === 'jmt2' ||
         /\bjari\s*(?:2|ii)\b/i.test(tok) ||
         /\bjaya\s*matahari\s*(?:2|ii)\b/i.test(tok) ||
+        /\bjaya\s*rintisan\s*(?:2|ii)\b/i.test(tok) ||
         /\bjmt\s*2\b/i.test(tok)
       ) {
         hasJM2 = true;
       }
-
-      if (tok.includes('jaya matahari') || tok.includes('pelatih nasional')) {
-        hasGeneralJayaMatahari = true;
-      }
     }
 
-    const isPelatih = hasJM1 || hasJM2 || hasGeneralJayaMatahari;
+    const isPelatih = hasJM1 || hasJM2;
     if (hasJM1 && hasJM2) {
       return { isPelatih: true, hasJM1: true, hasJM2: true, label: 'Jaya Matahari 1 & 2', tier: 'both' };
     }
@@ -200,9 +199,6 @@ export default function PelatihNasionalPage() {
     }
     if (hasJM1) {
       return { isPelatih: true, hasJM1: true, hasJM2: false, label: 'Jaya Matahari 1', tier: 'jm1' };
-    }
-    if (hasGeneralJayaMatahari) {
-      return { isPelatih: true, hasJM1: false, hasJM2: false, label: 'Jaya Matahari', tier: 'other' };
     }
     return { isPelatih: false, hasJM1: false, hasJM2: false, label: '', tier: 'other' };
   };

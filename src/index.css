@@ -116,6 +116,9 @@
   .article-prose hr {
     @apply my-7 border-t border-slate-200;
   }
+  .profil-prose p {
+    text-align: justify;
+  }
 }
 
 * {

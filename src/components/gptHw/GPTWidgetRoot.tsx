@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'motion/react';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -30,25 +30,62 @@ export const GPTWidgetRoot: React.FC = () => {
   const [isLoadingConversation, setIsLoadingConversation] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const initGptSession = useCallback(async () => {
-    if (!isAuthenticated || !user) return;
+  const inFlightInitRef = useRef<Promise<boolean> | null>(null);
+  const lastInitErrorRef = useRef<string | null>(null);
+
+  const getCachedTrainingApps = (): Array<Record<string, unknown>> => {
     try {
-      const trainingApps = await sheetsService.getTrainingApplications().catch(() => []);
-      const state = await gptConversationService.initSession(
-        user,
-        token,
-        Array.isArray(trainingApps) ? (trainingApps as Array<Record<string, unknown>>) : []
-      );
-      setSessionState(state);
-    } catch (err) {
-      console.warn('[GPT HW] Session init deferred:', err);
+      const raw = localStorage.getItem('training_applications');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
     }
+  };
+
+  const initGptSession = useCallback(async (): Promise<boolean> => {
+    if (!isAuthenticated || !user) return false;
+    if (inFlightInitRef.current) {
+      return await inFlightInitRef.current;
+    }
+
+    const promise = (async () => {
+      try {
+        lastInitErrorRef.current = null;
+        const cachedApps = getCachedTrainingApps();
+        // Do not let remote Google Apps Script calls block GPT HW session initialization
+        const trainingApps = await Promise.race([
+          sheetsService.getTrainingApplications().catch(() => cachedApps),
+          new Promise<Array<Record<string, unknown>>>((resolve) =>
+            setTimeout(() => resolve(cachedApps), 1200)
+          )
+        ]);
+        const state = await gptConversationService.initSession(
+          user,
+          token,
+          Array.isArray(trainingApps) ? (trainingApps as Array<Record<string, unknown>>) : cachedApps
+        );
+        setSessionState(state);
+        return true;
+      } catch (err: any) {
+        lastInitErrorRef.current = err?.message || 'Gagal menyiapkan sesi GPT HW.';
+        console.warn('[GPT HW] Session init deferred:', err);
+        return false;
+      } finally {
+        inFlightInitRef.current = null;
+      }
+    })();
+
+    inFlightInitRef.current = promise;
+    return await promise;
   }, [isAuthenticated, user, token]);
 
   // Reset completely on logout; initialize session on login
   useEffect(() => {
     if (!isAuthenticated || !user) {
       gptConversationService.clearSession();
+      inFlightInitRef.current = null;
+      lastInitErrorRef.current = null;
       setSessionState(null);
       setIsOpen(false);
       setShowHistory(false);
@@ -84,10 +121,11 @@ export const GPTWidgetRoot: React.FC = () => {
 
   const ensureSessionReady = useCallback(async () => {
     if (!user) return false;
-    if (!gptConversationService.hasSessionForUser(user.id)) {
-      await initGptSession();
+    if (gptConversationService.hasSessionForUser(user.id, user.email)) {
+      return true;
     }
-    return gptConversationService.hasSessionForUser(user.id);
+    const ok = await initGptSession();
+    return ok && gptConversationService.hasSessionForUser(user.id, user.email);
   }, [user, initGptSession]);
 
   const handleOpenWidget = async () => {
@@ -160,7 +198,9 @@ export const GPTWidgetRoot: React.FC = () => {
     try {
       const ready = await ensureSessionReady();
       if (!ready) {
-        throw new Error('Sesi GPT HW belum siap. Silakan coba beberapa saat lagi.');
+        throw new Error(
+          lastInitErrorRef.current || 'Sesi GPT HW belum siap. Silakan coba beberapa saat lagi.'
+        );
       }
 
       const result = await gptConversationService.sendMessage({
@@ -193,10 +233,11 @@ export const GPTWidgetRoot: React.FC = () => {
 
   const assistantName = sessionState?.config.assistantName || 'GPT HW';
   const assistantSubtitle =
-    sessionState?.config.assistantSubtitle || 'Asisten Pengetahuan Hizbul Wathan';
+    sessionState?.config.assistantSubtitle ||
+    'Asisten Sahabat HW yang menjadi teman belajar, bertanya, dan mencari referensi materi Hizbul Wathan.';
   const welcomeMessage =
     sessionState?.config.welcomeMessage ||
-    'Assalamu’alaikum! Saya GPT HW, asisten pengetahuan digital SATU HW. Silakan ajukan pertanyaan seputar materi kepanduan, pelatihan, atau kurikulum Hizbul Wathan yang tersedia untuk akun Anda.';
+    'Halo! Saya GPT HW 👋\n\nSaya siap membantu Anda mempelajari Gerakan Kepanduan Hizbul Wathan.\n\nSilakan tanyakan apa saja seputar materi, sejarah, organisasi, kepanduan, keterampilan, pendidikan, dan pengetahuan Hizbul Wathan yang tersedia di SATU HW.';
   const maxQuestionLength = sessionState?.config.maxQuestionLength || 800;
   const suggestedQuestions = sessionState?.config.suggestedQuestions || [
     'Apa tujuan dan prinsip dasar Gerakan Kepanduan Hizbul Wathan?',

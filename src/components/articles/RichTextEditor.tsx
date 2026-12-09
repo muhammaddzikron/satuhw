@@ -104,6 +104,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const runCommand = (command: string, arg?: string) => {
     restoreSelection();
     try {
+      if (command.startsWith('justify')) {
+        try {
+          document.execCommand('styleWithCSS', false, 'true');
+        } catch {}
+      }
       document.execCommand(command, false, arg);
     } catch {
       // Fallback safely if browser blocks a command
