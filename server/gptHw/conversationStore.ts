@@ -355,7 +355,7 @@ export async function upsertCustomMateri(input: {
   const store = await loadStore();
   const now = new Date().toISOString();
   const judul = String(input.judul || '').trim().slice(0, 220);
-  const konten = String(input.konten || '').trim().slice(0, 30000);
+  const konten = String(input.konten || '').trim().slice(0, 100000);
   if (!judul || !konten) {
     throw new Error('Judul dan isi materi khusus wajib diisi.');
   }
@@ -414,7 +414,7 @@ export async function mergeCustomMateriFromClient(items: Array<Record<string, un
   for (const raw of items.slice(0, 150)) {
     const id = String(raw?.id || '').trim();
     const judul = String(raw?.judul || '').trim().slice(0, 220);
-    const konten = String(raw?.konten || '').trim().slice(0, 30000);
+    const konten = String(raw?.konten || '').trim().slice(0, 100000);
     if (!id || !judul || !konten || deletedSet.has(id)) continue;
     const now = new Date().toISOString();
     const incoming: GptCustomMateriItem = {

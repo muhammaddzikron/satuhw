@@ -2,10 +2,147 @@ import { sheetsService } from '../sheetsService';
 import { gptConversationService } from './gptConversationService';
 import { User } from '../../types';
 
+export const GPT_CUSTOM_MATERI_MAX_CHARS = 100000;
+export const GPT_SHEET_PART_CHUNK_SIZE = 42000;
+
+export function stitchCustomMateriFromSheetRows(
+  mainRows: any[],
+  partRows: any[]
+): Array<{
+  id: string;
+  judul: string;
+  konten: string;
+  kategori: string;
+  pemateri?: string;
+  referensiUrl?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}> {
+  const partsByParent = new Map<string, Array<{ partNum: number; text: string }>>();
+  (Array.isArray(partRows) ? partRows : []).forEach((p: any) => {
+    const parentId = String(p?.field1 || '').trim();
+    const text = String(p?.field2 || '');
+    const partNum = Number(p?.field3 || 2) || 2;
+    if (!parentId || !text) return;
+    const list = partsByParent.get(parentId) || [];
+    list.push({ partNum, text });
+    partsByParent.set(parentId, list);
+  });
+
+  return (Array.isArray(mainRows) ? mainRows : [])
+    .filter((c: any) => c && (c.field1 || c.judul) && (c.field2 || c.konten))
+    .map((c: any) => {
+      const id = String(c.id);
+      const baseText = String(c.field2 || c.konten || '');
+      const extraText = (partsByParent.get(id) || [])
+        .sort((a, b) => a.partNum - b.partNum)
+        .map((p) => p.text)
+        .join('');
+      return {
+        id,
+        judul: String(c.field1 || c.judul),
+        konten: (baseText + extraText).slice(0, GPT_CUSTOM_MATERI_MAX_CHARS),
+        kategori: String(c.field3 || c.kategori || 'umum'),
+        pemateri: String(c.field4 || c.pemateri || '') || undefined,
+        referensiUrl: String(c.field5 || c.referensiUrl || '') || undefined,
+        active: String(c.field6 || c.status || 'active').toLowerCase() !== 'inactive',
+        createdAt: String(c.createdAt || new Date().toISOString()),
+        updatedAt: String(c.updatedAt || new Date().toISOString())
+      };
+    });
+}
+
+export async function saveCustomMateriToSheets(
+  item: {
+    id: string;
+    judul: string;
+    konten: string;
+    kategori: string;
+    pemateri?: string;
+    referensiUrl?: string;
+    active: boolean;
+    updatedAt: string;
+  },
+  previousKontenLength = 0
+): Promise<{ spreadsheetSynced: boolean }> {
+  const fullText = String(item.konten || '').slice(0, GPT_CUSTOM_MATERI_MAX_CHARS);
+  const part1 = fullText.slice(0, GPT_SHEET_PART_CHUNK_SIZE);
+  const part2 = fullText.slice(GPT_SHEET_PART_CHUNK_SIZE, GPT_SHEET_PART_CHUNK_SIZE * 2);
+  const part3 = fullText.slice(GPT_SHEET_PART_CHUNK_SIZE * 2, GPT_CUSTOM_MATERI_MAX_CHARS);
+
+  const mainRes = await sheetsService.saveContent({
+    id: item.id,
+    section: 'gpt_khusus',
+    type: 'article',
+    field1: item.judul,
+    field2: part1,
+    field3: item.kategori,
+    field4: item.pemateri || '',
+    field5: item.referensiUrl || '',
+    field6: item.active ? 'active' : 'inactive',
+    updatedAt: item.updatedAt
+  });
+
+  let synced = Boolean(mainRes?.spreadsheetSynced);
+
+  if (part2) {
+    const p2Res = await sheetsService.saveContent({
+      id: `${item.id}__part2`,
+      section: 'gpt_khusus_part',
+      type: 'article',
+      field1: item.id,
+      field2: part2,
+      field3: '2',
+      field4: '',
+      field5: '',
+      field6: item.active ? 'active' : 'inactive',
+      updatedAt: item.updatedAt
+    });
+    synced = synced && Boolean(p2Res?.spreadsheetSynced);
+  } else if (previousKontenLength > GPT_SHEET_PART_CHUNK_SIZE) {
+    await sheetsService.deleteContent(`${item.id}__part2`, { section: 'gpt_khusus_part' }).catch(() => {});
+  }
+
+  if (part3) {
+    const p3Res = await sheetsService.saveContent({
+      id: `${item.id}__part3`,
+      section: 'gpt_khusus_part',
+      type: 'article',
+      field1: item.id,
+      field2: part3,
+      field3: '3',
+      field4: '',
+      field5: '',
+      field6: item.active ? 'active' : 'inactive',
+      updatedAt: item.updatedAt
+    });
+    synced = synced && Boolean(p3Res?.spreadsheetSynced);
+  } else if (previousKontenLength > GPT_SHEET_PART_CHUNK_SIZE * 2) {
+    await sheetsService.deleteContent(`${item.id}__part3`, { section: 'gpt_khusus_part' }).catch(() => {});
+  }
+
+  return { spreadsheetSynced: synced };
+}
+
+export async function deleteCustomMateriFromSheets(
+  id: string,
+  kontenLength = 0
+): Promise<{ spreadsheetSynced: boolean }> {
+  const mainRes = await sheetsService.deleteContent(id, { section: 'gpt_khusus' });
+  if (kontenLength > GPT_SHEET_PART_CHUNK_SIZE) {
+    await sheetsService.deleteContent(`${id}__part2`, { section: 'gpt_khusus_part' }).catch(() => {});
+  }
+  if (kontenLength > GPT_SHEET_PART_CHUNK_SIZE * 2) {
+    await sheetsService.deleteContent(`${id}__part3`, { section: 'gpt_khusus_part' }).catch(() => {});
+  }
+  return { spreadsheetSynced: Boolean(mainRes?.spreadsheetSynced) };
+}
+
 export const GPTKnowledgeService = {
   /**
    * Collects latest active materials & deleted IDs from SATU HW sources
-   * and pushes a compacted knowledge snapshot to GPT HW backend when authorized as Admin.
+   * (Materi Khusus GPT HW + Menu Materi) and pushes a compacted snapshot to GPT HW backend.
    */
   async syncKnowledgeIndex(user?: User | null, authToken?: string | null) {
     try {
@@ -13,9 +150,10 @@ export const GPTKnowledgeService = {
         await gptConversationService.initSession(user, authToken || null);
       }
 
-      const [allMateri, remoteCustomContents] = await Promise.all([
+      const [allMateri, remoteCustomContents, remoteCustomParts] = await Promise.all([
         sheetsService.getMateri('semua').catch(() => []),
-        sheetsService.getContents('gpt_khusus').catch(() => [])
+        sheetsService.getContents('gpt_khusus').catch(() => []),
+        sheetsService.getContents('gpt_khusus_part').catch(() => [])
       ]);
 
       let deletedIds: string[] = [];
@@ -50,19 +188,7 @@ export const GPTKnowledgeService = {
         }
       } catch {}
 
-      const sheetCustom = (Array.isArray(remoteCustomContents) ? remoteCustomContents : [])
-        .filter((c: any) => c && (c.field1 || c.judul) && (c.field2 || c.konten))
-        .map((c: any) => ({
-          id: String(c.id),
-          judul: String(c.field1 || c.judul),
-          konten: String(c.field2 || c.konten),
-          kategori: String(c.field3 || c.kategori || 'umum'),
-          pemateri: String(c.field4 || c.pemateri || ''),
-          referensiUrl: String(c.field5 || c.referensiUrl || ''),
-          active: String(c.field6 || c.status || 'active').toLowerCase() !== 'inactive',
-          createdAt: String(c.createdAt || new Date().toISOString()),
-          updatedAt: String(c.updatedAt || new Date().toISOString())
-        }));
+      const sheetCustom = stitchCustomMateriFromSheetRows(remoteCustomContents, remoteCustomParts);
 
       const mergedCustomMap = new Map<string, any>();
       const mergeByTimestamp = (item: any) => {

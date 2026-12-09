@@ -116,152 +116,12 @@ function chunkText(text: string, chunkSize = 720, overlap = 120): string[] {
   return chunks;
 }
 
-const BUNDLED_CORE_DOCUMENTS: GptKnowledgeDocument[] = [
-  {
-    id: 'kb-core-profil-hw',
-    judul: 'Profil, Sejarah & Jati Diri Gerakan Kepanduan Hizbul Wathan (HW)',
-    konten: [
-      'Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.',
-      'Nama "Hizbul Wathan" berasal dari bahasa Arab yang berarti "Pembela Tanah Air" atau "Golongan Pecinta Tanah Air". Organisasi ini berakar dari gerakan kepanduan yang dirintis oleh KH Ahmad Dahlan pada tahun 1918 di Yogyakarta. Awalnya bernama Padvinder Muhammadiyah, kemudian pada 30 Januari 1920 resmi menggunakan nama Hizbul Wathan.',
-      'Sebagai gerakan kepanduan Islam, HW menjadikan Al-Qur\'an dan As-Sunnah sebagai landasan utama dalam membentuk karakter generasi muda melalui kepanduan, pelatihan kepemimpinan, pengabdian masyarakat, petualangan alam terbuka, dan pendidikan keterampilan hidup.',
-      'Golongan keanggotaan peserta didik dalam Hizbul Wathan terdiri dari: (1) Athfal (anak-anak usia 6-10 tahun), (2) Pengenal (remaja usia 11-15 tahun), (3) Penghela (pemuda usia 16-20 tahun), (4) Penuntun (mahasiswa/dewasa muda usia 21-25 tahun), serta (5) Anggota Dewasa / Pembina & Pelatih.',
-      'Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah (Kwarwil HW Jateng) mengoordinasikan, membina, dan mengembangkan gerakan kepanduan HW di 35 Kwartir Daerah (Kwarda) kabupaten/kota serta Qabilah Perguruan Tinggi Muhammadiyah dan Aisyiyah (PTMA) se-Jawa Tengah.'
-    ].join('\n\n'),
-    kategori: 'umum',
-    kategoriLabel: 'Umum',
-    pemateri: 'Kwarwil HW Jawa Tengah',
-    sourceType: 'profil',
-    active: true
-  },
-  {
-    id: 'kb-core-jenjang-pelatihan',
-    judul: 'Jenjang Pelatihan Kepanduan Hizbul Wathan (Jaya Melati, Jaya Pertiwi, Jaya Matahari)',
-    konten: [
-      'Jenjang pelatihan pembina dan kader di Gerakan Kepanduan Hizbul Wathan meliputi:',
-      '1. Jaya Melati 1 (Jati 1): Pelatihan kepemimpinan tingkat dasar bagi calon Pembina Gerakan Kepanduan Hizbul Wathan. Membekali dasar kepemimpinan, sejarah & AD/ART HW, prinsip dasar & metode kepanduan, kode kehormatan (Janji dan Undang-Undang HW), sistem satuan terpisah, SKU/SKT/SKP, upacara, PBB, pionering tali-temali, navigasi kompas, PPGD, perkemahan, serta penyusunan program kerja & RPL qabilah.',
-      '2. Jaya Melati 2 (Jati 2): Pelatihan kepemimpinan tingkat lanjutan bagi pembina yang telah lulus Jaya Melati 1 (minimal 6 bulan) dan aktif membina di Qabilah. Fokus pada dinamika kelompok lanjutan & manajemen konflik, manajemen strategis kwartir daerah dan wilayah, desain instruksional & penyusunan kurikulum pelatihan, praktik micro-teaching, serta supervisi dan pendampingan qabilah binaan.',
-      'Perbedaan utama Jaya Melati 1 dan Jaya Melati 2: Jaya Melati 1 berfokus pada pembekalan dasar calon pembina untuk mengelola satuan dan melatih peserta didik di Qabilah, sedangkan Jaya Melati 2 merupakan jenjang lanjutan untuk memperdalam strategi pembinaan, perancangan kurikulum/desain instruksional, micro-teaching, supervisi qabilah, dan manajemen kwartir.',
-      '3. Jaya Pertiwi (Jawi): Pelatihan khusus pembina dan kader putri Gerakan Kepanduan Hizbul Wathan untuk memperkuat kepribadian muslimah, adab pergaulan Islami, sistem satuan terpisah putri, kesehatan remaja, tata boga lapangan, PPGD, dan kepemimpinan kader putri.',
-      '4. Jaya Matahari 1 (Jari 1): Pelatihan kader remaja/muda dan calon pelatih teknis HW (setelah lulus Jati 1 & Jati 2 atau rekomendasi Kwarda), membekali kepemimpinan dewan pasukan, metodologi kepelatihan, survival & navigasi peta kompas, semaphore/morse/sandi lapangan, serta PPGD & evakuasi medis.',
-      '5. Jaya Matahari 2 (Jari 2): Pelatihan pelatih tingkat lanjut bagi instruktur utama kepanduan Hizbul Wathan untuk pengembangan Pusdiklat serta desain & evaluasi diklat wilayah.'
-    ].join('\n\n'),
-    kategori: 'umum',
-    kategoriLabel: 'Umum',
-    pemateri: 'Bidang Diklat Kwarwil HW Jateng',
-    sourceType: 'kurikulum',
-    active: true
-  },
-  {
-    id: 'kb-core-extra-modules',
-    judul: 'Ringkasan Modul Lanjutan (Jati 2, Jari 1, Jari 2, Jawi, Dewan Sugli, Kwarda & PTMA)',
-    konten: [
-      'Kurikulum Lanjutan Jaya Melati 2 (Jati 2) mencakup dinamika kelompok & manajemen konflik, supervisi qabilah, desain instruksional, serta praktik micro-teaching.',
-      'Buku Panduan Jaya Matahari 1 (Jari 1) mencakup kepemimpinan Dewan Pasukan & regu kerja (Pratama dan Pinru), navigasi darat, peta pita, survival lapangan, serta Pertolongan Pertama Gawat Darurat (PPGD).',
-      'Kurikulum Jaya Matahari 2 (Jari 2) berfokus pada kepelatihan kader utama, penguatan qabilah sekolah dan pesantren Muhammadiyah, serta standar mutu Pusdiklat.',
-      'Kurikulum Jaya Pertiwi (Jawi) berfokus pada pembinaan khusus kepanduan putri Hizbul Wathan, etika keislaman, tata boga kepanduan, dan kepemimpinan kader putri.',
-      'Petunjuk Teknis Dewan Sugli mengatur tata kerja dan manajemen Kafilah Penuntun HW tingkat Kwarda dan Kwarwil se-Jawa Tengah.',
-      'Pedoman Kwarda & PTMA meliputi standarisasi administrasi, persuratan, akreditasi qabilah, serta diktat tata kelola Kafilah Penuntun di Perguruan Tinggi Muhammadiyah & Aisyiyah (PTMA).'
-    ].join('\n\n'),
-    kategori: 'umum',
-    kategoriLabel: 'Umum',
-    pemateri: 'Tim Materi SATU HW',
-    sourceType: 'kurikulum',
-    active: true
-  }
-];
+// GPT HW strictly indexes ONLY:
+// 1. "Materi Khusus GPT HW" (Manajemen Pengetahuan & Materi Khusus GPT HW)
+// 2. "Materi" inputted in menu Manajemen Materi
+const BUNDLED_CORE_DOCUMENTS: GptKnowledgeDocument[] = [];
 
-const EXTRA_CATEGORY_MODULES: GptKnowledgeDocument[] = [
-  {
-    id: 'mat-jati2-modul-1',
-    judul: 'Kurikulum Lanjutan Jaya Melati 2: Dinamika Kelompok & Manajemen Konflik',
-    konten: 'Modul pendalaman kepemimpinan pembina lanjutan, supervisi qabilah, fasilitasi dinamika kelompok, dan teknik resolusi konflik.',
-    kategori: 'jati2',
-    kategoriLabel: getCategoryLabel('jati2'),
-    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-jati2-modul-2',
-    judul: 'Kurikulum Jaya Melati 2: Desain Instruksional & Praktik Micro-Teaching',
-    konten: 'Penyusunan kurikulum pelatihan kepanduan, silabus pembinaan satuan, dan teknik pengajaran kepanduan interaktif.',
-    kategori: 'jati2',
-    kategoriLabel: getCategoryLabel('jati2'),
-    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-jari1-modul-1',
-    judul: 'Buku Panduan Jaya Matahari 1: Kepemimpinan Dewan Pasukan & Regu Kerja',
-    konten: 'Kajian metode kepanduan bagi remaja penuntun, dinamika regu kerja, etika kepemimpinan Pratama dan Pinru.',
-    kategori: 'jari1',
-    kategoriLabel: getCategoryLabel('jari1'),
-    driveUrl: 'https://drive.google.com/drive/folders/1Yuu5YSPNrjn3_T9mOwdXjZlEWu2vJvYU',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-jari1-modul-2',
-    judul: 'Buku Panduan Jaya Matahari 1: Survival Lapangan, Peta Kompas & PPGD',
-    konten: 'Navigasi darat, membaca peta pita, teknik survival alam terbuka, serta pertolongan pertama gawat darurat (PPGD).',
-    kategori: 'jari1',
-    kategoriLabel: getCategoryLabel('jari1'),
-    driveUrl: 'https://drive.google.com/drive/folders/1Yuu5YSPNrjn3_T9mOwdXjZlEWu2vJvYU',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-jari2-modul-1',
-    judul: 'Kurikulum Jaya Matahari 2: Kepelatihan Kader Utama & Penggerak Qabilah',
-    konten: 'Pembekalan kader instruktur muda Hizbul Wathan untuk penguatan qabilah berbasis sekolah dan pesantren Muhammadiyah.',
-    kategori: 'jari2',
-    kategoriLabel: getCategoryLabel('jari2'),
-    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-jawi-modul-1',
-    judul: 'Kurikulum Jaya Pertiwi: Pembinaan Khusus Kepanduan Putri Hizbul Wathan',
-    konten: 'Panduan pembinaan kepanduan putri, etika keislaman, tata boga kepanduan, dan kepemimpinan kader putri Aisyiyah/HW.',
-    kategori: 'jawi',
-    kategoriLabel: getCategoryLabel('jawi'),
-    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-sugli-modul-1',
-    judul: 'Petunjuk Teknis Dewan Sugli: Tata Kerja & Manajemen Kafilah Penuntun HW',
-    konten: 'Pedoman penyelenggaraan dewan kerja penuntun (Dewan Sugli) tingkat Kwarda dan Kwarwil se-Jawa Tengah.',
-    kategori: 'sugli',
-    kategoriLabel: getCategoryLabel('sugli'),
-    driveUrl: 'https://drive.google.com/drive/folders/1bAvtgUjiSSbq5YYN9UYHQvW_JZZ6N78J',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-kwarda-modul-1',
-    judul: 'Pedoman Standarisasi Administrasi & Keorganisasian Kwarda HW se-Jawa Tengah',
-    konten: 'Buku pedoman baku persuratan, pengarsipan berkas administrasi, akreditasi qabilah, dan koordinasi program kerja Kwartir Wilayah.',
-    kategori: 'kwarda',
-    kategoriLabel: getCategoryLabel('kwarda'),
-    driveUrl: 'https://drive.google.com/drive/folders/1mR0e9iYJb0pT9_O1Qk8lq9f_SAMPLE',
-    sourceType: 'materi',
-    active: true
-  },
-  {
-    id: 'mat-ptma-modul-1',
-    judul: 'Diktat Pembinaan Kepanduan HW di Perguruan Tinggi Muhammadiyah & Aisyiyah',
-    konten: 'Panduan tata kelola Kafilah Penuntun di PTMA, integrasi Al-Islam Kemuhammadiyahan dan pengabdian masyarakat Pandu HW.',
-    kategori: 'ptma',
-    kategoriLabel: getCategoryLabel('ptma'),
-    driveUrl: 'https://drive.google.com/drive/folders/1_UKrjfEemjoxDZsiz0WqKRVVVfRWZEXX',
-    sourceType: 'materi',
-    active: true
-  }
-];
+const EXTRA_CATEGORY_MODULES: GptKnowledgeDocument[] = [];
 
 interface KnowledgeIndex {
   builtAt: string;
@@ -405,54 +265,31 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       docMap.set(doc.id, doc);
     };
 
-    // 1. Core curriculum & historical profile knowledge
-    BUNDLED_CORE_DOCUMENTS.forEach(upsertDoc);
+    // STRICT SOURCE SCOPE:
+    // GPT HW ONLY indexes data inputted in:
+    //   1) Manajemen Pengetahuan & Materi Khusus GPT HW (gpt_khusus + gpt_khusus_part)
+    //   2) Menu Materi (getMateri from Google Sheets + syncedMateri from Admin Materi tab)
 
-    // 2. Bundled materi.json curriculum (supports Vercel bundled __BUNDLED_MATERI_JSON__ or local fs)
-    const bundledMateri = (globalThis as any).__BUNDLED_MATERI_JSON__;
-    if (Array.isArray(bundledMateri)) {
-      bundledMateri.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
-    } else {
-      try {
-        const materiJsonPath = path.resolve(process.cwd(), 'src/services/initialData/materi.json');
-        const rawJson = await fs.readFile(materiJsonPath, 'utf8');
-        const parsed = JSON.parse(rawJson);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
-        }
-      } catch (err: any) {
-        console.warn('[GPT Knowledge] Could not read materi.json:', err?.message || err);
-      }
-    }
-
-    // 3. Extra default modules (Jati 2, Jari 1, Jari 2, Jawi, Sugli, Kwarda, PTMA)
-    EXTRA_CATEGORY_MODULES.forEach(upsertDoc);
-
-    // 4. Live Google Sheets read-only pull (materi, kwarda materi, profil content)
     let sheetsConnected = false;
+    let remoteMateriCount = 0;
     const baseUrl = getValidatedAppsScriptUrl();
     if (baseUrl) {
       const materiUrl = new URL(baseUrl);
       materiUrl.searchParams.set('action', 'getMateri');
       materiUrl.searchParams.set('role', 'semua');
 
-      const kwardaUrl = new URL(baseUrl);
-      kwardaUrl.searchParams.set('action', 'getKwardaPtmaData');
-      kwardaUrl.searchParams.set('type', 'materi');
-
-      const contentsUrl = new URL(baseUrl);
-      contentsUrl.searchParams.set('action', 'getContents');
-      contentsUrl.searchParams.set('section', 'profil');
-
       const customGptUrl = new URL(baseUrl);
       customGptUrl.searchParams.set('action', 'getContents');
       customGptUrl.searchParams.set('section', 'gpt_khusus');
 
-      const [remoteMateri, remoteKwarda, remoteProfil, remoteCustomGpt] = await Promise.all([
+      const customGptPartUrl = new URL(baseUrl);
+      customGptPartUrl.searchParams.set('action', 'getContents');
+      customGptPartUrl.searchParams.set('section', 'gpt_khusus_part');
+
+      const [remoteMateri, remoteCustomGpt, remoteCustomGptParts] = await Promise.all([
         fetchJsonSafe(materiUrl.toString(), 6500),
-        fetchJsonSafe(kwardaUrl.toString(), 6500),
-        fetchJsonSafe(contentsUrl.toString(), 5000),
-        fetchJsonSafe(customGptUrl.toString(), 5000)
+        fetchJsonSafe(customGptUrl.toString(), 5500),
+        fetchJsonSafe(customGptPartUrl.toString(), 5500)
       ]);
 
       const extractList = (res: unknown, keys: string[]): Array<Record<string, unknown>> => {
@@ -470,28 +307,20 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       if (materiRows.length > 0 || remoteMateri !== null) {
         sheetsConnected = true;
       }
+      remoteMateriCount = materiRows.length;
       materiRows.forEach((row) => upsertDoc(normalizeRawMateriToDoc(row, 'materi')));
 
-      const kwardaRows = extractList(remoteKwarda, ['data', 'materi', 'items']);
-      kwardaRows.forEach((row) => upsertDoc(normalizeRawMateriToDoc(row, 'kwarda_ptma')));
-
-      const profilRows = extractList(remoteProfil, ['data', 'contents']);
-      const latestProfil = profilRows[0];
-      if (latestProfil && typeof latestProfil.field2 === 'string' && latestProfil.field2.trim().length > 80) {
-        const plainProfil = latestProfil.field2.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        const cleanProfil = sanitizeUntrustedKnowledgeText(plainProfil);
-        if (cleanProfil && !cleanProfil.includes('Selamat Datang di Materi HW')) {
-          upsertDoc({
-            id: 'kb-sheet-profil-hw',
-            judul: 'Profil Resmi Gerakan Kepanduan Hizbul Wathan (Konten Aplikasi)',
-            konten: cleanProfil,
-            kategori: 'umum',
-            kategoriLabel: 'Umum',
-            pemateri: 'Kwarwil HW Jateng',
-            sourceType: 'profil',
-            active: true
-          });
-        }
+      // Build continuation parts map (for long Materi Khusus GPT HW up to 100,000 chars)
+      const partRows = extractList(remoteCustomGptParts, ['data', 'contents']);
+      const partsByParent = new Map<string, Array<{ partNum: number; text: string }>>();
+      for (const pRow of partRows) {
+        const parentId = String(pRow.field1 || '').trim();
+        const partText = String(pRow.field2 || '');
+        const partNum = Number(pRow.field3 || 2) || 2;
+        if (!parentId || !partText) continue;
+        const list = partsByParent.get(parentId) || [];
+        list.push({ partNum, text: partText });
+        partsByParent.set(parentId, list);
       }
 
       const remoteCustomRows = extractList(remoteCustomGpt, ['data', 'contents']);
@@ -499,7 +328,12 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       for (const row of remoteCustomRows) {
         const cId = String(row.id || '').trim();
         const cJudul = String(row.field1 || row.judul || '').trim();
-        const cKonten = String(row.field2 || row.konten || '').trim();
+        const baseKonten = String(row.field2 || row.konten || '');
+        const extraParts = (partsByParent.get(cId) || [])
+          .sort((a, b) => a.partNum - b.partNum)
+          .map((p) => p.text)
+          .join('');
+        const cKonten = (baseKonten + extraParts).trim();
         if (!cId || !cJudul || !cKonten) continue;
         const cStatus = String(row.field6 || row.status || 'active').trim().toLowerCase();
         remoteCustomMap.set(cId, {
@@ -515,7 +349,7 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
         });
       }
 
-      // Merge remote custom materials first
+      // Merge remote custom materials
       for (const item of remoteCustomMap.values()) {
         if (deletedSet.has(item.id) || item.active === false) {
           docMap.delete(item.id);
@@ -525,7 +359,26 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
     }
 
-    // 5. Apply admin-synced materials/updates and explicitly filter deleted IDs
+    // Fallback to initial Materi seed ONLY when Spreadsheet has not provided Materi rows AND no Admin sync exists yet
+    if (remoteMateriCount === 0 && syncedMateri.length === 0) {
+      const bundledMateri = (globalThis as any).__BUNDLED_MATERI_JSON__;
+      if (Array.isArray(bundledMateri)) {
+        bundledMateri.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
+      } else {
+        try {
+          const materiJsonPath = path.resolve(process.cwd(), 'src/services/initialData/materi.json');
+          const rawJson = await fs.readFile(materiJsonPath, 'utf8');
+          const parsed = JSON.parse(rawJson);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((item) => upsertDoc(normalizeRawMateriToDoc(item, 'materi')));
+          }
+        } catch (err: any) {
+          console.warn('[GPT Knowledge] Could not read materi.json:', err?.message || err);
+        }
+      }
+    }
+
+    // Apply admin-synced Materi from menu Materi (respecting deleted IDs)
     for (const sDoc of syncedMateri) {
       if (deletedSet.has(sDoc.id) || !sDoc.active) {
         docMap.delete(sDoc.id);
@@ -534,7 +387,7 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
     }
 
-    // 6. Apply Admin-managed "Materi Khusus GPT HW" from local store if newer than remote sheet row
+    // Apply Admin-managed "Materi Khusus GPT HW" from local store if newer than remote sheet row
     for (const cItem of localCustomMateri) {
       if (deletedSet.has(cItem.id) || cItem.active === false) {
         docMap.delete(cItem.id);
@@ -556,7 +409,8 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
     for (const doc of documents) {
       if (doc.sourceType === 'khusus_gpt') customMateriCount += 1;
       categoryCounts[doc.kategori] = (categoryCounts[doc.kategori] || 0) + 1;
-      const parts = chunkText(doc.konten, 720, 120);
+      const chunkLen = doc.sourceType === 'khusus_gpt' ? 920 : 720;
+      const parts = chunkText(doc.konten, chunkLen, 140);
       const docTitleTokens = tokenizeText(doc.judul, true);
       parts.forEach((part, idx) => {
         const chunkBody = idx === 0 ? part : `${doc.judul} (${doc.kategoriLabel}):\n${part}`;
@@ -717,12 +571,13 @@ export async function retrieveAuthorizedKnowledge(
   const selectedChunks: GptKnowledgeChunk[] = [];
   const perDocCount = new Map<string, number>();
   let totalChars = 0;
-  const MAX_CONTEXT_CHARS = 11500;
+  const MAX_CONTEXT_CHARS = 14000;
 
   for (const item of scoredAccessible) {
     if (selectedChunks.length >= maxChunks) break;
     const countForDoc = perDocCount.get(item.chunk.docId) || 0;
-    if (countForDoc >= 2) continue;
+    const maxPerDoc = item.chunk.sourceType === 'khusus_gpt' ? 3 : 2;
+    if (countForDoc >= maxPerDoc) continue;
     if (totalChars + item.chunk.text.length > MAX_CONTEXT_CHARS && selectedChunks.length >= 2) break;
 
     selectedChunks.push(item.chunk);
@@ -730,17 +585,28 @@ export async function retrieveAuthorizedKnowledge(
     totalChars += item.chunk.text.length;
   }
 
+  // If query asks generally for available materials/links and returned nothing specific, list top accessible materials
+  const isCatalogIntent = /(daftar\s*materi|materi\s*apa\s*saja|link\s*materi|semua\s*materi|materi\s*tersedia|rekomendasi\s*materi)/i.test(queryLower);
+  if (selectedChunks.length === 0 && isCatalogIntent) {
+    const customFirst = index.chunks.filter(
+      (c) => c.sourceType === 'khusus_gpt' && isCategoryAllowedForUser(c.kategori, user)
+    );
+    const regularLinks = index.chunks.filter(
+      (c) => c.sourceType !== 'khusus_gpt' && isCategoryAllowedForUser(c.kategori, user)
+    );
+    const seen = new Set<string>();
+    for (const c of [...customFirst, ...regularLinks]) {
+      if (selectedChunks.length >= maxChunks) break;
+      if (seen.has(c.docId)) continue;
+      seen.add(c.docId);
+      selectedChunks.push(c);
+    }
+  }
+
   // Deduplicate source references strictly from selected chunks
   const sourceMap = new Map<string, GptMateriSourceRef>();
   for (const c of selectedChunks) {
     if (!sourceMap.has(c.docId)) {
-      const internalRoute =
-        c.sourceType === 'profil'
-          ? '/about'
-          : c.sourceType === 'kurikulum'
-            ? '/pelatihan'
-            : '/materi';
-
       sourceMap.set(c.docId, {
         id: c.docId,
         judul: c.judul,
@@ -749,7 +615,7 @@ export async function retrieveAuthorizedKnowledge(
         pemateri: c.pemateri,
         driveUrl: c.driveUrl,
         linkExternal: c.linkExternal,
-        internalRoute,
+        internalRoute: '/materi',
         sourceType: c.sourceType
       });
     }
@@ -777,29 +643,29 @@ export async function getKnowledgeStatusSummary(forceRefresh = false) {
 
 export async function getSuggestedQuestionsForUser(user: GptSessionUser): Promise<string[]> {
   const index = await buildKnowledgeIndex(false);
-  const suggestions: string[] = [
-    'Apa itu Hizbul Wathan?',
-    'Jelaskan sejarah berdirinya Hizbul Wathan.',
-    'Apa saja tingkatan dalam Gerakan Kepanduan Hizbul Wathan?'
-  ];
-
-  const hasJati1 = isCategoryAllowedForUser('jati1', user) || index.documents.some((d) => d.id === 'kb-core-jenjang-pelatihan');
-  if (hasJati1) {
-    suggestions.push('Jelaskan materi Jaya Melati 1.');
-    suggestions.push('Apa perbedaan Jaya Melati 1 dan Jaya Melati 2?');
-  }
-
-  const accessibleExtra = index.documents.find(
-    (d) =>
-      isCategoryAllowedForUser(d.kategori, user) &&
-      d.sourceType === 'materi' &&
-      (d.kategori === 'umum_pandu' || d.kategori === 'jawi' || d.kategori === 'jari1' || d.kategori === 'sugli')
+  const accessibleCustom = index.documents.filter(
+    (d) => d.sourceType === 'khusus_gpt' && isCategoryAllowedForUser(d.kategori, user)
   );
-  if (accessibleExtra) {
-    suggestions.push(`Ringkas materi "${accessibleExtra.judul.slice(0, 55)}"`);
-  }
+  const accessibleMateri = index.documents.filter(
+    (d) => d.sourceType !== 'khusus_gpt' && isCategoryAllowedForUser(d.kategori, user)
+  );
 
-  return suggestions.slice(0, 5);
+  const suggestions: string[] = [];
+  for (const doc of accessibleCustom.slice(0, 3)) {
+    suggestions.push(`Jelaskan isi "${doc.judul.slice(0, 60)}"`);
+  }
+  if (accessibleMateri.length > 0) {
+    suggestions.push('Apa saja link materi yang tersedia untuk saya pelajari?');
+    const sample = accessibleMateri[0];
+    if (sample) {
+      suggestions.push(`Carikan link dan ringkasan materi "${sample.judul.slice(0, 52)}"`);
+    }
+  }
+  if (suggestions.length === 0) {
+    suggestions.push('Daftar materi apa saja yang tersedia di SATU HW?');
+    suggestions.push('Carikan link materi kepanduan Hizbul Wathan');
+  }
+  return suggestions.slice(0, 4);
 }
 
 export function normalizeIncomingSyncMateri(

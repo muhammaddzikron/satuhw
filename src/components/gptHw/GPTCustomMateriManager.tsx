@@ -22,7 +22,13 @@ import {
 import { useAuthStore } from '../../store/useAuthStore';
 import { sheetsService } from '../../services/sheetsService';
 import { gptConversationService } from '../../services/gptHw/gptConversationService';
-import { GPTKnowledgeService } from '../../services/gptHw/gptKnowledgeService';
+import {
+  GPTKnowledgeService,
+  GPT_CUSTOM_MATERI_MAX_CHARS,
+  deleteCustomMateriFromSheets,
+  saveCustomMateriToSheets,
+  stitchCustomMateriFromSheetRows
+} from '../../services/gptHw/gptKnowledgeService';
 import {
   GptCustomMateriItem,
   GptKnowledgeStatusData
@@ -120,9 +126,10 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     try {
       sheetsService.updateApiUrlFromStorage();
 
-      // 1. Always load directly from Google Spreadsheet (section: gpt_khusus) + local cache first
-      const [sheetContents, serverItems, syncRes] = await Promise.all([
+      // 1. Always load directly from Google Spreadsheet (section: gpt_khusus + gpt_khusus_part) + local cache first
+      const [sheetContents, sheetParts, serverItems, syncRes] = await Promise.all([
         sheetsService.getContents('gpt_khusus').catch(() => []),
+        sheetsService.getContents('gpt_khusus_part').catch(() => []),
         (async () => {
           try {
             if (!gptConversationService.hasSessionForUser(user.id, user.email)) {
@@ -148,19 +155,7 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
       } catch {}
       const deletedSet = new Set(deletedIds);
 
-      const sheetMapped: GptCustomMateriItem[] = (Array.isArray(sheetContents) ? sheetContents : [])
-        .filter((c: any) => c && (c.field1 || c.judul) && (c.field2 || c.konten))
-        .map((c: any) => ({
-          id: String(c.id),
-          judul: String(c.field1 || c.judul),
-          konten: String(c.field2 || c.konten),
-          kategori: String(c.field3 || c.kategori || 'umum'),
-          pemateri: String(c.field4 || c.pemateri || '') || undefined,
-          referensiUrl: String(c.field5 || c.referensiUrl || '') || undefined,
-          active: String(c.field6 || c.status || 'active').toLowerCase() !== 'inactive',
-          createdAt: String(c.createdAt || new Date().toISOString()),
-          updatedAt: String(c.updatedAt || new Date().toISOString())
-        }));
+      const sheetMapped: GptCustomMateriItem[] = stitchCustomMateriFromSheetRows(sheetContents, sheetParts);
 
       const localCached = readLocalCustomCache();
       const mergedMap = new Map<string, GptCustomMateriItem>();
@@ -279,19 +274,11 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
         updatedAt: nowIso
       };
 
-      // 1. Save directly in real time to Google Spreadsheet (Contents sheet, section: gpt_khusus)
-      const sheetRes = await sheetsService.saveContent({
-        id: localSavedItem.id,
-        section: 'gpt_khusus',
-        type: 'article',
-        field1: localSavedItem.judul,
-        field2: localSavedItem.konten,
-        field3: localSavedItem.kategori,
-        field4: localSavedItem.pemateri || '',
-        field5: localSavedItem.referensiUrl || '',
-        field6: localSavedItem.active ? 'active' : 'inactive',
-        updatedAt: localSavedItem.updatedAt
-      });
+      // 1. Save directly in real time to Google Spreadsheet (auto-splits cleanly >42k chars to support up to 100,000 chars)
+      const sheetRes = await saveCustomMateriToSheets(
+        localSavedItem,
+        existingItem?.konten?.length || 0
+      );
 
       const spreadsheetSynced = Boolean(sheetRes?.spreadsheetSynced);
 
@@ -361,18 +348,7 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
         updatedAt: nowIso
       };
 
-      await sheetsService.saveContent({
-        id: updatedItem.id,
-        section: 'gpt_khusus',
-        type: 'article',
-        field1: updatedItem.judul,
-        field2: updatedItem.konten,
-        field3: updatedItem.kategori,
-        field4: updatedItem.pemateri || '',
-        field5: updatedItem.referensiUrl || '',
-        field6: updatedItem.active ? 'active' : 'inactive',
-        updatedAt: updatedItem.updatedAt
-      });
+      await saveCustomMateriToSheets(updatedItem, item.konten?.length || 0);
 
       const nextList = items.map((it) => (it.id === updatedItem.id ? updatedItem : it));
       setItems(nextList);
@@ -407,7 +383,8 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
     setDeletingId(id);
     setFeedback(null);
     try {
-      const sheetRes = await sheetsService.deleteContent(id, { section: 'gpt_khusus' });
+      const targetItem = items.find((it) => it.id === id);
+      const sheetRes = await deleteCustomMateriFromSheets(id, targetItem?.konten?.length || 0);
 
       const nextList = items.filter((it) => it.id !== id);
       setItems(nextList);
@@ -716,13 +693,13 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
                       Isi Lengkap Materi Khusus (Dibaca Secara Khusus oleh GPT HW) *
                     </label>
                     <span className="text-[10px] font-semibold text-slate-400">
-                      {formKonten.length.toLocaleString('id-ID')} / 30.000 karakter
+                      {formKonten.length.toLocaleString('id-ID')} / {GPT_CUSTOM_MATERI_MAX_CHARS.toLocaleString('id-ID')} karakter
                     </span>
                   </div>
                   <textarea
                     required
                     rows={8}
-                    maxLength={30000}
+                    maxLength={GPT_CUSTOM_MATERI_MAX_CHARS}
                     value={formKonten}
                     onChange={(e) => setFormKonten(e.target.value)}
                     placeholder="Masukkan teks lengkap materi, poin penting, definisi, aturan kepanduan, sejarah, silabus, atau rangkuman modul agar GPT HW dapat membaca dan menjawab pertanyaan secara akurat berdasarkan naskah ini..."
