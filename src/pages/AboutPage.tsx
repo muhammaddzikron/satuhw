@@ -16,14 +16,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah merupakan struktur k
 
 Sebagai salah satu wilayah dengan basis Muhammadiyah yang kuat, HW Jawa Tengah memiliki peran strategis dalam kaderisasi generasi muda melalui pendidikan kepanduan yang berlandaskan nilai-nilai Islam berkemajuan. Kwarwil HW Jawa Tengah menjadi pusat koordinasi berbagai program pelatihan, pengembangan kader, kegiatan kepanduan, serta penguatan organisasi di tingkat daerah hingga qabilah.
 
-Saat ini Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dipimpin oleh:
-
-Ketua: Taufiq
-Sekretaris: Muhammad Dzikron
-
-Di bawah kepemimpinan tersebut, Kwarwil HW Jawa Tengah terus mengembangkan program-program kaderisasi yang adaptif terhadap perkembangan zaman dengan tetap menjaga nilai-nilai dasar kepanduan Hizbul Wathan dan ideologi Muhammadiyah.
-
 Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah pembinaan generasi muda Muhammadiyah yang unggul, berkarakter, dan berdaya saing. Dengan semangat kepanduan Islami, Kwarwil HW Jawa Tengah terus bergerak dan menggerakkan kader-kader terbaik untuk menjadi pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah dalam mewujudkan masyarakat Islam yang sebenar-benarnya.`;
+
+const REMOVED_PROFIL_LINES = new Set([
+  'Saat ini Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dipimpin oleh:',
+  'Ketua: Taufiq',
+  'Sekretaris: Muhammad Dzikron',
+  'Di bawah kepemimpinan tersebut, Kwarwil HW Jawa Tengah terus mengembangkan program-program kaderisasi yang adaptif terhadap perkembangan zaman dengan tetap menjaga nilai-nilai dasar kepanduan Hizbul Wathan dan ideologi Muhammadiyah.'
+]);
 
 export default function AboutPage() {
   const navigate = useNavigate();
@@ -44,9 +44,16 @@ export default function AboutPage() {
 
   const isOldDefault = content?.field2 && (
     content.field2.includes('(disingkat HW)') ||
-    !content.field2.includes('Muhammad Dzikron')
+    (
+      content.field2.includes('Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah') &&
+      !content.field2.includes('Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir')
+    )
   );
-  const profilText = (!content?.field2 || isOldDefault) ? DEFAULT_PROFIL : content.field2;
+  const rawProfilText = (!content?.field2 || isOldDefault) ? DEFAULT_PROFIL : content.field2;
+  const profilParagraphs = rawProfilText
+    .split('\n')
+    .map((p) => p.trim())
+    .filter((p) => p !== '' && !REMOVED_PROFIL_LINES.has(p));
   const coverUrl = content?.field1 && !content.field1.includes('unsplash.com') ? content.field1 : '';
 
   return (
@@ -79,8 +86,8 @@ export default function AboutPage() {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/75 via-teal-900/55 to-sky-900/60" />
-        <div className="relative z-10 w-full p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="space-y-2 max-w-2xl">
+        <div className="relative z-10 w-full p-6 sm:p-8 flex flex-col justify-end gap-4">
+          <div className="space-y-2 max-w-3xl">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 text-[11px] font-bold uppercase tracking-wider text-emerald-100">
               <Flag size={13} /> Organisasi Otonom Muhammadiyah
             </span>
@@ -90,16 +97,6 @@ export default function AboutPage() {
             <p className="text-xs sm:text-sm text-sky-100/95 leading-relaxed">
               Pembela Tanah Air — Membina generasi berakidah kuat, berakhlak mulia, disiplin, dan siap mengabdi bagi persyarikatan, umat, dan bangsa.
             </p>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-3 shrink-0">
-            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
-              <p className="text-[10px] uppercase tracking-wider text-emerald-200 font-bold">Dirintis Sejak</p>
-              <p className="text-sm sm:text-base font-black text-white mt-0.5">Tahun 1918</p>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl px-4 py-3">
-              <p className="text-[10px] uppercase tracking-wider text-sky-200 font-bold">Wilayah Aktif</p>
-              <p className="text-sm sm:text-base font-black text-white mt-0.5">35 Kwarda Jateng</p>
-            </div>
           </div>
         </div>
       </div>
@@ -189,15 +186,12 @@ export default function AboutPage() {
             <Award size={20} className="text-teal-600 hidden sm:block" />
           </div>
 
-          <div className="text-sm text-slate-700 leading-relaxed space-y-4">
-            {profilText
-              .split('\n')
-              .filter((p) => p.trim() !== '')
-              .map((p, i) => (
-                <p key={`p-${i}`} className={p.startsWith('Ketua:') || p.startsWith('Sekretaris:') ? 'font-bold text-teal-900 bg-teal-50/70 px-4 py-2 rounded-xl border border-teal-100' : ''}>
-                  {p}
-                </p>
-              ))}
+          <div className="text-sm text-slate-700 leading-relaxed space-y-4 text-justify">
+            {profilParagraphs.map((p, i) => (
+              <p key={`p-${i}`}>
+                {p}
+              </p>
+            ))}
           </div>
         </motion.div>
       </div>
