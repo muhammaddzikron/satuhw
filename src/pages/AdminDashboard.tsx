@@ -36,6 +36,7 @@ import {
   markAllNotificationsAsRead, 
   buildAllNotifications 
 } from '../utils/notificationUtils';
+import { isAdminPortalUser, isSuperAdminUser, matchesAssignedTrainer } from '../utils/authRoles';
 
 
 const getCurrentIndonesianDate = (): string => {
@@ -441,32 +442,17 @@ export default function AdminDashboard() {
     };
     const pelatihList = parseList(act.pelatih);
     const asistenList = parseList(act.asistenPelatih);
-    const allTrainers = [...pelatihList, ...asistenList].map((s: string) => String(s).toLowerCase().trim());
+    const allTrainers = [...pelatihList, ...asistenList];
 
-    return allTrainers.some((t: string) => {
-      if (!t) return false;
-      if (userNameStr && (t.includes(userNameStr) || userNameStr.includes(t))) return true;
-      if (userNbmStr && userNbmStr.length >= 4 && t.includes(userNbmStr)) return true;
-      if (userEmailStr && userEmailStr.length >= 4) {
-        const emailPrefix = userEmailStr.split('@')[0];
-        if (emailPrefix && emailPrefix.length >= 3 && t.includes(emailPrefix)) return true;
-      }
-      const nameWords = userNameStr.split(/\s+/).filter(w => w.length >= 3);
-      if (nameWords.length > 0) {
-        const matchingWords = nameWords.filter(w => t.includes(w) || w.includes(t));
-        if (nameWords.length >= 2 && matchingWords.length >= 2) return true;
-        if (nameWords.length === 1 && matchingWords.length === 1 && nameWords[0].length >= 4) return true;
-      }
-      return false;
-    });
+    return allTrainers.some((t: string) => matchesAssignedTrainer(t, user));
   });
 
-  const isRealAdmin = user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'sugli' || user?.role === 'kwarda' || isDiklatAdmin;
+  const isRealAdmin = isAdminPortalUser(user);
   const isAppointedJayaMatahariTrainer = !isRealAdmin && isJayaMatahariRole && isAssignedTrainerInAnyActivity;
   const isPelatihOnly = isAppointedJayaMatahariTrainer;
   const isPelatihUser = isRealAdmin || isAppointedJayaMatahariTrainer;
 
-  const isSuperAdminAccount = user?.role === 'superadmin';
+  const isSuperAdminAccount = isSuperAdminUser(user);
 
   const [activeTab, setActiveTabState] = useState(() => {
     const tabParam = searchParams.get('tab');
@@ -3733,10 +3719,11 @@ export default function AdminDashboard() {
       }
     }
 
-    const headers = ['No', 'Nama Lengkap', 'Nama Kegiatan', 'Unsur', 'Utusan / Qabilah', 'Jabatan', 'Kategori Undangan', 'No. WhatsApp', 'Tanggal Daftar'];
+    const headers = ['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'Nama Kegiatan', 'Unsur', 'Utusan / Qabilah', 'Jabatan', 'Kategori Undangan', 'No. WhatsApp', 'Tanggal Daftar'];
     const data = list.map((app, idx) => [
       idx + 1,
       app.namaLengkap || '-',
+      app.noKta || app.nomorKta ? `'${app.noKta || app.nomorKta}` : '-',
       app.namaKegiatan || '-',
       app.unsur || app.asalKwarda || '-',
       app.utusan || app.qabilahPtma || app.qabilah || '-',
@@ -3781,10 +3768,11 @@ export default function AdminDashboard() {
     }
 
     const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Lengkap', 'Unsur', 'Utusan / Qabilah', 'Jabatan', 'Undangan', 'No. WA']];
+    const headers = [['No', 'Nama Lengkap', 'No. KTA HW Jateng', 'Unsur', 'Utusan / Qabilah', 'Jabatan', 'Undangan', 'No. WA']];
     const data = list.map((app, idx) => [
       idx + 1,
       app.namaLengkap || '-',
+      app.noKta || app.nomorKta || '-',
       app.unsur || app.asalKwarda || '-',
       app.utusan || app.qabilahPtma || app.qabilah || '-',
       app.jabatan || '-',
@@ -4529,9 +4517,9 @@ export default function AdminDashboard() {
     }
   }, [activeTab, user?.email, user?.id]);
 
-    // Simple RBAC check
-  if (!isAuthenticated || (user?.role !== 'admin' && user?.role !== 'superadmin' && user?.role !== 'admin_diklat' && !(user as any)?.adminType && !isPelatihUser)) {
-    return <Navigate to="/" />;
+    // Strict RBAC check: only verified Admin/SuperAdmin/Diklat or explicitly assigned Jaya Matahari trainers
+  if (!isAuthenticated || (!isRealAdmin && !isAppointedJayaMatahariTrainer)) {
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -4544,11 +4532,11 @@ export default function AdminDashboard() {
           </div>
           <div>
             <h2 className="text-xl font-display font-black text-gray-800 tracking-tight">
-              {isPelatihOnly ? 'Dashboard Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : 'Dashboard Admin')}
+              {isPelatihOnly ? 'Dashboard Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin'))}
             </h2>
             <div className="flex items-center gap-2 mt-1">
               <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[9px] font-black uppercase rounded-lg tracking-wider">
-                {isPelatihOnly ? 'Mode Pelatih • Tim Pelatih HW Jateng' : (isDiklatAdmin ? 'Admin Diklat' : user?.role)}
+                {isPelatihOnly ? 'Mode Pelatih • Tim Pelatih HW Jateng' : (isDiklatAdmin ? 'Admin Diklat' : (isSuperAdminAccount ? 'Super Admin' : user?.role))}
               </span>
               <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
               <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
@@ -6604,6 +6592,11 @@ export default function AdminDashboard() {
                               <div className="space-y-0.5">
                                 <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">#{itemIndex + 1} • {app.namaKegiatan || 'Kegiatan HW'}</span>
                                 <h4 className="text-sm font-black text-gray-900">{app.namaLengkap}</h4>
+                                {(app.noKta || app.nomorKta) && (
+                                  <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
+                                    KTA HW Jateng: {app.noKta || app.nomorKta}
+                                  </span>
+                                )}
                               </div>
                               <span className="text-[10px] text-gray-400 font-mono shrink-0">
                                 {app.tanggalDaftar ? new Date(app.tanggalDaftar).toLocaleDateString('id-ID') : '-'}
@@ -6685,6 +6678,9 @@ export default function AdminDashboard() {
                                     </div>
                                     <div>
                                       <div className="font-bold text-gray-900 leading-snug">{app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}</div>
+                                      {(app.noKta || app.nomorKta) && (
+                                        <div className="text-[10px] text-teal-700 font-mono font-bold">KTA HW Jateng: {app.noKta || app.nomorKta}</div>
+                                      )}
                                       <div className="text-[10px] text-gray-400 font-mono">{app.nbm ? `NBM: ${app.nbm}` : (app.email || '-')}</div>
                                     </div>
                                   </div>
@@ -7397,6 +7393,17 @@ export default function AdminDashboard() {
                   value={editingActivityParticipant.nama || editingActivityParticipant.namaLengkap || ''}
                   onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, nama: e.target.value, namaLengkap: e.target.value }))}
                   className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
+                <input
+                  type="text"
+                  value={editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || ''}
+                  onChange={(e) => setEditingActivityParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
+                  placeholder="Contoh: 11.33.0001"
+                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
                 />
               </div>
 

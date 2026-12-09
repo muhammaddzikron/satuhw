@@ -451,7 +451,11 @@ export const sheetsService = {
                 (finalUser.email && m.email?.toLowerCase() === finalUser.email.toLowerCase())
             );
             if (idx >= 0) {
-              finalUser = { ...parsed[idx], ...finalUser };
+              const cachedMember = { ...parsed[idx] };
+              if (finalUser.role !== 'admin' && finalUser.role !== 'superadmin' && finalUser.role !== 'diklat' && finalUser.role !== 'admin_diklat') {
+                delete (cachedMember as any).adminType;
+              }
+              finalUser = { ...cachedMember, ...finalUser };
               parsed[idx] = finalUser;
             } else {
               parsed.push(finalUser);
@@ -563,7 +567,12 @@ export const sheetsService = {
     user.roles = (synced.roles && synced.roles.length > 0 ? synced.roles : ['umum']) as UserRole[];
     user.role = (synced.primaryRole || 'umum') as UserRole;
     user.pelatihan = synced.pelatihan;
-    user.activeRole = (data.activeRole || synced.primaryRole || 'umum') as UserRole;
+    const rawActiveRole = (data.activeRole || '').toString().trim().toLowerCase();
+    const safeActiveRole =
+      rawActiveRole && (rawActiveRole !== 'superadmin' || user.role === 'superadmin') && (rawActiveRole !== 'admin' || user.role === 'admin' || user.role === 'superadmin')
+        ? (data.activeRole as UserRole)
+        : ((synced.primaryRole || 'umum') as UserRole);
+    user.activeRole = safeActiveRole;
 
     const rawStatus = (getVal(['status', 'Status']) || (isVerified ? 'approved' : 'pending')).toLowerCase().trim();
     user.status =
@@ -3274,6 +3283,8 @@ export const sheetsService = {
               namaKegiatan: item.namaKegiatan || item.namakegiatan || item.title || '',
               userId: item.userId || item.userid || '',
               namaLengkap: item.namaLengkap || item.namalengkap || item.nama || '',
+              noKta: item.noKta || item.nokta || item.nomorKta || item.nomorkta || item.nomorKtaHwJateng || '',
+              nomorKta: item.noKta || item.nokta || item.nomorKta || item.nomorkta || item.nomorKtaHwJateng || '',
               email: item.email || item.Email || '',
               unsur: item.unsur || item.Unsur || '',
               utusan: item.utusan || item.Utusan || '',
@@ -3302,11 +3313,14 @@ export const sheetsService = {
   async registerActivity(appData: any): Promise<any> {
     clearSheetsCache('activityApplications');
     const actId = appData.activityId === 'keg-1' ? 'keg-silaturahmi-pelatih' : appData.activityId || 'keg-silaturahmi-pelatih';
+    const cleanNoKta = String(appData.noKta || appData.nomorKta || '').trim();
     const newApp = cleanData({
       ...appData,
       id: appData.id || `actreg-${Date.now()}`,
       activityId: actId,
       namaLengkap: appData.namaLengkap || appData.nama || 'Peserta Kegiatan',
+      noKta: cleanNoKta,
+      nomorKta: cleanNoKta,
       status: appData.status || 'approved',
       tanggalDaftar: appData.tanggalDaftar || new Date().toISOString()
     });

@@ -1,3 +1,5 @@
+import { isAdminPortalUser } from './authRoles';
+
 export interface NotificationItem {
   id: string;
   type: 'member' | 'training' | 'upgrade' | 'task' | 'general';
@@ -162,15 +164,7 @@ export function buildAllNotifications(options: {
   const userKey = user?.email || user?.id || '';
   const readIds = new Set(getReadNotificationIds(userKey));
 
-  const isAdmin = user && (
-    user.role === 'admin' ||
-    user.role === 'superadmin' ||
-    user.role === 'admin_diklat' ||
-    user.role === 'diklat' ||
-    user.role === 'sugli' ||
-    user.role === 'kwarda' ||
-    user.adminType
-  );
+  const isAdmin = isAdminPortalUser(user);
   const isPelatih = user && (
     (user as any).role === 'pelatih' || 
     (user.roles as any[])?.includes?.('pelatih') ||

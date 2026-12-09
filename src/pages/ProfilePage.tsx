@@ -32,6 +32,7 @@ import { cn, safeJsonParse } from '../lib/utils';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
+import { isAdminPortalUser } from '../utils/authRoles';
 
 const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
   <div className="flex items-center gap-4 p-4">
@@ -47,10 +48,12 @@ const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, v
 
 const ROLE_LABELS: Record<string, string> = {
   umum: 'Umum',
+  umum_pandu: 'Umum Pandu',
   sugli: 'Dewan Sugli',
-  kwarda: 'Admin Kwarda',
+  kwarda: 'Kwarda / PTMA',
   jati1: 'Jaya Melati 1',
   jati2: 'Jaya Melati 2',
+  jawi: 'Jaya Pertiwi',
   jari1: 'Jaya Matahari 1',
   jari2: 'Jaya Matahari 2',
   admin: 'Admin Petugas',
@@ -512,15 +515,7 @@ export default function ProfilePage() {
 
             {!isEditing && (
               <div className="grid grid-cols-1 gap-2.5">
-                {user && (
-                  user.role === 'superadmin' ||
-                  user.role === 'admin' ||
-                  user.role === 'sugli' ||
-                  user.role === 'kwarda' ||
-                  user.role === 'admin_diklat' ||
-                  user.role === 'diklat' ||
-                  (user as any).adminType === 'diklat'
-                ) && (
+                {isAdminPortalUser(user) && (
                   <Link
                     to="/admin"
                     className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-teal-600/20 hover:opacity-95 transition-all text-xs"

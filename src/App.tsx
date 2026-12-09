@@ -24,6 +24,7 @@ import { sheetsService } from './services/sheetsService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationBell } from './components/NotificationBell';
 import LoadingPage from './pages/LoadingPage';
+import { isAdminPortalUser, isDiklatAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
 // Page components (keep HomePage & LoginPage eager for instant initial load; code-split heavy/secondary routes)
 import HomePage from './pages/HomePage';
@@ -103,17 +104,7 @@ const Header = React.memo(() => {
           <NotificationBell />
           {isAuthenticated ? (
             <>
-              {user && (
-                user.role === 'superadmin' ||
-                user.role === 'admin' ||
-                user.role === 'sugli' ||
-                user.role === 'kwarda' ||
-                user.role === 'admin_diklat' ||
-                user.role === 'diklat' ||
-                (user as any).adminType === 'diklat' ||
-                user.email === 'diklat' ||
-                user.email === 'diklat@hwjateng.com'
-              ) && (
+              {isAdminPortalUser(user) && (
                 <Link
                   to="/admin"
                   title="Dasbor Admin"
@@ -199,18 +190,7 @@ const Navigation = () => {
   
   const canAccessAdmin = React.useMemo(() => {
     if (!user) return false;
-    const isRealAdmin = 
-      user.role === 'admin' || 
-      user.role === 'superadmin' || 
-      user.role === 'sugli' || 
-      user.role === 'kwarda' || 
-      user.role === 'admin_diklat' || 
-      user.role === 'diklat' || 
-      (user as any).adminType === 'diklat' ||
-      user.email === 'diklat' ||
-      user.email === 'diklat@hwjateng.com';
-
-    if (isRealAdmin) return true;
+    if (isAdminPortalUser(user)) return true;
 
     const userRolesList = [
       ...(Array.isArray(user.roles) ? user.roles : []),
@@ -233,7 +213,7 @@ const Navigation = () => {
 
     if (!isJayaMatahariRole) return false;
 
-    // Check if user is assigned as trainer or assistant in any activity
+    // Check if user is explicitly assigned as trainer or assistant in any activity
     let cachedActsList: any[] = [];
     try {
       const rawLs = localStorage.getItem('hw_settings');
@@ -250,10 +230,6 @@ const Navigation = () => {
       ...(Array.isArray((window as any)?.hw_settings?.trainingActivities) ? (window as any).hw_settings.trainingActivities : [])
     ];
 
-    const userEmailStr = (user?.email || '').toLowerCase().trim();
-    const userNameStr = (user?.namaLengkap || user?.nama || (user as any)?.name || '').toLowerCase().trim();
-    const userNbmStr = ((user as any)?.nbm || (user as any)?.noNbm || '').toLowerCase().trim();
-
     return rawActsList.some((act: any) => {
       if (!act) return false;
       const parseList = (val: any) => {
@@ -261,37 +237,20 @@ const Navigation = () => {
         if (typeof val === 'string' && val.trim()) return val.split(/[,;]/).map((s: string) => s.trim());
         return [];
       };
-      const pelatihList = parseList(act.pelatih);
-      const asistenList = parseList(act.asistenPelatih);
-      const allTrainers = [...pelatihList, ...asistenList].map((s: string) => String(s).toLowerCase().trim());
-
-      return allTrainers.some((t: string) => {
-        if (!t) return false;
-        if (userNameStr && (t.includes(userNameStr) || userNameStr.includes(t))) return true;
-        if (userNbmStr && userNbmStr.length >= 4 && t.includes(userNbmStr)) return true;
-        if (userEmailStr && userEmailStr.length >= 4 && t.includes(userEmailStr.split('@')[0])) return true;
-        const nameWords = userNameStr.split(/\s+/).filter(w => w.length >= 3);
-        if (nameWords.length > 0) {
-          const matchingWords = nameWords.filter(w => t.includes(w) || w.includes(t));
-          if (nameWords.length >= 2 && matchingWords.length >= 2) return true;
-          if (nameWords.length === 1 && matchingWords.length === 1 && nameWords[0].length >= 4) return true;
-        }
-        return false;
-      });
+      const allTrainers = [...parseList(act.pelatih), ...parseList(act.asistenPelatih)];
+      return allTrainers.some((t: string) => matchesAssignedTrainer(t, user));
     });
   }, [user?.role, (user as any)?.roles, (user as any)?.adminType, user?.email, user?.namaLengkap]);
 
-  const isDiklatAdmin = Boolean(
-    user && ((user as any).adminType === 'diklat' || user.email === 'diklat' || user.email === 'diklat@hwjateng.com' || user.role === 'admin_diklat' || user.role === 'diklat')
-  );
+  const isDiklatAdmin = isDiklatAdminUser(user);
 
   const isPelatihOnly = React.useMemo(() => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'admin' || isDiklatAdmin) return false;
+    if (isAdminPortalUser(user)) return false;
     return canAccessAdmin;
-  }, [user, isDiklatAdmin, canAccessAdmin]);
+  }, [user, canAccessAdmin]);
 
-  const isSuperOrAdmin = user?.role === 'superadmin' || user?.role === 'admin';
+  const isSuperOrAdmin = isAdminPortalUser(user);
   const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && activeRole === 'umum');
 
   return (
@@ -387,10 +346,16 @@ const Navigation = () => {
               /* Member/Participant view */
               <>
                 <NavigationLink
-                  to="/kwarda-ptma"
-                  icon={Building2}
-                  label="Kwarda"
-                  active={location.pathname === '/kwarda-ptma'}
+                  to="/materi"
+                  icon={BookOpen}
+                  label="Materi"
+                  active={location.pathname === '/materi'}
+                />
+                <NavigationLink
+                  to="/kegiatan"
+                  icon={Calendar}
+                  label="Kegiatan"
+                  active={location.pathname === '/kegiatan'}
                 />
                 <NavigationLink
                   to="/pelatihan"
@@ -399,10 +364,10 @@ const Navigation = () => {
                   active={location.pathname === '/pelatihan'}
                 />
                 <NavigationLink
-                  to="/materi"
-                  icon={BookOpen}
-                  label="Materi"
-                  active={location.pathname === '/materi'}
+                  to="/kwarda-ptma"
+                  icon={Building2}
+                  label="Kwarda"
+                  active={location.pathname === '/kwarda-ptma'}
                 />
                 <button
                   type="button"

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
+import { isAdminPortalUser, getMemberRoleLabel } from '../utils/authRoles';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -118,17 +119,9 @@ export default function LoginPage() {
       const redirectUrl = (location.state as any)?.redirectTo;
       const activityState = (location.state as any)?.activity;
 
-      if (
-        user.role === 'superadmin' ||
-        user.role === 'admin' ||
-        user.role === 'kwarda' ||
-        user.role === 'sugli' ||
-        user.role === 'diklat' ||
-        user.role === 'admin_diklat' ||
-        (user as any)?.adminType === 'diklat'
-      ) {
+      if (isAdminPortalUser(user)) {
         navigate('/admin');
-      } else if (redirectUrl) {
+      } else if (redirectUrl && !String(redirectUrl).startsWith('/admin')) {
         navigate(redirectUrl, { state: { activity: activityState } });
       } else {
         navigate('/');
@@ -313,33 +306,15 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                   <p className="text-xs font-bold text-emerald-950 truncate">
                     Sudah masuk: {user.namaLengkap || user.email}
                   </p>
-                  <p className="text-[11px] text-emerald-700 capitalize">
-                    Akses: {user.role === 'superadmin' ? 'Super Admin' : user.role}
+                  <p className="text-[11px] text-emerald-700">
+                    Akses: {getMemberRoleLabel(user.role)}
                   </p>
                 </div>
                 <Link
-                  to={
-                    user.role === 'superadmin' ||
-                    user.role === 'admin' ||
-                    user.role === 'kwarda' ||
-                    user.role === 'sugli' ||
-                    user.role === 'diklat' ||
-                    user.role === 'admin_diklat' ||
-                    (user as any)?.adminType === 'diklat'
-                      ? '/admin'
-                      : '/'
-                  }
+                  to={isAdminPortalUser(user) ? '/admin' : '/'}
                   className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
                 >
-                  {user.role === 'superadmin' ||
-                  user.role === 'admin' ||
-                  user.role === 'kwarda' ||
-                  user.role === 'sugli' ||
-                  user.role === 'diklat' ||
-                  user.role === 'admin_diklat' ||
-                  (user as any)?.adminType === 'diklat'
-                    ? 'Buka Dasbor Admin'
-                    : 'Ke Beranda'}
+                  {isAdminPortalUser(user) ? 'Buka Dasbor Admin' : 'Ke Dasbor Anggota'}
                 </Link>
               </div>
             )}

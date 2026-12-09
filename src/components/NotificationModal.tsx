@@ -25,6 +25,7 @@ import {
   markNotificationAsRead, 
   markAllNotificationsAsRead 
 } from '../utils/notificationUtils';
+import { isAdminPortalUser } from '../utils/authRoles';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -51,17 +52,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   const [showHistory, setShowHistory] = useState(false);
   const [selectedDetailItem, setSelectedDetailItem] = useState<NotificationItem | null>(null);
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' || 
-      user.role === 'superadmin' || 
-      user.role === 'admin_diklat' || 
-      user.role === 'diklat' || 
-      user.role === 'sugli' || 
-      user.role === 'kwarda' || 
-      (user as any).adminType
-    )
-  );
+  const isAdmin = isAdminPortalUser(user);
   const isPelatih = Boolean(
     user && (
       (user as any).role === 'pelatih' || 

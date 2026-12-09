@@ -2348,6 +2348,7 @@ function handleGetActivityApplications() {
             namaKegiatan: rActName || 'Kegiatan Hizbul Wathan',
             userId: getRobustValue(row, ['userId', 'userid', 'idUser', 'id_user']) || '',
             namaLengkap: rNama,
+            noKta: (getRobustValue(row, ['noKta', 'nokta', 'nomorKta', 'nomorkta', 'nomorKtaHwJateng', 'no_kta', 'No KTA', 'Nomor KTA', 'Nomor KTA HW Jateng']) || '').toString().trim(),
             email: rEmail,
             unsur: getRobustValue(row, ['unsur', 'Unsur']) || '',
             utusan: getRobustValue(row, ['utusan', 'Utusan', 'delegasi']) || '',
@@ -2374,7 +2375,7 @@ function handleGetActivityApplications() {
 
 function deduplicateSheetActivityApplications(sheet) {
   if (!sheet) sheet = getSheet('Activity_Applications');
-  var requiredHeaders = ['id', 'activityid', 'namakegiatan', 'userid', 'namalengkap', 'email', 'unsur', 'utusan', 'qabilahptma', 'jabatan', 'kategoriundangan', 'nohp', 'asalkwarda', 'qabilah', 'status', 'tanggaldaftar'];
+  var requiredHeaders = ['id', 'activityid', 'namakegiatan', 'userid', 'namalengkap', 'nokta', 'email', 'unsur', 'utusan', 'qabilahptma', 'jabatan', 'kategoriundangan', 'nohp', 'asalkwarda', 'qabilah', 'status', 'tanggaldaftar'];
   ensureHeaders('Activity_Applications', requiredHeaders);
 
   var apps = getRowsAsObjects(sheet);
@@ -2409,7 +2410,7 @@ function deduplicateSheetActivityApplications(sheet) {
 
 function handleRegisterActivity(data) {
   var sheet = getSheet('Activity_Applications');
-  var requiredHeaders = ['id', 'activityid', 'namakegiatan', 'userid', 'namalengkap', 'email', 'unsur', 'utusan', 'qabilahptma', 'jabatan', 'kategoriundangan', 'nohp', 'asalkwarda', 'qabilah', 'status', 'tanggaldaftar'];
+  var requiredHeaders = ['id', 'activityid', 'namakegiatan', 'userid', 'namalengkap', 'nokta', 'email', 'unsur', 'utusan', 'qabilahptma', 'jabatan', 'kategoriundangan', 'nohp', 'asalkwarda', 'qabilah', 'status', 'tanggaldaftar'];
   ensureHeaders('Activity_Applications', requiredHeaders);
 
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
@@ -2453,6 +2454,7 @@ function handleRegisterActivity(data) {
     else if (header === 'namakegiatan') rowData[i] = data.namaKegiatan || (matchedApp ? matchedApp.namakegiatan || matchedApp.namaKegiatan : "") || "";
     else if (header === 'userid') rowData[i] = data.userId || (matchedApp ? matchedApp.userid || matchedApp.userId : "") || "";
     else if (header === 'namalengkap') rowData[i] = data.namaLengkap || data.nama || (matchedApp ? matchedApp.namalengkap || matchedApp.namaLengkap : "") || "";
+    else if (header === 'nokta') rowData[i] = data.noKta || data.nomorKta || (matchedApp ? matchedApp.nokta || matchedApp.noKta || matchedApp.nomorKta : "") || "";
     else if (header === 'email') rowData[i] = data.email || (matchedApp ? matchedApp.email : "") || "";
     else if (header === 'unsur') rowData[i] = data.unsur || (matchedApp ? matchedApp.unsur : "") || "";
     else if (header === 'utusan') rowData[i] = data.utusan || (matchedApp ? matchedApp.utusan : "") || "";

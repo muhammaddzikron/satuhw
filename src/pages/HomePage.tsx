@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { isAdminPortalUser, isSuperAdminUser, getMemberRoleLabel } from '../utils/authRoles';
 import { 
   User as UserIcon, 
   Image as ImageIcon, 
@@ -1153,26 +1154,17 @@ export default function HomePage() {
       </section>
 
       {/* Authenticated Dashboard Section */}
-      {isAuthenticated && (() => {
-        const isAdminAccount = Boolean(
-          user && (
-            user.role === 'superadmin' ||
-            user.role === 'admin' ||
-            user.role === 'kwarda' ||
-            user.role === 'sugli' ||
-            user.role === 'admin_diklat' ||
-            user.role === 'diklat' ||
-            (user as any)?.adminType === 'diklat'
-          )
-        );
+      {isAuthenticated && user && (() => {
+        const isAdminAccount = isAdminPortalUser(user);
         if (isAdminAccount) {
+          const isSuperAdmin = isSuperAdminUser(user);
           return (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
                   <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
-                    {user?.role === 'superadmin' ? 'Dasbor Super Admin' : 'Dasbor Admin'}
+                    {isSuperAdmin ? 'Dasbor Super Admin' : 'Dasbor Admin'}
                   </h3>
                 </div>
                 <Link
@@ -1180,7 +1172,7 @@ export default function HomePage() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:opacity-95 text-white text-xs font-bold shadow-xs transition-all whitespace-nowrap"
                 >
                   <Shield size={14} />
-                  <span>Buka Dasbor Admin</span>
+                  <span>{isSuperAdmin ? 'Buka Dasbor Super Admin' : 'Buka Dasbor Admin'}</span>
                   <ChevronRight size={14} />
                 </Link>
               </div>
@@ -1191,10 +1183,10 @@ export default function HomePage() {
                 <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
                 <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-600 to-teal-500" />
                 <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-cyan-600 to-sky-500" />
-                {user?.role === 'superadmin' && (
+                {isSuperAdmin && (
                   <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-600 to-indigo-600" />
                 )}
-                {user?.role === 'superadmin' && (
+                {isSuperAdmin && (
                   <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-slate-700 to-slate-900" />
                 )}
                 <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
@@ -1202,24 +1194,65 @@ export default function HomePage() {
             </section>
           );
         }
+
+        const memberRoles = Array.from(
+          new Set(
+            [
+              ...(Array.isArray(user.roles) ? user.roles : []),
+              user.role,
+            ]
+              .map((r) => String(r || '').trim())
+              .filter((r) => Boolean(r) && !['admin', 'superadmin', 'diklat', 'admin_diklat'].includes(r.toLowerCase()))
+          )
+        );
+        const displayRoles = memberRoles.length > 0 ? memberRoles : ['umum'];
+
         return (
           <section className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
-                <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Akses Kurikulum &amp; Portal</h3>
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-sky-600 text-white flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden shadow-xs">
+                    {user.photo ? (
+                      <img src={user.photo} alt={user.namaLengkap || 'Anggota'} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      (user.namaLengkap || 'A').charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
+                        Dasbor Anggota
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                        {getMemberRoleLabel(user.activeRole || user.role)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 truncate">
+                      Selamat datang, <span className="font-semibold text-slate-700">{user.namaLengkap || user.email}</span>
+                      {user.asalKwarda ? ` · ${user.asalKwarda}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {displayRoles.slice(0, 4).map((roleKey) => (
+                    <span
+                      key={roleKey}
+                      className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold text-slate-600"
+                    >
+                      {getMemberRoleLabel(roleKey)}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <span className="text-xs text-slate-500">Materi pelatihan &amp; direktori</span>
-            </div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 sm:gap-3">
-              <MenuCard to="/materi" state={{ filter: 'umum' }} icon={BookOpen} label="Materi Umum" gradient="from-emerald-600 to-teal-500" />
-              <MenuCard to="/materi" state={{ filter: 'sugli' }} icon={Shield} label="Dewan Sugli" gradient="from-teal-600 to-cyan-500" />
-              <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
-              <MenuCard to="/materi" state={{ filter: 'jati1' }} icon={Award} label="Jati 1" gradient="from-cyan-600 to-sky-500" />
-              <MenuCard to="/materi" state={{ filter: 'jati2' }} icon={Award} label="Jati 2" gradient="from-sky-500 to-blue-600" />
-              <MenuCard to="/materi" state={{ filter: 'jari1' }} icon={Award} label="Jari 1" gradient="from-teal-500 to-blue-600" />
-              <MenuCard to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-emerald-500 to-cyan-600" />
-              <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+                <MenuCard to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-600 to-teal-500" />
+                <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-emerald-500 to-cyan-600" />
+                <MenuCard to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-teal-500 to-blue-600" />
+                <MenuCard to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-emerald-600 to-sky-600" />
+                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-700 to-sky-700" />
+              </div>
             </div>
           </section>
         );

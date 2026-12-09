@@ -39,6 +39,7 @@ import {
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { isOnlyTrainingActivity } from '../utils/activityUtils';
+import { isAdminPortalUser } from '../utils/authRoles';
 import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
 import { 
@@ -367,7 +368,7 @@ export default function PelatihanPage() {
   }, [applications, user?.id, user?.email, selectedActivity?.jenisPelatihan, selectedLevel]);
 
   useEffect(() => {
-    const isRealAdmin = user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'sugli' || user?.role === 'kwarda' || user?.role === 'admin_diklat' || user?.role === 'diklat' || (user as any)?.adminType === 'diklat' || user?.email === 'diklat' || user?.email === 'diklat@hwjateng.com';
+    const isRealAdmin = isAdminPortalUser(user);
     if (isRealAdmin) {
       setPerspective('admin');
     } else {
@@ -506,7 +507,7 @@ export default function PelatihanPage() {
   const isUserVerifiedForActivity = (activityJenis: string): { isVerified: boolean; userApplication: any | null } => {
     if (!user) return { isVerified: false, userApplication: null };
 
-    const isAdmin = user.role === 'admin' || user.role === 'superadmin' || user.role === 'sugli' || user.role === 'kwarda' || user.role === 'admin_diklat' || user.role === 'diklat' || (user as any)?.adminType === 'diklat' || user.email === 'diklat' || user.email === 'diklat@hwjateng.com';
+    const isAdmin = isAdminPortalUser(user);
     if (isAdmin && perspective === 'admin') {
       return { isVerified: true, userApplication: null };
     }
@@ -913,7 +914,7 @@ export default function PelatihanPage() {
     return nameA.localeCompare(nameB, 'id', { sensitivity: 'base' });
   });
 
-  const isRealAdmin = user?.role === 'admin' || user?.role === 'superadmin' || user?.role === 'sugli' || user?.role === 'kwarda' || user?.role === 'admin_diklat' || user?.role === 'diklat' || (user as any)?.adminType === 'diklat' || user?.email === 'diklat' || user?.email === 'diklat@hwjateng.com';
+  const isRealAdmin = isAdminPortalUser(user);
 
   const userRolesList = [
     ...(Array.isArray(user?.roles) ? user.roles : []),

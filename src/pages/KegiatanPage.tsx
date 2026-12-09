@@ -49,28 +49,14 @@ import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
+import { isAdminPortalUser } from '../utils/authRoles';
 
 export default function KegiatanPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuthStore();
 
-  const isAdmin = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'superadmin' ||
-      user.role === 'sugli' ||
-      user.role === 'kwarda' ||
-      user.role === 'admin_diklat' ||
-      user.role === 'diklat' ||
-      user.activeRole === 'admin' ||
-      user.activeRole === 'superadmin' ||
-      (Array.isArray(user.roles) && (user.roles.includes('admin') || user.roles.includes('superadmin') || user.roles.includes('kwarda') || user.roles.includes('sugli'))) ||
-      user.email === 'muhammaddzikron@gmail.com' ||
-      user.email === 'medkom@hwjateng.com' ||
-      user.email === 'admin@hw.org'
-    )
-  );
+  const isAdmin = isAdminPortalUser(user);
 
   const [activities, setActivities] = useState<any[]>(() => {
     try {
@@ -161,6 +147,7 @@ export default function KegiatanPage() {
       id: participant.id,
       activityId: participant.activityId || participant.activity_id || participant.kegiatanId || (selectedActivityForParticipants?.id || selectedActivity?.id || ''),
       namaLengkap: participant.namaLengkap || participant.nama || '',
+      noKta: participant.noKta || participant.nomorKta || '',
       noHp: participant.noHp || participant.noWa || '',
       email: participant.email || '',
       unsur: participant.unsur || participant.asalKwarda || '',
@@ -185,10 +172,13 @@ export default function KegiatanPage() {
 
     setIsSavingParticipant(true);
     try {
+      const cleanKta = String(editingParticipant.noKta || editingParticipant.nomorKta || '').trim();
       const partToSave = {
         ...editingParticipant,
         nama: editingParticipant.namaLengkap.trim(),
         namaLengkap: editingParticipant.namaLengkap.trim(),
+        noKta: cleanKta,
+        nomorKta: cleanKta,
         noHp: editingParticipant.noHp.trim(),
         noWa: editingParticipant.noHp.trim(),
         unsur: editingParticipant.unsur?.trim() || '',
@@ -278,6 +268,7 @@ export default function KegiatanPage() {
   // Registration Form State
   const [formData, setFormData] = useState({
     namaLengkap: '',
+    noKta: '',
     unsur: 'Kwarwil HW Jateng',
     utusan: 'Kabupaten Banyumas',
     qabilahPtma: 'Universitas Muhammadiyah Surakarta (UMS)',
@@ -336,6 +327,7 @@ export default function KegiatanPage() {
       setFormData(prev => ({
         ...prev,
         namaLengkap: user.namaLengkap || prev.namaLengkap,
+        noKta: (user as any)?.noKta || (user as any)?.nomorKta || prev.noKta,
         noHp: user.noHp || prev.noHp,
         utusan: user.asalKwarda || prev.utusan,
         qabilahPtma: user.qabilah || prev.qabilahPtma
@@ -485,12 +477,15 @@ export default function KegiatanPage() {
         return samePhoneAndName || samePhoneAndAct || sameNameAndAct;
       });
 
+      const cleanNoKta = String(formData.noKta || '').trim();
       const payload = {
         id: existingReg?.id || `actreg-${Date.now()}`,
         activityId: selectedActivity.id,
         namaKegiatan: selectedActivity.namaKegiatan,
         userId: user?.id || `user-act-${Date.now()}`,
         namaLengkap: formData.namaLengkap,
+        noKta: cleanNoKta,
+        nomorKta: cleanNoKta,
         email: user?.email || '',
         unsur: formData.unsur,
         utusan: formData.unsur === 'Kwarda HW' ? formData.utusan : '',
@@ -1348,6 +1343,11 @@ export default function KegiatanPage() {
                                   <div className="space-y-1.5 flex-1 min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
                                       <h5 className="text-xs sm:text-[13px] font-black text-gray-900 leading-snug truncate">{app.namaLengkap}</h5>
+                                      {(app.noKta || app.nomorKta) && (
+                                        <span className="bg-teal-50 border border-teal-200 text-teal-800 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold">
+                                          KTA: {app.noKta || app.nomorKta}
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
                                       <span className="bg-slate-100 border border-slate-200/90 text-slate-700 px-2 py-0.5 rounded-md font-bold truncate max-w-[200px]">
@@ -1534,6 +1534,12 @@ export default function KegiatanPage() {
                       <span className="text-gray-500 font-medium">Nama:</span>
                       <span className="font-black text-gray-900">{regSuccess.participant.namaLengkap}</span>
                     </div>
+                    {regSuccess.participant.noKta && (
+                      <div className="flex justify-between border-b border-gray-200/80 pb-1">
+                        <span className="text-gray-500 font-medium">Nomor KTA HW Jateng:</span>
+                        <span className="font-mono font-bold text-teal-800">{regSuccess.participant.noKta}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between border-b border-gray-200/80 pb-1">
                       <span className="text-gray-500 font-medium">Unsur:</span>
                       <span className="font-bold text-gray-800">{regSuccess.participant.unsur}</span>
@@ -1594,7 +1600,7 @@ export default function KegiatanPage() {
                           </p>
                           <a 
                             href={`https://wa.me/${formattedWa}?text=${encodeURIComponent(
-                              `Assalamu'alaikum Medkom/Panitia HW Jateng, saya baru saja mendaftar kegiatan *${regSuccess.activity.namaKegiatan}*.\n\nNama: ${regSuccess.participant.namaLengkap}\nUnsur: ${regSuccess.participant.unsur}\nNo. WA: ${regSuccess.participant.noHp}\n\nMohon konfirmasi pendaftaran kegiatan saya. Terima kasih.`
+                              `Assalamu'alaikum Medkom/Panitia HW Jateng, saya baru saja mendaftar kegiatan *${regSuccess.activity.namaKegiatan}*.\n\nNama: ${regSuccess.participant.namaLengkap}${regSuccess.participant.noKta ? `\nNomor KTA HW Jateng: ${regSuccess.participant.noKta}` : ''}\nUnsur: ${regSuccess.participant.unsur}\nNo. WA: ${regSuccess.participant.noHp}\n\nMohon konfirmasi pendaftaran kegiatan saya. Terima kasih.`
                             )}`}
                             target="_blank"
                             rel="noreferrer"
@@ -1656,6 +1662,18 @@ export default function KegiatanPage() {
                         onChange={e => setFormData({ ...formData, namaLengkap: e.target.value })}
                         placeholder="Nama lengkap sesuai identitas"
                         className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-3 text-xs font-bold outline-none focus:ring-2 focus:ring-hw-green/20"
+                      />
+                    </div>
+
+                    {/* Nomor KTA HW Jateng */}
+                    <div>
+                      <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1">Nomor KTA HW Jateng</label>
+                      <input 
+                        type="text" 
+                        value={formData.noKta || ''}
+                        onChange={e => setFormData({ ...formData, noKta: e.target.value })}
+                        placeholder="Masukkan Nomor KTA HW Jateng (opsional jika belum punya)"
+                        className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-3 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-hw-green/20"
                       />
                     </div>
 
@@ -1903,6 +1921,9 @@ export default function KegiatanPage() {
                                 <h4 className="text-xs font-black text-gray-900 truncate">{app.namaLengkap}</h4>
                               </div>
                               <div className="text-[11px] text-gray-600 font-medium space-y-0.5">
+                                {(app.noKta || app.nomorKta) && (
+                                  <p><strong>No. KTA HW Jateng:</strong> <span className="font-mono font-bold text-teal-800">{app.noKta || app.nomorKta}</span></p>
+                                )}
                                 <p><strong>Unsur/Utusan:</strong> {app.utusan || app.qabilahPtma || app.unsur || '-'}</p>
                                 <p><strong>Jabatan:</strong> {app.jabatan || 'Peserta'}</p>
                                 <p className="flex items-center gap-1.5 pt-0.5">
@@ -2648,6 +2669,20 @@ export default function KegiatanPage() {
                     onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, namaLengkap: e.target.value, nama: e.target.value }))}
                     placeholder="Contoh: Fulan bin Fulan"
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                </div>
+
+                {/* Nomor KTA HW Jateng */}
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
+                    Nomor KTA HW Jateng
+                  </label>
+                  <input
+                    type="text"
+                    value={editingParticipant.noKta || editingParticipant.nomorKta || ''}
+                    onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
+                    placeholder="Contoh: 11.33.0001"
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                   />
                 </div>
 
