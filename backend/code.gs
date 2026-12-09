@@ -235,7 +235,7 @@ function doPost(e) {
     }
 
     if (action == 'deleteActivity') {
-      return handleDeleteActivity(data.id);
+      return handleDeleteActivity(data);
     }
 
     if (action == 'getActivityCategories') {
@@ -2561,6 +2561,43 @@ function handleDeleteActivityApplication(id) {
   return responseError("Pendaftaran kegiatan tidak ditemukan");
 }
 
+function isMainActivitySheetName_(shName) {
+  var shLower = (shName || "").toString().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!shLower) return false;
+  // Strictly skip participant registration, category, and Kwarda/PTMA sub-sheets
+  if (
+    shLower.indexOf('pendaftar') !== -1 ||
+    shLower.indexOf('peserta') !== -1 ||
+    shLower.indexOf('application') !== -1 ||
+    shLower.indexOf('categor') !== -1 ||
+    shLower.indexOf('kategori') !== -1 ||
+    shLower.indexOf('kwardaptma') !== -1 ||
+    shLower.indexOf('ptma') !== -1
+  ) {
+    return false;
+  }
+  return (
+    shLower === 'activities' ||
+    shLower === 'kegiatan' ||
+    shLower === 'datakegiatan' ||
+    shLower === 'daftarkegiatan' ||
+    shLower === 'agenda' ||
+    shLower === 'events' ||
+    shLower === 'event'
+  );
+}
+
+function isSameActivityIdOrAlias_(idA, idB) {
+  var a = (idA || "").toString().trim().toLowerCase();
+  var b = (idB || "").toString().trim().toLowerCase();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if ((a === 'keg-1' || a === 'keg-silaturahmi-pelatih') && (b === 'keg-1' || b === 'keg-silaturahmi-pelatih')) {
+    return true;
+  }
+  return false;
+}
+
 function handleGetActivities() {
   var ss;
   if (SPREADSHEET_ID) {
@@ -2587,28 +2624,27 @@ function handleGetActivities() {
     return val.toString().trim();
   }
 
+  function formatTimestampVal(val) {
+    if (!val) return "";
+    if (val instanceof Date) {
+      return val.toISOString();
+    }
+    return val.toString().trim();
+  }
+
   var allSheets = ss.getSheets();
+  // Prioritize primary 'Activities' sheet first
+  allSheets.sort(function(a, b) {
+    var aLow = a.getName().toLowerCase().replace(/[^a-z0-9]/g, '');
+    var bLow = b.getName().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (aLow === 'activities' && bLow !== 'activities') return -1;
+    if (bLow === 'activities' && aLow !== 'activities') return 1;
+    return 0;
+  });
+
   allSheets.forEach(function(sh) {
     var shName = sh.getName();
-    var shLower = shName.toLowerCase().replace(/[^a-z0-9]/g, '');
-
-    var isActivitySheet = (
-      shLower === 'activities' ||
-      shLower === 'kegiatan' ||
-      shLower === 'datakegiatan' ||
-      shLower === 'daftarkegiatan' ||
-      shLower === 'agenda' ||
-      shLower === 'events' ||
-      shLower === 'event'
-    );
-
-    // Skip non-activity master tables
-    if (!isActivitySheet && shLower.indexOf('kegiatan') === -1 && shLower.indexOf('agenda') === -1) {
-      return;
-    }
-
-    // Skip participant registration sheets
-    if (shLower.indexOf('pendaftar') !== -1 || shLower.indexOf('peserta') !== -1 || shLower.indexOf('application') !== -1) {
+    if (!isMainActivitySheetName_(shName)) {
       return;
     }
 
@@ -2619,7 +2655,7 @@ function handleGetActivities() {
         if (!rNama || rNama === '-' || rNama.toLowerCase() === 'tanpa nama') return;
 
         var rId = (getRobustValue(row, ['id', 'Id', 'ID', 'activityId', 'activityid']) || '').toString().trim();
-        var dedupeKey = rId ? ('id_' + rId) : ('title_' + cleanKey(rNama));
+        var dedupeKey = rId ? ('id_' + rId.toLowerCase()) : ('title_' + cleanKey(rNama));
 
         if (!existingMap[dedupeKey]) {
           existingMap[dedupeKey] = true;
@@ -2627,6 +2663,9 @@ function handleGetActivities() {
           var rawImg = getRobustValue(row, ['gambarUrl', 'gambarurl', 'imageUrl', 'imageurl', 'gambar', 'Gambar', 'posterUrl', 'posterurl', 'coverImage', 'coverimage', 'banner', 'foto']) || '';
           var rawPelatih = getRobustValue(row, ['pelatih', 'Pelatih', 'instruktur']) || '[]';
           var rawAsisten = getRobustValue(row, ['asistenPelatih', 'asistenpelatih', 'Asisten Pelatih']) || '[]';
+          var rawExtLinks = getRobustValue(row, ['externalLinks', 'externallinks', 'linkEksternal', 'linkeksternal', 'externalUrl', 'externalurl', 'linkPendaftaran', 'linkpendaftaran']) || '[]';
+          var rawRegType = (getRobustValue(row, ['registrationType', 'registrationtype', 'jenisPendaftaran', 'jenispendaftaran']) || '').toString().trim().toLowerCase();
+          var rawIsPel = getRobustValue(row, ['isPelatihan', 'ispelatihan']);
 
           if (typeof rawPelatih === 'string' && rawPelatih.indexOf('[') === 0) {
             try { rawPelatih = JSON.parse(rawPelatih); } catch(e) {}
@@ -2634,24 +2673,42 @@ function handleGetActivities() {
           if (typeof rawAsisten === 'string' && rawAsisten.indexOf('[') === 0) {
             try { rawAsisten = JSON.parse(rawAsisten); } catch(e) {}
           }
+          if (typeof rawExtLinks === 'string' && rawExtLinks.indexOf('[') === 0) {
+            try { rawExtLinks = JSON.parse(rawExtLinks); } catch(e) {}
+          }
+
+          var parsedIsPel;
+          if (rawIsPel === true || String(rawIsPel).toLowerCase() === 'true') parsedIsPel = true;
+          else if (rawIsPel === false || String(rawIsPel).toLowerCase() === 'false') parsedIsPel = false;
+
+          var locVal = getRobustValue(row, ['lokasiPelatihan', 'lokasipelatihan', 'lokasi', 'tempat', 'Lokasi', 'Tempat']) || '';
+          var dateVal = formatDateVal(getRobustValue(row, ['tanggalPelatihan', 'tanggalpelatihan', 'tanggal', 'startDate', 'startdate', 'Tanggal', 'Waktu']));
+          var biayaVal = getRobustValue(row, ['biayaPelatihan', 'biayapelatihan', 'biaya', 'infaq', 'Biaya', 'Infaq']) || 'Gratis';
+          var descVal = getRobustValue(row, ['deskripsi', 'description', 'keterangan', 'Deskripsi', 'Keterangan']) || '';
+          var catVal = getRobustValue(row, ['kategori', 'category', 'Kategori', 'Category']) || 'Silaturahmi';
+          var waVal = getRobustValue(row, ['noWhatsappPanitia', 'nowhatsapppanitia', 'konfirmasiPembayaran', 'konfirmasipembayaran', 'noKonfirmasi', 'nokonfirmasi', 'kontakPanitia', 'noWaKonfirmasi', 'nowakonfirmasi', 'noWaPanitia', 'noHpPanitia', 'noWa']) || '';
+          var ytVal = getRobustValue(row, ['youtubeUrl', 'youtubeurl', 'videoUrl', 'videourl', 'youtube', 'Youtube', 'linkYoutube', 'linkyoutube', 'video', 'Video']) || '';
 
           var cleanAct = {
-            id: rId || ('keg-' + (rIdx + 1) + '-' + new Date().getTime().toString().slice(-4)),
+            id: rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12)),
             namaKegiatan: rNama,
             title: rNama,
             jenisPelatihan: getRobustValue(row, ['jenisPelatihan', 'jenispelatihan', 'jenis', 'Jenis']) || rNama,
-            lokasiPelatihan: getRobustValue(row, ['lokasiPelatihan', 'lokasipelatihan', 'lokasi', 'tempat', 'Lokasi', 'Tempat']) || '',
-            lokasi: getRobustValue(row, ['lokasiPelatihan', 'lokasipelatihan', 'lokasi', 'tempat', 'Lokasi', 'Tempat']) || '',
-            location: getRobustValue(row, ['lokasiPelatihan', 'lokasipelatihan', 'lokasi', 'tempat', 'Lokasi', 'Tempat']) || '',
-            tanggalPelatihan: formatDateVal(getRobustValue(row, ['tanggalPelatihan', 'tanggalpelatihan', 'tanggal', 'startDate', 'startdate', 'Tanggal', 'Waktu'])),
-            tanggal: formatDateVal(getRobustValue(row, ['tanggalPelatihan', 'tanggalpelatihan', 'tanggal', 'startDate', 'startdate', 'Tanggal', 'Waktu'])),
-            startDate: formatDateVal(getRobustValue(row, ['tanggalPelatihan', 'tanggalpelatihan', 'tanggal', 'startDate', 'startdate', 'Tanggal', 'Waktu'])),
-            biayaPelatihan: getRobustValue(row, ['biayaPelatihan', 'biayapelatihan', 'biaya', 'infaq', 'Biaya', 'Infaq']) || 'Gratis',
-            biaya: getRobustValue(row, ['biayaPelatihan', 'biayapelatihan', 'biaya', 'infaq', 'Biaya', 'Infaq']) || 'Gratis',
-            deskripsi: getRobustValue(row, ['deskripsi', 'description', 'keterangan', 'Deskripsi', 'Keterangan']) || '',
-            description: getRobustValue(row, ['deskripsi', 'description', 'keterangan', 'Deskripsi', 'Keterangan']) || '',
-            kategori: getRobustValue(row, ['kategori', 'category', 'Kategori', 'Category']) || 'Silaturahmi',
-            category: getRobustValue(row, ['kategori', 'category', 'Kategori', 'Category']) || 'Silaturahmi',
+            jenjangGolongan: getRobustValue(row, ['jenjangGolongan', 'jenjanggolongan']) || '',
+            kualifikasiPelatih: getRobustValue(row, ['kualifikasiPelatih', 'kualifikasipelatih']) || '',
+            persyaratan: getRobustValue(row, ['persyaratan', 'Persyaratan']) || '',
+            lokasiPelatihan: locVal,
+            lokasi: locVal,
+            location: locVal,
+            tanggalPelatihan: dateVal,
+            tanggal: dateVal,
+            startDate: dateVal,
+            biayaPelatihan: biayaVal,
+            biaya: biayaVal,
+            deskripsi: descVal,
+            description: descVal,
+            kategori: catVal,
+            category: catVal,
             gambarUrl: rawImg,
             imageUrl: rawImg,
             gambar: rawImg,
@@ -2661,19 +2718,25 @@ function handleGetActivities() {
             asistenPelatih: rawAsisten,
             pelatihGolongan: getRobustValue(row, ['pelatihGolongan', 'pelatihgolongan']) || '',
             golonganAnggota: getRobustValue(row, ['golonganAnggota', 'golongananggota']) || '',
-            penyelenggara: getRobustValue(row, ['penyelenggara', 'panitia', 'Penyelenggara', 'Panitia']) || 'Kwarda Hizbul Wathan Banyumas',
+            penyelenggara: getRobustValue(row, ['penyelenggara', 'panitia', 'Penyelenggara', 'Panitia']) || 'Kwartir Wilayah HW Jawa Tengah',
             kuota: getRobustValue(row, ['kuota', 'quota', 'Kuota', 'Kapasitas']) || '',
             proposalUrl: getRobustValue(row, ['proposalUrl', 'proposalurl', 'proposal', 'linkProposal', 'linkproposal', 'Proposal']) || '',
             rekeningPembayaran: getRobustValue(row, ['rekeningPembayaran', 'rekeningpembayaran', 'rekeningPembiayaan', 'rekeningpembiayaan', 'rekening', 'Rekening', 'nomorRekening', 'nomorrekening', 'noRekening']) || '',
-            noWhatsappPanitia: getRobustValue(row, ['noWhatsappPanitia', 'nowhatsapppanitia', 'konfirmasiPembayaran', 'konfirmasipembayaran', 'noKonfirmasi', 'nokonfirmasi', 'kontakPanitia', 'noWaKonfirmasi', 'nowakonfirmasi', 'noWaPanitia', 'noHpPanitia', 'noWa']) || '',
+            noWhatsappPanitia: waVal,
+            konfirmasiPembayaran: waVal,
             themeSongUrl: getRobustValue(row, ['themeSongUrl', 'themesongurl', 'themeSong', 'themesong', 'laguUrl', 'laguurl', 'lagu', 'Lagu', 'audioUrl', 'audiourl']) || '',
             themeSongTitle: getRobustValue(row, ['themeSongTitle', 'themesongtitle', 'themeSongName', 'themesongname', 'judulLagu', 'judullagu', 'laguTitle', 'lagutitle']) || '',
-            youtubeUrl: getRobustValue(row, ['youtubeUrl', 'youtubeurl', 'videoUrl', 'videourl', 'youtube', 'Youtube', 'linkYoutube', 'linkyoutube', 'video', 'Video']) || '',
-            videoUrl: getRobustValue(row, ['youtubeUrl', 'youtubeurl', 'videoUrl', 'videourl', 'youtube', 'Youtube', 'linkYoutube', 'linkyoutube', 'video', 'Video']) || '',
+            youtubeUrl: ytVal,
+            videoUrl: ytVal,
+            registrationType: rawRegType === 'external' || rawRegType === 'eksternal' ? 'external' : 'internal',
+            externalLinks: rawExtLinks,
             status: getRobustValue(row, ['status', 'Status']) || 'Buka',
-            createdAt: formatDateVal(getRobustValue(row, ['createdAt', 'createdat', 'created_at'])) || new Date().toISOString(),
-            updatedAt: formatDateVal(getRobustValue(row, ['updatedAt', 'updatedat', 'updated_at'])) || new Date().toISOString()
+            createdAt: formatTimestampVal(getRobustValue(row, ['createdAt', 'createdat', 'created_at'])),
+            updatedAt: formatTimestampVal(getRobustValue(row, ['updatedAt', 'updatedat', 'updated_at']))
           };
+          if (parsedIsPel !== undefined) {
+            cleanAct.isPelatihan = parsedIsPel;
+          }
 
           allActivities.push(cleanAct);
         }
@@ -2697,17 +2760,25 @@ function handleSaveActivity(data) {
   ensureHeaders('Activities', requiredHeaders);
 
   var sheet = getSheet('Activities');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase() : "";
   });
-  
+
   var apps = getRowsAsObjects(sheet);
   var actId = (data.id || 'keg-' + new Date().getTime().toString()).toString().trim();
   var targetTitle = (data.namaKegiatan || data.title || data.namaPelatihan || '').toString().trim().toLowerCase();
+  var prevTitle = (data.previousTitle || data.oldTitle || '').toString().trim().toLowerCase();
+
   var rowIndex = apps.findIndex(function(app) {
-    var appId = (app.id || app.Id || '').toString().trim();
-    return appId === actId && appId !== '';
+    var appId = (app.id || app.Id || app.ID || '').toString().trim();
+    return isSameActivityIdOrAlias_(appId, actId);
   });
+  if (rowIndex === -1 && prevTitle) {
+    rowIndex = apps.findIndex(function(app) {
+      var appTitle = (app.namakegiatan || app.namaKegiatan || app.title || app.judul || '').toString().trim().toLowerCase();
+      return appTitle === prevTitle;
+    });
+  }
   if (rowIndex === -1 && targetTitle) {
     rowIndex = apps.findIndex(function(app) {
       var appTitle = (app.namakegiatan || app.namaKegiatan || app.title || app.judul || '').toString().trim().toLowerCase();
@@ -2716,152 +2787,117 @@ function handleSaveActivity(data) {
   }
 
   var existing = rowIndex > -1 ? apps[rowIndex] : null;
+  var nowIso = new Date().toISOString();
+
+  function pickDefined(keys, fallback) {
+    for (var k = 0; k < keys.length; k++) {
+      if (data[keys[k]] !== undefined && data[keys[k]] !== null) {
+        return data[keys[k]];
+      }
+    }
+    return fallback;
+  }
 
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
     var val = undefined;
-    if (header === 'id') val = actId;
+    if (header === 'id') {
+      val = actId;
+    }
     else if (header === 'namakegiatan' || header === 'title' || header === 'judul') {
-      val = (data.namaKegiatan !== undefined && data.namaKegiatan !== "") ? data.namaKegiatan :
-            ((data.title !== undefined && data.title !== "") ? data.title :
-            ((data.jenisPelatihan !== undefined && data.jenisPelatihan !== "") ? data.jenisPelatihan :
-            (existing ? (existing.namakegiatan || existing.namaKegiatan || existing.title || existing.judul || existing.jenispelatihan) : "")));
+      val = pickDefined(['namaKegiatan', 'title', 'jenisPelatihan'], existing ? (existing.namakegiatan || existing.namaKegiatan || existing.title || existing.judul || existing.jenispelatihan || '') : '');
     }
     else if (header === 'jenispelatihan') {
-      val = (data.jenisPelatihan !== undefined && data.jenisPelatihan !== "") ? data.jenisPelatihan :
-            ((data.namaKegiatan !== undefined && data.namaKegiatan !== "") ? data.namaKegiatan :
-            ((data.title !== undefined && data.title !== "") ? data.title :
-            (existing ? (existing.jenispelatihan || existing.jenisPelatihan || existing.namakegiatan) : "")));
+      val = pickDefined(['jenisPelatihan', 'namaKegiatan', 'title'], existing ? (existing.jenispelatihan || existing.jenisPelatihan || existing.namakegiatan || '') : '');
     }
     else if (header === 'jenjanggolongan') {
-      val = data.jenjangGolongan !== undefined ? data.jenjangGolongan : (existing ? existing.jenjanggolongan : "");
+      val = pickDefined(['jenjangGolongan'], existing ? (existing.jenjanggolongan || existing.jenjangGolongan || '') : '');
     }
     else if (header === 'kualifikasipelatih') {
-      val = data.kualifikasiPelatih !== undefined ? data.kualifikasiPelatih : (existing ? existing.kualifikasipelatih : "");
+      val = pickDefined(['kualifikasiPelatih'], existing ? (existing.kualifikasipelatih || existing.kualifikasiPelatih || '') : '');
     }
     else if (header === 'persyaratan') {
-      val = data.persyaratan !== undefined ? data.persyaratan : (existing ? existing.persyaratan : "");
+      val = pickDefined(['persyaratan'], existing ? (existing.persyaratan || '') : '');
     }
     else if (header === 'registrationtype' || header === 'jenispendaftaran') {
-      val = data.registrationType !== undefined ? data.registrationType : (existing ? (existing.registrationtype || existing.jenispendaftaran) : "internal");
+      val = pickDefined(['registrationType', 'jenisPendaftaran'], existing ? (existing.registrationtype || existing.registrationType || existing.jenispendaftaran || 'internal') : 'internal');
     }
     else if (header === 'externallinks' || header === 'linkeksternal') {
-      var el = data.externalLinks !== undefined ? data.externalLinks : (existing ? (existing.externallinks || existing.linkeksternal) : "[]");
+      var el = pickDefined(['externalLinks', 'linkEksternal'], existing ? (existing.externallinks || existing.externalLinks || existing.linkeksternal || '[]') : '[]');
       val = typeof el === 'object' ? JSON.stringify(el) : el;
     }
     else if (header === 'ispelatihan') {
-      val = data.isPelatihan !== undefined ? (data.isPelatihan ? "true" : "false") : (existing ? existing.ispelatihan : "");
+      if (data.isPelatihan !== undefined) val = data.isPelatihan ? "true" : "false";
+      else val = existing ? (existing.ispelatihan !== undefined ? existing.ispelatihan : (existing.isPelatihan !== undefined ? existing.isPelatihan : "")) : "";
     }
     else if (header === 'lokasipelatihan' || header === 'lokasi' || header === 'location' || header === 'tempat') {
-      val = (data.lokasiPelatihan !== undefined && data.lokasiPelatihan !== "") ? data.lokasiPelatihan :
-            ((data.lokasi !== undefined && data.lokasi !== "") ? data.lokasi :
-            ((data.location !== undefined && data.location !== "") ? data.location :
-            (existing ? (existing.lokasipelatihan || existing.lokasiPelatihan || existing.lokasi || existing.location || existing.tempat) : "")));
+      val = pickDefined(['lokasi', 'lokasiPelatihan', 'location'], existing ? (existing.lokasipelatihan || existing.lokasiPelatihan || existing.lokasi || existing.location || existing.tempat || '') : '');
     }
     else if (header === 'tanggalpelatihan' || header === 'tanggal' || header === 'startdate' || header === 'waktu') {
-      val = (data.tanggalPelatihan !== undefined && data.tanggalPelatihan !== "") ? data.tanggalPelatihan :
-            ((data.tanggal !== undefined && data.tanggal !== "") ? data.tanggal :
-            ((data.startDate !== undefined && data.startDate !== "") ? data.startDate :
-            (existing ? (existing.tanggalpelatihan || existing.tanggalPelatihan || existing.tanggal || existing.startDate || existing.waktu) : "")));
+      val = pickDefined(['tanggal', 'tanggalPelatihan', 'startDate'], existing ? (existing.tanggalpelatihan || existing.tanggalPelatihan || existing.tanggal || existing.startDate || existing.waktu || '') : '');
     }
     else if (header === 'status') {
-      val = data.status !== undefined ? data.status : (existing ? existing.status : "Buka");
+      val = pickDefined(['status'], existing ? (existing.status || 'Buka') : 'Buka');
     }
     else if (header === 'pelatih') {
-      var p = data.pelatih !== undefined ? data.pelatih : (existing ? existing.pelatih : []);
+      var p = pickDefined(['pelatih'], existing ? (existing.pelatih || []) : []);
       val = typeof p === 'object' ? JSON.stringify(p) : p;
     }
     else if (header === 'asistenpelatih') {
-      var ap = data.asistenPelatih !== undefined ? data.asistenPelatih : (existing ? existing.asistenpelatih : []);
+      var ap = pickDefined(['asistenPelatih'], existing ? (existing.asistenpelatih || existing.asistenPelatih || []) : []);
       val = typeof ap === 'object' ? JSON.stringify(ap) : ap;
     }
     else if (header === 'pelatihgolongan') {
-      val = data.pelatihGolongan !== undefined ? data.pelatihGolongan : (existing ? existing.pelatihgolongan : "");
+      val = pickDefined(['pelatihGolongan'], existing ? (existing.pelatihgolongan || existing.pelatihGolongan || '') : '');
     }
     else if (header === 'golongananggota') {
-      val = data.golonganAnggota !== undefined ? data.golonganAnggota : (existing ? existing.golongananggota : "");
+      val = pickDefined(['golonganAnggota'], existing ? (existing.golongananggota || existing.golonganAnggota || '') : '');
     }
     else if (header === 'deskripsi' || header === 'description' || header === 'keterangan') {
-      val = (data.deskripsi !== undefined && data.deskripsi !== "") ? data.deskripsi :
-            ((data.description !== undefined && data.description !== "") ? data.description :
-            (existing ? (existing.deskripsi || existing.description || existing.keterangan) : ""));
+      val = pickDefined(['deskripsi', 'description'], existing ? (existing.deskripsi || existing.description || existing.keterangan || '') : '');
     }
     else if (header === 'biayapelatihan' || header === 'biaya' || header === 'infaq') {
-      val = (data.biayaPelatihan !== undefined && data.biayaPelatihan !== "") ? data.biayaPelatihan :
-            ((data.biaya !== undefined && data.biaya !== "") ? data.biaya :
-            ((data.infaq !== undefined && data.infaq !== "") ? data.infaq :
-            (existing ? (existing.biayapelatihan || existing.biaya || existing.infaq) : "Gratis")));
+      val = pickDefined(['biaya', 'biayaPelatihan', 'infaq'], existing ? (existing.biayapelatihan || existing.biaya || existing.infaq || 'Gratis') : 'Gratis');
     }
     else if (header === 'proposalurl' || header === 'proposal' || header === 'linkproposal') {
-      val = (data.proposalUrl !== undefined && data.proposalUrl !== "") ? data.proposalUrl :
-            ((data.proposal !== undefined && data.proposal !== "") ? data.proposal :
-            ((data.linkProposal !== undefined && data.linkProposal !== "") ? data.linkProposal :
-            (existing ? (existing.proposalurl || existing.proposal || existing.linkproposal) : "")));
+      val = pickDefined(['proposalUrl', 'proposal', 'linkProposal'], existing ? (existing.proposalurl || existing.proposalUrl || existing.proposal || existing.linkproposal || '') : '');
     }
     else if (header === 'rekeningpembayaran' || header === 'rekeningpembiayaan' || header === 'rekening' || header === 'nomorrekening' || header === 'norekening') {
-      val = (data.rekeningPembayaran !== undefined && data.rekeningPembayaran !== "") ? data.rekeningPembayaran :
-            ((data.rekeningPembiayaan !== undefined && data.rekeningPembiayaan !== "") ? data.rekeningPembiayaan :
-            ((data.nomorRekening !== undefined && data.nomorRekening !== "") ? data.nomorRekening :
-            (existing ? (existing.rekeningpembayaran || existing.rekeningpembiayaan || existing.rekening || existing.nomorrekening) : "")));
+      val = pickDefined(['rekeningPembayaran', 'rekeningPembiayaan', 'nomorRekening'], existing ? (existing.rekeningpembayaran || existing.rekeningPembayaran || existing.rekeningpembiayaan || existing.rekening || existing.nomorrekening || '') : '');
     }
     else if (header === 'nowhatsapppanitia' || header === 'konfirmasipembayaran' || header === 'nokonfirmasi' || header === 'nowakonfirmasi' || header === 'nowapanitia' || header === 'kontakpanitia' || header === 'nowa' || header === 'nohppanitia') {
-      val = (data.noWhatsappPanitia !== undefined && data.noWhatsappPanitia !== "") ? data.noWhatsappPanitia :
-            ((data.konfirmasiPembayaran !== undefined && data.konfirmasiPembayaran !== "") ? data.konfirmasiPembayaran :
-            ((data.noKonfirmasi !== undefined && data.noKonfirmasi !== "") ? data.noKonfirmasi :
-            ((data.noWaKonfirmasi !== undefined && data.noWaKonfirmasi !== "") ? data.noWaKonfirmasi :
-            ((data.noWaPanitia !== undefined && data.noWaPanitia !== "") ? data.noWaPanitia :
-            (existing ? (existing.nowhatsapppanitia || existing.konfirmasipembayaran || existing.nowakonfirmasi || existing.nokonfirmasi) : "")))));
+      val = pickDefined(['noWhatsappPanitia', 'konfirmasiPembayaran', 'noKonfirmasi', 'noWaKonfirmasi', 'noWaPanitia'], existing ? (existing.nowhatsapppanitia || existing.noWhatsappPanitia || existing.konfirmasipembayaran || existing.nowakonfirmasi || existing.nokonfirmasi || '') : '');
     }
     else if (header === 'themesongurl' || header === 'themesong' || header === 'laguurl' || header === 'lagu' || header === 'audiourl') {
-      val = (data.themeSongUrl !== undefined && data.themeSongUrl !== "") ? data.themeSongUrl :
-            ((data.themeSong !== undefined && data.themeSong !== "") ? data.themeSong :
-            ((data.audioUrl !== undefined && data.audioUrl !== "") ? data.audioUrl :
-            ((data.laguUrl !== undefined && data.laguUrl !== "") ? data.laguUrl :
-            ((data.lagu !== undefined && data.lagu !== "") ? data.lagu :
-            (existing ? (existing.themesongurl || existing.themesong || existing.laguurl || existing.audiourl || existing.lagu) : "")))));
+      val = pickDefined(['themeSongUrl', 'themeSong', 'audioUrl', 'laguUrl', 'lagu'], existing ? (existing.themesongurl || existing.themeSongUrl || existing.themesong || existing.laguurl || existing.audiourl || existing.lagu || '') : '');
     }
     else if (header === 'themesongtitle' || header === 'themesongname' || header === 'judullagu' || header === 'lagutitle') {
-      val = (data.themeSongTitle !== undefined && data.themeSongTitle !== "") ? data.themeSongTitle :
-            ((data.themeSongName !== undefined && data.themeSongName !== "") ? data.themeSongName :
-            ((data.judulLagu !== undefined && data.judulLagu !== "") ? data.judulLagu :
-            ((data.laguTitle !== undefined && data.laguTitle !== "") ? data.laguTitle :
-            (existing ? (existing.themesongtitle || existing.themesongname || existing.judullagu || existing.lagutitle) : ""))));
+      val = pickDefined(['themeSongTitle', 'themeSongName', 'judulLagu', 'laguTitle'], existing ? (existing.themesongtitle || existing.themeSongTitle || existing.themesongname || existing.judullagu || existing.lagutitle || '') : '');
     }
     else if (header === 'youtubeurl' || header === 'youtube' || header === 'videourl' || header === 'video' || header === 'linkyoutube') {
-      val = (data.youtubeUrl !== undefined && data.youtubeUrl !== "") ? data.youtubeUrl :
-            ((data.videoUrl !== undefined && data.videoUrl !== "") ? data.videoUrl :
-            ((data.youtube !== undefined && data.youtube !== "") ? data.youtube :
-            ((data.linkYoutube !== undefined && data.linkYoutube !== "") ? data.linkYoutube :
-            (existing ? (existing.youtubeurl || existing.videourl || existing.youtube || existing.linkyoutube) : ""))));
+      val = pickDefined(['youtubeUrl', 'videoUrl', 'youtube', 'linkYoutube'], existing ? (existing.youtubeurl || existing.youtubeUrl || existing.videourl || existing.youtube || existing.linkyoutube || '') : '');
     }
     else if (header.indexOf('gambar') !== -1 || header.indexOf('image') !== -1 || header.indexOf('poster') !== -1 || header.indexOf('cover') !== -1 || header.indexOf('banner') !== -1 || header.indexOf('foto') !== -1) {
-      var rawActImg = (data.gambarUrl !== undefined && data.gambarUrl !== "") ? data.gambarUrl :
-            ((data.imageUrl !== undefined && data.imageUrl !== "") ? data.imageUrl :
-            ((data.gambar !== undefined && data.gambar !== "") ? data.gambar :
-            ((data.posterUrl !== undefined && data.posterUrl !== "") ? data.posterUrl :
-            ((data.coverImage !== undefined && data.coverImage !== "") ? data.coverImage :
-            (existing ? (existing.gambarurl || existing.imageurl || existing.gambar || existing.posterurl || existing.coverimage) : "")))));
+      var rawActImg = pickDefined(['gambarUrl', 'imageUrl', 'gambar', 'posterUrl', 'coverImage'], existing ? (existing.gambarurl || existing.gambarUrl || existing.imageurl || existing.gambar || existing.posterurl || existing.coverimage || '') : '');
       val = ensureDriveUrlIfBase64(rawActImg, "Kegiatan", data.namaKegiatan || data.title || "poster", "Kegiatan");
     }
     else if (header === 'penyelenggara' || header === 'panitia') {
-      val = data.penyelenggara !== undefined ? data.penyelenggara : (existing ? (existing.penyelenggara || existing.panitia) : "");
+      val = pickDefined(['penyelenggara'], existing ? (existing.penyelenggara || existing.panitia || '') : '');
     }
     else if (header === 'kuota' || header === 'quota' || header === 'kapasitas') {
-      val = data.kuota !== undefined ? data.kuota : (existing ? (existing.kuota || existing.quota || existing.kapasitas) : "");
+      val = pickDefined(['kuota'], existing ? (existing.kuota || existing.quota || existing.kapasitas || '') : '');
     }
     else if (header === 'kategori' || header === 'category') {
-      val = (data.kategori !== undefined && data.kategori !== "") ? data.kategori :
-            ((data.category !== undefined && data.category !== "") ? data.category :
-            (existing ? (existing.kategori || existing.category) : ""));
+      val = pickDefined(['kategori', 'category'], existing ? (existing.kategori || existing.category || '') : '');
     }
     else if (header === 'createdat') {
-      val = data.createdAt !== undefined ? data.createdAt : (existing ? existing.createdat : new Date().toISOString());
+      val = data.createdAt !== undefined && data.createdAt !== "" ? data.createdAt : (existing && (existing.createdat || existing.createdAt) ? (existing.createdat || existing.createdAt) : nowIso);
     }
     else if (header === 'updatedat') {
-      val = new Date().toISOString();
+      val = nowIso;
     }
 
-    rowData[i] = val !== undefined ? val : "";
+    rowData[i] = val !== undefined && val !== null ? val : "";
   });
 
   if (rowIndex > -1) {
@@ -2870,21 +2906,71 @@ function handleSaveActivity(data) {
     sheet.appendRow(rowData);
   }
 
-  return responseOk({ success: true, message: "Kegiatan/Pelatihan berhasil disimpan ke Spreadsheet", activity: data });
+  // Remove any stale duplicate copy in secondary activity sheets so edits never show stale clones
+  try {
+    var ss = SPREADSHEET_ID ? SpreadsheetApp.openById(SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+    var primaryName = sheet.getName();
+    ss.getSheets().forEach(function(otherSh) {
+      if (otherSh.getName() === primaryName) return;
+      if (!isMainActivitySheetName_(otherSh.getName())) return;
+      deleteMatchingActivityRowsFromSheet_(otherSh, actId, prevTitle || targetTitle);
+    });
+  } catch (e) {}
+
+  return responseOk({ success: true, message: "Kegiatan/Pelatihan berhasil disimpan ke Spreadsheet", activity: data, updatedAt: nowIso });
 }
 
-function handleDeleteActivity(id) {
-  var sheet = getSheet('Activities');
+function deleteMatchingActivityRowsFromSheet_(sheet, targetId, targetTitle) {
+  if (!sheet || sheet.getLastRow() <= 1) return 0;
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) {
-    var appId = (app.id || app.Id || '').toString().trim();
-    return appId === id.toString().trim() && appId !== '';
-  });
-  if (rowIndex > -1) {
-    sheet.deleteRow(rowIndex + 2);
-    return responseOk({ success: true, message: "Kegiatan/Pelatihan berhasil dihapus dari Spreadsheet" });
+  var cleanId = (targetId || '').toString().trim();
+  var cleanTitle = (targetTitle || '').toString().trim().toLowerCase();
+  var deleted = 0;
+
+  // Iterate bottom-to-top so row deletion never shifts remaining indices
+  for (var i = apps.length - 1; i >= 0; i--) {
+    var app = apps[i];
+    var appId = (getRobustValue(app, ['id', 'Id', 'ID', 'activityId', 'activityid']) || '').toString().trim();
+    var appTitle = (getRobustValue(app, ['namaKegiatan', 'namakegiatan', 'title', 'judul', 'Nama Kegiatan', 'jenispelatihan', 'jenisPelatihan']) || '').toString().trim().toLowerCase();
+
+    var idMatched = cleanId && appId && isSameActivityIdOrAlias_(appId, cleanId);
+    var titleMatched = cleanTitle && appTitle && appTitle === cleanTitle;
+
+    if (idMatched || titleMatched) {
+      sheet.deleteRow(i + 2);
+      deleted++;
+    }
   }
-  return responseError("Kegiatan/Pelatihan tidak ditemukan");
+  return deleted;
+}
+
+function handleDeleteActivity(dataOrId) {
+  var targetId = '';
+  var targetTitle = '';
+  if (typeof dataOrId === 'object' && dataOrId !== null) {
+    targetId = (dataOrId.id || dataOrId.activityId || '').toString().trim();
+    targetTitle = (dataOrId.title || dataOrId.namaKegiatan || dataOrId.previousTitle || '').toString().trim();
+  } else {
+    targetId = (dataOrId || '').toString().trim();
+  }
+
+  var ss = SPREADSHEET_ID ? SpreadsheetApp.openById(SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+  var totalDeleted = 0;
+
+  // Delete matching rows across primary Activities sheet and any alias activity sheets
+  var primarySheet = getSheet('Activities');
+  totalDeleted += deleteMatchingActivityRowsFromSheet_(primarySheet, targetId, targetTitle);
+
+  ss.getSheets().forEach(function(sh) {
+    if (sh.getName() === primarySheet.getName()) return;
+    if (!isMainActivitySheetName_(sh.getName())) return;
+    totalDeleted += deleteMatchingActivityRowsFromSheet_(sh, targetId, targetTitle);
+  });
+
+  if (totalDeleted > 0) {
+    return responseOk({ success: true, deletedCount: totalDeleted, message: "Kegiatan/Pelatihan berhasil dihapus dari Spreadsheet" });
+  }
+  return responseOk({ success: true, deletedCount: 0, message: "Baris kegiatan sudah tidak ada di Spreadsheet" });
 }
 
 function handleGetActivityCategories() {
@@ -2897,26 +2983,47 @@ function handleGetActivityCategories() {
       categories.push(catName);
     }
   });
-  if (categories.length === 0) {
-    categories = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
-  }
   return responseOk(categories);
 }
 
 function handleSaveActivityCategory(data) {
   var sheet = getSheet('Activity_Categories');
+  ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase() : "";
+  });
+  var nameColIdx = headers.indexOf('name');
+  if (nameColIdx === -1) nameColIdx = headers.indexOf('kategori');
+  if (nameColIdx === -1) nameColIdx = 1;
+
   var name = (data.name || data.categoryName || data.kategori || '').toString().trim();
+  var prevName = (data.previousName || data.oldName || '').toString().trim().toLowerCase();
   if (!name) return responseError("Nama kategori wajib diisi");
-  
+
   var rows = getRowsAsObjects(sheet);
+
+  // If renaming an existing category, update in place
+  if (prevName) {
+    var prevIndex = rows.findIndex(function(r) {
+      var rName = (r.name || r.Name || r.kategori || r.Kategori || '').toString().trim().toLowerCase();
+      return rName === prevName;
+    });
+    if (prevIndex > -1) {
+      sheet.getRange(prevIndex + 2, nameColIdx + 1).setValue(name);
+      return responseOk({ success: true, updated: true, message: "Kategori/Jenis kegiatan berhasil diperbarui" });
+    }
+  }
+
   var existingIndex = rows.findIndex(function(r) {
-    var rName = (r.name || r.Name || r.kategori || '').toString().trim().toLowerCase();
+    var rName = (r.name || r.Name || r.kategori || r.Kategori || '').toString().trim().toLowerCase();
     return rName === name.toLowerCase();
   });
 
   if (existingIndex === -1) {
     var catId = data.id || 'cat-' + new Date().getTime().toString();
     sheet.appendRow([catId, name, new Date().toISOString()]);
+  } else {
+    sheet.getRange(existingIndex + 2, nameColIdx + 1).setValue(name);
   }
   return responseOk({ success: true, message: "Kategori/Jenis kegiatan berhasil disimpan" });
 }
@@ -2927,17 +3034,18 @@ function handleDeleteActivityCategory(data) {
   if (!name) return responseError("Nama kategori wajib diisi");
 
   var rows = getRowsAsObjects(sheet);
-  var existingIndex = rows.findIndex(function(r) {
-    var rName = (r.name || r.Name || r.kategori || '').toString().trim().toLowerCase();
+  var deleted = 0;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var r = rows[i];
+    var rName = (r.name || r.Name || r.kategori || r.Kategori || '').toString().trim().toLowerCase();
     var rId = (r.id || r.Id || '').toString().trim().toLowerCase();
-    return rName === name || rId === name;
-  });
-
-  if (existingIndex > -1) {
-    sheet.deleteRow(existingIndex + 2);
-    return responseOk({ success: true, message: "Kategori/Jenis kegiatan berhasil dihapus" });
+    if (rName === name || rId === name) {
+      sheet.deleteRow(i + 2);
+      deleted++;
+    }
   }
-  return responseError("Kategori/Jenis kegiatan tidak ditemukan");
+
+  return responseOk({ success: true, deletedCount: deleted, message: "Kategori/Jenis kegiatan berhasil dihapus" });
 }
 
 function handleSaveGaleriItem(data) {

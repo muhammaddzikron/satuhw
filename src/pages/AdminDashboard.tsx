@@ -604,6 +604,9 @@ export default function AdminDashboard() {
   const [activityApplicationsList, setActivityApplicationsList] = useState<any[]>([]);
   const [activityCategoriesList, setActivityCategoriesList] = useState<string[]>(['Rapat HW', 'Silaturahmi', 'Perkemahan', 'Musyawarah']);
   const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [editingCategoryName, setEditingCategoryName] = useState<string | null>(null);
+  const [editingCategoryValue, setEditingCategoryValue] = useState('');
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [activitySubTab, setActivitySubTab] = useState<'kegiatan' | 'jenis' | 'peserta'>('kegiatan');
   const [isKegiatanModalOpen, setIsKegiatanModalOpen] = useState(false);
   const [editingKegiatan, setEditingKegiatan] = useState<any | null>(null);
@@ -2037,6 +2040,8 @@ export default function AdminDashboard() {
         ...(editingKegiatan || {}),
         ...kegiatanFormData,
         id: actId,
+        previousTitle: editingKegiatan?.namaKegiatan || editingKegiatan?.title || '',
+        oldTitle: editingKegiatan?.namaKegiatan || editingKegiatan?.title || '',
         namaKegiatan: kegiatanFormData.namaKegiatan,
         title: kegiatanFormData.namaKegiatan,
         kategori: kegiatanFormData.kategori || 'Rapat HW',
@@ -2123,10 +2128,10 @@ export default function AdminDashboard() {
       setEditingKegiatan(null);
       showToast('success', editingKegiatan ? 'Kegiatan berhasil diperbarui!' : 'Kegiatan baru berhasil ditambahkan!');
 
-      // Sync activities in background
+      // Sync activities fresh from Google Spreadsheet
       try {
         const actData = await sheetsService.getActivities(true);
-        if (actData && actData.length > 0) {
+        if (Array.isArray(actData)) {
           setActivitiesList(sortActivitiesNewestFirst(actData));
         }
       } catch (e) {}
@@ -2139,28 +2144,29 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteActivity = async (id: string, title?: string) => {
-    if (!window.confirm('Apakah Anda yakin ingin menghapus kegiatan ini?')) return;
+    if (!window.confirm(`Apakah Anda yakin ingin menghapus kegiatan${title ? ` "${title}"` : ' ini'}?`)) return;
+    setBackgroundProcessingText('Menghapus kegiatan dan menyinkronkan ke Google Spreadsheet...');
     try {
-      // Optimistic update
-      setActivitiesList(prev => prev.filter(a => a.id !== id));
-      const filteredActs = (settings.trainingActivities || []).filter((a: any) => a.id !== id && (!title || (a.namaKegiatan || a.title) !== title));
+      // Optimistic UI removal
+      setActivitiesList(prev => prev.filter(a => String(a.id) !== String(id)));
+      const filteredActs = (settings.trainingActivities || []).filter(
+        (a: any) => String(a.id) !== String(id) && (!title || (a.namaKegiatan || a.title) !== title)
+      );
       setSettings(prev => ({ ...prev, trainingActivities: filteredActs }));
-      showToast('success', 'Kegiatan berhasil dihapus!');
 
-      // Background delete
-      (async () => {
-        setBackgroundProcessingText('Menghapus kegiatan di latar belakang...');
-        try {
-          await sheetsService.deleteActivity(id, title);
-          const actData = await sheetsService.getActivities();
-          if (actData) setActivitiesList(actData);
-        } finally {
-          setBackgroundProcessingText(null);
+      // Realtime delete on Google Spreadsheet and force-refresh
+      await sheetsService.deleteActivity(id, title);
+      try {
+        const actData = await sheetsService.getActivities(true);
+        if (Array.isArray(actData)) {
+          setActivitiesList(sortActivitiesNewestFirst(actData));
         }
-      })().catch(err => console.warn('Background delete activity warning:', err));
-
+      } catch {}
+      showToast('success', 'Kegiatan berhasil dihapus dan tersinkron ke Google Spreadsheet!');
     } catch (err: any) {
       showToast('error', 'Gagal menghapus kegiatan: ' + (err.message || err));
+    } finally {
+      setBackgroundProcessingText(null);
     }
   };
 
@@ -2204,6 +2210,10 @@ export default function AdminDashboard() {
     e.preventDefault();
     if (!addActivityParticipantForm.namaLengkap.trim()) {
       showToast('error', 'Nama lengkap peserta kegiatan wajib diisi.');
+      return;
+    }
+    if (!addActivityParticipantForm.noKta.trim()) {
+      showToast('error', 'Nomor KTA HW Jateng wajib diisi. Jika belum punya, silahkan mendaftar di https://kta.hwjateng.org');
       return;
     }
     if (!addActivityParticipantForm.noHp.trim()) {
@@ -6497,9 +6507,29 @@ export default function AdminDashboard() {
                   <div className="bg-white p-6 rounded-3xl border border-gray-150 shadow-xs space-y-4">
                     <h4 className="text-sm font-extrabold text-gray-800">Tambah Jenis / Kategori Kegiatan Baru</h4>
                     <p className="text-xs text-gray-500">
-                      Jenis kegiatan ini tersimpan secara permanen di Google Spreadsheet dan langsung tersedia di seluruh perangkat.
+                      Jenis kegiatan ini tersimpan secara permanen di Google Spreadsheet dan langsung tersinkron ke seluruh perangkat.
                     </p>
-                    <div className="flex gap-2 max-w-md">
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const trimmed = newCategoryInput.trim();
+                        if (!trimmed || isSavingCategory) return;
+                        setIsSavingCategory(true);
+                        try {
+                          const updated = await sheetsService.saveActivityCategory(trimmed);
+                          if (Array.isArray(updated)) setActivityCategoriesList(updated);
+                          setNewCategoryInput('');
+                          const fresh = await sheetsService.getActivityCategories(true);
+                          if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
+                          showToast('success', `Jenis kegiatan "${trimmed}" berhasil ditambahkan dan tersinkron ke Spreadsheet!`);
+                        } catch (err: any) {
+                          showToast('error', 'Gagal menambahkan jenis kegiatan: ' + (err?.message || err));
+                        } finally {
+                          setIsSavingCategory(false);
+                        }
+                      }}
+                      className="flex gap-2 max-w-md"
+                    >
                       <input
                         type="text"
                         value={newCategoryInput || ''}
@@ -6508,39 +6538,141 @@ export default function AdminDashboard() {
                         className="flex-1 bg-gray-50 border border-gray-200 rounded-2xl px-4 py-3 text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green"
                       />
                       <button
-                        type="button"
-                        onClick={async () => {
-                          if (!newCategoryInput.trim()) return;
-                          await sheetsService.saveActivityCategory(newCategoryInput.trim());
-                          setNewCategoryInput('');
-                        }}
-                        className="px-5 py-3 bg-hw-green hover:bg-emerald-700 text-white font-extrabold text-xs rounded-2xl transition-all shadow-md shadow-hw-green/20 flex items-center gap-1.5 cursor-pointer shrink-0"
+                        type="submit"
+                        disabled={isSavingCategory || !newCategoryInput.trim()}
+                        className="px-5 py-3 bg-hw-green hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-xs rounded-2xl transition-all shadow-md shadow-hw-green/20 flex items-center gap-1.5 cursor-pointer shrink-0"
                       >
                         <Plus size={16} /> Tambah
                       </button>
-                    </div>
+                    </form>
                   </div>
 
                   <div className="bg-white p-6 rounded-3xl border border-gray-150 shadow-xs space-y-4">
                     <h4 className="text-sm font-extrabold text-gray-800">Daftar Jenis Kegiatan Terdaftar ({activityCategoriesList.length})</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                      {activityCategoriesList.map((cat, idx) => (
-                        <div key={idx} className="flex items-center justify-between p-3.5 bg-gray-50 rounded-2xl border border-gray-200">
-                          <span className="text-xs font-black text-gray-800">{cat}</span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (window.confirm(`Hapus jenis kegiatan "${cat}"?`)) {
-                                await sheetsService.deleteActivityCategory(cat);
-                              }
-                            }}
-                            className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
-                            title="Hapus jenis kegiatan"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      ))}
+                      {activityCategoriesList.map((cat, idx) => {
+                        const isEditingThis = editingCategoryName === cat;
+                        return (
+                          <div key={`${cat}-${idx}`} className="flex items-center justify-between gap-2 p-3.5 bg-gray-50 rounded-2xl border border-gray-200">
+                            {isEditingThis ? (
+                              <input
+                                type="text"
+                                value={editingCategoryValue}
+                                onChange={(e) => setEditingCategoryValue(e.target.value)}
+                                onKeyDown={async (e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingCategoryName(null);
+                                    setEditingCategoryValue('');
+                                  } else if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    const nextVal = editingCategoryValue.trim();
+                                    if (!nextVal || isSavingCategory) return;
+                                    setIsSavingCategory(true);
+                                    try {
+                                      const updated = await sheetsService.saveActivityCategory(nextVal, cat);
+                                      if (Array.isArray(updated)) setActivityCategoriesList(updated);
+                                      setEditingCategoryName(null);
+                                      setEditingCategoryValue('');
+                                      const fresh = await sheetsService.getActivityCategories(true);
+                                      if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
+                                      showToast('success', `Jenis kegiatan "${cat}" diperbarui menjadi "${nextVal}" di Spreadsheet!`);
+                                    } catch (err: any) {
+                                      showToast('error', 'Gagal memperbarui jenis kegiatan: ' + (err?.message || err));
+                                    } finally {
+                                      setIsSavingCategory(false);
+                                    }
+                                  }
+                                }}
+                                autoFocus
+                                className="flex-1 min-w-0 bg-white border border-hw-green rounded-xl px-3 py-1.5 text-xs font-bold text-gray-800 outline-none focus:ring-2 focus:ring-hw-green/20"
+                              />
+                            ) : (
+                              <span className="text-xs font-black text-gray-800 truncate">{cat}</span>
+                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isEditingThis ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingCategory || !editingCategoryValue.trim()}
+                                    onClick={async () => {
+                                      const nextVal = editingCategoryValue.trim();
+                                      if (!nextVal || isSavingCategory) return;
+                                      setIsSavingCategory(true);
+                                      try {
+                                        const updated = await sheetsService.saveActivityCategory(nextVal, cat);
+                                        if (Array.isArray(updated)) setActivityCategoriesList(updated);
+                                        setEditingCategoryName(null);
+                                        setEditingCategoryValue('');
+                                        const fresh = await sheetsService.getActivityCategories(true);
+                                        if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
+                                        showToast('success', `Jenis kegiatan "${cat}" diperbarui menjadi "${nextVal}" di Spreadsheet!`);
+                                      } catch (err: any) {
+                                        showToast('error', 'Gagal memperbarui jenis kegiatan: ' + (err?.message || err));
+                                      } finally {
+                                        setIsSavingCategory(false);
+                                      }
+                                    }}
+                                    className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Simpan perubahan"
+                                  >
+                                    <Check size={16} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCategoryName(null);
+                                      setEditingCategoryValue('');
+                                    }}
+                                    className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 rounded-xl transition-colors cursor-pointer"
+                                    title="Batal"
+                                  >
+                                    <X size={16} />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingCategory}
+                                    onClick={() => {
+                                      setEditingCategoryName(cat);
+                                      setEditingCategoryValue(cat);
+                                    }}
+                                    className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Edit jenis kegiatan"
+                                  >
+                                    <Pencil size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isSavingCategory}
+                                    onClick={async () => {
+                                      if (!window.confirm(`Hapus jenis kegiatan "${cat}"?`)) return;
+                                      setIsSavingCategory(true);
+                                      try {
+                                        const updated = await sheetsService.deleteActivityCategory(cat);
+                                        if (Array.isArray(updated)) setActivityCategoriesList(updated);
+                                        const fresh = await sheetsService.getActivityCategories(true);
+                                        if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
+                                        showToast('success', `Jenis kegiatan "${cat}" berhasil dihapus dari Spreadsheet!`);
+                                      } catch (err: any) {
+                                        showToast('error', 'Gagal menghapus jenis kegiatan: ' + (err?.message || err));
+                                      } finally {
+                                        setIsSavingCategory(false);
+                                      }
+                                    }}
+                                    className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Hapus jenis kegiatan"
+                                  >
+                                    <Trash2 size={16} />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -7679,15 +7811,27 @@ export default function AdminDashboard() {
                 </div>
                 <div>
                   <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
-                    Nomor KTA HW Jateng
+                    Nomor KTA HW Jateng *
                   </label>
                   <input
                     type="text"
+                    required
                     value={addActivityParticipantForm.noKta}
                     onChange={(e) => setAddActivityParticipantForm((prev) => ({ ...prev, noKta: e.target.value }))}
-                    placeholder="Contoh: 11.33.0001 (opsional)"
+                    placeholder="Contoh: 11.33.0001"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
+                  <p className="mt-1 text-[10px] text-gray-500 leading-relaxed">
+                    Jika belum punya KTA HW Jateng, silahkan mendaftar melalui link:{' '}
+                    <a
+                      href="https://kta.hwjateng.org"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                    >
+                      https://kta.hwjateng.org
+                    </a>
+                  </p>
                 </div>
               </div>
 
@@ -7902,10 +8046,11 @@ export default function AdminDashboard() {
 
                 <div>
                   <label className="text-[10px] font-black uppercase tracking-wider text-gray-600 block mb-1">
-                    Nomor KTA HW Jateng
+                    Nomor KTA HW Jateng *
                   </label>
                   <input
                     type="text"
+                    required
                     value={editingActivityParticipant.noKta || editingActivityParticipant.nomorKta || ''}
                     onChange={(e) =>
                       setEditingActivityParticipant((prev: any) => ({
@@ -7917,6 +8062,17 @@ export default function AdminDashboard() {
                     placeholder="Contoh: 11.33.0001"
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
+                  <p className="mt-1 text-[10px] text-gray-500 leading-relaxed">
+                    Jika belum punya KTA HW Jateng, silahkan mendaftar melalui link:{' '}
+                    <a
+                      href="https://kta.hwjateng.org"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                    >
+                      https://kta.hwjateng.org
+                    </a>
+                  </p>
                 </div>
               </div>
 

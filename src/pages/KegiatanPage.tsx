@@ -149,6 +149,13 @@ export default function KegiatanPage() {
     konfirmasiPembayaran: '089688754000'
   });
   const [isSavingActivity, setIsSavingActivity] = useState(false);
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const showToast = useCallback((type: 'success' | 'error', text: string) => {
+    setToastMsg({ type, text });
+    setTimeout(() => {
+      setToastMsg(prev => (prev && prev.text === text ? null : prev));
+    }, 4000);
+  }, []);
 
   // Activity Participant Edit / Delete State (Admin)
   const [editingParticipant, setEditingParticipant] = useState<any | null>(null);
@@ -333,9 +340,15 @@ export default function KegiatanPage() {
       if (apps && Array.isArray(apps)) setActivityApps(apps);
     });
 
-    // 2. Background fresh fetch from Sheets without blocking UI
-    sheetsService.getActivities().then(acts => {
-      if (acts && Array.isArray(acts) && acts.length > 0) {
+    // 2. Fresh fetch from Google Spreadsheet so edits & deletions are always realtime
+    sheetsService.getActivityCategories(true).then(cats => {
+      if (Array.isArray(cats)) {
+        setActivityCategoriesList(cats);
+      }
+    }).catch(() => {});
+
+    sheetsService.getActivities(true).then(acts => {
+      if (Array.isArray(acts)) {
         setActivities(acts);
       }
       setIsLoading(false);
@@ -344,7 +357,7 @@ export default function KegiatanPage() {
     });
 
     sheetsService.getActivityApplications().then(apps => {
-      if (apps && Array.isArray(apps) && apps.length > 0) {
+      if (Array.isArray(apps)) {
         setActivityApps(apps);
       }
     }).catch(() => {});
@@ -526,8 +539,16 @@ export default function KegiatanPage() {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedActivity) return;
-    if (!formData.namaLengkap || !formData.noHp) {
-      alert('Mohon isi Nama Lengkap dan Nomor WhatsApp');
+    if (!formData.namaLengkap.trim()) {
+      showToast('error', 'Nama Lengkap wajib diisi.');
+      return;
+    }
+    if (!formData.noKta?.trim()) {
+      showToast('error', 'Nomor KTA HW Jateng wajib diisi. Jika belum punya, silahkan mendaftar di https://kta.hwjateng.org');
+      return;
+    }
+    if (!formData.noHp.trim()) {
+      showToast('error', 'Nomor WhatsApp wajib diisi.');
       return;
     }
 
@@ -587,7 +608,7 @@ export default function KegiatanPage() {
       const updatedApps = await sheetsService.getActivityApplications();
       if (updatedApps) setActivityApps(updatedApps);
     } catch (e: any) {
-      alert('Gagal mendaftar kegiatan: ' + (e.message || 'Terjadi kesalahan'));
+      showToast('error', 'Gagal mendaftar kegiatan: ' + (e.message || 'Terjadi kesalahan'));
     } finally {
       setIsSubmitting(false);
     }
@@ -631,6 +652,8 @@ export default function KegiatanPage() {
         ...(editingActivity || {}),
         ...newActivityForm,
         id: actId,
+        previousTitle: editingActivity?.namaKegiatan || editingActivity?.title || '',
+        oldTitle: editingActivity?.namaKegiatan || editingActivity?.title || '',
         namaKegiatan: newActivityForm.namaKegiatan,
         title: newActivityForm.namaKegiatan,
         tanggal: newActivityForm.tanggal,
@@ -692,13 +715,20 @@ export default function KegiatanPage() {
         setSelectedActivityForParticipants(targetSaved);
       }
 
-      // Background fresh sync
-      sheetsService.getActivities().then(freshActs => {
-        if (freshActs && freshActs.length > 0) {
+      // Fresh realtime sync from Google Spreadsheet
+      try {
+        const freshActs = await sheetsService.getActivities(true);
+        if (Array.isArray(freshActs)) {
           setActivities(sortActivitiesNewestFirst(freshActs));
         }
-      }).catch(() => {});
-      alert(editingActivity ? 'Kegiatan berhasil diperbarui dan tersimpan ke Google Spreadsheet!' : 'Kegiatan baru berhasil ditambahkan dan tersimpan ke Google Spreadsheet!');
+      } catch {}
+
+      showToast(
+        'success',
+        editingActivity
+          ? 'Kegiatan berhasil diperbarui dan tersinkron ke Google Spreadsheet!'
+          : 'Kegiatan baru berhasil ditambahkan dan tersinkron ke Google Spreadsheet!'
+      );
       setIsAddActivityModalOpen(false);
       setEditingActivity(null);
       setNewActivityForm({
@@ -724,7 +754,7 @@ export default function KegiatanPage() {
         konfirmasiPembayaran: '089688754000'
       });
     } catch (err: any) {
-      alert('Gagal menyimpan kegiatan: ' + (err.message || 'Error koneksi'));
+      showToast('error', 'Gagal menyimpan kegiatan: ' + (err.message || 'Error koneksi'));
     } finally {
       setIsSavingActivity(false);
     }
@@ -732,7 +762,7 @@ export default function KegiatanPage() {
 
   const handleEditActivity = (act: any) => {
     if (!isAdmin) {
-      alert('Hanya Admin yang memiliki hak akses untuk mengedit kegiatan.');
+      showToast('error', 'Hanya Admin yang memiliki hak akses untuk mengedit kegiatan.');
       return;
     }
     setEditingActivity(act);
@@ -767,20 +797,59 @@ export default function KegiatanPage() {
 
   const handleDeleteActivity = async (actId: string, actTitle: string) => {
     if (!isAdmin) {
-      alert('Hanya Admin yang memiliki hak akses untuk menghapus kegiatan.');
+      showToast('error', 'Hanya Admin yang memiliki hak akses untuk menghapus kegiatan.');
       return;
     }
     if (!confirm(`Apakah Anda yakin ingin menghapus kegiatan "${actTitle}"?`)) return;
     try {
-      await sheetsService.deleteActivity(actId);
-      alert('Kegiatan berhasil dihapus.');
+      setActivities(prev => (prev || []).filter(a => String(a.id) !== String(actId)));
+      if (selectedActivity && String(selectedActivity.id) === String(actId)) {
+        setSelectedActivity(null);
+        setIsDetailModalOpen(false);
+      }
+      if (selectedActivityForParticipants && String(selectedActivityForParticipants.id) === String(actId)) {
+        setSelectedActivityForParticipants(null);
+        setIsParticipantsModalOpen(false);
+      }
+      await sheetsService.deleteActivity(actId, actTitle);
+      try {
+        const freshActs = await sheetsService.getActivities(true);
+        if (Array.isArray(freshActs)) {
+          setActivities(sortActivitiesNewestFirst(freshActs));
+        }
+      } catch {}
+      showToast('success', 'Kegiatan berhasil dihapus dan tersinkron ke Google Spreadsheet.');
     } catch (err: any) {
-      alert('Gagal menghapus kegiatan: ' + err.message);
+      showToast('error', 'Gagal menghapus kegiatan: ' + (err.message || 'Error koneksi'));
     }
   };
 
   return (
     <div className="space-y-6 pb-12">
+      {toastMsg && (
+        <div
+          className={`fixed top-5 right-5 z-[120] max-w-md px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-bold transition-all ${
+            toastMsg.type === 'success'
+              ? 'bg-emerald-950/95 text-emerald-50 border-emerald-700/60'
+              : 'bg-rose-950/95 text-rose-50 border-rose-700/60'
+          }`}
+        >
+          {toastMsg.type === 'success' ? (
+            <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+          ) : (
+            <Info size={16} className="text-rose-400 shrink-0" />
+          )}
+          <span className="leading-snug">{toastMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="ml-1 p-0.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            aria-label="Tutup notifikasi"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       {/* Top Bar */}
       <div className="flex items-center justify-between gap-3">
         <button 
@@ -1034,7 +1103,7 @@ export default function KegiatanPage() {
                           <Edit3 size={14} />
                         </button>
                         <button
-                          onClick={() => handleDeleteActivity(activity.id, activity.namaKegiatan)}
+                          onClick={() => handleDeleteActivity(activity.id, activity.namaKegiatan || activity.title || '')}
                           title="Hapus Kegiatan"
                           className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-2xl text-xs font-bold transition-all cursor-pointer"
                         >
@@ -1480,7 +1549,7 @@ export default function KegiatanPage() {
                                       </button>
                                     </>
                                   )}
-                                  {formattedWa && (
+                                  {user && formattedWa && (
                                     <a
                                       href={`https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivity.namaKegiatan}...`)}`}
                                       target="_blank"
@@ -1766,20 +1835,33 @@ export default function KegiatanPage() {
 
                     {/* Nomor KTA HW Jateng */}
                     <div>
-                      <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1">Nomor KTA HW Jateng</label>
+                      <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1">Nomor KTA HW Jateng *</label>
                       <input 
                         type="text" 
+                        required
                         value={formData.noKta || ''}
                         onChange={e => setFormData({ ...formData, noKta: e.target.value })}
-                        placeholder="Masukkan Nomor KTA HW Jateng (opsional jika belum punya)"
+                        placeholder="Contoh: 11.33.0001"
                         className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-3 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-hw-green/20"
                       />
+                      <p className="mt-1.5 text-[11px] text-gray-500 leading-relaxed">
+                        Jika belum punya KTA HW Jateng, silahkan mendaftar melalui link:{' '}
+                        <a
+                          href="https://kta.hwjateng.org"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                        >
+                          https://kta.hwjateng.org
+                        </a>
+                      </p>
                     </div>
 
                     {/* Unsur */}
                     <div>
                       <label className="text-[10px] font-black uppercase tracking-wider text-gray-500 block mb-1">Unsur *</label>
                       <select
+                        required
                         value={formData.unsur || 'Kwarwil HW Jateng'}
                         onChange={e => setFormData({ ...formData, unsur: e.target.value })}
                         className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-3 text-xs font-bold outline-none focus:ring-2 focus:ring-hw-green/20 cursor-pointer"
@@ -2781,15 +2863,27 @@ export default function KegiatanPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">
-                      Nomor KTA HW Jateng
+                      Nomor KTA HW Jateng *
                     </label>
                     <input
                       type="text"
+                      required
                       value={editingParticipant.noKta || editingParticipant.nomorKta || ''}
                       onChange={(e) => setEditingParticipant((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value }))}
                       placeholder="Contoh: 11.33.0001"
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-bold font-mono outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                     />
+                    <p className="mt-1 text-[10px] text-gray-500 leading-relaxed">
+                      Jika belum punya KTA HW Jateng, silahkan mendaftar melalui link:{' '}
+                      <a
+                        href="https://kta.hwjateng.org"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
+                      >
+                        https://kta.hwjateng.org
+                      </a>
+                    </p>
                   </div>
                   <div>
                     <label className="text-[10px] font-black uppercase tracking-wider text-gray-700 block mb-1">

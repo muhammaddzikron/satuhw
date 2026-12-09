@@ -2790,59 +2790,159 @@ export const sheetsService = {
   },
 
   // --- ACTIVITY CATEGORIES ---
-  async getActivityCategories(): Promise<string[]> {
-    const defaults = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
-    let localCats: string[] = [];
-    try {
-      const stored = localStorage.getItem('hw_activity_categories');
-      if (stored) localCats = JSON.parse(stored);
-    } catch {}
+  async getActivityCategories(forceRefresh = false): Promise<string[]> {
+    if (forceRefresh) clearSheetsCache('activity_categories');
+    return cachedFetch('activity_categories', async () => {
+      const defaults = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
+      let localCats: string[] = [];
+      let deletedCats: string[] = [];
+      try {
+        const stored = localStorage.getItem('hw_activity_categories');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) localCats = parsed;
+        }
+        const storedDel = localStorage.getItem('hw_deleted_activity_categories');
+        if (storedDel) {
+          const parsedDel = JSON.parse(storedDel);
+          if (Array.isArray(parsedDel)) deletedCats = parsedDel.map((x: any) => String(x).trim().toLowerCase());
+        }
+      } catch {}
 
-    updateApiUrlFromStorage();
-    if (IS_API_VALID) {
-      const response = await fetchSheetsApi('getActivityCategories', {}, 8000);
-      if (Array.isArray(response) && response.length > 0) {
-        const merged = Array.from(new Set([...response, ...localCats]));
-        safeStorageSet('hw_activity_categories', merged);
-        return merged;
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        const response = await fetchSheetsApi('getActivityCategories', {}, 8000);
+        if (Array.isArray(response)) {
+          const cleanedRemote = Array.from(
+            new Set(
+              response
+                .map((c: any) => String(c || '').trim())
+                .filter((c: string) => Boolean(c) && !deletedCats.includes(c.toLowerCase()))
+            )
+          );
+          // Clear tombstones that are already absent on Spreadsheet
+          if (deletedCats.length > 0) {
+            const remoteLower = response.map((c: any) => String(c || '').trim().toLowerCase());
+            const remainingDel = deletedCats.filter((d) => remoteLower.includes(d));
+            safeStorageSet('hw_deleted_activity_categories', remainingDel);
+          }
+          safeStorageSet('hw_activity_categories', cleanedRemote);
+          return cleanedRemote;
+        }
       }
-    }
 
-    const result = localCats.length > 0 ? localCats : defaults;
-    safeStorageSet('hw_activity_categories', result);
-    return result;
+      const fallback = localCats.length > 0 ? localCats : defaults.filter((d) => !deletedCats.includes(d.toLowerCase()));
+      safeStorageSet('hw_activity_categories', fallback);
+      return fallback;
+    }, 15000);
   },
 
-  async saveActivityCategory(categoryName: string): Promise<string[]> {
+  async saveActivityCategory(categoryName: string, previousName?: string): Promise<string[]> {
     const clean = (categoryName || '').trim();
+    const prevClean = (previousName || '').trim();
     if (!clean) return this.getActivityCategories();
-    const current = await this.getActivityCategories();
-    if (!current.includes(clean)) {
-      current.push(clean);
-      safeStorageSet('hw_activity_categories', current);
-      emitEvent('hw_activity_categories_updated', current);
+
+    clearSheetsCache('activity_categories');
+    let current: string[] = [];
+    try {
+      const stored = localStorage.getItem('hw_activity_categories');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) current = [...parsed];
+      }
+    } catch {}
+    if (current.length === 0) {
+      current = await this.getActivityCategories();
     }
+
+    // Remove from deleted tombstones if re-adding
+    try {
+      const storedDel = JSON.parse(localStorage.getItem('hw_deleted_activity_categories') || '[]');
+      if (Array.isArray(storedDel)) {
+        safeStorageSet(
+          'hw_deleted_activity_categories',
+          storedDel.filter((d: string) => String(d).toLowerCase() !== clean.toLowerCase())
+        );
+      }
+    } catch {}
+
+    let updatedList: string[];
+    if (prevClean && prevClean.toLowerCase() !== clean.toLowerCase()) {
+      const idx = current.findIndex((c) => c.toLowerCase() === prevClean.toLowerCase());
+      if (idx >= 0) {
+        updatedList = current.map((c, i) => (i === idx ? clean : c));
+      } else {
+        updatedList = [...current, clean];
+      }
+      // Dedupe case-insensitively while preserving order
+      const seen = new Set<string>();
+      updatedList = updatedList.filter((c) => {
+        const key = c.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    } else {
+      const exists = current.some((c) => c.toLowerCase() === clean.toLowerCase());
+      updatedList = exists ? current : [...current, clean];
+    }
+
+    safeStorageSet('hw_activity_categories', updatedList);
+    emitEvent('hw_activity_categories_updated', updatedList);
+
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'saveActivityCategory', name: clean, categoryName: clean });
+        await this.post({
+          action: 'saveActivityCategory',
+          name: clean,
+          categoryName: clean,
+          previousName: prevClean,
+          oldName: prevClean
+        });
+        clearSheetsCache('activity_categories');
       } catch (e) {
         console.warn('saveActivityCategory Sheets warning:', e);
       }
     }
-    return current;
+    return updatedList;
   },
 
   async deleteActivityCategory(categoryName: string): Promise<string[]> {
-    const clean = (categoryName || '').trim().toLowerCase();
-    const current = await this.getActivityCategories();
-    const filtered = current.filter(c => c.toLowerCase() !== clean);
+    const cleanRaw = (categoryName || '').trim();
+    const clean = cleanRaw.toLowerCase();
+    clearSheetsCache('activity_categories');
+
+    let current: string[] = [];
+    try {
+      const stored = localStorage.getItem('hw_activity_categories');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) current = parsed;
+      }
+    } catch {}
+    if (current.length === 0) {
+      current = await this.getActivityCategories();
+    }
+
+    const filtered = current.filter((c) => c.toLowerCase() !== clean);
+    try {
+      const storedDel = JSON.parse(localStorage.getItem('hw_deleted_activity_categories') || '[]');
+      const nextDel = Array.isArray(storedDel) ? storedDel : [];
+      if (clean && !nextDel.includes(clean)) {
+        nextDel.push(clean);
+        safeStorageSet('hw_deleted_activity_categories', nextDel);
+      }
+    } catch {}
+
     safeStorageSet('hw_activity_categories', filtered);
     emitEvent('hw_activity_categories_updated', filtered);
+
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'deleteActivityCategory', name: categoryName, categoryName });
+        await this.post({ action: 'deleteActivityCategory', name: cleanRaw, categoryName: cleanRaw });
+        clearSheetsCache('activity_categories');
       } catch (e) {
         console.warn('deleteActivityCategory Sheets warning:', e);
       }
@@ -2900,27 +3000,30 @@ export const sheetsService = {
         if (!Array.isArray(localActs)) localActs = [];
       } catch {}
 
-      const map = new Map<string, any>();
-      if (localActs.length === 0) {
-        DEFAULT_ACTIVITIES.forEach(a => {
-          if (!isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
-        });
-      }
+      const localMap = new Map<string, any>();
       localActs.forEach(a => {
-        if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
+        if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) {
+          localMap.set(String(a.id).trim(), a);
+        }
       });
+
+      const map = new Map<string, any>();
+      let usedRemoteSheet = false;
 
       updateApiUrlFromStorage();
       if (IS_API_VALID) {
         const sheetData = await fetchSheetsApi('getActivities', {}, 9000);
-        if (Array.isArray(sheetData) && sheetData.length > 0) {
+        if (Array.isArray(sheetData)) {
+          usedRemoteSheet = true;
+          const nowMs = Date.now();
+
           sheetData.forEach((sheetAct: any, idx: number) => {
             if (!sheetAct) return;
             const sheetTitle = sheetAct.namakegiatan || sheetAct.namaKegiatan || sheetAct.title || sheetAct.jenispelatihan || sheetAct.jenisPelatihan || sheetAct.judul || '';
             const sheetLoc = sheetAct.lokasipelatihan || sheetAct.lokasiPelatihan || sheetAct.lokasi || sheetAct.location || '';
             const sheetDate = sheetAct.tanggalpelatihan || sheetAct.tanggalPelatihan || sheetAct.tanggal || sheetAct.startDate || '';
             const sheetBiaya = sheetAct.biayapelatihan || sheetAct.biayaPelatihan || sheetAct.biaya || 'Gratis';
-            const sheetDesc = sheetAct.deskripsi || sheetAct.description || '';
+            const sheetDesc = sheetAct.deskripsi !== undefined ? sheetAct.deskripsi : (sheetAct.description || '');
             const sheetCat = sheetAct.kategori || sheetAct.category || 'Silaturahmi';
             const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
             const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
@@ -2951,7 +3054,7 @@ export const sheetsService = {
             if (!sheetTitle && !sheetLoc && !sheetDate) return;
 
             const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || `keg-sheet-${idx}`).toString().trim();
-            const localAct = map.get(actId);
+            const localAct = localMap.get(actId);
             const rawReg =
               rawSheetRegType === 'external' || rawSheetRegType === 'eksternal'
                 ? 'external'
@@ -2964,7 +3067,12 @@ export const sheetsService = {
 
             const localTime = localAct?.updatedAt ? new Date(localAct.updatedAt).getTime() : 0;
             const sheetTime = sheetAct.updatedAt || sheetAct.updatedat ? new Date(sheetAct.updatedAt || sheetAct.updatedat).getTime() : 0;
-            const preferLocal = Boolean(localAct && localTime > 0 && (sheetTime === 0 || localTime > sheetTime));
+            // Prefer local only if local edit is genuinely fresher (within a recent window or strictly newer timestamp)
+            const preferLocal = Boolean(
+              localAct &&
+              localTime > 0 &&
+              ((sheetTime > 0 && localTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - localTime < 60000))
+            );
 
             const normalizedSheetAct = {
               ...(localAct || {}),
@@ -2973,44 +3081,66 @@ export const sheetsService = {
               id: actId,
               namaKegiatan: (preferLocal ? localAct?.namaKegiatan : sheetTitle) || sheetTitle || localAct?.namaKegiatan || '',
               title: (preferLocal ? localAct?.title : sheetTitle) || sheetTitle || localAct?.title || '',
-              lokasi: (preferLocal ? localAct?.lokasi : sheetLoc) || sheetLoc || localAct?.lokasi || '',
-              location: (preferLocal ? localAct?.location : sheetLoc) || sheetLoc || localAct?.location || '',
-              lokasiPelatihan: (preferLocal ? localAct?.lokasiPelatihan : sheetLoc) || sheetLoc || localAct?.lokasiPelatihan || '',
-              tanggal: (preferLocal ? localAct?.tanggal : sheetDate) || sheetDate || localAct?.tanggal || '',
-              startDate: (preferLocal ? localAct?.startDate : sheetDate) || sheetDate || localAct?.startDate || '',
-              tanggalPelatihan: (preferLocal ? localAct?.tanggalPelatihan : sheetDate) || sheetDate || localAct?.tanggalPelatihan || '',
-              biaya: (preferLocal ? localAct?.biaya : sheetBiaya) || sheetBiaya || localAct?.biaya || 'Gratis',
-              biayaPelatihan: (preferLocal ? localAct?.biayaPelatihan : sheetBiaya) || sheetBiaya || localAct?.biayaPelatihan || 'Gratis',
-              kuota: (preferLocal ? localAct?.kuota : sheetKuota) || sheetKuota,
-              penyelenggara: (preferLocal ? localAct?.penyelenggara : sheetPenyelenggara) || sheetPenyelenggara,
-              deskripsi: (preferLocal ? localAct?.deskripsi : sheetDesc) || sheetDesc || localAct?.deskripsi || '',
-              description: (preferLocal ? localAct?.description : sheetDesc) || sheetDesc || localAct?.description || '',
-              kategori: (preferLocal ? localAct?.kategori : sheetCat) || sheetCat || localAct?.kategori || 'Silaturahmi',
-              category: (preferLocal ? localAct?.category : sheetCat) || sheetCat || localAct?.category || 'Silaturahmi',
+              lokasi: (preferLocal ? localAct?.lokasi : sheetLoc) ?? '',
+              location: (preferLocal ? localAct?.location : sheetLoc) ?? '',
+              lokasiPelatihan: (preferLocal ? localAct?.lokasiPelatihan : sheetLoc) ?? '',
+              tanggal: (preferLocal ? localAct?.tanggal : sheetDate) ?? '',
+              startDate: (preferLocal ? localAct?.startDate : sheetDate) ?? '',
+              tanggalPelatihan: (preferLocal ? localAct?.tanggalPelatihan : sheetDate) ?? '',
+              biaya: (preferLocal ? localAct?.biaya : sheetBiaya) || 'Gratis',
+              biayaPelatihan: (preferLocal ? localAct?.biayaPelatihan : sheetBiaya) || 'Gratis',
+              kuota: (preferLocal ? localAct?.kuota : sheetKuota) || 'Terbuka',
+              penyelenggara: (preferLocal ? localAct?.penyelenggara : sheetPenyelenggara) || 'Kwartir Wilayah HW Jawa Tengah',
+              deskripsi: preferLocal ? (localAct?.deskripsi ?? '') : sheetDesc,
+              description: preferLocal ? (localAct?.description ?? '') : sheetDesc,
+              kategori: (preferLocal ? localAct?.kategori : sheetCat) || 'Silaturahmi',
+              category: (preferLocal ? localAct?.category : sheetCat) || 'Silaturahmi',
               gambarUrl: pickValidImageUrl(preferLocal ? localAct?.gambarUrl : sheetImg, preferLocal ? sheetImg : localAct?.gambarUrl),
               imageUrl: pickValidImageUrl(preferLocal ? localAct?.imageUrl : sheetImg, preferLocal ? sheetImg : localAct?.imageUrl),
-              youtubeUrl: (preferLocal ? localAct?.youtubeUrl : sheetYoutube) || sheetYoutube || localAct?.youtubeUrl || '',
-              videoUrl: (preferLocal ? localAct?.videoUrl : sheetYoutube) || sheetYoutube || localAct?.videoUrl || '',
-              themeSongUrl: (preferLocal ? localAct?.themeSongUrl : sheetSongUrl) || sheetSongUrl || localAct?.themeSongUrl || '',
-              themeSongTitle: (preferLocal ? localAct?.themeSongTitle : sheetSongTitle) || sheetSongTitle || localAct?.themeSongTitle || '',
-              proposalUrl: (preferLocal ? localAct?.proposalUrl : sheetProposal) || sheetProposal || localAct?.proposalUrl || '',
-              rekeningPembayaran: (preferLocal ? localAct?.rekeningPembayaran : sheetRekening) || sheetRekening || localAct?.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              rekeningPembiayaan: (preferLocal ? localAct?.rekeningPembiayaan : sheetRekening) || sheetRekening || localAct?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              noWhatsappPanitia: (preferLocal ? localAct?.noWhatsappPanitia : sheetKonfirmasi) || sheetKonfirmasi || localAct?.noWhatsappPanitia || '089688754000',
-              konfirmasiPembayaran: (preferLocal ? localAct?.konfirmasiPembayaran : sheetKonfirmasi) || sheetKonfirmasi || localAct?.konfirmasiPembayaran || '089688754000',
+              youtubeUrl: preferLocal ? (localAct?.youtubeUrl ?? '') : sheetYoutube,
+              videoUrl: preferLocal ? (localAct?.videoUrl ?? '') : sheetYoutube,
+              themeSongUrl: preferLocal ? (localAct?.themeSongUrl ?? '') : sheetSongUrl,
+              themeSongTitle: preferLocal ? (localAct?.themeSongTitle ?? '') : sheetSongTitle,
+              proposalUrl: preferLocal ? (localAct?.proposalUrl ?? '') : sheetProposal,
+              rekeningPembayaran: (preferLocal ? localAct?.rekeningPembayaran : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              rekeningPembiayaan: (preferLocal ? localAct?.rekeningPembiayaan : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+              noWhatsappPanitia: (preferLocal ? localAct?.noWhatsappPanitia : sheetKonfirmasi) || '089688754000',
+              konfirmasiPembayaran: (preferLocal ? localAct?.konfirmasiPembayaran : sheetKonfirmasi) || '089688754000',
               registrationType: preferLocal ? (localAct?.registrationType || rawReg) : rawReg,
               jenisPendaftaran: (preferLocal ? (localAct?.registrationType || rawReg) : rawReg) === 'external' ? 'eksternal' : 'internal',
               externalLinks: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
               linkEksternal: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
               externalUrl: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
               linkPendaftaran: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
-              status: preferLocal ? (localAct?.status || sheetAct.status || 'Buka') : (sheetAct.status || localAct?.status || 'Buka')
+              status: preferLocal ? (localAct?.status || sheetAct.status || 'Buka') : (sheetAct.status || 'Buka'),
+              updatedAt: preferLocal ? (localAct?.updatedAt || sheetAct.updatedAt || '') : (sheetAct.updatedAt || sheetAct.updatedat || localAct?.updatedAt || '')
             };
 
             if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
               map.set(actId, normalizedSheetAct);
             }
           });
+
+          // Preserve brand-new local writes saved within the last 15 seconds while in-flight to Spreadsheet,
+          // but allow deletions made on Spreadsheet from other devices to reflect immediately.
+          localMap.forEach((locItem, locId) => {
+            if (!map.has(locId)) {
+              const locTs = locItem?.updatedAt ? new Date(locItem.updatedAt).getTime() : 0;
+              if (locTs > 0 && nowMs - locTs < 15000) {
+                map.set(locId, locItem);
+              }
+            }
+          });
+        }
+      }
+
+      if (!usedRemoteSheet) {
+        if (localMap.size === 0) {
+          DEFAULT_ACTIVITIES.forEach(a => {
+            if (!isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
+          });
+        } else {
+          localMap.forEach((val, key) => map.set(key, val));
         }
       }
 
@@ -3036,9 +3166,10 @@ export const sheetsService = {
     const actId = activityData.id || `keg-${Date.now()}`;
     const nowIso = new Date().toISOString();
     const titleVal = activityData.namaKegiatan || activityData.title || activityData.jenisPelatihan || '';
-    const descVal = activityData.deskripsi || activityData.description || '';
-    const locVal = activityData.lokasi || activityData.lokasiPelatihan || activityData.location || '';
-    const dateVal = activityData.tanggal || activityData.tanggalPelatihan || activityData.startDate || '';
+    const prevTitleVal = (activityData.previousTitle || activityData.oldTitle || '').toString().trim();
+    const descVal = activityData.deskripsi !== undefined ? activityData.deskripsi : (activityData.description || '');
+    const locVal = activityData.lokasi !== undefined ? activityData.lokasi : (activityData.lokasiPelatihan || activityData.location || '');
+    const dateVal = activityData.tanggal !== undefined ? activityData.tanggal : (activityData.tanggalPelatihan || activityData.startDate || '');
     const biayaVal = activityData.biaya || activityData.biayaPelatihan || 'Gratis';
     const catVal = activityData.kategori || activityData.category || 'Silaturahmi';
     const kuotaVal = activityData.kuota || 'Terbuka';
@@ -3054,10 +3185,10 @@ export const sheetsService = {
       });
       imgVal = uploaded.url || imgVal;
     }
-    const youtubeUrlVal = activityData.youtubeUrl || activityData.videoUrl || activityData.youtube || activityData.linkYoutube || '';
-    const songUrlVal = activityData.themeSongUrl || activityData.themeSong || '';
-    const songTitleVal = activityData.themeSongTitle || activityData.themeSongName || '';
-    const proposalVal = activityData.proposalUrl || activityData.proposal || activityData.linkProposal || '';
+    const youtubeUrlVal = activityData.youtubeUrl !== undefined ? activityData.youtubeUrl : (activityData.videoUrl || activityData.youtube || activityData.linkYoutube || '');
+    const songUrlVal = activityData.themeSongUrl !== undefined ? activityData.themeSongUrl : (activityData.themeSong || '');
+    const songTitleVal = activityData.themeSongTitle !== undefined ? activityData.themeSongTitle : (activityData.themeSongName || '');
+    const proposalVal = activityData.proposalUrl !== undefined ? activityData.proposalUrl : (activityData.proposal || activityData.linkProposal || '');
     const rekeningVal =
       activityData.rekeningPembayaran ||
       activityData.rekeningPembiayaan ||
@@ -3133,17 +3264,22 @@ export const sheetsService = {
     });
 
     try {
-      const delIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]').filter((dId: string) => dId !== actId);
+      const delIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]').filter((dId: string) => String(dId) !== String(actId));
       safeStorageSet('hw_deleted_activities', delIds);
       if (titleVal) {
         const delTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]').filter(
-          (dT: string) => dT.toLowerCase() !== titleVal.toLowerCase()
+          (dT: string) => String(dT).toLowerCase() !== titleVal.toLowerCase()
         );
         safeStorageSet('hw_deleted_activity_titles', delTitles);
       }
       const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
       const arr = Array.isArray(localActs) ? localActs : [];
-      const idx = arr.findIndex((a: any) => a && a.id === actId);
+      const idx = arr.findIndex(
+        (a: any) =>
+          a &&
+          (String(a.id) === String(actId) ||
+            (prevTitleVal && String(a.namaKegiatan || a.title || '').trim().toLowerCase() === prevTitleVal.toLowerCase()))
+      );
       if (idx >= 0) arr[idx] = { ...arr[idx], ...normalizedPayload };
       else arr.unshift(normalizedPayload);
       safeStorageSet('hw_activities', arr);
@@ -3155,6 +3291,8 @@ export const sheetsService = {
     if (IS_API_VALID) {
       const sheetPayload = {
         ...normalizedPayload,
+        previousTitle: prevTitleVal,
+        oldTitle: prevTitleVal,
         externalLinks: JSON.stringify(cleanedLinks),
         linkEksternal: JSON.stringify(cleanedLinks)
       };
@@ -3172,22 +3310,42 @@ export const sheetsService = {
   async deleteActivity(id: string, title?: string): Promise<boolean> {
     clearSheetsCache('activities');
     const cleanId = String(id || '').trim();
+    let resolvedTitle = String(title || '').trim();
+
     try {
+      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+      if (Array.isArray(localActs)) {
+        if (!resolvedTitle) {
+          const matched = localActs.find((a: any) => String(a?.id || '').trim() === cleanId);
+          if (matched) {
+            resolvedTitle = String(matched.namaKegiatan || matched.title || matched.jenisPelatihan || '').trim();
+          }
+        }
+        const remaining = localActs.filter((a: any) => {
+          if (!a) return false;
+          if (cleanId && String(a.id || '').trim() === cleanId) return false;
+          if (
+            resolvedTitle &&
+            String(a.namaKegiatan || a.title || '').trim().toLowerCase() === resolvedTitle.toLowerCase()
+          ) {
+            return false;
+          }
+          return true;
+        });
+        safeStorageSet('hw_activities', remaining);
+      }
+
       const delIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]');
-      if (!delIds.includes(cleanId)) {
+      if (cleanId && !delIds.includes(cleanId)) {
         delIds.push(cleanId);
         safeStorageSet('hw_deleted_activities', delIds);
       }
-      if (title) {
+      if (resolvedTitle) {
         const delTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]');
-        if (!delTitles.includes(title)) {
-          delTitles.push(title);
+        if (!delTitles.some((t: string) => String(t).toLowerCase() === resolvedTitle.toLowerCase())) {
+          delTitles.push(resolvedTitle);
           safeStorageSet('hw_deleted_activity_titles', delTitles);
         }
-      }
-      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
-      if (Array.isArray(localActs)) {
-        safeStorageSet('hw_activities', localActs.filter((a: any) => String(a.id) !== cleanId));
       }
     } catch {}
 
@@ -3196,7 +3354,12 @@ export const sheetsService = {
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'deleteActivity', id: cleanId });
+        await this.post({
+          action: 'deleteActivity',
+          id: cleanId,
+          title: resolvedTitle,
+          namaKegiatan: resolvedTitle
+        });
         clearSheetsCache('activities');
       } catch (e) {
         console.warn('deleteActivity Sheets warning:', e);
