@@ -121,13 +121,13 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
     return trainingApps.filter((app) => {
       const m = resolveMember(app);
       const nama = String(m?.namaLengkap || app.nama || app.namaLengkap || '').toLowerCase();
-      const nbm = String(app.nbm || m?.nbm || '').toLowerCase();
+      const kta = String(app.noKta || app.nomorKta || app.nbm || m?.noKta || m?.nbm || '').toLowerCase();
       const wa = String(app.noWa || app.noHp || m?.noHp || '').toLowerCase();
       const email = String(app.email || m?.email || '').toLowerCase();
       const kwarda = String(app.asalDaerah || m?.asalKwarda || '').trim();
       const qabilah = String(app.qabilah || m?.qabilah || '').toLowerCase();
 
-      if (q && !nama.includes(q) && !nbm.includes(q) && !wa.includes(q) && !email.includes(q) && !kwarda.toLowerCase().includes(q) && !qabilah.includes(q)) {
+      if (q && !nama.includes(q) && !kta.includes(q) && !wa.includes(q) && !email.includes(q) && !kwarda.toLowerCase().includes(q) && !qabilah.includes(q)) {
         return false;
       }
       if (filterActivity !== 'Semua' && String(app.pelatihanAkanDiikuti || '') !== filterActivity) {
@@ -230,7 +230,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Cari nama, NBM, email, WhatsApp, Kwarda..."
+              placeholder="Cari nama, Nomor KTA HW Jateng, email, WhatsApp, Kwarda..."
               className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
             />
           </div>
@@ -355,7 +355,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   const m = resolveMember(app);
                   const photo = app.photo || m?.photo || '';
                   const displayName = m?.namaLengkap || app.nama || app.namaLengkap || 'Tanpa Nama';
-                  const displayNbm = app.nbm || m?.nbm || '-';
+                  const displayKta = app.noKta || app.nomorKta || app.nbm || m?.noKta || m?.nbm || '-';
                   const displayWa = app.noWa || app.noHp || m?.noHp || '-';
                   const displayEmail = app.email || m?.email || '-';
                   const displayKwarda = app.asalDaerah || m?.asalKwarda || '-';
@@ -379,7 +379,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-900 truncate max-w-[190px]">{displayName}</div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
-                              NBM: {displayNbm} · {displayJk}
+                              KTA HW Jateng: {displayKta} · {displayJk}
                             </div>
                           </div>
                         </div>
@@ -565,7 +565,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   <div>
                     <div className="text-base font-bold text-slate-900">{m?.namaLengkap || detailApp.nama || '-'}</div>
                     <div className="text-slate-500 mt-0.5">
-                      NBM: <span className="font-mono text-slate-800">{detailApp.nbm || m?.nbm || '-'}</span> · {(detailApp.jenisKelamin || m?.jenisKelamin) === 'P' ? 'Putri' : 'Putra'}
+                      KTA HW Jateng: <span className="font-mono text-slate-800">{detailApp.noKta || detailApp.nomorKta || detailApp.nbm || m?.noKta || m?.nbm || '-'}</span> · {(detailApp.jenisKelamin || m?.jenisKelamin) === 'P' ? 'Putri' : 'Putra'}
                     </div>
                   </div>
                 </div>

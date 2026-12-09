@@ -559,7 +559,8 @@ export default function AdminDashboard() {
   }, []);
   
   // State for CRUD
-  const [members, setMembers] = useState<any[]>([]);
+  const [members, setMembers] = useState<any[]>(() => sheetsService.getCachedMembersSync());
+  const [isMembersSyncing, setIsMembersSyncing] = useState<boolean>(() => sheetsService.getCachedMembersSync().length === 0);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<any>(null);
@@ -2660,9 +2661,8 @@ export default function AdminDashboard() {
       return isValidName(name) || email !== '' || phone !== '';
     };
 
-    // 1. Instant cache pre-fill to render UI immediately without blank/spinner delay
+    // 1. Instant cache pre-fill (strictly verified remote-synced members only; never stale 188-member seed)
     try {
-      const cachedMembers = localStorage.getItem('mock_members');
       const cachedTrainings = localStorage.getItem('training_applications');
       const cachedMateri = localStorage.getItem('materi');
       const cachedContents = localStorage.getItem('contents');
@@ -2672,8 +2672,9 @@ export default function AdminDashboard() {
       const syncMembers = sheetsService.getCachedMembersSync();
       if (syncMembers.length > 0) {
         setMembers(syncMembers.filter(isValidMember));
-      } else if (cachedMembers) {
-        setMembers(safeJsonParse(cachedMembers, []).filter(isValidMember));
+        setIsMembersSyncing(false);
+      } else {
+        setIsMembersSyncing(true);
       }
       if (cachedTrainings) { setTrainingApps(safeJsonParse(cachedTrainings, []).filter((t: any) => isValidTrainingApp(t))); }
       if (cachedMateri) { setMateriList(safeJsonParse(cachedMateri, [])); }
@@ -2692,7 +2693,8 @@ export default function AdminDashboard() {
       if (Array.isArray(members) && members.length > 0) {
         setMembers(members.filter(isValidMember));
       }
-    }).catch(e => console.warn('getMembers error:', e));
+    }).catch(e => console.warn('getMembers error:', e))
+      .finally(() => setIsMembersSyncing(false));
 
     sheetsService.getTrainingApplications().then(trainings => {
       if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
@@ -3430,8 +3432,8 @@ export default function AdminDashboard() {
 
       const rawTanggal = member.tanggalLahir || (member as any)?.tanggallahir || '';
       const normTanggal = normalizeDateForInput(rawTanggal);
-      const resolvedNbm = (member.nbm || (member as any)?.noNbm || '').trim();
-      const resolvedNoKta = (member.noKta || (member as any)?.nomorKta || '').trim();
+      const resolvedNoKta = (member.noKta || (member as any)?.nomorKta || member.nbm || (member as any)?.noNbm || '').trim();
+      const resolvedNbm = resolvedNoKta;
 
       setFormData({
         email: member.email || '',
@@ -3495,7 +3497,6 @@ export default function AdminDashboard() {
       const memberId = editingMember?.id || Date.now().toString();
       const primaryRole = formData.role || synced.primaryRole;
       const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || '');
-      const cleanNbm = (formData.nbm ?? '').trim();
       const cleanNoKta = (formData.noKta ?? '').trim();
 
       const payload = editingMember 
@@ -3505,7 +3506,7 @@ export default function AdminDashboard() {
             id: memberId,
             previousEmail: editingMember?.email || '',
             previousName: editingMember?.namaLengkap || '',
-            nbm: cleanNbm,
+            nbm: cleanNoKta,
             noKta: cleanNoKta,
             nomorKta: cleanNoKta,
             role: primaryRole,
@@ -3539,7 +3540,7 @@ export default function AdminDashboard() {
         : { 
             ...formData, 
             id: memberId,
-            nbm: cleanNbm,
+            nbm: cleanNoKta,
             noKta: cleanNoKta,
             nomorKta: cleanNoKta,
             role: primaryRole,
@@ -3867,12 +3868,14 @@ export default function AdminDashboard() {
   };
 
   const exportMembersToCSV = () => {
-    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'L/P', 'Golongan', 'Asal Kwarda', 'Qabilah', 'Role / Hak Akses', 'Status'];
+    const headers = ['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'Email', 'No. WhatsApp', 'L/P', 'Golongan', 'Asal Kwarda', 'Qabilah', 'Role / Hak Akses', 'Status'];
     const rows = filteredRegisteredMembers.map((m, idx) => {
       const rolesArr = parseRolesField(m.roles, m.role);
+      const ktaVal = m.noKta || (m as any).nomorKta || m.nbm || '';
       return [
         idx + 1,
         m.namaLengkap || '-',
+        ktaVal ? `'${ktaVal}` : '-',
         m.email || '-',
         m.noHp ? `'${m.noHp}` : '-',
         m.jenisKelamin || '-',
@@ -3905,12 +3908,13 @@ export default function AdminDashboard() {
 
     autoTable(doc, {
       startY: 28,
-      head: [['No', 'Nama Lengkap', 'Email', 'No. WA', 'L/P', 'Golongan', 'Kwarda / Qabilah', 'Hak Akses', 'Status']],
+      head: [['No', 'Nama Lengkap', 'Nomor KTA', 'Email', 'No. WA', 'L/P', 'Golongan', 'Kwarda / Qabilah', 'Hak Akses', 'Status']],
       body: filteredRegisteredMembers.map((m, idx) => {
         const rolesArr = parseRolesField(m.roles, m.role);
         return [
           idx + 1,
           m.namaLengkap || '-',
+          (m as any).noKta || (m as any).nomorKta || (m as any).nbm || '-',
           m.email || '-',
           m.noHp || '-',
           m.jenisKelamin || '-',
@@ -4211,7 +4215,7 @@ export default function AdminDashboard() {
   const exportTrainingParticipantsToExcel = (customRows?: any[]) => {
     const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
-    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'NBM', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
+    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'Nomor KTA HW Jateng', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
     const data = list.map((app, idx) => {
       const matchMember = members.find(m =>
         (m.id && app.userId && String(m.id) === String(app.userId)) ||
@@ -4221,7 +4225,7 @@ export default function AdminDashboard() {
 
       const dispTempat = app.tempatLahir || matchMember?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '-';
       const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || '-';
-      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
       const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || 'L';
       const dispJk = (dispJkRaw === 'P' || dispJkRaw === 'Perempuan') ? 'Perempuan' : 'Laki-Laki';
 
@@ -4230,7 +4234,7 @@ export default function AdminDashboard() {
         app.nama || app.namaLengkap || '-',
         app.email || '-',
         app.noWa || matchMember?.noHp || '-',
-        dispNbm,
+        dispKta,
         dispTempat,
         dispTanggal,
         dispJk,
@@ -4252,14 +4256,14 @@ export default function AdminDashboard() {
     const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
     const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'NBM / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
+    const headers = [['No', 'Nama Peserta', 'KTA HW Jateng / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
     const data = list.map((app, idx) => {
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
-        `${dispNbm} / ${app.noWa || '-'}`,
+        `${dispKta} / ${app.noWa || '-'}`,
         `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
         app.pelatihanAkanDiikuti || 'Jaya Melati 1',
         app.status === 'pending' ? 'Menunggu' : app.status === 'approved' ? 'Disetujui' : 'Ditolak'
@@ -4296,7 +4300,7 @@ export default function AdminDashboard() {
       : trainingApps.filter(app => isApprovedParticipant(app));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
-    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
+    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
 
     const data = enrolled.map((app, idx) => {
       const attObj = getAppAttendanceMap(app);
@@ -4313,12 +4317,12 @@ export default function AdminDashboard() {
       });
 
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
 
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
-        dispNbm,
+        dispKta,
         app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan HW',
         app.asalDaerah || '-',
         app.qabilah || '-',
@@ -4387,17 +4391,17 @@ export default function AdminDashboard() {
       ? customRows
       : trainingApps.filter(app => isApprovedParticipant(app));
 
-    const headers = ['No', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Presensi (%)', 'Pre-Test', 'Post-Test', 'Nilai Akhir', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
+    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Presensi (%)', 'Pre-Test', 'Post-Test', 'Nilai Akhir', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
       const progName = app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan';
 
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
-        dispNbm,
+        dispKta,
         progName,
         app.asalDaerah || '-',
         app.qabilah || '-',
@@ -4464,10 +4468,10 @@ export default function AdminDashboard() {
       return isApprovedParticipant(app) && isGrad;
     });
 
-    const headers = ['No', 'No. Seri Piagam', 'Nama Peserta', 'NBM', 'Program Pelatihan', 'Predikat Nilai', 'Asal Daerah', 'Qabilah', 'Status Validasi', 'Tanggal Terbit', 'URL Verifikasi'];
+    const headers = ['No', 'No. Seri Piagam', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Predikat Nilai', 'Asal Daerah', 'Qabilah', 'Status Validasi', 'Tanggal Terbit', 'URL Verifikasi'];
     const data = graduates.map((app, idx) => {
       const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispNbm = app.nbm || matchMember?.nbm || '-';
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
       const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(app.id || idx).slice(0, 4).toUpperCase()}`;
       const verifyUrl = `${window.location.origin}/pelatihan?verify=${app.id}`;
       const progName = app.pelatihanAkanDiikuti || app.trainingTitle || app.program || app.tingkat || 'Pelatihan HW';
@@ -4476,7 +4480,7 @@ export default function AdminDashboard() {
         idx + 1,
         serialNo,
         app.nama || app.namaLengkap || '-',
-        dispNbm,
+        dispKta,
         progName,
         app.nilai || 'A',
         app.asalDaerah || '-',
@@ -4753,7 +4757,7 @@ export default function AdminDashboard() {
           safeLower(m.noHp).includes(q) ||
           safeLower(m.asalKwarda).includes(q) ||
           safeLower(m.qabilah).includes(q) ||
-          safeLower(m.nbm).includes(q);
+          safeLower((m as any).noKta || (m as any).nomorKta || m.nbm).includes(q);
         if (!matchSearch) return false;
       }
       return true;
@@ -4950,7 +4954,7 @@ export default function AdminDashboard() {
                 <div>
                   <h3 className="text-lg font-display font-black text-gray-800">Data Anggota Terdaftar</h3>
                   <p className="text-[11px] text-gray-500 font-medium mt-0.5">
-                    Anggota yang mendaftar melalui aplikasi SATU HW JATENG (Tanpa data keanggotaan KTA)
+                    Anggota terdaftar pada aplikasi SATU HW JATENG (tersinkron realtime dengan Google Spreadsheet)
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -5065,7 +5069,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider block">Total Anggota</span>
-                  <span className="text-xl font-black text-gray-900 mt-0.5 block">{memberStats.total}</span>
+                  <span className="text-xl font-black text-gray-900 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? <Loader2 size={18} className="animate-spin text-emerald-600 mt-1" /> : memberStats.total}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -5078,7 +5084,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-emerald-600 uppercase tracking-wider block">Aktif / Terverifikasi</span>
-                  <span className="text-xl font-black text-emerald-800 mt-0.5 block">{memberStats.aktif}</span>
+                  <span className="text-xl font-black text-emerald-800 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.aktif}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -5091,7 +5099,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-amber-600 uppercase tracking-wider block">Menunggu Verif</span>
-                  <span className="text-xl font-black text-amber-800 mt-0.5 block">{memberStats.menunggu}</span>
+                  <span className="text-xl font-black text-amber-800 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.menunggu}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -5104,7 +5114,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider block">Ajuan Upgrade</span>
-                  <span className="text-xl font-black text-purple-800 mt-0.5 block">{memberStats.upgrade}</span>
+                  <span className="text-xl font-black text-purple-800 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.upgrade}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -5117,7 +5129,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-sky-600 uppercase tracking-wider block">Pandu Putra (L)</span>
-                  <span className="text-xl font-black text-sky-900 mt-0.5 block">{memberStats.laki}</span>
+                  <span className="text-xl font-black text-sky-900 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.laki}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -5130,7 +5144,9 @@ export default function AdminDashboard() {
                   )}
                 >
                   <span className="text-[10px] font-black text-rose-600 uppercase tracking-wider block">Pandu Putri (P)</span>
-                  <span className="text-xl font-black text-rose-900 mt-0.5 block">{memberStats.perempuan}</span>
+                  <span className="text-xl font-black text-rose-900 mt-0.5 block">
+                    {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.perempuan}
+                  </span>
                 </button>
               </div>
 
@@ -5140,7 +5156,7 @@ export default function AdminDashboard() {
                   <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
                   <input
                     type="text"
-                    placeholder="Cari nama anggota, email, no WhatsApp, kwarda, atau qabilah..."
+                    placeholder="Cari nama anggota, Nomor KTA HW Jateng, email, no WhatsApp, kwarda, atau qabilah..."
                     value={memberSearchQuery}
                     onChange={(e) => { setMemberSearchQuery(e.target.value); setMemberPage(1); }}
                     className="w-full pl-10 pr-9 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:border-emerald-500 outline-none"
@@ -5228,8 +5244,10 @@ export default function AdminDashboard() {
                                   <div className="min-w-0">
                                     <p className="font-bold text-gray-900 truncate max-w-[200px]">{m.namaLengkap}</p>
                                     <p className="text-[11px] text-gray-500 truncate max-w-[200px]">{m.email || '-'}</p>
-                                    {m.nbm && (
-                                      <span className="text-[10px] font-mono text-gray-400">NBM: {m.nbm}</span>
+                                    {((m as any).noKta || (m as any).nomorKta || m.nbm) && (
+                                      <span className="text-[10px] font-mono text-teal-700 font-bold">
+                                        KTA HW Jateng: {(m as any).noKta || (m as any).nomorKta || m.nbm}
+                                      </span>
                                     )}
                                   </div>
                                 </div>
@@ -7271,10 +7289,10 @@ export default function AdminDashboard() {
                                     </div>
                                     <div>
                                       <div className="font-bold text-gray-900 leading-snug">{app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}</div>
-                                      {(app.noKta || app.nomorKta) && (
-                                        <div className="text-[10px] text-teal-700 font-mono font-bold">KTA HW Jateng: {app.noKta || app.nomorKta}</div>
+                                      {(app.noKta || app.nomorKta || app.nbm) && (
+                                        <div className="text-[10px] text-teal-700 font-mono font-bold">KTA HW Jateng: {app.noKta || app.nomorKta || app.nbm}</div>
                                       )}
-                                      <div className="text-[10px] text-gray-400 font-mono">{app.nbm ? `NBM: ${app.nbm}` : (app.email || '-')}</div>
+                                      <div className="text-[10px] text-gray-400 font-mono">{app.email || '-'}</div>
                                     </div>
                                   </div>
                                 </td>
@@ -7480,7 +7498,7 @@ export default function AdminDashboard() {
                       {piagamParticipant.nama || piagamParticipant.namaLengkap || '-'}
                     </div>
                     <div className="text-xs text-slate-600">
-                      NBM: <span className="font-mono font-semibold">{piagamParticipant.nbm || '-'}</span> · Kwarda:{' '}
+                      KTA HW Jateng: <span className="font-mono font-semibold">{piagamParticipant.noKta || piagamParticipant.nomorKta || piagamParticipant.nbm || '-'}</span> · Kwarda:{' '}
                       <span className="font-semibold">{piagamParticipant.asalDaerah || '-'}</span>
                       {piagamParticipant.qabilah ? ` · Qabilah: ${piagamParticipant.qabilah}` : ''}
                     </div>
@@ -7720,7 +7738,7 @@ export default function AdminDashboard() {
                   <label className="text-xs font-bold text-gray-700 block mb-1">Cari & Pilih Anggota</label>
                   <input
                     type="text"
-                    placeholder="Ketik nama atau NBM anggota..."
+                    placeholder="Ketik nama atau Nomor KTA HW Jateng anggota..."
                     value={addParticipantSearchQuery}
                     onChange={(e) => setAddParticipantSearchQuery(e.target.value)}
                     className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium mb-2"
@@ -7730,8 +7748,8 @@ export default function AdminDashboard() {
                       .filter((m: any) => {
                         const q = safeLower(addParticipantSearchQuery).trim();
                         const name = safeLower(m.namaLengkap || m.nama);
-                        const nbm = safeLower(m.nbm);
-                        return !q || name.includes(q) || nbm.includes(q);
+                        const kta = safeLower(m.noKta || m.nomorKta || m.nbm);
+                        return !q || name.includes(q) || kta.includes(q);
                       })
                       .slice(0, 15)
                       .map((m: any) => (
@@ -7742,7 +7760,7 @@ export default function AdminDashboard() {
                             setAddParticipantForm(prev => ({
                               ...prev,
                               nama: m.namaLengkap || m.nama || '',
-                              nbm: m.nbm || '',
+                              nbm: m.noKta || m.nomorKta || m.nbm || '',
                               email: m.email || '',
                               noWa: m.noHp || m.noWa || '',
                               tempatLahir: m.tempatLahir || '',
@@ -7756,7 +7774,7 @@ export default function AdminDashboard() {
                         >
                           <div>
                             <div className="font-bold">{m.namaLengkap || m.nama}</div>
-                            <div className="text-[10px] text-gray-400">{m.nbm || m.email}</div>
+                            <div className="text-[10px] text-gray-400">{m.noKta || m.nomorKta || m.nbm || m.email}</div>
                           </div>
                           {addParticipantSelectedMemberId === m.id && <Check size={14} className="text-emerald-700" />}
                         </div>
@@ -7777,13 +7795,13 @@ export default function AdminDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">NBM</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
                   <input
                     type="text"
                     value={addParticipantForm.nbm}
                     onChange={(e) => setAddParticipantForm(f => ({ ...f, nbm: e.target.value }))}
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                    placeholder="NBM"
+                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
+                    placeholder="Contoh: 11.33.0001"
                   />
                 </div>
                 <div>
@@ -7888,12 +7906,13 @@ export default function AdminDashboard() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">NBM</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
                   <input
                     type="text"
-                    value={editingTrainingApp.nbm || ''}
-                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, nbm: e.target.value }))}
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    value={editingTrainingApp.noKta || editingTrainingApp.nomorKta || editingTrainingApp.nbm || ''}
+                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value, nbm: e.target.value }))}
+                    placeholder="Contoh: 11.33.0001"
+                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
                   />
                 </div>
                 <div>
@@ -8034,7 +8053,7 @@ export default function AdminDashboard() {
                   type="text"
                   value={addActivityMemberSearchQuery}
                   onChange={(e) => setAddActivityMemberSearchQuery(e.target.value)}
-                  placeholder="Ketik nama, NBM/KTA, atau asal Kwarda anggota..."
+                  placeholder="Ketik nama, Nomor KTA HW Jateng, atau asal Kwarda anggota..."
                   className="w-full p-2.5 bg-white border border-emerald-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
                 <div className="max-h-36 overflow-y-auto divide-y divide-gray-100 bg-white border border-gray-200 rounded-xl">
@@ -8614,7 +8633,9 @@ export default function AdminDashboard() {
                   )}
                 </div>
                 <div className="flex-1 min-w-0 space-y-1.5">
-                  <label className="text-xs font-bold text-gray-700 block">Foto Profil Staff (Google Drive)</label>
+                  <label className="text-xs font-bold text-gray-700 block">
+                    {activeTab === 'admin' ? 'Foto Profil Staff (Google Drive)' : 'Foto Profil Anggota (Google Drive)'}
+                  </label>
                   <div className="flex items-center gap-2 flex-wrap">
                     <input
                       ref={memberPhotoInputRef}

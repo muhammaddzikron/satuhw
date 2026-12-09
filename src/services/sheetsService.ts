@@ -61,45 +61,53 @@ const DEFAULT_CACHE_TTL = 20000;
 
 let FULL_MEMBERS_MEMORY_CACHE: User[] | null = null;
 let REMOTE_MEMBERS_FETCHED_AT = 0;
+const MEMBERS_REMOTE_SYNCED_KEY = 'hw_members_remote_synced';
 
 function compactMembersForLocalStorage(members: User[]): any[] {
   return members.map((m: any) => {
-    const photo = typeof m.photo === 'string' && !m.photo.startsWith('data:') ? m.photo : '';
-    return {
+    const out: Record<string, any> = {
       id: m.id,
-      email: m.email || '',
       namaLengkap: m.namaLengkap || m.nama || '',
-      nbm: m.nbm || '',
-      noKta: m.noKta || '',
       role: m.role || 'umum',
-      roles: Array.isArray(m.roles) ? m.roles : undefined,
-      activeRole: m.activeRole || m.role || 'umum',
-      pendidikan: m.pendidikan || '',
-      pelatihan: Array.isArray(m.pelatihan) ? m.pelatihan : undefined,
-      jenisKelamin: m.jenisKelamin || '',
-      golongan: m.golongan || '',
-      golonganPelatih: m.golonganPelatih || '',
-      asalKwarda: m.asalKwarda || '',
-      qabilah: m.qabilah || '',
-      alamat: m.alamat || '',
-      tempatLahir: m.tempatLahir || '',
-      tanggalLahir: m.tanggalLahir || '',
-      noHp: m.noHp || '',
-      sosmed: m.sosmed || '',
-      statusAktivasi: m.statusAktivasi || '',
-      statusPembayaran: m.statusPembayaran || '',
-      isVerified: Boolean(m.isVerified),
-      status: m.status || '',
-      upgradeRequests: Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0 ? m.upgradeRequests : undefined,
-      photo,
-      updatedAt: m.updatedAt || ''
+      isVerified: Boolean(m.isVerified)
     };
+    if (m.email) out.email = m.email;
+    const kta = String(m.noKta || m.nomorKta || m.nbm || '').trim();
+    if (kta) out.noKta = kta;
+    if (Array.isArray(m.roles) && m.roles.length > 0) out.roles = m.roles;
+    if (m.activeRole && m.activeRole !== out.role) out.activeRole = m.activeRole;
+    if (m.pendidikan) out.pendidikan = m.pendidikan;
+    if (Array.isArray(m.pelatihan) && m.pelatihan.length > 0) out.pelatihan = m.pelatihan;
+    if (m.jenisKelamin) out.jenisKelamin = m.jenisKelamin;
+    if (m.golongan) out.golongan = m.golongan;
+    if (m.golonganPelatih && m.golonganPelatih !== m.golongan) out.golonganPelatih = m.golonganPelatih;
+    if (m.asalKwarda) out.asalKwarda = m.asalKwarda;
+    if (m.qabilah) out.qabilah = m.qabilah;
+    if (m.alamat) out.alamat = m.alamat;
+    if (m.tempatLahir) out.tempatLahir = m.tempatLahir;
+    if (m.tanggalLahir) out.tanggalLahir = m.tanggalLahir;
+    if (m.noHp) out.noHp = m.noHp;
+    if (m.sosmed) out.sosmed = m.sosmed;
+    if (m.status) out.status = m.status;
+    if (Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0) out.upgradeRequests = m.upgradeRequests;
+    if (typeof m.photo === 'string' && m.photo && !m.photo.startsWith('data:')) out.photo = m.photo;
+    if (m.updatedAt) out.updatedAt = m.updatedAt;
+    return out;
   });
 }
 
-function persistMembersCache(members: User[]) {
+function persistMembersCache(members: User[], isRemoteSynced: boolean = false) {
   FULL_MEMBERS_MEMORY_CACHE = members;
-  safeStorageSet('mock_members', compactMembersForLocalStorage(members));
+  const saved = safeStorageSet('mock_members', compactMembersForLocalStorage(members));
+  try {
+    if (saved && (isRemoteSynced || REMOTE_MEMBERS_FETCHED_AT > 0)) {
+      localStorage.setItem(MEMBERS_REMOTE_SYNCED_KEY, 'true');
+    } else if (!saved) {
+      // Do not leave a stale partial seed in localStorage if full cache couldn't fit
+      localStorage.removeItem('mock_members');
+      localStorage.removeItem(MEMBERS_REMOTE_SYNCED_KEY);
+    }
+  } catch {}
 }
 
 export const clearSheetsCache = (keyPrefix?: string) => {
@@ -288,56 +296,19 @@ export const initMockData = () => {
   } catch {}
 
   try {
-    const masterMembers = getMasterMembersList();
-    const existingStored = localStorage.getItem('mock_members');
-    let currentList: any[] = [];
-
-    if (existingStored) {
-      try {
-        const parsed = JSON.parse(existingStored);
-        if (Array.isArray(parsed)) {
-          currentList = parsed
-            .filter((cm: any) => cm && !String(cm.id || '').startsWith('user-csv-') && !(cm as any).isOfficialCsv)
-            .map((cm: any) => {
-              const copy = { ...cm };
-              delete copy.ktaNumber;
-              delete copy.nomorKTA;
-              delete copy.statusKta;
-              delete copy.jenisKta;
-              delete copy.kodeProvinsi;
-              delete copy.kodeKwarda;
-              delete copy.nomorUrut;
-              return copy;
-            });
-        }
-      } catch {}
-    }
-
-    if (Array.isArray(currentList) && currentList.length > 0) {
-      masterMembers.forEach(mm => {
-        if (!mm) return;
-        const mmId = mm.id ? String(mm.id) : '';
-        const mmEmail = mm.email ? mm.email.toLowerCase().trim() : '';
-        const mmPhone = mm.noHp ? String(mm.noHp).replace(/[^0-9]/g, '') : '';
-
-        const exists = currentList.some(cm => {
-          if (!cm) return false;
-          const cmId = cm.id ? String(cm.id) : '';
-          const cmEmail = cm.email ? cm.email.toLowerCase().trim() : '';
-          const cmPhone = cm.noHp ? String(cm.noHp).replace(/[^0-9]/g, '') : '';
-
-          return (
-            (mmId && cmId && mmId === cmId) ||
-            (mmEmail && cmEmail && mmEmail === cmEmail) ||
-            (mmPhone && cmPhone && mmPhone.length > 6 && mmPhone === cmPhone)
-          );
-        });
-
-        if (!exists) currentList.push(mm);
-      });
-      safeStorageSet('mock_members', currentList);
+    const isRemoteSyncedCache = localStorage.getItem(MEMBERS_REMOTE_SYNCED_KEY) === 'true';
+    if (IS_API_VALID) {
+      // When connected to live Google Spreadsheet, do NOT pre-seed 188 local mock members into localStorage.
+      // Purge any un-synced partial seed so Dashboard directly reads total live members from Spreadsheet.
+      if (!isRemoteSyncedCache) {
+        localStorage.removeItem('mock_members');
+      }
     } else {
-      safeStorageSet('mock_members', masterMembers);
+      const masterMembers = getMasterMembersList();
+      const existingStored = localStorage.getItem('mock_members');
+      if (!existingStored) {
+        safeStorageSet('mock_members', masterMembers);
+      }
     }
     safeStorageSet('mock_members_initialized', 'true');
   } catch (e) {
@@ -552,7 +523,7 @@ export const sheetsService = {
     const idValue = getVal(['id', 'Id', 'userId', 'userid']);
     const emailValue = getVal(['email', 'Email', 'EMAIL', 'alamatEmail', 'alamat_email', 'Alamat Email', 'E-mail']);
     const namaValue = getVal(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap', 'FullName', 'Nama Peserta']);
-    const nbmValue = getVal(['nbm', 'NBM', 'noNbm']);
+    const ktaValue = getVal(['noKta', 'nokta', 'nomorKta', 'nomorkta', 'nomorKtaHwJateng', 'Nomor KTA HW Jateng', 'Nomor KTA', 'nbm', 'NBM', 'noNbm']);
     const phoneValue = getVal(['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'Phone', 'telepon', 'whatsapp', 'No HP', 'No WA', 'No WhatsApp']);
     const kwardaValue = getVal(['asalKwarda', 'asalkwarda', 'kwarda', 'Kwarda', 'asalDaerah', 'asaldaerah', 'daerah', 'Asal Daerah', 'Asal Kwarda']);
     const qabilahValue = getVal(['qabilah', 'Qabilah', 'pangkalan', 'Pangkalan', 'gudep', 'Gudep']);
@@ -598,8 +569,9 @@ export const sheetsService = {
       roles: [] as UserRole[],
       activeRole: 'umum' as UserRole,
       isVerified,
-      nbm: nbmValue,
-      noKta: getVal(['noKta', 'nokta', 'nomorKta', 'nomorkta']),
+      nbm: ktaValue,
+      noKta: ktaValue,
+      nomorKta: ktaValue,
       upgradeRequests: parseArrayField(getVal(['upgradeRequests', 'upgraderequests'])),
       photo: photoValue,
       password: data.password || '',
@@ -1220,12 +1192,17 @@ export const sheetsService = {
       return FULL_MEMBERS_MEMORY_CACHE;
     }
     try {
+      // Only return localStorage cache if it came from a verified live Spreadsheet sync (never partial 188 seed)
+      const isRemoteSynced = localStorage.getItem(MEMBERS_REMOTE_SYNCED_KEY) === 'true';
+      if (!isRemoteSynced && IS_API_VALID) {
+        return [];
+      }
       const stored = localStorage.getItem('mock_members');
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
           const clean = sanitizeMemberList(applyMemberListOverrides(parsed.map((m: any) => this.mapUser(m))));
-          if (clean.length > 200) {
+          if (clean.length > 0) {
             FULL_MEMBERS_MEMORY_CACHE = clean;
           }
           return clean;
@@ -1336,7 +1313,7 @@ export const sheetsService = {
 
       // Persist full dataset in memory and compact non-truncated dataset in localStorage
       if (syncedFromRemote || !FULL_MEMBERS_MEMORY_CACHE || finalResult.length >= FULL_MEMBERS_MEMORY_CACHE.length) {
-        persistMembersCache(finalResult);
+        persistMembersCache(finalResult, syncedFromRemote);
       }
 
       if (syncedFromRemote) {
@@ -1399,12 +1376,22 @@ export const sheetsService = {
       ? (() => { try { return JSON.parse(userData.upgradeRequests); } catch { return []; } })()
       : [];
 
+    const hasExplicitNoKta =
+      Object.prototype.hasOwnProperty.call(userData, 'noKta') ||
+      Object.prototype.hasOwnProperty.call(userData, 'nomorKta');
+    const cleanNoKta = hasExplicitNoKta
+      ? String((userData as any).noKta ?? (userData as any).nomorKta ?? '').trim()
+      : String((userData as any).noKta ?? (userData as any).nomorKta ?? userData.nbm ?? '').trim();
+
     const cleanUserData: User = {
       ...userData,
       id: rawId,
       namaLengkap: properName || userData.namaLengkap || 'Anggota HW',
       tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || ''),
       photo: finalPhoto,
+      noKta: cleanNoKta,
+      nomorKta: cleanNoKta,
+      nbm: cleanNoKta,
       role: primaryRole,
       roles: synced.roles,
       pelatihan: synced.pelatihan,
@@ -1459,7 +1446,7 @@ export const sheetsService = {
       else baseMembers.push(cleanUserData);
 
       const updatedMembers = sanitizeMemberList(applyMemberListOverrides(baseMembers));
-      persistMembersCache(updatedMembers);
+      persistMembersCache(updatedMembers, REMOTE_MEMBERS_FETCHED_AT > 0);
     } catch (e) {
       console.warn('Error updating local mock_members in saveMember:', e);
     }
@@ -1476,8 +1463,9 @@ export const sheetsService = {
         nama: cleanUserData.namaLengkap,
         noWa: cleanUserData.noHp ?? '',
         noHp: cleanUserData.noHp ?? '',
-        nbm: cleanUserData.nbm ?? '',
-        noKta: (cleanUserData as any).noKta ?? '',
+        noKta: cleanNoKta,
+        nomorKta: cleanNoKta,
+        nbm: cleanNoKta,
         asalDaerah: cleanUserData.asalKwarda ?? '',
         asalKwarda: cleanUserData.asalKwarda ?? '',
         qabilah: cleanUserData.qabilah ?? '',
@@ -1573,6 +1561,8 @@ export const sheetsService = {
         return;
       }
       try {
+        const isRemoteSynced = localStorage.getItem(MEMBERS_REMOTE_SYNCED_KEY) === 'true';
+        if (!isRemoteSynced && IS_API_VALID) return;
         const cached = localStorage.getItem('mock_members');
         if (cached) {
           const parsed = JSON.parse(cached);
@@ -4218,3 +4208,13 @@ export const sheetsService = {
     ];
   }
 };
+
+// Warm full live member list from Google Spreadsheet immediately on browser startup
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      sheetsService.getMembers(true).catch(() => {});
+    }
+  }, 50);
+}

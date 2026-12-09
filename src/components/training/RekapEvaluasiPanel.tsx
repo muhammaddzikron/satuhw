@@ -98,8 +98,8 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
         if (q) {
           const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
           const kwarda = String(app.asalDaerah || '').toLowerCase();
-          const nbm = String(app.nbm || '').toLowerCase();
-          if (!nama.includes(q) && !kwarda.includes(q) && !nbm.includes(q)) return false;
+          const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
+          if (!nama.includes(q) && !kwarda.includes(q) && !kta.includes(q)) return false;
         }
         return true;
       });
@@ -154,7 +154,7 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama peserta, NBM, atau Kwarda..."
+              placeholder="Cari nama peserta, Nomor KTA HW Jateng, atau Kwarda..."
               className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
             />
           </div>
