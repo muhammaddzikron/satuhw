@@ -69,23 +69,23 @@ export default function KwardaPtmaPage() {
   });
   const [loading, setLoading] = useState(true);
 
-  const loadSummary = async () => {
-    setLoading(true);
+  const loadSummary = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await kwardaPtmaService.getAllSummaryStats();
+      const data = await kwardaPtmaService.getAllSummaryStats(forceRefresh);
       setSummaryData(data);
     } catch (err) {
       console.error('Failed to load summary stats:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadSummary();
-    const handleUpdate = () => loadSummary();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
+    loadSummary(false, false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      loadSummary(Boolean(info?.forceRefresh), true);
+    });
   }, []);
 
   // Synchronize URL query param

@@ -61,29 +61,33 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
 
   // Delete confirmation
   const [itemToDelete, setItemToDelete] = useState<MateriOrgItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   // Copy feedback state
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const masterList = useMemo(() => getKwardaPtmaMasterList(), []);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await kwardaPtmaService.getAllMateri();
+      const data = await kwardaPtmaService.getAllMateri(forceRefresh);
       setAllItems(data);
     } catch (err) {
       console.error('Failed to load materi kwarda:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-    const handleUpdate = () => loadData();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
+    loadData(false, false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      if (!info?.type || info.type === 'materi') {
+        loadData(Boolean(info?.forceRefresh), true);
+      }
+    });
   }, [org.code]);
 
   const handleOpenAdd = () => {
@@ -155,24 +159,30 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
       };
 
       await kwardaPtmaService.addOrUpdateMateri(payload);
+      setActionError('');
       setIsModalOpen(false);
-      loadData();
-    } catch (err) {
+      await loadData(false, true);
+    } catch (err: any) {
       console.error('Failed to save materi:', err);
-      setFormError('Gagal menyimpan materi. Silakan coba lagi.');
+      setFormError(err?.message || 'Gagal menyimpan materi ke Spreadsheet. Silakan coba lagi.');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!itemToDelete) return;
+    if (!itemToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setActionError('');
     try {
       await kwardaPtmaService.deleteMateri(itemToDelete.id, itemToDelete.orgCode || org.code);
       setItemToDelete(null);
-      loadData();
-    } catch (err) {
+      await loadData(false, true);
+    } catch (err: any) {
       console.error('Failed to delete materi:', err);
+      setActionError(err?.message || 'Gagal menghapus materi dari Spreadsheet.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -264,6 +274,18 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Scope Selector Bar (Semua Kwarda vs Kwarda Ini) */}
       <div className="flex flex-wrap items-center gap-2 p-1.5 bg-gray-100/80 rounded-2xl border border-gray-200/80 w-fit">
@@ -835,10 +857,11 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDelete}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all disabled:opacity-50 cursor-pointer"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

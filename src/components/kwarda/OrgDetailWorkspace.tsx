@@ -54,16 +54,10 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   const [recentMateri, setRecentMateri] = useState<MateriOrgItem[]>([]);
   const [copiedMateriId, setCopiedMateriId] = useState<string | null>(null);
 
-  const loadStats = async () => {
+  const loadStats = async (forceRefresh = false) => {
     try {
-      const [pengurus, sugli, qabilah, kegiatan, materi, allMateri] = await Promise.all([
-        kwardaPtmaService.getPengurusByOrg(org.code),
-        kwardaPtmaService.getDewanSugliByOrg(org.code),
-        org.type === 'Kwarda' ? kwardaPtmaService.getQabilahByOrg(org.code) : Promise.resolve([]),
-        kwardaPtmaService.getKegiatanByOrg(org.code),
-        kwardaPtmaService.getMateriByOrg(org.code),
-        kwardaPtmaService.getAllMateri()
-      ]);
+      const { pengurus, sugli, qabilah, kegiatan, materi, allMateri } =
+        await kwardaPtmaService.getOrgWorkspaceData(org.code, org.type === 'Kwarda', forceRefresh);
 
       setPengurusCount(pengurus.length);
       setSugliCount(sugli.length);
@@ -89,11 +83,11 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   };
 
   useEffect(() => {
-    loadStats();
-    const handleUpdate = () => loadStats();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
-  }, [org.code]);
+    loadStats(false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      loadStats(Boolean(info?.forceRefresh));
+    });
+  }, [org.code, org.type]);
 
   return (
     <div className="space-y-6">
@@ -439,7 +433,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                       {recentMateri.map((mat) => {
                         const originEntity = getKwardaPtmaByCode(mat.orgCode);
                         const originName = originEntity ? originEntity.name : `Kwarda/PTMA (${mat.orgCode})`;
-                        const isOwnOrg = mat.orgCode === org.code;
+                        const isOwnOrg = String(mat.orgCode || '').trim().padStart(2, '0') === String(org.code || '').trim().padStart(2, '0');
 
                         return (
                           <div

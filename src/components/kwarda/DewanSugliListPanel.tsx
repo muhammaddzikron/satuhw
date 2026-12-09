@@ -35,26 +35,30 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
 
   // Delete modal
   const [itemToDelete, setItemToDelete] = useState<DewanSugliOrgItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const orgEntityName = org.type === 'Kwarda' ? 'Dewan Sugli Daerah' : 'Dewan Kafilah PTMA';
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await kwardaPtmaService.getDewanSugliByOrg(org.code);
+      const data = await kwardaPtmaService.getDewanSugliByOrg(org.code, forceRefresh);
       setItems(data);
     } catch (err) {
       console.error('Failed to load dewan sugli:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-    const handleUpdate = () => loadData();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
+    loadData(false, false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      if (!info?.type || info.type === 'sugli') {
+        loadData(Boolean(info?.forceRefresh), true);
+      }
+    });
   }, [org.code]);
 
   const handleOpenAdd = () => {
@@ -107,23 +111,28 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
       };
 
       await kwardaPtmaService.saveDewanSugli(itemToSave);
+      setActionError('');
       setIsModalOpen(false);
-      await loadData();
+      await loadData(false, true);
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal menyimpan data');
+      setFormError(err?.message || 'Gagal menyimpan data ke Spreadsheet');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!itemToDelete) return;
+    if (!itemToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setActionError('');
     try {
       await kwardaPtmaService.deleteDewanSugli(itemToDelete.id, org.code);
       setItemToDelete(null);
-      await loadData();
-    } catch (err) {
-      console.error('Failed to delete dewan sugli:', err);
+      await loadData(false, true);
+    } catch (err: any) {
+      setActionError(err?.message || 'Gagal menghapus data dari Spreadsheet');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -132,12 +141,19 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= items.length) return;
 
+    const prevItems = [...items];
     const newItems = [...items];
     const [moved] = newItems.splice(index, 1);
     newItems.splice(targetIndex, 0, moved);
 
+    setActionError('');
     setItems(newItems);
-    await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
+    try {
+      await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
+    } catch (err: any) {
+      setItems(prevItems);
+      setActionError(err?.message || 'Gagal memperbarui urutan Dewan Sugli ke Spreadsheet');
+    }
   };
 
   // Drag and drop state
@@ -159,13 +175,20 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
     e.preventDefault();
     if (!canManage || draggedIndex === null || draggedIndex === targetIndex) return;
 
+    const prevItems = [...items];
     const newItems = [...items];
     const [draggedItem] = newItems.splice(draggedIndex, 1);
     newItems.splice(targetIndex, 0, draggedItem);
 
     setDraggedIndex(null);
+    setActionError('');
     setItems(newItems);
-    await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
+    try {
+      await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
+    } catch (err: any) {
+      setItems(prevItems);
+      setActionError(err?.message || 'Gagal menyimpan urutan Dewan Sugli ke Spreadsheet');
+    }
   };
 
   return (
@@ -192,6 +215,18 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* List / Table */}
       {loading ? (
@@ -414,10 +449,11 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDelete}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

@@ -36,24 +36,28 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
 
   // Delete modal
   const [itemToDelete, setItemToDelete] = useState<PengurusOrgItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await kwardaPtmaService.getPengurusByOrg(org.code);
+      const data = await kwardaPtmaService.getPengurusByOrg(org.code, forceRefresh);
       setItems(data);
     } catch (err) {
       console.error('Failed to load pengurus:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-    const handleUpdate = () => loadData();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
+    loadData(false, false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      if (!info?.type || info.type === 'pengurus') {
+        loadData(Boolean(info?.forceRefresh), true);
+      }
+    });
   }, [org.code]);
 
   const suggestedList = org.type === 'Kwarda' ? SUGGESTED_JABATAN_KWARDA : SUGGESTED_JABATAN_PTMA;
@@ -108,23 +112,28 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
       };
 
       await kwardaPtmaService.savePengurus(itemToSave);
+      setActionError('');
       setIsModalOpen(false);
-      await loadData();
+      await loadData(false, true);
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal menyimpan pengurus');
+      setFormError(err?.message || 'Gagal menyimpan pengurus ke Spreadsheet');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!itemToDelete) return;
+    if (!itemToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setActionError('');
     try {
       await kwardaPtmaService.deletePengurus(itemToDelete.id, org.code);
       setItemToDelete(null);
-      await loadData();
-    } catch (err) {
-      console.error('Failed to delete pengurus:', err);
+      await loadData(false, true);
+    } catch (err: any) {
+      setActionError(err?.message || 'Gagal menghapus pengurus dari Spreadsheet');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -133,12 +142,19 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= items.length) return;
 
+    const prevItems = [...items];
     const newItems = [...items];
     const [moved] = newItems.splice(index, 1);
     newItems.splice(targetIndex, 0, moved);
 
+    setActionError('');
     setItems(newItems);
-    await kwardaPtmaService.saveAllPengurusOrder(org.code, newItems);
+    try {
+      await kwardaPtmaService.saveAllPengurusOrder(org.code, newItems);
+    } catch (err: any) {
+      setItems(prevItems);
+      setActionError(err?.message || 'Gagal memperbarui urutan pengurus ke Spreadsheet');
+    }
   };
 
   // Drag and drop state
@@ -160,13 +176,20 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
     e.preventDefault();
     if (!canManage || draggedIndex === null || draggedIndex === targetIndex) return;
 
+    const prevItems = [...items];
     const newItems = [...items];
     const [draggedItem] = newItems.splice(draggedIndex, 1);
     newItems.splice(targetIndex, 0, draggedItem);
 
     setDraggedIndex(null);
+    setActionError('');
     setItems(newItems);
-    await kwardaPtmaService.saveAllPengurusOrder(org.code, newItems);
+    try {
+      await kwardaPtmaService.saveAllPengurusOrder(org.code, newItems);
+    } catch (err: any) {
+      setItems(prevItems);
+      setActionError(err?.message || 'Gagal menyimpan urutan pengurus ke Spreadsheet');
+    }
   };
 
   return (
@@ -193,6 +216,18 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* List / Table */}
       {loading ? (
@@ -415,10 +450,11 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDelete}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

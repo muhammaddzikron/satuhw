@@ -40,24 +40,28 @@ export const KegiatanListPanel: React.FC<KegiatanListPanelProps> = ({ org, canMa
 
   // Delete modal
   const [itemToDelete, setItemToDelete] = useState<KegiatanOrgItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await kwardaPtmaService.getKegiatanByOrg(org.code);
+      const data = await kwardaPtmaService.getKegiatanByOrg(org.code, forceRefresh);
       setItems(data);
     } catch (err) {
       console.error('Failed to load kegiatan:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
-    const handleUpdate = () => loadData();
-    window.addEventListener('kwarda_ptma_updated', handleUpdate);
-    return () => window.removeEventListener('kwarda_ptma_updated', handleUpdate);
+    loadData(false, false);
+    return kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      if (!info?.type || info.type === 'kegiatan') {
+        loadData(Boolean(info?.forceRefresh), true);
+      }
+    });
   }, [org.code]);
 
   const handleOpenAdd = () => {
@@ -118,23 +122,28 @@ export const KegiatanListPanel: React.FC<KegiatanListPanelProps> = ({ org, canMa
       };
 
       await kwardaPtmaService.saveKegiatan(itemToSave);
+      setActionError('');
       setIsModalOpen(false);
-      await loadData();
+      await loadData(false, true);
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal menyimpan kegiatan');
+      setFormError(err?.message || 'Gagal menyimpan kegiatan ke Spreadsheet');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!itemToDelete) return;
+    if (!itemToDelete || isDeleting) return;
+    setIsDeleting(true);
+    setActionError('');
     try {
       await kwardaPtmaService.deleteKegiatan(itemToDelete.id, org.code);
       setItemToDelete(null);
-      await loadData();
-    } catch (err) {
-      console.error('Failed to delete kegiatan:', err);
+      await loadData(false, true);
+    } catch (err: any) {
+      setActionError(err?.message || 'Gagal menghapus kegiatan dari Spreadsheet');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -162,6 +171,18 @@ export const KegiatanListPanel: React.FC<KegiatanListPanelProps> = ({ org, canMa
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError('')} className="p-1 hover:bg-rose-100 rounded-lg cursor-pointer">
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* List */}
       {loading ? (
@@ -400,10 +421,11 @@ export const KegiatanListPanel: React.FC<KegiatanListPanelProps> = ({ org, canMa
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDelete}
-                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
-                Ya, Hapus
+                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

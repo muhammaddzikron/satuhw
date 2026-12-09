@@ -1042,37 +1042,42 @@ export const sheetsService = {
       } catch {}
 
       // 3. Merge Kwarda/PTMA materi cache
+      const mergeKwardaMateriItems = (items: any[]) => {
+        if (!Array.isArray(items)) return;
+        items.forEach((om: any) => {
+          if (!om || !om.namaMateri) return;
+          const id = String(om.id);
+          if (deletedIds.includes(id)) return;
+          map.set(id, {
+            id,
+            judul: om.namaMateri,
+            konten: om.keterangan || `Materi ${om.kategoriMateri || ''}`,
+            kategori: om.orgCode && Number(om.orgCode) >= 36 ? 'ptma' : 'kwarda',
+            tanggal: om.createdAt || om.updatedAt || new Date().toISOString(),
+            coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
+            driveUrl: om.linkDrive || '',
+            pemateri: om.pemateri,
+            orgCode: om.orgCode,
+            kategoriMateri: om.kategoriMateri,
+            source: 'kwarda_ptma'
+          });
+        });
+      };
+
       try {
         const oStr = localStorage.getItem('hw_kwarda_ptma_materi');
         if (oStr) {
-          const parsedO = JSON.parse(oStr);
-          if (Array.isArray(parsedO)) {
-            parsedO.forEach((om: any) => {
-              if (!om || !om.namaMateri) return;
-              const id = String(om.id);
-              if (deletedIds.includes(id)) return;
-              map.set(id, {
-                id,
-                judul: om.namaMateri,
-                konten: om.keterangan || `Materi ${om.kategoriMateri || ''}`,
-                kategori: om.orgCode && Number(om.orgCode) >= 36 ? 'ptma' : 'kwarda',
-                tanggal: om.createdAt || new Date().toISOString(),
-                coverImage: 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png',
-                driveUrl: om.linkDrive || '',
-                pemateri: om.pemateri,
-                orgCode: om.orgCode,
-                kategoriMateri: om.kategoriMateri,
-                source: 'kwarda_ptma'
-              });
-            });
-          }
+          mergeKwardaMateriItems(JSON.parse(oStr));
         }
       } catch {}
 
-      // 4. Fetch from Google Spreadsheet if active
+      // 4. Fetch from Google Spreadsheet if active (both Materi & KwardaPtma_Materi)
       updateApiUrlFromStorage();
       if (IS_API_VALID) {
-        const remote = await fetchSheetsApi('getMateri', { role: 'semua' }, 8000);
+        const [remote, remoteKwardaMateri] = await Promise.all([
+          fetchSheetsApi('getMateri', { role: 'semua' }, 8000),
+          fetchSheetsApi('getKwardaPtmaData', { type: 'materi' }, 8000).catch(() => null)
+        ]);
         let listData: any[] = [];
         if (Array.isArray(remote)) listData = remote;
         else if (remote && Array.isArray(remote.data)) listData = remote.data;
@@ -1085,6 +1090,11 @@ export const sheetsService = {
               map.set(String(mapped.id), mapped);
             }
           });
+        }
+
+        if (Array.isArray(remoteKwardaMateri) && remoteKwardaMateri.length > 0) {
+          safeStorageSet('hw_kwarda_ptma_materi', remoteKwardaMateri);
+          mergeKwardaMateriItems(remoteKwardaMateri);
         }
       }
 

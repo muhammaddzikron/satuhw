@@ -386,15 +386,15 @@ function getSheet(name) {
     sheet.appendRow(['orgName', 'Kwarda Hizbul Wathan Banyumas']);
     sheet.appendRow(['lastBackup', '-']);
   } else if (name == 'KwardaPtma_Pengurus') {
-    sheet.appendRow(['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'periode', 'noHp', 'createdAt', 'updatedAt']);
   } else if (name == 'KwardaPtma_Sugli') {
-    sheet.appendRow(['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'asalQabilah', 'noHp', 'createdAt', 'updatedAt']);
   } else if (name == 'KwardaPtma_Qabilah') {
-    sheet.appendRow(['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'namaQabilah', 'jumlahAnggota', 'tingkat', 'namaPembina', 'alamat', 'noHp', 'createdAt', 'updatedAt']);
   } else if (name == 'KwardaPtma_Kegiatan') {
-    sheet.appendRow(['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt']);
   } else if (name == 'KwardaPtma_Materi') {
-    sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt']);
   } else if (name == 'ARTIKEL_BERITA') {
     sheet.appendRow(['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
   }
@@ -428,11 +428,11 @@ function handleSyncDatabase() {
   ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
   ensureHeaders('Settings', ['key', 'value']);
-  ensureHeaders('KwardaPtma_Pengurus', ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt']);
-  ensureHeaders('KwardaPtma_Sugli', ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt']);
-  ensureHeaders('KwardaPtma_Qabilah', ['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt']);
-  ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
-  ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Pengurus', ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'periode', 'noHp', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Sugli', ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'asalQabilah', 'noHp', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Qabilah', ['id', 'orgCode', 'namaQabilah', 'jumlahAnggota', 'tingkat', 'namaPembina', 'alamat', 'noHp', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt']);
   ensureHeaders('ARTIKEL_BERITA', ['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
 
   try {
@@ -3409,54 +3409,137 @@ function getKwardaPtmaSheetName(type) {
 
 function getKwardaPtmaHeaders(type) {
   var t = (type || '').toString().trim().toLowerCase();
-  if (t === 'pengurus') return ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'periode', 'noHp', 'updatedAt'];
-  if (t === 'sugli') return ['id', 'orgCode', 'namaLengkap', 'nbm', 'jabatan', 'asalQabilah', 'noHp', 'updatedAt'];
-  if (t === 'qabilah') return ['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt'];
-  if (t === 'kegiatan') return ['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt'];
-  if (t === 'materi') return ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt'];
+  if (t === 'pengurus') return ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'periode', 'noHp', 'createdAt', 'updatedAt'];
+  if (t === 'sugli') return ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'asalQabilah', 'noHp', 'createdAt', 'updatedAt'];
+  if (t === 'qabilah') return ['id', 'orgCode', 'namaQabilah', 'jumlahAnggota', 'tingkat', 'namaPembina', 'alamat', 'noHp', 'createdAt', 'updatedAt'];
+  if (t === 'kegiatan') return ['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt'];
+  if (t === 'materi') return ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt'];
   return [];
+}
+
+function normalizeKwardaOrgCode_(val) {
+  if (val === undefined || val === null) return '';
+  var s = val.toString().trim().replace(/^'+/, '');
+  if (!s) return '';
+  if (/^\d+$/.test(s) && s.length < 2) {
+    return ('00' + s).slice(-2);
+  }
+  return s;
+}
+
+function formatKwardaIso_(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    try { return val.toISOString(); } catch (e) { return val.toString(); }
+  }
+  return val.toString().trim();
+}
+
+function formatKwardaDateOnly_(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    try {
+      return Utilities.formatDate(val, Session.getScriptTimeZone() || 'Asia/Jakarta', 'yyyy-MM-dd');
+    } catch (e) {
+      return val.toISOString().split('T')[0];
+    }
+  }
+  var s = val.toString().trim();
+  if (s.indexOf('T') > -1) return s.split('T')[0];
+  return s;
 }
 
 function mapKwardaRow(type, row) {
   var t = (type || '').toString().trim().toLowerCase();
+  var nowIso = new Date().toISOString();
   var base = {
-    id: (row.id || '').toString(),
-    orgCode: (row.orgcode || row.orgCode || '').toString(),
-    updatedAt: (row.updatedat || row.updatedAt || '').toString()
+    id: (row.id || '').toString().trim(),
+    orgCode: normalizeKwardaOrgCode_(row.orgcode || row.orgCode || ''),
+    createdAt: formatKwardaIso_(row.createdat || row.createdAt || row.updatedat || row.updatedAt) || nowIso,
+    updatedAt: formatKwardaIso_(row.updatedat || row.updatedAt) || nowIso
   };
   if (t === 'pengurus') {
-    base.namaLengkap = row.namalengkap || row.namaLengkap || '';
-    base.nbm = row.nbm || '';
-    base.jabatan = row.jabatan || '';
-    base.periode = row.periode || '';
-    base.noHp = row.nohp || row.noHp || '';
+    var pNama = (row.nama || row.namalengkap || row.namaLengkap || '').toString().trim();
+    base.jabatan = (row.jabatan || '').toString().trim();
+    base.nama = pNama;
+    base.namaLengkap = pNama;
+    base.sortOrder = Number(row.sortorder || row.sortOrder || 0) || 0;
+    base.nbm = (row.nbm || '').toString().trim();
+    base.periode = (row.periode || '').toString().trim();
+    base.noHp = (row.nohp || row.noHp || '').toString().trim();
   } else if (t === 'sugli') {
-    base.namaLengkap = row.namalengkap || row.namaLengkap || '';
-    base.nbm = row.nbm || '';
-    base.jabatan = row.jabatan || '';
-    base.asalQabilah = row.asalqabilah || row.asalQabilah || '';
-    base.noHp = row.nohp || row.noHp || '';
+    var sNama = (row.nama || row.namalengkap || row.namaLengkap || '').toString().trim();
+    base.jabatan = (row.jabatan || '').toString().trim();
+    base.nama = sNama;
+    base.namaLengkap = sNama;
+    base.sortOrder = Number(row.sortorder || row.sortOrder || 0) || 0;
+    base.nbm = (row.nbm || '').toString().trim();
+    base.asalQabilah = (row.asalqabilah || row.asalQabilah || '').toString().trim();
+    base.noHp = (row.nohp || row.noHp || '').toString().trim();
   } else if (t === 'qabilah') {
-    base.namaQabilah = row.namaqabilah || row.namaQabilah || '';
-    base.tingkat = row.tingkat || 'Penuntun';
-    base.jumlahAnggota = Number(row.jumlahanggota || row.jumlahAnggota || 0);
-    base.namaPembina = row.namapembina || row.namaPembina || '';
-    base.alamat = row.alamat || '';
-    base.noHp = row.nohp || row.noHp || '';
+    base.namaQabilah = (row.namaqabilah || row.namaQabilah || '').toString().trim();
+    base.tingkat = (row.tingkat || 'Penuntun').toString().trim();
+    base.jumlahAnggota = Math.max(0, Number(row.jumlahanggota || row.jumlahAnggota || 0) || 0);
+    base.namaPembina = (row.namapembina || row.namaPembina || '').toString().trim();
+    base.alamat = (row.alamat || '').toString().trim();
+    base.noHp = (row.nohp || row.noHp || '').toString().trim();
   } else if (t === 'kegiatan') {
-    base.namaKegiatan = row.namakegiatan || row.namaKegiatan || '';
-    base.tanggal = row.tanggal || '';
-    base.tempat = row.tempat || '';
-    base.peserta = row.peserta || '';
-    base.keterangan = row.keterangan || '';
+    var kJenis = (row.jeniskegiatan || row.jenisKegiatan || row.namakegiatan || row.namaKegiatan || '').toString().trim();
+    var kJadwal = formatKwardaDateOnly_(row.jadwal || row.tanggal);
+    base.jenisKegiatan = kJenis;
+    base.namaKegiatan = kJenis;
+    base.jadwal = kJadwal;
+    base.tanggal = kJadwal;
+    base.tempat = (row.tempat || '').toString().trim();
+    base.peserta = (row.peserta || '').toString().trim();
+    base.keterangan = (row.keterangan || '').toString();
+    base.linkProposal = (row.linkproposal || row.linkProposal || '').toString().trim();
   } else if (t === 'materi') {
-    base.namaMateri = row.namamateri || row.namaMateri || '';
-    base.kategoriMateri = row.kategorimateri || row.kategoriMateri || '';
-    base.linkDrive = row.linkdrive || row.linkDrive || '';
-    base.keterangan = row.keterangan || '';
-    base.pemateri = row.pemateri || '';
+    base.namaMateri = (row.namamateri || row.namaMateri || '').toString().trim();
+    base.kategoriMateri = (row.kategorimateri || row.kategoriMateri || 'Kepanduan HW').toString().trim();
+    base.linkDrive = (row.linkdrive || row.linkDrive || '').toString().trim();
+    base.keterangan = (row.keterangan || '').toString();
+    base.pemateri = (row.pemateri || '').toString().trim();
   }
   return base;
+}
+
+function buildKwardaRowValues_(type, headers, item, existingRow) {
+  var t = (type || '').toString().trim().toLowerCase();
+  var nowIso = new Date().toISOString();
+  var targetId = (item.id || (existingRow && existingRow.id) || (t + '-' + new Date().getTime().toString())).toString().trim();
+  var normOrgCode = normalizeKwardaOrgCode_(item.orgCode || item.orgcode || (existingRow && (existingRow.orgCode || existingRow.orgcode)) || '');
+  var createdAtVal = formatKwardaIso_(item.createdAt || item.createdat || (existingRow && (existingRow.createdAt || existingRow.createdat))) || nowIso;
+  var updatedAtVal = formatKwardaIso_(item.updatedAt || item.updatedat) || nowIso;
+
+  var resolvedNama = (item.nama !== undefined ? item.nama : (item.namaLengkap !== undefined ? item.namaLengkap : (existingRow ? (existingRow.nama || existingRow.namalengkap || existingRow.namaLengkap || '') : ''))).toString().trim();
+  var resolvedJenis = (item.jenisKegiatan !== undefined ? item.jenisKegiatan : (item.namaKegiatan !== undefined ? item.namaKegiatan : (existingRow ? (existingRow.jenisKegiatan || existingRow.jeniskegiatan || existingRow.namaKegiatan || existingRow.namakegiatan || '') : ''))).toString().trim();
+  var resolvedJadwal = formatKwardaDateOnly_(item.jadwal !== undefined ? item.jadwal : (item.tanggal !== undefined ? item.tanggal : (existingRow ? (existingRow.jadwal || existingRow.tanggal || '') : '')));
+
+  var rowData = new Array(headers.length).fill("");
+  headers.forEach(function(h, i) {
+    if (h === 'id') rowData[i] = targetId;
+    else if (h === 'orgcode') rowData[i] = normOrgCode ? ("'" + normOrgCode) : "";
+    else if (h === 'createdat') rowData[i] = createdAtVal;
+    else if (h === 'updatedat') rowData[i] = updatedAtVal;
+    else if ((t === 'pengurus' || t === 'sugli') && (h === 'nama' || h === 'namalengkap')) rowData[i] = resolvedNama;
+    else if ((t === 'pengurus' || t === 'sugli') && h === 'sortorder') rowData[i] = Number(item.sortOrder !== undefined ? item.sortOrder : (existingRow ? (existingRow.sortOrder || existingRow.sortorder || 0) : 0)) || 0;
+    else if (t === 'qabilah' && h === 'jumlahanggota') rowData[i] = Math.max(0, Number(item.jumlahAnggota !== undefined ? item.jumlahAnggota : (existingRow ? (existingRow.jumlahAnggota || existingRow.jumlahanggota || 0) : 0)) || 0);
+    else if (t === 'kegiatan' && (h === 'jeniskegiatan' || h === 'namakegiatan')) rowData[i] = resolvedJenis;
+    else if (t === 'kegiatan' && (h === 'jadwal' || h === 'tanggal')) rowData[i] = resolvedJadwal ? ("'" + resolvedJadwal) : "";
+    else {
+      var matchKey = Object.keys(item).find(function(k) { return k.toLowerCase() === h; });
+      if (matchKey && item[matchKey] !== undefined && item[matchKey] !== null) {
+        rowData[i] = item[matchKey];
+      } else if (existingRow) {
+        var existingKey = Object.keys(existingRow).find(function(k) { return k.toLowerCase() === h; });
+        rowData[i] = existingKey && existingRow[existingKey] !== undefined && existingRow[existingKey] !== null ? existingRow[existingKey] : "";
+      } else {
+        rowData[i] = "";
+      }
+    }
+  });
+  return { id: targetId, orgCode: normOrgCode, createdAt: createdAtVal, updatedAt: updatedAtVal, rowData: rowData };
 }
 
 function handleGetKwardaPtmaData(type) {
@@ -3485,7 +3568,7 @@ function handleSaveKwardaPtmaItem(type, item) {
   var sheet = getSheet(sheetName);
   var reqHeaders = getKwardaPtmaHeaders(type);
   ensureHeaders(sheetName, reqHeaders);
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+  var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0].map(function(h) {
     return h ? h.toString().trim().toLowerCase() : "";
   });
   var rows = getRowsAsObjects(sheet);
@@ -3493,46 +3576,99 @@ function handleSaveKwardaPtmaItem(type, item) {
   var rowIndex = rows.findIndex(function(r) {
     return (r.id || '').toString().trim() === targetId;
   });
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(h, i) {
-    if (h === 'id') rowData[i] = targetId;
-    else if (h === 'orgcode') rowData[i] = item.orgCode || '';
-    else if (h === 'updatedat') rowData[i] = item.updatedAt || new Date().toISOString();
-    else {
-      var matchKey = Object.keys(item).find(function(k) { return k.toLowerCase() === h; });
-      rowData[i] = matchKey && item[matchKey] !== undefined ? item[matchKey] : "";
+  var existingRow = rowIndex > -1 ? rows[rowIndex] : null;
+  var built = buildKwardaRowValues_(type, headers, item, existingRow);
+
+  if (rowIndex > -1) {
+    sheet.getRange(rowIndex + 2, 1, 1, built.rowData.length).setValues([built.rowData]);
+  } else {
+    sheet.appendRow(built.rowData);
+  }
+
+  var objForMap = {};
+  headers.forEach(function(h, idx) {
+    if (h) {
+      var val = built.rowData[idx];
+      if (typeof val === 'string' && val.indexOf("'") === 0) val = val.slice(1);
+      objForMap[h] = val;
     }
   });
-  if (rowIndex > -1) {
-    sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  } else {
-    sheet.appendRow(rowData);
-  }
-  return responseOk({ success: true, item: item });
+  return responseOk({ success: true, item: mapKwardaRow(type, objForMap) });
 }
 
 function handleSaveKwardaPtmaBatch(type, items) {
+  var sheetName = getKwardaPtmaSheetName(type);
+  if (!sheetName) return responseError("Tipe data Kwarda/PTMA tidak valid");
   if (!Array.isArray(items)) return responseError("Items harus array");
-  items.forEach(function(item) {
-    handleSaveKwardaPtmaItem(type, item);
+  if (items.length === 0) return responseOk({ success: true, count: 0, items: [] });
+
+  var sheet = getSheet(sheetName);
+  var reqHeaders = getKwardaPtmaHeaders(type);
+  ensureHeaders(sheetName, reqHeaders);
+  var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase() : "";
   });
-  return responseOk({ success: true, count: items.length });
+  var rows = getRowsAsObjects(sheet);
+  var idIndexMap = {};
+  rows.forEach(function(r, idx) {
+    var rId = (r.id || '').toString().trim();
+    if (rId) idIndexMap[rId] = idx;
+  });
+
+  var toAppend = [];
+  var savedItems = [];
+
+  items.forEach(function(item) {
+    if (!item || typeof item !== 'object') return;
+    var targetId = (item.id || (type + '-' + new Date().getTime().toString())).toString().trim();
+    var rowIndex = idIndexMap.hasOwnProperty(targetId) ? idIndexMap[targetId] : -1;
+    var existingRow = rowIndex > -1 ? rows[rowIndex] : null;
+    var built = buildKwardaRowValues_(type, headers, item, existingRow);
+
+    if (rowIndex > -1) {
+      sheet.getRange(rowIndex + 2, 1, 1, built.rowData.length).setValues([built.rowData]);
+      rows[rowIndex] = Object.assign({}, existingRow || {}, item, { id: built.id });
+    } else {
+      idIndexMap[built.id] = rows.length + toAppend.length;
+      toAppend.push(built.rowData);
+    }
+
+    var objForMap = {};
+    headers.forEach(function(h, idx) {
+      if (h) {
+        var val = built.rowData[idx];
+        if (typeof val === 'string' && val.indexOf("'") === 0) val = val.slice(1);
+        objForMap[h] = val;
+      }
+    });
+    savedItems.push(mapKwardaRow(type, objForMap));
+  });
+
+  if (toAppend.length > 0) {
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+
+  return responseOk({ success: true, count: savedItems.length, items: savedItems });
 }
 
 function handleDeleteKwardaPtmaItem(type, id) {
   var sheetName = getKwardaPtmaSheetName(type);
   if (!sheetName) return responseError("Tipe data Kwarda/PTMA tidak valid");
   var sheet = getSheet(sheetName);
+  ensureHeaders(sheetName, getKwardaPtmaHeaders(type));
   var rows = getRowsAsObjects(sheet);
   var targetId = (id || '').toString().trim();
-  var rowIndex = rows.findIndex(function(r) {
-    return (r.id || '').toString().trim() === targetId;
-  });
-  if (rowIndex > -1) {
-    sheet.deleteRow(rowIndex + 2);
-    return responseOk({ success: true });
+  if (!targetId) return responseError("ID item wajib diisi");
+
+  var deletedCount = 0;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if ((rows[i].id || '').toString().trim() === targetId) {
+      sheet.deleteRow(i + 2);
+      deletedCount++;
+    }
   }
-  return responseError("Item tidak ditemukan");
+  return responseOk({ success: true, deletedId: targetId, deletedCount: deletedCount });
 }
 
 // =========================================================================
