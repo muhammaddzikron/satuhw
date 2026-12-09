@@ -47,6 +47,8 @@ const PelatihanPage = lazy(() => import('./pages/PelatihanPage'));
 const KegiatanPage = lazy(() => import('./pages/KegiatanPage'));
 const PelatihNasionalPage = lazy(() => import('./pages/PelatihNasionalPage'));
 const KwardaPtmaPage = lazy(() => import('./pages/KwardaPtmaPage'));
+const ArticlesListPage = lazy(() => import('./pages/ArticlesListPage'));
+const ArticleDetailPage = lazy(() => import('./pages/ArticleDetailPage'));
 
 const Header = React.memo(() => {
   const location = useLocation();
@@ -455,6 +457,8 @@ const AnimatedRoutes = () => {
           <Route path="/kegiatan" element={<PageTransition><KegiatanPage /></PageTransition>} />
           <Route path="/pelatih-nasional" element={<PageTransition><PelatihNasionalPage /></PageTransition>} />
           <Route path="/kwarda-ptma" element={<PageTransition fullWidth><KwardaPtmaPage /></PageTransition>} />
+          <Route path="/artikel" element={<PageTransition><ArticlesListPage /></PageTransition>} />
+          <Route path="/artikel/:slug" element={<PageTransition><ArticleDetailPage /></PageTransition>} />
           <Route path="/admin" element={<PageTransition fullWidth><AdminDashboard /></PageTransition>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

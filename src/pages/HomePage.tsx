@@ -65,6 +65,7 @@ import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFi
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
+import { HomeArticlesSection } from '../components/articles/HomeArticlesSection';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
@@ -1590,6 +1591,9 @@ export default function HomePage() {
           {renderPerangkatPanduSection(true)}
         </div>
       )}
+
+      {/* ARTIKEL & BERITA TERKINI — Tepat di atas Footer */}
+      <HomeArticlesSection />
 
       {/* Professional Institutional Footer (Hijau Gradasi Biru Gelap) */}
       <footer className="mt-4 bg-gradient-to-br from-emerald-950 via-slate-900 to-sky-950 text-slate-300 rounded-3xl p-6 sm:p-8 lg:p-10 border border-teal-900/50 shadow-lg shadow-slate-950/10">

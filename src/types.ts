@@ -292,3 +292,25 @@ export interface KwardaPtmaSummaryItem {
   totalMateri: number;
 }
 
+export type ArticleStatus = 'draft' | 'published' | 'archived';
+
+export interface Article {
+  id: string;
+  judul: string;
+  slug: string;
+  cuplikan: string;
+  isi_artikel: string;
+  thumbnail_url: string;
+  thumbnail_drive_id?: string;
+  status: ArticleStatus;
+  tanggal_dibuat: string;
+  tanggal_diperbarui: string;
+  tanggal_publikasi: string;
+  total_views: number;
+  meta_title?: string;
+  meta_description?: string;
+  meta_image?: string;
+  created_by?: string;
+}
+
+

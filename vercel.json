@@ -6,6 +6,18 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/artikel/:slug",
+      "destination": "/api/artikel?slug=:slug"
+    },
+    {
+      "source": "/artikel",
+      "destination": "/api/artikel"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

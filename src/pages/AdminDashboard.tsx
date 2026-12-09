@@ -238,8 +238,10 @@ import {
   Link as LinkIcon,
   Tag,
   Mic,
-  Volume2
+  Volume2,
+  Newspaper
 } from 'lucide-react';
+import { AdminArticleManager } from '../components/articles/AdminArticleManager';
 import KwardaPtmaPage from './KwardaPtmaPage';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
@@ -486,7 +488,7 @@ export default function AdminDashboard() {
     if ((tabParam === 'admin' || tabParam === 'pengaturan') && user?.role !== 'superadmin') {
       return 'anggota';
     }
-    if (['anggota', 'materi', 'konten', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
+    if (['anggota', 'materi', 'konten', 'artikel', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
       return tabParam!;
     }
     return 'anggota';
@@ -531,7 +533,7 @@ export default function AdminDashboard() {
       if (search) setTrainingSearchQuery(search);
     } else if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
       setActiveTabState('anggota');
-    } else if (['materi', 'konten', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
+    } else if (['materi', 'konten', 'artikel', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
       if (activeTab !== tab) {
         setActiveTabState(tab);
       }
@@ -4733,6 +4735,7 @@ export default function AdminDashboard() {
               { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
               (!isDiklatAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
               (!isDiklatAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
+              (!isDiklatAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
               (!isDiklatAdmin) && user?.role === 'superadmin' && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
               (!isDiklatAdmin) && user?.role === 'superadmin' && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
               { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
@@ -5915,6 +5918,16 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* ARTIKEL / BERITA TAB */}
+          {activeTab === 'artikel' && !isDiklatAdmin && !isPelatihOnly && (
+            <div className="p-4 sm:p-8">
+              <AdminArticleManager
+                currentUserName={user?.namaLengkap || user?.email || 'Admin SATU HW'}
+                showToast={showToast}
+              />
             </div>
           )}
 

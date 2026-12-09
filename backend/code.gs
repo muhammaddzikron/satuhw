@@ -107,6 +107,14 @@ function doGet(e) {
     return handleGetKwardaPtmaData(e.parameter.type);
   }
 
+  if (action == 'getArticles') {
+    return handleGetArticles(e.parameter.includeAll, e.parameter.status);
+  }
+
+  if (action == 'getArticleBySlug') {
+    return handleGetArticleBySlug(e.parameter.slug, e.parameter.includeDrafts);
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -269,6 +277,34 @@ function doPost(e) {
     if (action == 'deleteKwardaPtmaItem') {
       return handleDeleteKwardaPtmaItem(data.type, data.id);
     }
+
+    if (action == 'getArticles') {
+      return handleGetArticles(data.includeAll, data.status);
+    }
+
+    if (action == 'getArticleBySlug') {
+      return handleGetArticleBySlug(data.slug, data.includeDrafts);
+    }
+
+    if (action == 'saveArticle') {
+      return handleSaveArticle(data);
+    }
+
+    if (action == 'deleteArticle') {
+      return handleDeleteArticle(data.id);
+    }
+
+    if (action == 'toggleArticleStatus') {
+      return handleToggleArticleStatus(data.id, data.status, data.tanggal_publikasi);
+    }
+
+    if (action == 'incrementArticleView') {
+      return handleIncrementArticleView(data.id, data.slug);
+    }
+
+    if (action == 'uploadArticleImage') {
+      return handleUploadArticleImage(data);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -305,7 +341,8 @@ function getSheet(name) {
     'contents': ['contents', 'konten', 'datakonten'],
     'playlist': ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'],
     'activitycategories': ['activitycategories', 'activity_categories', 'kategorikegiatan', 'kategori'],
-    'settings': ['settings', 'pengaturan', 'konfigurasi']
+    'settings': ['settings', 'pengaturan', 'konfigurasi'],
+    'artikelberita': ['artikelberita', 'artikel_berita', 'artikel', 'berita', 'articles', 'news']
   };
 
   var targetAliases = aliases[nameClean] || [nameClean];
@@ -358,6 +395,8 @@ function getSheet(name) {
     sheet.appendRow(['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
   } else if (name == 'KwardaPtma_Materi') {
     sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
+  } else if (name == 'ARTIKEL_BERITA') {
+    sheet.appendRow(['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
   }
   return sheet;
 }
@@ -394,6 +433,7 @@ function handleSyncDatabase() {
   ensureHeaders('KwardaPtma_Qabilah', ['id', 'orgCode', 'namaQabilah', 'tingkat', 'jumlahAnggota', 'namaPembina', 'alamat', 'noHp', 'updatedAt']);
   ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'namaKegiatan', 'tanggal', 'tempat', 'peserta', 'keterangan', 'updatedAt']);
   ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'updatedAt']);
+  ensureHeaders('ARTIKEL_BERITA', ['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -1556,18 +1596,24 @@ function getOrCreateDriveSubfolder(subFolderName) {
   }
 
   if (subFolderName) {
-    var cleanSub = subFolderName.toString().replace(/[^a-zA-Z0-9_-]/g, '_').trim();
-    if (cleanSub) {
+    var segments = subFolderName.toString().split('/').map(function(seg) {
+      return seg.replace(/[^a-zA-Z0-9_-]/g, '_').trim();
+    }).filter(Boolean);
+    var currentFolder = rootFolder;
+    for (var s = 0; s < segments.length; s++) {
+      var segName = segments[s];
       try {
-        var subFolders = rootFolder.getFoldersByName(cleanSub);
+        var subFolders = currentFolder.getFoldersByName(segName);
         if (subFolders.hasNext()) {
-          return subFolders.next();
+          currentFolder = subFolders.next();
+        } else {
+          currentFolder = currentFolder.createFolder(segName);
         }
-        return rootFolder.createFolder(cleanSub);
       } catch (subErr) {
-        return rootFolder;
+        break;
       }
     }
+    return currentFolder;
   }
   return rootFolder;
 }
@@ -3371,4 +3417,417 @@ function handleDeleteKwardaPtmaItem(type, id) {
   }
   return responseError("Item tidak ditemukan");
 }
+
+// =========================================================================
+// MODUL ARTIKEL / BERITA SATU HW (SHEET: ARTIKEL_BERITA + GOOGLE DRIVE)
+// =========================================================================
+var ARTICLE_HEADERS = [
+  'id',
+  'judul',
+  'slug',
+  'cuplikan',
+  'isi_artikel',
+  'thumbnail_url',
+  'thumbnail_drive_id',
+  'status',
+  'tanggal_dibuat',
+  'tanggal_diperbarui',
+  'tanggal_publikasi',
+  'total_views',
+  'meta_title',
+  'meta_description',
+  'meta_image',
+  'created_by'
+];
+
+function normalizeArticleSlug(rawSlug, fallbackTitle) {
+  var base = (rawSlug || fallbackTitle || 'artikel-hw').toString().toLowerCase().trim();
+  base = base
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 110);
+  return base || ('artikel-' + new Date().getTime());
+}
+
+function formatArticleDateIso(val) {
+  if (!val) return '';
+  if (val instanceof Date) {
+    try { return val.toISOString(); } catch (e) { return val.toString(); }
+  }
+  return val.toString().trim();
+}
+
+function mapArticleRow(row) {
+  var rawStatus = (getRobustValue(row, ['status', 'Status']) || 'draft').toString().trim().toLowerCase();
+  var status = (rawStatus === 'published' || rawStatus === 'publikasi' || rawStatus === 'publish')
+    ? 'published'
+    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+
+  var thumbUrl = (getRobustValue(row, ['thumbnail_url', 'thumbnailUrl', 'thumbnail']) || '').toString().trim();
+  var thumbDriveId = (getRobustValue(row, ['thumbnail_drive_id', 'thumbnailDriveId']) || '').toString().trim();
+  var metaImg = (getRobustValue(row, ['meta_image', 'metaImage']) || thumbUrl).toString().trim();
+  var viewsNum = Number(getRobustValue(row, ['total_views', 'totalViews', 'views']) || 0);
+  if (isNaN(viewsNum) || viewsNum < 0) viewsNum = 0;
+
+  return {
+    id: (getRobustValue(row, ['id', 'Id']) || '').toString().trim(),
+    judul: (getRobustValue(row, ['judul', 'Judul', 'title']) || '').toString().trim(),
+    slug: (getRobustValue(row, ['slug', 'Slug']) || '').toString().trim(),
+    cuplikan: (getRobustValue(row, ['cuplikan', 'Cuplikan', 'excerpt']) || '').toString().trim(),
+    isi_artikel: (getRobustValue(row, ['isi_artikel', 'isiArtikel', 'content', 'konten']) || '').toString(),
+    thumbnail_url: thumbUrl,
+    thumbnail_drive_id: thumbDriveId,
+    status: status,
+    tanggal_dibuat: formatArticleDateIso(getRobustValue(row, ['tanggal_dibuat', 'tanggalDibuat', 'createdAt'])),
+    tanggal_diperbarui: formatArticleDateIso(getRobustValue(row, ['tanggal_diperbarui', 'tanggalDiperbarui', 'updatedAt'])),
+    tanggal_publikasi: formatArticleDateIso(getRobustValue(row, ['tanggal_publikasi', 'tanggalPublikasi', 'publishedAt'])),
+    total_views: Math.floor(viewsNum),
+    meta_title: (getRobustValue(row, ['meta_title', 'metaTitle']) || '').toString().trim(),
+    meta_description: (getRobustValue(row, ['meta_description', 'metaDescription']) || '').toString().trim(),
+    meta_image: metaImg,
+    created_by: (getRobustValue(row, ['created_by', 'createdBy']) || '').toString().trim()
+  };
+}
+
+function isDriveFileUsedByOtherArticle(driveId, excludeArticleId, allArticles) {
+  if (!driveId) return false;
+  var cleanId = driveId.toString().trim();
+  if (!cleanId) return false;
+  for (var i = 0; i < allArticles.length; i++) {
+    var art = allArticles[i];
+    if (excludeArticleId && art.id === excludeArticleId) continue;
+    if (art.thumbnail_drive_id === cleanId) return true;
+    if (art.thumbnail_url && art.thumbnail_url.indexOf(cleanId) !== -1) return true;
+    if (art.isi_artikel && art.isi_artikel.indexOf(cleanId) !== -1) return true;
+  }
+  return false;
+}
+
+function safeTrashDriveFileIfUnused(driveId, excludeArticleId, allArticles) {
+  if (!driveId) return;
+  try {
+    if (!isDriveFileUsedByOtherArticle(driveId, excludeArticleId, allArticles)) {
+      var file = DriveApp.getFileById(driveId);
+      if (file) file.setTrashed(true);
+    }
+  } catch (err) {
+    // Ignore Drive trash failures so article operation never breaks
+  }
+}
+
+function uploadInlineBase64ImagesInArticleHtml(htmlStr, titleHint) {
+  if (!htmlStr || typeof htmlStr !== 'string' || htmlStr.indexOf('data:image/') === -1) {
+    return htmlStr || '';
+  }
+  var idx = 0;
+  return htmlStr.replace(/src=["'](data:image\/(?:jpeg|jpg|png|webp);base64,[^"']+)["']/gi, function(match, dataUrl) {
+    idx++;
+    try {
+      var mimeType = dataUrl.split(';base64,')[0].split(':')[1] || 'image/jpeg';
+      var ext = mimeType === 'image/png' ? '.png' : (mimeType === 'image/webp' ? '.webp' : '.jpg');
+      var cleanHint = (titleHint || 'artikel').toString().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+      var fileName = 'Artikel_Img_' + cleanHint + '_' + new Date().getTime() + '_' + idx + ext;
+      var meta = uploadBase64ToDriveWithMeta(dataUrl, fileName, 'SATU_HW/ARTIKEL_BERITA/GAMBAR_ARTIKEL');
+      return 'src="' + (meta.previewUrl || meta.url) + '"';
+    } catch (e) {
+      return match;
+    }
+  });
+}
+
+function handleUploadArticleImage(data) {
+  var base64Data = data.imageData || data.base64 || data.dataUrl || '';
+  if (!isBase64DataUrl(base64Data)) {
+    return responseError('Format gambar tidak valid.');
+  }
+  var mimeType = (base64Data.split(';base64,')[0].split(':')[1] || '').toLowerCase();
+  var allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+  if (allowedMimes.indexOf(mimeType) === -1) {
+    return responseError('Tipe file tidak didukung. Gunakan JPG, JPEG, PNG, atau WEBP.');
+  }
+  var rawBase64 = base64Data.split(';base64,')[1] || '';
+  var approxBytes = Math.floor((rawBase64.length * 3) / 4);
+  if (approxBytes > 5 * 1024 * 1024) {
+    return responseError('Ukuran gambar maksimal 5MB.');
+  }
+
+  var ext = mimeType === 'image/png' ? '.png' : (mimeType === 'image/webp' ? '.webp' : '.jpg');
+  var category = (data.category || 'thumbnail').toString().trim().toLowerCase();
+  var subFolder = category === 'content' || category === 'gambar_artikel'
+    ? 'SATU_HW/ARTIKEL_BERITA/GAMBAR_ARTIKEL'
+    : 'SATU_HW/ARTIKEL_BERITA/THUMBNAIL';
+
+  var cleanHint = (data.nameHint || data.fileName || 'artikel').toString().replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+  var prefix = category === 'content' || category === 'gambar_artikel' ? 'Artikel_Konten_' : 'Artikel_Thumb_';
+  var fileName = prefix + cleanHint + '_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000) + ext;
+
+  var meta = uploadBase64ToDriveWithMeta(base64Data, fileName, subFolder);
+  return responseOk({
+    success: true,
+    fileId: meta.fileId,
+    url: meta.previewUrl || meta.url,
+    driveUrl: meta.url,
+    previewUrl: meta.previewUrl,
+    fileName: meta.fileName,
+    folder: subFolder
+  });
+}
+
+function handleGetArticles(includeAll, statusFilter) {
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var articles = rows.map(mapArticleRow).filter(function(a) {
+    return a.id !== '' && a.judul !== '';
+  });
+
+  var allowAll = includeAll === 'true' || includeAll === true || includeAll === '1';
+  var filterStat = (statusFilter || '').toString().trim().toLowerCase();
+
+  if (filterStat) {
+    articles = articles.filter(function(a) { return a.status === filterStat; });
+  } else if (!allowAll) {
+    articles = articles.filter(function(a) { return a.status === 'published'; });
+  }
+
+  articles.sort(function(a, b) {
+    var da = new Date(a.tanggal_publikasi || a.tanggal_dibuat || 0).getTime() || 0;
+    var db = new Date(b.tanggal_publikasi || b.tanggal_dibuat || 0).getTime() || 0;
+    return db - da;
+  });
+
+  return responseOk(articles);
+}
+
+function handleGetArticleBySlug(slug, includeDrafts) {
+  var targetSlug = (slug || '').toString().trim().toLowerCase();
+  if (!targetSlug) return responseError('Slug artikel tidak valid.');
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var allowDraft = includeDrafts === 'true' || includeDrafts === true || includeDrafts === '1';
+
+  for (var i = 0; i < rows.length; i++) {
+    var art = mapArticleRow(rows[i]);
+    if (art.slug.toLowerCase() === targetSlug || art.id.toLowerCase() === targetSlug) {
+      if (!allowDraft && art.status !== 'published') {
+        return responseError('Artikel belum dipublikasikan.');
+      }
+      return responseOk(art);
+    }
+  }
+  return responseError('Artikel tidak ditemukan.');
+}
+
+function handleSaveArticle(data) {
+  if (!data || !(data.judul || '').toString().trim()) {
+    return responseError('Judul artikel wajib diisi.');
+  }
+
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  var rows = getRowsAsObjects(sheet);
+  var mappedAll = rows.map(mapArticleRow);
+
+  var nowIso = new Date().toISOString();
+  var incomingId = (data.id || '').toString().trim();
+  var rowIndex = -1;
+  if (incomingId) {
+    rowIndex = mappedAll.findIndex(function(a) { return a.id === incomingId; });
+  }
+  var existing = rowIndex > -1 ? mappedAll[rowIndex] : null;
+  var resolvedId = existing ? existing.id : (incomingId || ('art-' + new Date().getTime() + '-' + Math.floor(Math.random() * 10000)));
+
+  var judul = (data.judul || '').toString().trim();
+  var baseSlug = normalizeArticleSlug(data.slug, judul);
+  var uniqueSlug = baseSlug;
+  var suffix = 2;
+  while (mappedAll.some(function(a) { return a.id !== resolvedId && a.slug.toLowerCase() === uniqueSlug.toLowerCase(); })) {
+    uniqueSlug = baseSlug + '-' + suffix;
+    suffix++;
+  }
+
+  var rawStatus = (data.status || (existing ? existing.status : 'draft')).toString().trim().toLowerCase();
+  var status = (rawStatus === 'published' || rawStatus === 'publish' || rawStatus === 'publikasi')
+    ? 'published'
+    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+
+  // Upload Base64 thumbnail to Google Drive so Base64 is NEVER stored in Spreadsheet
+  var thumbUrl = data.thumbnail_url !== undefined ? (data.thumbnail_url || '').toString().trim() : (existing ? existing.thumbnail_url : '');
+  var thumbDriveId = data.thumbnail_drive_id !== undefined ? (data.thumbnail_drive_id || '').toString().trim() : (existing ? existing.thumbnail_drive_id : '');
+  if (isBase64DataUrl(thumbUrl)) {
+    var cleanHint = judul.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 36);
+    var mimeType = (thumbUrl.split(';base64,')[0].split(':')[1] || 'image/jpeg').toLowerCase();
+    var ext = mimeType === 'image/png' ? '.png' : (mimeType === 'image/webp' ? '.webp' : '.jpg');
+    var uploaded = uploadBase64ToDriveWithMeta(thumbUrl, 'Artikel_Thumb_' + cleanHint + '_' + new Date().getTime() + ext, 'SATU_HW/ARTIKEL_BERITA/THUMBNAIL');
+    thumbUrl = uploaded.previewUrl || uploaded.url;
+    thumbDriveId = uploaded.fileId || '';
+  }
+
+  // Upload any inline Base64 images in HTML body to Google Drive
+  var isiArtikel = data.isi_artikel !== undefined ? (data.isi_artikel || '').toString() : (existing ? existing.isi_artikel : '');
+  isiArtikel = uploadInlineBase64ImagesInArticleHtml(isiArtikel, judul);
+
+  // Auto-generate excerpt if blank
+  var cuplikan = data.cuplikan !== undefined ? (data.cuplikan || '').toString().trim() : (existing ? existing.cuplikan : '');
+  if (!cuplikan && isiArtikel) {
+    var plainText = isiArtikel.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    cuplikan = plainText.length > 180 ? plainText.slice(0, 177).trim() + '...' : plainText;
+  }
+
+  var tanggalDibuat = existing && existing.tanggal_dibuat ? existing.tanggal_dibuat : (data.tanggal_dibuat || nowIso);
+  var tanggalPublikasi = data.tanggal_publikasi !== undefined
+    ? (data.tanggal_publikasi || '').toString().trim()
+    : (existing ? existing.tanggal_publikasi : '');
+  if (status === 'published' && !tanggalPublikasi) {
+    tanggalPublikasi = nowIso;
+  }
+
+  // Always preserve existing views on edit unless creating brand new
+  var totalViews = existing ? existing.total_views : (Number(data.total_views) || 0);
+  if (isNaN(totalViews) || totalViews < 0) totalViews = 0;
+
+  var metaTitle = (data.meta_title !== undefined ? (data.meta_title || '').toString().trim() : (existing ? existing.meta_title : '')) || judul;
+  var metaDescription = (data.meta_description !== undefined ? (data.meta_description || '').toString().trim() : (existing ? existing.meta_description : '')) || cuplikan;
+  var metaImage = (data.meta_image !== undefined ? (data.meta_image || '').toString().trim() : (existing ? existing.meta_image : '')) || thumbUrl;
+  var createdBy = (existing && existing.created_by) ? existing.created_by : (data.created_by || 'Admin SATU HW').toString().trim();
+
+  var savedObj = {
+    id: resolvedId,
+    judul: judul,
+    slug: uniqueSlug,
+    cuplikan: cuplikan,
+    isi_artikel: isiArtikel,
+    thumbnail_url: thumbUrl,
+    thumbnail_drive_id: thumbDriveId,
+    status: status,
+    tanggal_dibuat: tanggalDibuat,
+    tanggal_diperbarui: nowIso,
+    tanggal_publikasi: tanggalPublikasi,
+    total_views: Math.floor(totalViews),
+    meta_title: metaTitle,
+    meta_description: metaDescription,
+    meta_image: metaImage,
+    created_by: createdBy
+  };
+
+  var rowData = headers.map(function(h) {
+    var hLower = (h || '').toString().trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(savedObj, hLower)) {
+      return savedObj[hLower];
+    }
+    return '';
+  });
+
+  if (rowIndex > -1) {
+    sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+    // Safely clean up old Drive thumbnail if replaced and unused elsewhere
+    if (existing && existing.thumbnail_drive_id && existing.thumbnail_drive_id !== thumbDriveId) {
+      safeTrashDriveFileIfUnused(existing.thumbnail_drive_id, resolvedId, mappedAll);
+    }
+  } else {
+    sheet.appendRow(rowData);
+  }
+
+  return responseOk({ success: true, article: savedObj });
+}
+
+function handleToggleArticleStatus(id, nextStatus, publishedAt) {
+  var targetId = (id || '').toString().trim();
+  if (!targetId) return responseError('ID artikel wajib diisi.');
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0].map(function(h) {
+    return (h || '').toString().trim().toLowerCase();
+  });
+  var rows = getRowsAsObjects(sheet);
+  var mappedAll = rows.map(mapArticleRow);
+  var rowIndex = mappedAll.findIndex(function(a) { return a.id === targetId; });
+  if (rowIndex === -1) return responseError('Artikel tidak ditemukan.');
+
+  var existing = mappedAll[rowIndex];
+  var rawStatus = (nextStatus || '').toString().trim().toLowerCase();
+  var status = (rawStatus === 'published' || rawStatus === 'publish')
+    ? 'published'
+    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+  var nowIso = new Date().toISOString();
+  var pubDate = publishedAt || existing.tanggal_publikasi || (status === 'published' ? nowIso : '');
+
+  var colStatus = headers.indexOf('status') + 1;
+  var colUpdated = headers.indexOf('tanggal_diperbarui') + 1;
+  var colPub = headers.indexOf('tanggal_publikasi') + 1;
+
+  if (colStatus > 0) sheet.getRange(rowIndex + 2, colStatus).setValue(status);
+  if (colUpdated > 0) sheet.getRange(rowIndex + 2, colUpdated).setValue(nowIso);
+  if (colPub > 0 && status === 'published') sheet.getRange(rowIndex + 2, colPub).setValue(pubDate);
+
+  existing.status = status;
+  existing.tanggal_diperbarui = nowIso;
+  if (status === 'published') existing.tanggal_publikasi = pubDate;
+
+  return responseOk({ success: true, article: existing });
+}
+
+function handleDeleteArticle(id) {
+  var targetId = (id || '').toString().trim();
+  if (!targetId) return responseError('ID artikel wajib diisi.');
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var mappedAll = rows.map(mapArticleRow);
+  var rowIndex = mappedAll.findIndex(function(a) { return a.id === targetId; });
+  if (rowIndex === -1) return responseError('Artikel tidak ditemukan.');
+
+  var target = mappedAll[rowIndex];
+  sheet.deleteRow(rowIndex + 2);
+
+  if (target.thumbnail_drive_id) {
+    safeTrashDriveFileIfUnused(target.thumbnail_drive_id, targetId, mappedAll);
+  }
+
+  return responseOk({ success: true, deletedId: targetId });
+}
+
+function handleIncrementArticleView(id, slug) {
+  var targetId = (id || '').toString().trim();
+  var targetSlug = (slug || '').toString().trim().toLowerCase();
+  if (!targetId && !targetSlug) return responseError('ID atau slug artikel wajib diisi.');
+
+  var sheet = getSheet('ARTIKEL_BERITA');
+  ensureHeaders('ARTIKEL_BERITA', ARTICLE_HEADERS);
+  var headers = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0].map(function(h) {
+    return (h || '').toString().trim().toLowerCase();
+  });
+  var rows = getRowsAsObjects(sheet);
+  var mappedAll = rows.map(mapArticleRow);
+
+  var rowIndex = mappedAll.findIndex(function(a) {
+    if (targetId && a.id === targetId) return true;
+    if (targetSlug && a.slug.toLowerCase() === targetSlug) return true;
+    return false;
+  });
+
+  if (rowIndex === -1) return responseError('Artikel tidak ditemukan.');
+  var article = mappedAll[rowIndex];
+  if (article.status !== 'published') {
+    return responseOk({ success: false, total_views: article.total_views, message: 'Draft tidak dihitung views.' });
+  }
+
+  var nextViews = (Number(article.total_views) || 0) + 1;
+  var colViews = headers.indexOf('total_views') + 1;
+  if (colViews > 0) {
+    sheet.getRange(rowIndex + 2, colViews).setValue(nextViews);
+  }
+
+  return responseOk({
+    success: true,
+    id: article.id,
+    slug: article.slug,
+    total_views: nextViews
+  });
+}
+
 

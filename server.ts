@@ -1,0 +1,132 @@
+import 'dotenv/config';
+import express from 'express';
+import type { Request, Response } from 'express';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  buildSitemapXml,
+  fetchPublishedArticleBySlugFromSheet,
+  fetchPublishedArticlesFromSheet,
+  injectArticleMetaIntoHtml,
+  resolveSafeOrigin
+} from './server/articleSeo.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+function getRequestOrigin(req: Request): string {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const proto = forwardedProto || req.protocol || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (host) {
+    return resolveSafeOrigin(`${proto}://${host}`);
+  }
+  return resolveSafeOrigin(null);
+}
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+
+  let viteServer: any = null;
+  const distDir = path.resolve(__dirname, 'dist');
+  const devIndexPath = path.resolve(__dirname, 'index.html');
+  const prodIndexPath = path.resolve(distDir, 'index.html');
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    viteServer = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'custom'
+    });
+  }
+
+  async function renderBaseHtml(url: string): Promise<string> {
+    if (!IS_PROD && viteServer) {
+      const template = await fs.readFile(devIndexPath, 'utf-8');
+      return await viteServer.transformIndexHtml(url, template);
+    }
+    return await fs.readFile(prodIndexPath, 'utf-8');
+  }
+
+  // Dynamic XML Sitemap for search engine indexing
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    try {
+      const origin = getRequestOrigin(req);
+      const articles = await fetchPublishedArticlesFromSheet();
+      const xml = buildSitemapXml(origin, articles);
+      res.status(200);
+      res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(xml);
+    } catch {
+      const xml = buildSitemapXml(getRequestOrigin(req), []);
+      res.status(200).type('application/xml').send(xml);
+    }
+  });
+
+  // Crawler-friendly Open Graph / Twitter Card / JSON-LD HTML for /artikel/:slug
+  app.get('/artikel/:slug', async (req: Request, res: Response) => {
+    try {
+      const rawSlug = String(req.params.slug || '').trim();
+      const origin = getRequestOrigin(req);
+      const [baseHtml, article] = await Promise.all([
+        renderBaseHtml(req.originalUrl),
+        fetchPublishedArticleBySlugFromSheet(rawSlug)
+      ]);
+      const html = injectArticleMetaIntoHtml(baseHtml, article, origin);
+      res.status(200);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.send(html);
+    } catch {
+      const fallbackHtml = await renderBaseHtml('/');
+      res.status(200).type('text/html').send(fallbackHtml);
+    }
+  });
+
+  // Crawler-friendly metadata for /artikel listing page
+  app.get('/artikel', async (req: Request, res: Response) => {
+    try {
+      const origin = getRequestOrigin(req);
+      const baseHtml = await renderBaseHtml(req.originalUrl);
+      const html = injectArticleMetaIntoHtml(baseHtml, null, origin);
+      res.status(200);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.send(html);
+    } catch {
+      const fallbackHtml = await renderBaseHtml('/');
+      res.status(200).type('text/html').send(fallbackHtml);
+    }
+  });
+
+  // Mount Vite middleware in dev or static built assets in production
+  if (!IS_PROD && viteServer) {
+    app.use(viteServer.middlewares);
+  } else {
+    app.use(express.static(distDir, { index: false }));
+  }
+
+  // SPA fallback for all other routes
+  app.get('*', async (req: Request, res: Response) => {
+    try {
+      const html = await renderBaseHtml(req.originalUrl);
+      res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(html);
+    } catch (err) {
+      if (!IS_PROD && viteServer) {
+        viteServer.ssrFixStacktrace(err as Error);
+      }
+      res.status(500).send('Terjadi kesalahan saat memuat halaman.');
+    }
+  });
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[SATU HW] Server running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+  });
+}
+
+startServer();
