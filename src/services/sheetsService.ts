@@ -78,6 +78,106 @@ let FULL_MEMBERS_MEMORY_CACHE: User[] | null = null;
 let REMOTE_MEMBERS_FETCHED_AT = 0;
 const MEMBERS_REMOTE_SYNCED_KEY = 'hw_members_remote_synced';
 
+export interface PanduAdminEntry {
+  id?: string;
+  email?: string;
+  namaLengkap?: string;
+  updatedAt?: string;
+}
+
+const PANDU_ADMINS_LOCAL_KEY = 'hw_pandu_admin_accounts';
+const PANDU_ADMINS_TS_KEY = 'hw_pandu_admin_accounts_ts';
+
+function normalizePanduAdminList(raw: any): PanduAdminEntry[] {
+  let list: any[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {}
+    }
+  }
+  const map = new Map<string, PanduAdminEntry>();
+  list.forEach((item: any) => {
+    if (!item || typeof item !== 'object') return;
+    const id = String(item.id || '').trim();
+    const email = String(item.email || '').trim().toLowerCase();
+    const namaLengkap = String(item.namaLengkap || item.nama || '').trim();
+    const updatedAt = String(item.updatedAt || '');
+    const key = email || id.replace(/^user-/, '');
+    if (!key) return;
+    map.set(key, { id, email, namaLengkap, updatedAt });
+  });
+  return Array.from(map.values());
+}
+
+function readLocalPanduAdminTs(): number {
+  try {
+    return Number(localStorage.getItem(PANDU_ADMINS_TS_KEY) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function readLocalPanduAdminAccounts(): PanduAdminEntry[] {
+  try {
+    const raw = localStorage.getItem(PANDU_ADMINS_LOCAL_KEY);
+    if (raw) return normalizePanduAdminList(raw);
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && parsed.panduAdminAccounts !== undefined) {
+        return normalizePanduAdminList(parsed.panduAdminAccounts);
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function writeLocalPanduAdminAccounts(list: PanduAdminEntry[], ts?: number): PanduAdminEntry[] {
+  const normalized = normalizePanduAdminList(list);
+  const effectiveTs = ts || Date.now();
+  try {
+    safeStorageSet(PANDU_ADMINS_LOCAL_KEY, normalized);
+    localStorage.setItem(PANDU_ADMINS_TS_KEY, String(effectiveTs));
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && typeof parsed === 'object') {
+        parsed.panduAdminAccounts = normalized;
+        parsed.panduAdminAccountsUpdatedAt = String(effectiveTs);
+        safeStorageSet('hw_settings', parsed);
+        emitEvent('hw_settings_updated', parsed);
+      }
+    }
+  } catch {}
+  return normalized;
+}
+
+export function isMatchedInPanduAdminList(
+  candidate: { id?: any; email?: any } | null | undefined,
+  list: PanduAdminEntry[]
+): boolean {
+  if (!candidate || !Array.isArray(list) || list.length === 0) return false;
+  const candId = String(candidate.id || '').trim();
+  const candIdClean = candId.replace(/^user-/, '');
+  const candEmail = String(candidate.email || '').trim().toLowerCase();
+  return list.some(entry => {
+    const eId = String(entry.id || '').trim();
+    const eIdClean = eId.replace(/^user-/, '');
+    const eEmail = String(entry.email || '').trim().toLowerCase();
+    return Boolean(
+      (candId && eId && (eId === candId || (candIdClean && eIdClean === candIdClean))) ||
+        (candEmail && eEmail && eEmail === candEmail)
+    );
+  });
+}
+
+
 function compactMembersForLocalStorage(members: User[]): any[] {
   return members.map((m: any) => {
     const out: Record<string, any> = {
@@ -495,6 +595,10 @@ export const sheetsService = {
           throw new Error(String(res.error));
         }
         if (res && res.user) {
+          const rawUserRoles = parseRolesField(res.user.roles, res.user.role);
+          if (!rawUserRoles.includes('superadmin') && !rawUserRoles.includes('admin')) {
+            await this.getSettings().catch(() => null);
+          }
           // Trust live Spreadsheet response directly on login (do not let stale local overrides revert roles/status)
           let finalUser = this.mapUser(res.user);
           const isRemoteAdmin = isAdminPortalUser(finalUser);
@@ -655,6 +759,20 @@ export const sheetsService = {
 
     const rawRoleFromHeaders = getVal(['roles', 'Roles', 'role', 'Role', 'hakAkses', 'Hak Akses']);
     const rolesArr = parseRolesField(data.roles || rawRoleFromHeaders, data.role || rawRoleFromHeaders);
+    const hasExplicitHigherAdmin = rolesArr.includes('superadmin') || rolesArr.includes('admin');
+    if (!hasExplicitHigherAdmin) {
+      const isRegisteredPanduAdmin = isMatchedInPanduAdminList(
+        { id: stableId, email: emailValue },
+        readLocalPanduAdminAccounts()
+      );
+      if (!rolesArr.includes('admin_pandu') && isRegisteredPanduAdmin) {
+        rolesArr.unshift('admin_pandu');
+        (user as any).adminType = 'pandu';
+        user.isVerified = true;
+      } else if (rolesArr.includes('admin_pandu')) {
+        (user as any).adminType = (data as any).adminType || 'pandu';
+      }
+    }
     const synced = syncRolesAndPelatihan(rolesArr, user.pelatihan, undefined, true);
 
     user.roles = (synced.roles && synced.roles.length > 0 ? synced.roles : ['umum']) as UserRole[];
@@ -670,9 +788,9 @@ export const sheetsService = {
         : ((synced.primaryRole || 'umum') as UserRole);
     user.activeRole = safeActiveRole;
 
-    const rawStatus = (getVal(['status', 'Status']) || (isVerified ? 'approved' : 'pending')).toLowerCase().trim();
+    const rawStatus = (getVal(['status', 'Status']) || (user.isVerified ? 'approved' : 'pending')).toLowerCase().trim();
     user.status =
-      rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || isVerified
+      rawStatus === 'approved' || rawStatus === 'aktif' || rawStatus === 'disetujui' || user.isVerified
         ? 'approved'
         : rawStatus === 'rejected' || rawStatus === 'ditolak'
         ? 'rejected'
@@ -779,6 +897,7 @@ export const sheetsService = {
 
     if (found) {
       const roles = Array.isArray(found.roles) ? found.roles : found.role ? [found.role] : ['umum'];
+      const isPanduMatch = isMatchedInPanduAdminList({ id: found.id, email: found.email }, readLocalPanduAdminAccounts());
       const isAdmin =
         found.role === 'superadmin' ||
         found.role === 'admin' ||
@@ -786,6 +905,7 @@ export const sheetsService = {
         roles.includes('superadmin') ||
         roles.includes('admin') ||
         roles.includes('admin_pandu') ||
+        isPanduMatch ||
         cleanInput === 'admin@hw.org' ||
         cleanInput === 'admin@hw.or.id';
       const isMedkom = (found.email && found.email.toLowerCase() === 'medkom@hwjateng.com') || found.id === '1777209184010';
@@ -1699,7 +1819,17 @@ export const sheetsService = {
       updateApiUrlFromStorage();
       let syncedFromRemote = false;
       if (IS_API_VALID) {
-        let remote = await fetchSheetsApi('getMembers', {}, 28000);
+        let shouldSyncSettings = forceRefresh || REMOTE_MEMBERS_FETCHED_AT === 0;
+        try {
+          if (!shouldSyncSettings && !localStorage.getItem(PANDU_ADMINS_LOCAL_KEY)) {
+            shouldSyncSettings = true;
+          }
+        } catch {}
+        const [remoteFirst] = await Promise.all([
+          fetchSheetsApi('getMembers', {}, 28000),
+          shouldSyncSettings ? this.getSettings().catch(() => null) : Promise.resolve(null)
+        ]);
+        let remote = remoteFirst;
         if (!remote) {
           remote = await fetchSheetsApi('getMembers', {}, 30000);
         }
@@ -1896,6 +2026,29 @@ export const sheetsService = {
     const synced = syncRolesAndPelatihan(effectiveRolesInput, userData.pelatihan ?? existingMember?.pelatihan ?? [], effectivePrimaryRoleInput, true);
     const primaryRole = synced.primaryRole;
 
+    // Track Admin Pandu registry so appointed Admin Pandu persists in Spreadsheet Settings
+    // even when deployed Code.gs has not yet added 'admin_pandu' to VALID_ROLES_MAP
+    const currentPanduRegistry = readLocalPanduAdminAccounts();
+    const rawIdCleanLookup = String(rawId || '').trim().replace(/^user-/, '');
+    const matchesPanduTarget = (entry: PanduAdminEntry) => {
+      const eId = String(entry.id || '').trim();
+      const eIdClean = eId.replace(/^user-/, '');
+      const eEmail = String(entry.email || '').trim().toLowerCase();
+      return Boolean(
+        (rawId && eId && (eId === rawId || (rawIdCleanLookup && eIdClean === rawIdCleanLookup))) ||
+          (cleanEmailLookup && eEmail && eEmail === cleanEmailLookup) ||
+          (prevEmailLookup && eEmail && eEmail === prevEmailLookup)
+      );
+    };
+    const wasPanduInRegistry = currentPanduRegistry.some(matchesPanduTarget);
+    const hasPanduAdminRole =
+      (synced.roles.includes('admin_pandu') || primaryRole === 'admin_pandu') &&
+      !synced.roles.includes('superadmin') &&
+      !synced.roles.includes('admin') &&
+      primaryRole !== 'superadmin' &&
+      primaryRole !== 'admin';
+    const shouldSyncPanduRegistry = canModifyProtectedFields && (hasPanduAdminRole || wasPanduInRegistry);
+
     let finalPhoto = userData.photo || '';
     if (isBase64Image(finalPhoto)) {
       const uploaded = await uploadBase64ImageToDrive(finalPhoto, {
@@ -2003,6 +2156,24 @@ export const sheetsService = {
       invalidateMemberOverridesCache();
     } catch {}
 
+    const nextPanduTs = Date.now();
+    let nextPanduListForRemote: PanduAdminEntry[] | null = null;
+    if (shouldSyncPanduRegistry) {
+      const filteredPandu = currentPanduRegistry.filter(entry => !matchesPanduTarget(entry));
+      if (hasPanduAdminRole) {
+        filteredPandu.push({
+          id: rawId,
+          email: cleanEmailLookup || String(cleanUserData.email || '').trim().toLowerCase(),
+          namaLengkap: cleanUserData.namaLengkap,
+          updatedAt: nowIso
+        });
+        (cleanUserData as any).adminType = 'pandu';
+      } else if ((cleanUserData as any).adminType === 'pandu') {
+        delete (cleanUserData as any).adminType;
+      }
+      nextPanduListForRemote = writeLocalPanduAdminAccounts(filteredPandu, nextPanduTs);
+    }
+
     try {
       const baseMembers = [...cachedList];
       const idx = baseMembers.findIndex((m: any) => {
@@ -2076,6 +2247,15 @@ export const sheetsService = {
         const res = await this.post({ action: 'saveMember', ...payload });
         if (res && res.error) {
           return { success: false, synced: false, error: res.error, message: res.error, member: cleanUserData };
+        }
+        if (nextPanduListForRemote !== null) {
+          await this.post({
+            action: 'saveSettings',
+            settings: {
+              panduAdminAccounts: JSON.stringify(nextPanduListForRemote),
+              panduAdminAccountsUpdatedAt: String(nextPanduTs)
+            }
+          }).catch(err => console.warn('Sync panduAdminAccounts settings warning:', err));
         }
         // Remote Spreadsheet write succeeded — clear local override buffer so Spreadsheet stays authoritative
         clearMemberOverrideKeys();
@@ -3743,6 +3923,20 @@ export const sheetsService = {
       ...(remoteSettings || {})
     };
 
+    const localPanduTs = readLocalPanduAdminTs();
+    const remotePanduTs = Number(remoteSettings?.panduAdminAccountsUpdatedAt || 0) || 0;
+    const isFreshLocalPandu = localPanduTs > remotePanduTs && Date.now() - localPanduTs < 120000;
+    let resolvedPanduAdmins: PanduAdminEntry[] = readLocalPanduAdminAccounts();
+    let resolvedPanduTs = String(localPanduTs || remotePanduTs || '');
+    if (!isFreshLocalPandu && remoteSettings && remoteSettings.panduAdminAccounts !== undefined) {
+      resolvedPanduAdmins = normalizePanduAdminList(remoteSettings.panduAdminAccounts);
+      resolvedPanduTs = String(remotePanduTs || Date.now());
+      try {
+        safeStorageSet(PANDU_ADMINS_LOCAL_KEY, resolvedPanduAdmins);
+        localStorage.setItem(PANDU_ADMINS_TS_KEY, resolvedPanduTs);
+      } catch {}
+    }
+
     const result = {
       ...parsed,
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
@@ -3760,7 +3954,9 @@ export const sheetsService = {
       trainingCurricula: safeParse(parsed.trainingCurricula, {}),
       trainingTrainerConfigs: safeParse(parsed.trainingTrainerConfigs, {}),
       trainingPaymentConfigs: safeParse(parsed.trainingPaymentConfigs, {}),
-      assignedTasks: safeParse(parsed.assignedTasks, [])
+      assignedTasks: safeParse(parsed.assignedTasks, []),
+      panduAdminAccounts: resolvedPanduAdmins,
+      panduAdminAccountsUpdatedAt: resolvedPanduTs
     };
 
     safeStorageSet('hw_settings', result);
@@ -3792,10 +3988,19 @@ export const sheetsService = {
       updateApiUrlFromStorage();
     }
 
+    const preservedPanduAdmins =
+      settings?.panduAdminAccounts !== undefined
+        ? normalizePanduAdminList(settings.panduAdminAccounts)
+        : readLocalPanduAdminAccounts();
+    const preservedPanduTs =
+      settings?.panduAdminAccountsUpdatedAt || String(readLocalPanduAdminTs() || Date.now());
+
     const normalizedSettings = {
       ...settings,
       preTestSettings: parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
-      postTestSettings: parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS)
+      postTestSettings: parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS),
+      panduAdminAccounts: preservedPanduAdmins,
+      panduAdminAccountsUpdatedAt: preservedPanduTs
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);

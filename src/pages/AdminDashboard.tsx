@@ -267,7 +267,7 @@ import KwardaPtmaPage from './KwardaPtmaPage';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
-import { sheetsService } from '../services/sheetsService';
+import { sheetsService, isMatchedInPanduAdminList, readLocalPanduAdminAccounts } from '../services/sheetsService';
 import { kwardaPtmaService } from '../services/kwardaPtmaService';
 import { AdminBankMateriKwardaSection } from '../components/kwarda/AdminBankMateriKwardaSection';
 import { parseRolesField } from '../utils/memberUtils';
@@ -2903,6 +2903,21 @@ export default function AdminDashboard() {
     };
     window.addEventListener('training_applications_updated', handleTrainingUpdated);
 
+    const handleSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && typeof detail === 'object') {
+        setSettings(prev => ({
+          ...prev,
+          ...(Array.isArray(detail.panduAdminAccounts) ? { panduAdminAccounts: detail.panduAdminAccounts } : {}),
+          ...(detail.panduAdminAccountsUpdatedAt ? { panduAdminAccountsUpdatedAt: detail.panduAdminAccountsUpdatedAt } : {})
+        }));
+      } else {
+        const localPandu = readLocalPanduAdminAccounts();
+        setSettings(prev => ({ ...prev, panduAdminAccounts: localPandu }));
+      }
+    };
+    window.addEventListener('hw_settings_updated', handleSettingsUpdated);
+
     const unsubContents = sheetsService.subscribeToContents((freshContents: Content[]) => {
       if (Array.isArray(freshContents)) {
         setContents(freshContents);
@@ -2930,6 +2945,7 @@ export default function AdminDashboard() {
 
     return () => {
       window.removeEventListener('training_applications_updated', handleTrainingUpdated);
+      window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
       unsubMembers();
       unsubCategories();
       unsubActivities();
@@ -4395,11 +4411,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         previousName: selectedMemberToAppoint.namaLengkap || '',
         role: appointAdminRole,
         roles: nextRoles,
+        adminType: appointAdminRole === 'admin_pandu' ? 'pandu' : '',
         adminAppointedBySuperAdmin: true,
         isVerified: true
       };
       setMembers(prev => prev.map(m => (m.id === payload.id ? { ...m, ...payload } : m)));
       await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
+      setSettings(prev => ({ ...prev, panduAdminAccounts: readLocalPanduAdminAccounts() }));
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -4437,10 +4455,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         previousName: adm.namaLengkap || '',
         role: nextAdminRole,
         roles: nextRoles,
+        adminType: nextAdminRole === 'admin_pandu' ? 'pandu' : '',
         adminAppointedBySuperAdmin: true
       };
       setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
       await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
+      setSettings(prev => ({ ...prev, panduAdminAccounts: readLocalPanduAdminAccounts() }));
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -4474,10 +4494,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         previousName: adm.namaLengkap || '',
         role: finalRoles[0],
         roles: finalRoles,
+        adminType: '',
         adminAppointedBySuperAdmin: false
       };
       setMembers(prev => prev.map(m => (m.id === adm.id ? { ...m, ...payload } : m)));
       await sheetsService.saveMember(payload, { allowRoleAndActivationChange: true });
+      setSettings(prev => ({ ...prev, panduAdminAccounts: readLocalPanduAdminAccounts() }));
       try {
         const fresh = await sheetsService.getMembers(true);
         if (Array.isArray(fresh)) setMembers(fresh);
@@ -7262,6 +7284,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
           {/* ADMIN TAB (SUPER ADMIN ONLY) */}
           {activeTab === 'admin' && isSuperAdminAccount && (() => {
+            const registeredPanduAdmins = Array.isArray((settings as any)?.panduAdminAccounts)
+              ? (settings as any).panduAdminAccounts
+              : readLocalPanduAdminAccounts();
             const rawStaffAdmins = members.filter(m => {
               if (!m) return false;
               const rArr = parseRolesField(m.roles, m.role);
@@ -7271,7 +7296,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 rArr.includes('admin_pandu') ||
                 m.role === 'superadmin' ||
                 m.role === 'admin' ||
-                m.role === 'admin_pandu'
+                m.role === 'admin_pandu' ||
+                isMatchedInPanduAdminList(m, registeredPanduAdmins)
               );
             });
             const staffAdminsMap = new Map<string, any>();
@@ -7281,14 +7307,26 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               const nameKey = String(m.namaLengkap || m.nama || '').trim().toLowerCase();
               const dedupKey = emailKey || idKey || nameKey;
               if (!dedupKey) return;
+              const baseRoles = parseRolesField(m.roles, m.role);
+              const matchedPandu = isMatchedInPanduAdminList(m, registeredPanduAdmins);
+              const normalizedMember =
+                matchedPandu && !baseRoles.includes('superadmin') && !baseRoles.includes('admin')
+                  ? {
+                      ...m,
+                      role: 'admin_pandu',
+                      roles: Array.from(new Set(['admin_pandu', ...baseRoles])),
+                      adminType: 'pandu',
+                      isVerified: true
+                    }
+                  : m;
               if (!staffAdminsMap.has(dedupKey)) {
-                staffAdminsMap.set(dedupKey, m);
+                staffAdminsMap.set(dedupKey, normalizedMember);
               } else {
                 const existing = staffAdminsMap.get(dedupKey);
                 staffAdminsMap.set(dedupKey, {
                   ...existing,
-                  ...m,
-                  roles: Array.from(new Set([...parseRolesField(existing.roles, existing.role), ...parseRolesField(m.roles, m.role)]))
+                  ...normalizedMember,
+                  roles: Array.from(new Set([...parseRolesField(existing.roles, existing.role), ...parseRolesField(normalizedMember.roles, normalizedMember.role)]))
                 });
               }
             });
@@ -7343,7 +7381,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     const rArr = parseRolesField(adm.roles, adm.role);
                     const isStaffSuperAdmin = rArr.includes('superadmin') || adm.role === 'superadmin';
                     const isStaffAdminPetugas = !isStaffSuperAdmin && (rArr.includes('admin') || adm.role === 'admin');
-                    const isStaffAdminPandu = !isStaffSuperAdmin && !isStaffAdminPetugas && (rArr.includes('admin_pandu') || adm.role === 'admin_pandu');
+                    const isStaffAdminPandu =
+                      !isStaffSuperAdmin &&
+                      !isStaffAdminPetugas &&
+                      (rArr.includes('admin_pandu') || adm.role === 'admin_pandu' || isMatchedInPanduAdminList(adm, registeredPanduAdmins));
                     const currentAdminLevel: 'admin_pandu' | 'admin' | 'superadmin' = isStaffSuperAdmin
                       ? 'superadmin'
                       : isStaffAdminPandu
@@ -10417,6 +10458,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
       {/* 10B. APPOINT STAFF ADMIN MODAL (SUPER ADMIN ONLY — MEMBER PICKER) */}
       {isAppointAdminModalOpen && isSuperAdminAccount && (() => {
+        const registeredPanduAdmins = Array.isArray((settings as any)?.panduAdminAccounts)
+          ? (settings as any).panduAdminAccounts
+          : readLocalPanduAdminAccounts();
         const candidateMembers = deduplicatedMembers.filter(m => {
           const rArr = parseRolesField(m.roles, m.role);
           const alreadyAdmin =
@@ -10425,7 +10469,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             rArr.includes('admin_pandu') ||
             m.role === 'superadmin' ||
             m.role === 'admin' ||
-            m.role === 'admin_pandu';
+            m.role === 'admin_pandu' ||
+            isMatchedInPanduAdminList(m, registeredPanduAdmins);
           if (alreadyAdmin) return false;
           if (!appointAdminSearch.trim()) return true;
           const q = appointAdminSearch.trim().toLowerCase();
