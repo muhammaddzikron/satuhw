@@ -69,7 +69,7 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
 
   // Admin: Adjust Bill Nominal state
   const [showAdjustForm, setShowAdjustForm] = useState(false);
-  const [adjustNominalText, setAdjustNominalText] = useState(formatNumberInput(bill.nominalTagihan));
+  const [adjustNominalText, setAdjustNominalText] = useState(formatNumberInput(bill.nominalTagihan, true));
   const [adjustReason, setAdjustReason] = useState('');
   const [savingAdjust, setSavingAdjust] = useState(false);
 
@@ -108,9 +108,13 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
   const handleSaveAdjust = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    if (!adjustNominalText.trim()) {
+      setFeedback({ type: 'error', text: 'Nominal tagihan baru wajib diisi (dapat diisi 0).' });
+      return;
+    }
     const parsed = parseRupiahInput(adjustNominalText);
-    if (parsed <= 0) {
-      setFeedback({ type: 'error', text: 'Nominal tagihan baru harus lebih dari Rp0.' });
+    if (parsed < 0) {
+      setFeedback({ type: 'error', text: 'Nominal tagihan baru tidak boleh kurang dari Rp0.' });
       return;
     }
     if (!adjustReason.trim()) {
@@ -327,7 +331,7 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
                   type="button"
                   onClick={() => {
                     setShowAdjustForm((v) => !v);
-                    setAdjustNominalText(formatNumberInput(bill.nominalTagihan));
+                    setAdjustNominalText(formatNumberInput(bill.nominalTagihan, true));
                   }}
                   className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
@@ -384,8 +388,8 @@ export const BillDetailModal: React.FC<BillDetailModalProps> = ({
                     type="text"
                     inputMode="numeric"
                     value={adjustNominalText}
-                    onChange={(e) => setAdjustNominalText(formatNumberInput(e.target.value))}
-                    placeholder="250.000"
+                    onChange={(e) => setAdjustNominalText(formatNumberInput(e.target.value, true))}
+                    placeholder="0"
                     className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-indigo-500"
                     required
                   />

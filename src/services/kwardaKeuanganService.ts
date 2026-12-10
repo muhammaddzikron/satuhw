@@ -542,8 +542,11 @@ export const kwardaKeuanganService = {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: hanya administrator yang dapat menyesuaikan nominal tagihan.');
     }
+    if (newNominalRaw === null || newNominalRaw === undefined || !Number.isFinite(Number(newNominalRaw))) {
+      throw new Error('Nominal tagihan tidak valid.');
+    }
     const newNominal = parseRupiahInput(newNominalRaw);
-    if (newNominal <= 0) throw new Error('Nominal tagihan harus lebih dari Rp0.');
+    if (newNominal < 0) throw new Error('Nominal tagihan tidak boleh kurang dari Rp0.');
     if (!reason.trim()) throw new Error('Alasan penyesuaian nominal wajib diisi.');
 
     const bundle = readLocalBundle();

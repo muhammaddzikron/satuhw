@@ -36,9 +36,21 @@ export function formatRupiah(amount: number | string | null | undefined): string
 /**
  * Formats numeric string for text input display (e.g. "250.000").
  */
-export function formatNumberInput(amount: number | string | null | undefined): string {
+export function formatNumberInput(
+  amount: number | string | null | undefined,
+  allowZero = false
+): string {
+  if (amount === null || amount === undefined) return '';
+  if (typeof amount === 'string') {
+    const cleaned = amount.replace(/[^\d]/g, '');
+    if (!cleaned) return '';
+    const parsed = parseInt(cleaned, 10);
+    if (Number.isNaN(parsed)) return '';
+    if (parsed === 0) return allowZero ? '0' : '';
+    return parsed.toLocaleString('id-ID');
+  }
   const num = parseRupiahInput(amount);
-  if (num === 0) return '';
+  if (num === 0) return allowZero ? '0' : '';
   return num.toLocaleString('id-ID');
 }
 

@@ -5817,7 +5817,7 @@ function handleSaveFinanceBill(data) {
   var prev = existingBills.filter(function(b) { return b.id === billId; })[0] || null;
   var now = new Date().toISOString();
   var newNominal = toSafeRupiahInt_(bill.nominalTagihan);
-  if (newNominal <= 0) return responseError('Nominal tagihan harus lebih dari Rp0.');
+  if (newNominal < 0) return responseError('Nominal tagihan tidak boleh kurang dari Rp0.');
 
   var reason = String(data.reason || bill.reason || '').trim();
   var history = prev && Array.isArray(prev.adjustmentHistory) ? prev.adjustmentHistory.slice() : [];

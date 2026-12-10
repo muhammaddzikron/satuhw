@@ -261,9 +261,13 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
   const handleSaveCustomNominal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustingBill) return;
+    if (!customNominalText.trim()) {
+      onNotify('error', 'Nominal baru wajib diisi (dapat diisi 0).');
+      return;
+    }
     const val = parseRupiahInput(customNominalText);
-    if (val <= 0) {
-      onNotify('error', 'Nominal baru harus lebih dari Rp0.');
+    if (val < 0) {
+      onNotify('error', 'Nominal baru tidak boleh kurang dari Rp0.');
       return;
     }
     if (!customReason.trim()) {
@@ -805,7 +809,8 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                         type="text"
                         inputMode="numeric"
                         value={customNominalText}
-                        onChange={(e) => setCustomNominalText(formatNumberInput(e.target.value))}
+                        onChange={(e) => setCustomNominalText(formatNumberInput(e.target.value, true))}
+                        placeholder="0"
                         className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-xl"
                         required
                       />
@@ -870,7 +875,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                         type="button"
                         onClick={() => {
                           setAdjustingBill(bill);
-                          setCustomNominalText(formatNumberInput(bill.nominalTagihan));
+                          setCustomNominalText(formatNumberInput(bill.nominalTagihan, true));
                           setCustomReason('');
                         }}
                         className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold cursor-pointer"
