@@ -29,7 +29,7 @@ import {
 import { kwardaPtmaService } from '../services/kwardaPtmaService';
 import { OrgDetailWorkspace } from '../components/kwarda/OrgDetailWorkspace';
 import { AdminFinanceWorkspace } from '../components/kwarda/keuangan/AdminFinanceWorkspace';
-import { canManageKwardaFinance } from '../utils/authRoles';
+import { canManageKwardaFinance, isBendaharaAdminUser } from '../utils/authRoles';
 
 export default function KwardaPtmaPage() {
   const { user, isAuthenticated } = useAuthStore();
@@ -38,6 +38,7 @@ export default function KwardaPtmaPage() {
   // Resolve RBAC access
   const access = useMemo(() => resolveUserOrgAccess(user), [user]);
   const canManageFinance = useMemo(() => canManageKwardaFinance(user), [user]);
+  const isBendaharaOnly = useMemo(() => isBendaharaAdminUser(user), [user]);
 
   // Top-level admin tab for Kwarda / PTMA module (Monitoring vs Keuangan)
   const [adminMainTab, setAdminMainTab] = useState<'monitoring' | 'keuangan'>(() =>
@@ -148,6 +149,41 @@ export default function KwardaPtmaPage() {
       return true;
     });
   }, [summaryData.items, activeFilter, searchQuery]);
+
+  // ---------------------------------------------------------------------------
+  // 0. ADMIN BENDAHARA VIEW (STRICTLY SCOPED TO KEUANGAN KWARDA / PTMA ONLY)
+  // ---------------------------------------------------------------------------
+  if (isBendaharaOnly && canManageFinance) {
+    return (
+      <div className="max-w-7xl mx-auto space-y-5 pb-12">
+        <div className="bg-gradient-to-br from-slate-900 via-emerald-950 to-amber-950 rounded-[2rem] p-5 sm:p-7 text-white shadow-xl relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-72 h-72 bg-amber-400/10 rounded-full -mr-20 -mt-20 blur-3xl pointer-events-none" />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-500/20 border border-amber-400/30 rounded-full text-[11px] font-bold text-amber-200 mb-2">
+                <Wallet size={13} />
+                <span>Admin Bendahara • Keuangan Kwarda / PTMA</span>
+              </div>
+              <h1 className="text-xl sm:text-2xl font-display font-black tracking-tight">
+                Pengelolaan Keuangan Kwarda &amp; Qabilah PTMA
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-100/80 mt-1 max-w-2xl">
+                Kelola jenis iuran, pencatatan pembayaran, rekapitulasi keuangan seluruh 35 Kwarda &amp; 23 Qabilah PTMA, serta kontak Bendahara Wilayah.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="px-3.5 py-2 rounded-2xl bg-white/10 border border-white/15 text-right">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-200">Cakupan Entitas</span>
+                <span className="text-sm font-black text-white">35 Kwarda • 23 PTMA</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <AdminFinanceWorkspace />
+      </div>
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // 1. ACCESS GUARD FOR UNAUTHORIZED USERS & REGULAR MEMBERS

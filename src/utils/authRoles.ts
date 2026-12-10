@@ -54,6 +54,25 @@ export const isPanduAdminUser = (user?: User | null): boolean => {
 };
 
 /**
+ * Strictly checks whether the user is an Admin Bendahara (Kwarda / PTMA Keuangan & Akun Saya only).
+ * Users holding higher staff roles (superadmin or admin) do not downgrade to Admin Bendahara.
+ */
+export const isBendaharaAdminUser = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return false;
+  const role = normalizeRoleStr(user.role);
+  const rolesArr = Array.isArray(user.roles) ? user.roles.map(normalizeRoleStr) : [];
+  if (role === 'admin' || rolesArr.includes('admin')) return false;
+  const adminType = normalizeRoleStr((user as any).adminType);
+  return (
+    role === 'admin_bendahara' ||
+    rolesArr.includes('admin_bendahara') ||
+    adminType === 'bendahara' ||
+    adminType === 'admin_bendahara'
+  );
+};
+
+/**
  * Strictly checks whether the user has access to the Admin Dashboard (/admin).
  * Regular member roles (umum, umum_pandu, jati1, jati2, jawi, jari1, jari2,
  * sugli, sugli_daerah, sugli_wilayah, kwarda, pelatih) MUST return false so
@@ -61,20 +80,20 @@ export const isPanduAdminUser = (user?: User | null): boolean => {
  */
 export const isAdminPortalUser = (user?: User | null): boolean => {
   if (!user) return false;
-  if (isSuperAdminUser(user) || isDiklatAdminUser(user) || isPanduAdminUser(user)) return true;
+  if (isSuperAdminUser(user) || isDiklatAdminUser(user) || isPanduAdminUser(user) || isBendaharaAdminUser(user)) return true;
 
   const role = normalizeRoleStr(user.role);
-  if (role === 'admin' || role === 'admin_pandu') return true;
+  if (role === 'admin' || role === 'admin_pandu' || role === 'admin_bendahara') return true;
 
   if (Array.isArray(user.roles) && user.roles.some((r) => {
     const nr = normalizeRoleStr(r);
-    return nr === 'admin' || nr === 'admin_pandu';
+    return nr === 'admin' || nr === 'admin_pandu' || nr === 'admin_bendahara';
   })) {
     return true;
   }
 
   const adminType = normalizeRoleStr((user as any).adminType);
-  if (adminType && ['admin', 'diklat', 'materi', 'medkom', 'pandu', 'admin_pandu'].includes(adminType)) {
+  if (adminType && ['admin', 'diklat', 'materi', 'medkom', 'pandu', 'admin_pandu', 'bendahara', 'admin_bendahara'].includes(adminType)) {
     return true;
   }
 
@@ -99,6 +118,7 @@ export const VALID_MEMBER_ROLES = new Set<string>([
   'pelatih',
   'diklat',
   'admin_pandu',
+  'admin_bendahara',
   'admin',
   'superadmin',
 ]);
@@ -196,6 +216,7 @@ export const ROLE_DISPLAY_LABELS: Record<string, string> = {
   diklat: 'Admin Diklat',
   admin_diklat: 'Admin Diklat',
   admin_pandu: 'Admin Pandu',
+  admin_bendahara: 'Admin Bendahara',
   admin: 'Admin',
   superadmin: 'Super Admin',
 };
@@ -209,19 +230,20 @@ export const getMemberRoleLabel = (role?: string | null): string => {
 /**
  * Checks whether the user is allowed to manage Kwarda / PTMA finance
  * (Jenis Iuran, Input Pembayaran, Rekapitulasi Keuangan).
- * Restricted strictly to Super Admin and Admin Petugas (excludes Admin Pandu, Kwarda/PTMA, regular members).
+ * Restricted strictly to Super Admin, Admin Petugas, and Admin Bendahara.
  */
 export const canManageKwardaFinance = (user?: User | null): boolean => {
   if (!user) return false;
   if (isSuperAdminUser(user)) return true;
+  if (isBendaharaAdminUser(user)) return true;
   if (isPanduAdminUser(user)) return false;
 
   const role = normalizeRoleStr(user.role);
-  if (role === 'admin') return true;
+  if (role === 'admin' || role === 'admin_bendahara') return true;
 
   if (Array.isArray(user.roles) && user.roles.some((r) => {
     const nr = normalizeRoleStr(r);
-    return nr === 'admin' || nr === 'superadmin';
+    return nr === 'admin' || nr === 'admin_bendahara' || nr === 'superadmin';
   })) {
     return true;
   }
@@ -231,7 +253,7 @@ export const canManageKwardaFinance = (user?: User | null): boolean => {
 
 /**
  * Checks whether the user is allowed to configure the Bendahara Wilayah contact.
- * Restricted strictly to Super Admin or authorized Admin Petugas.
+ * Restricted strictly to Super Admin, Admin Petugas, or Admin Bendahara.
  */
 export const canManageBendaharaContact = (user?: User | null): boolean => {
   return canManageKwardaFinance(user);

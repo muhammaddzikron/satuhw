@@ -17,7 +17,8 @@ import {
   Calendar,
   Building2,
   Shield,
-  Layers
+  Layers,
+  Wallet
 } from 'lucide-react';
 import { useAuthStore } from './store/useAuthStore';
 import { cn } from './lib/utils';
@@ -27,7 +28,7 @@ import { NotificationBell } from './components/NotificationBell';
 import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import { SmartAvatarImg } from './components/common/SmartAvatarImg';
 import LoadingPage from './pages/LoadingPage';
-import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, matchesAssignedTrainer } from './utils/authRoles';
+import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
@@ -284,6 +285,7 @@ const Navigation = () => {
 
   const isDiklatAdmin = isDiklatAdminUser(user);
   const isPanduAdmin = isPanduAdminUser(user);
+  const isBendaharaAdmin = isBendaharaAdminUser(user);
 
   const isPelatihOnly = React.useMemo(() => {
     if (!user) return false;
@@ -315,6 +317,35 @@ const Navigation = () => {
                 icon={GraduationCap}
                 label="Pelatihan"
                 active={location.pathname === '/admin'}
+              />
+              <NavigationLink
+                to="/profile"
+                icon={UserIcon}
+                label="Akun"
+                active={location.pathname === '/profile'}
+              />
+              <button
+                type="button"
+                onClick={logout}
+                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+              >
+                <LogOut size={19} strokeWidth={1.85} />
+                <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
+              </button>
+            </>
+          ) : isBendaharaAdmin ? (
+            <>
+              <NavigationLink
+                to="/"
+                icon={HomeIcon}
+                label="Beranda"
+                active={location.pathname === '/'}
+              />
+              <NavigationLink
+                to="/admin?tab=kwarda-ptma&subtab=keuangan"
+                icon={Wallet}
+                label="Keuangan"
+                active={location.pathname === '/admin' || location.pathname === '/kwarda-ptma'}
               />
               <NavigationLink
                 to="/profile"

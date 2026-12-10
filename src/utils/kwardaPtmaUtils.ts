@@ -72,6 +72,20 @@ export function resolveUserOrgAccess(user: User | null): {
     };
   }
 
+  // 1B. Admin Bendahara check (can open Kwarda/PTMA module strictly for Keuangan only; cannot mutate non-finance org data)
+  const isBendaharaAdmin =
+    userRolesList.includes('admin_bendahara') ||
+    String((user as any).adminType || '').toLowerCase().trim() === 'bendahara';
+  if (isBendaharaAdmin) {
+    return {
+      isSuperAdmin: false,
+      isOrgAdmin: false,
+      assignedOrg: null,
+      canAccessModule: true,
+      hasKwardaRole: false
+    };
+  }
+
   // 2. Appointed Kwarda / Qabilah PTMA Role check (must be granted by Super Admin)
   const hasKwardaRole = userRolesList.some(r => 
     r === 'kwarda' || 

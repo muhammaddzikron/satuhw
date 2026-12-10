@@ -50,7 +50,7 @@ export const KWARDA_QABILAH_JATENG: KwardaMapping[] = [
   { code: '44', name: 'Universitas Muhammadiyah Gombong Kebumen (UNIMUGO)' },
   { code: '45', name: 'Universitas Muhammadiyah Kendal Batang (UMKABA)' },
   { code: '46', name: 'Universitas Muhammadiyah Karanganyar (UMUKA)' },
-  { code: '47', name: 'ITS PKU Muhammadiyah Surakarta (ITSPKU)' },
+  { code: '47', name: 'Universitas Muhammadiyah PKU Surakarta (UMPKU)' },
   { code: '48', name: 'STAIM Blora' },
   { code: '49', name: 'STKIP Muhammadiyah Blora' },
   { code: '50', name: 'STIE Muhammadiyah Cilacap' },
@@ -149,6 +149,11 @@ export function resolveSingleCode(input?: string): string | null {
     'umkaba': '45',
     'umuka': '46',
     'itspku': '47',
+    'umpku': '47',
+    'its pku muhammadiyah surakarta': '47',
+    'its pku muhammadiyah surakarta (itspku)': '47',
+    'universitas muhammadiyah pku surakarta': '47',
+    'universitas muhammadiyah pku surakarta (umpku)': '47',
     'staim': '48',
     'staim blora': '48',
     'stkip': '49',
@@ -193,7 +198,7 @@ export function resolveSingleCode(input?: string): string | null {
   });
   if (ptmaByAcronym) return ptmaByAcronym.code;
 
-  const hasPtmaKeyword = /universitas|univ|institut|itb|itspku|stie|stkip|staim|politeknik|polimma|akkes|stikes|kafilah|ptma|kampus|fakultas/i.test(clean);
+  const hasPtmaKeyword = /universitas|univ|institut|itb|itspku|umpku|stie|stkip|staim|politeknik|polimma|akkes|stikes|kafilah|ptma|kampus|fakultas/i.test(clean);
   if (hasPtmaKeyword) {
     const ptmaMatch = KWARDA_QABILAH_JATENG.slice(35).find(item => {
       const itemName = item.name.toLowerCase();

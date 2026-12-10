@@ -178,6 +178,59 @@ export function isMatchedInPanduAdminList(
   });
 }
 
+const BENDAHARA_ADMINS_LOCAL_KEY = 'hw_bendahara_admin_accounts';
+const BENDAHARA_ADMINS_TS_KEY = 'hw_bendahara_admin_accounts_ts';
+
+function readLocalBendaharaAdminTs(): number {
+  try {
+    return Number(localStorage.getItem(BENDAHARA_ADMINS_TS_KEY) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function readLocalBendaharaAdminAccounts(): PanduAdminEntry[] {
+  try {
+    const raw = localStorage.getItem(BENDAHARA_ADMINS_LOCAL_KEY);
+    if (raw) return normalizePanduAdminList(raw);
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && parsed.bendaharaAdminAccounts !== undefined) {
+        return normalizePanduAdminList(parsed.bendaharaAdminAccounts);
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function writeLocalBendaharaAdminAccounts(list: PanduAdminEntry[], ts?: number): PanduAdminEntry[] {
+  const normalized = normalizePanduAdminList(list);
+  const effectiveTs = ts || Date.now();
+  try {
+    safeStorageSet(BENDAHARA_ADMINS_LOCAL_KEY, normalized);
+    localStorage.setItem(BENDAHARA_ADMINS_TS_KEY, String(effectiveTs));
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && typeof parsed === 'object') {
+        parsed.bendaharaAdminAccounts = normalized;
+        parsed.bendaharaAdminAccountsUpdatedAt = String(effectiveTs);
+        safeStorageSet('hw_settings', parsed);
+        emitEvent('hw_settings_updated', parsed);
+      }
+    }
+  } catch {}
+  return normalized;
+}
+
+export function isMatchedInBendaharaAdminList(
+  candidate: { id?: any; email?: any } | null | undefined,
+  list: PanduAdminEntry[]
+): boolean {
+  return isMatchedInPanduAdminList(candidate, list);
+}
+
 
 function compactMembersForLocalStorage(members: User[]): any[] {
   return members.map((m: any) => {
@@ -617,7 +670,14 @@ export const sheetsService = {
             );
             if (idx >= 0) {
               const cachedMember = { ...parsed[idx] };
-              if (finalUser.role !== 'admin' && finalUser.role !== 'admin_pandu' && finalUser.role !== 'superadmin' && finalUser.role !== 'diklat' && finalUser.role !== 'admin_diklat') {
+              if (
+                finalUser.role !== 'admin' &&
+                finalUser.role !== 'admin_pandu' &&
+                finalUser.role !== 'admin_bendahara' &&
+                finalUser.role !== 'superadmin' &&
+                finalUser.role !== 'diklat' &&
+                finalUser.role !== 'admin_diklat'
+              ) {
                 delete (cachedMember as any).adminType;
               }
               finalUser = { ...cachedMember, ...finalUser };
@@ -778,11 +838,21 @@ export const sheetsService = {
     const rolesArr = parseRolesField(data.roles || rawRoleFromHeaders, data.role || rawRoleFromHeaders);
     const hasExplicitHigherAdmin = rolesArr.includes('superadmin') || rolesArr.includes('admin');
     if (!hasExplicitHigherAdmin) {
+      const isRegisteredBendaharaAdmin = isMatchedInBendaharaAdminList(
+        { id: stableId, email: emailValue },
+        readLocalBendaharaAdminAccounts()
+      );
       const isRegisteredPanduAdmin = isMatchedInPanduAdminList(
         { id: stableId, email: emailValue },
         readLocalPanduAdminAccounts()
       );
-      if (!rolesArr.includes('admin_pandu') && isRegisteredPanduAdmin) {
+      if (!rolesArr.includes('admin_bendahara') && isRegisteredBendaharaAdmin) {
+        rolesArr.unshift('admin_bendahara');
+        (user as any).adminType = 'bendahara';
+        user.isVerified = true;
+      } else if (rolesArr.includes('admin_bendahara')) {
+        (user as any).adminType = (data as any).adminType || 'bendahara';
+      } else if (!rolesArr.includes('admin_pandu') && isRegisteredPanduAdmin) {
         rolesArr.unshift('admin_pandu');
         (user as any).adminType = 'pandu';
         user.isVerified = true;
@@ -800,7 +870,8 @@ export const sheetsService = {
       rawActiveRole &&
       (rawActiveRole !== 'superadmin' || user.role === 'superadmin') &&
       (rawActiveRole !== 'admin' || user.role === 'admin' || user.role === 'superadmin') &&
-      (rawActiveRole !== 'admin_pandu' || user.role === 'admin_pandu' || user.role === 'admin' || user.role === 'superadmin')
+      (rawActiveRole !== 'admin_pandu' || user.role === 'admin_pandu' || user.role === 'admin' || user.role === 'superadmin') &&
+      (rawActiveRole !== 'admin_bendahara' || user.role === 'admin_bendahara' || user.role === 'admin' || user.role === 'superadmin')
         ? (data.activeRole as UserRole)
         : ((synced.primaryRole || 'umum') as UserRole);
     user.activeRole = safeActiveRole;
@@ -915,14 +986,18 @@ export const sheetsService = {
     if (found) {
       const roles = Array.isArray(found.roles) ? found.roles : found.role ? [found.role] : ['umum'];
       const isPanduMatch = isMatchedInPanduAdminList({ id: found.id, email: found.email }, readLocalPanduAdminAccounts());
+      const isBendaharaMatch = isMatchedInBendaharaAdminList({ id: found.id, email: found.email }, readLocalBendaharaAdminAccounts());
       const isAdmin =
         found.role === 'superadmin' ||
         found.role === 'admin' ||
         found.role === 'admin_pandu' ||
+        found.role === 'admin_bendahara' ||
         roles.includes('superadmin') ||
         roles.includes('admin') ||
         roles.includes('admin_pandu') ||
+        roles.includes('admin_bendahara') ||
         isPanduMatch ||
+        isBendaharaMatch ||
         cleanInput === 'admin@hw.org' ||
         cleanInput === 'admin@hw.or.id';
       const isMedkom = (found.email && found.email.toLowerCase() === 'medkom@hwjateng.com') || found.id === '1777209184010';
@@ -1189,7 +1264,7 @@ export const sheetsService = {
       const roles = Array.isArray(m.roles) ? m.roles : m.role ? [m.role] : [];
       return roles.some((r: any) => {
         const s = String(r || '').trim().toLowerCase();
-        return s === 'admin' || s === 'admin_pandu' || s === 'superadmin' || s === 'admin_diklat' || s === 'diklat';
+        return s === 'admin' || s === 'admin_pandu' || s === 'admin_bendahara' || s === 'superadmin' || s === 'admin_diklat' || s === 'diklat';
       });
     };
 
@@ -1402,7 +1477,7 @@ export const sheetsService = {
       cleanEmail === 'admin@hw.org' ||
       cleanEmail === 'medkom@hwjateng.com' ||
       cleanEmail === 'diklat@hwjateng.com' ||
-      roles.some((r: any) => ['admin', 'admin_pandu', 'superadmin', 'admin_diklat', 'diklat'].includes(String(r || '').toLowerCase()));
+      roles.some((r: any) => ['admin', 'admin_pandu', 'admin_bendahara', 'superadmin', 'admin_diklat', 'diklat'].includes(String(r || '').toLowerCase()));
     if (isPriv) {
       throw new Error('Password akun Admin/Super Admin tidak dapat diubah lewat formulir publik.');
     }
@@ -2008,13 +2083,14 @@ export const sheetsService = {
       // Authorized Admin / Super Admin role & activation edit
       const requestedRoles = parseRolesField(userData.roles, userData.role);
       const existingRoles = existingMember ? parseRolesField(existingMember.roles, existingMember.role) : [];
-      // Defense-in-depth: only Super Admin may grant or escalate admin / admin_pandu / superadmin roles
+      // Defense-in-depth: only Super Admin may grant or escalate admin / admin_pandu / admin_bendahara / superadmin roles
       const safeRequestedRoles = actorIsSuperAdmin
         ? requestedRoles
         : requestedRoles.filter(r => {
             if (r === 'superadmin') return existingRoles.includes('superadmin');
             if (r === 'admin') return existingRoles.includes('admin');
             if (r === 'admin_pandu') return existingRoles.includes('admin_pandu');
+            if (r === 'admin_bendahara') return existingRoles.includes('admin_bendahara');
             return true;
           });
       effectiveRolesInput = safeRequestedRoles.length > 0 ? safeRequestedRoles : ['umum'];
@@ -2063,6 +2139,7 @@ export const sheetsService = {
     // Track Admin Pandu registry so appointed Admin Pandu persists in Spreadsheet Settings
     // even when deployed Code.gs has not yet added 'admin_pandu' to VALID_ROLES_MAP
     const currentPanduRegistry = readLocalPanduAdminAccounts();
+    const currentBendaharaRegistry = readLocalBendaharaAdminAccounts();
     const rawIdCleanLookup = String(rawId || '').trim().replace(/^user-/, '');
     const matchesPanduTarget = (entry: PanduAdminEntry) => {
       const eId = String(entry.id || '').trim();
@@ -2079,9 +2156,20 @@ export const sheetsService = {
       (synced.roles.includes('admin_pandu') || primaryRole === 'admin_pandu') &&
       !synced.roles.includes('superadmin') &&
       !synced.roles.includes('admin') &&
+      !synced.roles.includes('admin_bendahara') &&
+      primaryRole !== 'superadmin' &&
+      primaryRole !== 'admin' &&
+      primaryRole !== 'admin_bendahara';
+    const shouldSyncPanduRegistry = canModifyProtectedFields && (hasPanduAdminRole || wasPanduInRegistry);
+
+    const wasBendaharaInRegistry = currentBendaharaRegistry.some(matchesPanduTarget);
+    const hasBendaharaAdminRole =
+      (synced.roles.includes('admin_bendahara') || primaryRole === 'admin_bendahara') &&
+      !synced.roles.includes('superadmin') &&
+      !synced.roles.includes('admin') &&
       primaryRole !== 'superadmin' &&
       primaryRole !== 'admin';
-    const shouldSyncPanduRegistry = canModifyProtectedFields && (hasPanduAdminRole || wasPanduInRegistry);
+    const shouldSyncBendaharaRegistry = canModifyProtectedFields && (hasBendaharaAdminRole || wasBendaharaInRegistry);
 
     let finalPhoto = typeof userData.photo === 'string' ? userData.photo.trim() : '';
     let clientPhotoDriveError = '';
@@ -2227,6 +2315,24 @@ export const sheetsService = {
       nextPanduListForRemote = writeLocalPanduAdminAccounts(filteredPandu, nextPanduTs);
     }
 
+    const nextBendaharaTs = Date.now();
+    let nextBendaharaListForRemote: PanduAdminEntry[] | null = null;
+    if (shouldSyncBendaharaRegistry) {
+      const filteredBendahara = currentBendaharaRegistry.filter(entry => !matchesPanduTarget(entry));
+      if (hasBendaharaAdminRole) {
+        filteredBendahara.push({
+          id: rawId,
+          email: cleanEmailLookup || String(cleanUserData.email || '').trim().toLowerCase(),
+          namaLengkap: cleanUserData.namaLengkap,
+          updatedAt: nowIso
+        });
+        (cleanUserData as any).adminType = 'bendahara';
+      } else if ((cleanUserData as any).adminType === 'bendahara') {
+        delete (cleanUserData as any).adminType;
+      }
+      nextBendaharaListForRemote = writeLocalBendaharaAdminAccounts(filteredBendahara, nextBendaharaTs);
+    }
+
     try {
       const baseMembers = [...cachedList];
       const idx = baseMembers.findIndex((m: any) => {
@@ -2325,14 +2431,20 @@ export const sheetsService = {
             }
           } catch {}
         }
-        if (nextPanduListForRemote !== null) {
+        if (nextPanduListForRemote !== null || nextBendaharaListForRemote !== null) {
+          const registrySettingsPatch: Record<string, string> = {};
+          if (nextPanduListForRemote !== null) {
+            registrySettingsPatch.panduAdminAccounts = JSON.stringify(nextPanduListForRemote);
+            registrySettingsPatch.panduAdminAccountsUpdatedAt = String(nextPanduTs);
+          }
+          if (nextBendaharaListForRemote !== null) {
+            registrySettingsPatch.bendaharaAdminAccounts = JSON.stringify(nextBendaharaListForRemote);
+            registrySettingsPatch.bendaharaAdminAccountsUpdatedAt = String(nextBendaharaTs);
+          }
           await this.post({
             action: 'saveSettings',
-            settings: {
-              panduAdminAccounts: JSON.stringify(nextPanduListForRemote),
-              panduAdminAccountsUpdatedAt: String(nextPanduTs)
-            }
-          }).catch(err => console.warn('Sync panduAdminAccounts settings warning:', err));
+            settings: registrySettingsPatch
+          }).catch(err => console.warn('Sync staff admin registry settings warning:', err));
         }
         // Remote Spreadsheet write succeeded — clear local override buffer so Spreadsheet stays authoritative
         clearMemberOverrideKeys();
@@ -4089,6 +4201,20 @@ export const sheetsService = {
       } catch {}
     }
 
+    const localBendaharaTs = readLocalBendaharaAdminTs();
+    const remoteBendaharaTs = Number(remoteSettings?.bendaharaAdminAccountsUpdatedAt || 0) || 0;
+    const isFreshLocalBendahara = localBendaharaTs > remoteBendaharaTs && Date.now() - localBendaharaTs < 120000;
+    let resolvedBendaharaAdmins: PanduAdminEntry[] = readLocalBendaharaAdminAccounts();
+    let resolvedBendaharaTs = String(localBendaharaTs || remoteBendaharaTs || '');
+    if (!isFreshLocalBendahara && remoteSettings && remoteSettings.bendaharaAdminAccounts !== undefined) {
+      resolvedBendaharaAdmins = normalizePanduAdminList(remoteSettings.bendaharaAdminAccounts);
+      resolvedBendaharaTs = String(remoteBendaharaTs || Date.now());
+      try {
+        safeStorageSet(BENDAHARA_ADMINS_LOCAL_KEY, resolvedBendaharaAdmins);
+        localStorage.setItem(BENDAHARA_ADMINS_TS_KEY, resolvedBendaharaTs);
+      } catch {}
+    }
+
     const result = {
       ...parsed,
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
@@ -4108,7 +4234,9 @@ export const sheetsService = {
       trainingPaymentConfigs: safeParse(parsed.trainingPaymentConfigs, {}),
       assignedTasks: safeParse(parsed.assignedTasks, []),
       panduAdminAccounts: resolvedPanduAdmins,
-      panduAdminAccountsUpdatedAt: resolvedPanduTs
+      panduAdminAccountsUpdatedAt: resolvedPanduTs,
+      bendaharaAdminAccounts: resolvedBendaharaAdmins,
+      bendaharaAdminAccountsUpdatedAt: resolvedBendaharaTs
     };
 
     safeStorageSet('hw_settings', result);
@@ -4146,13 +4274,21 @@ export const sheetsService = {
         : readLocalPanduAdminAccounts();
     const preservedPanduTs =
       settings?.panduAdminAccountsUpdatedAt || String(readLocalPanduAdminTs() || Date.now());
+    const preservedBendaharaAdmins =
+      settings?.bendaharaAdminAccounts !== undefined
+        ? normalizePanduAdminList(settings.bendaharaAdminAccounts)
+        : readLocalBendaharaAdminAccounts();
+    const preservedBendaharaTs =
+      settings?.bendaharaAdminAccountsUpdatedAt || String(readLocalBendaharaAdminTs() || Date.now());
 
     const normalizedSettings = {
       ...settings,
       preTestSettings: parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
       postTestSettings: parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS),
       panduAdminAccounts: preservedPanduAdmins,
-      panduAdminAccountsUpdatedAt: preservedPanduTs
+      panduAdminAccountsUpdatedAt: preservedPanduTs,
+      bendaharaAdminAccounts: preservedBendaharaAdmins,
+      bendaharaAdminAccountsUpdatedAt: preservedBendaharaTs
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);

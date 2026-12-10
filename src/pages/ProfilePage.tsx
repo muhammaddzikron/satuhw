@@ -65,6 +65,7 @@ const ROLE_LABELS: Record<string, string> = {
   jari1: 'Jaya Matahari 1 (Jari 1)',
   jari2: 'Jaya Matahari 2 (Jari 2)',
   admin_pandu: 'Admin Pandu',
+  admin_bendahara: 'Admin Bendahara',
   admin: 'Admin Petugas',
   superadmin: 'Super Admin'
 };

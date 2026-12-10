@@ -50,7 +50,7 @@ var KWARDA_QABILAH_JATENG = [
   { code: '44', name: 'Universitas Muhammadiyah Gombong Kebumen (UNIMUGO)' },
   { code: '45', name: 'Universitas Muhammadiyah Kendal Batang (UMKABA)' },
   { code: '46', name: 'Universitas Muhammadiyah Karanganyar (UMUKA)' },
-  { code: '47', name: 'ITS PKU Muhammadiyah Surakarta (ITSPKU)' },
+  { code: '47', name: 'Universitas Muhammadiyah PKU Surakarta (UMPKU)' },
   { code: '48', name: 'STAIM Blora' },
   { code: '49', name: 'STKIP Muhammadiyah Blora (STKIPMUHBLORA)' },
   { code: '50', name: 'STIE Muhammadiyah Cilacap' },
@@ -610,7 +610,7 @@ function handleLogin(email, password) {
     var role = u.role || u.Role || 'umum';
     
     var isAdmin = role === 'superadmin' || role === 'admin' || trimmedEmail === 'admin@hw.org';
-    var isScopedStaffAdmin = role === 'admin_pandu' || role === 'admin_diklat' || role === 'diklat';
+    var isScopedStaffAdmin = role === 'admin_pandu' || role === 'admin_bendahara' || role === 'admin_diklat' || role === 'diklat';
     var isMedkom = uEmail === 'medkom@hwjateng.com' || uId === '1777209184010' || trimmedEmail === 'medkom@hwjateng.com';
     
     var passMatch = false;
@@ -646,7 +646,7 @@ function handleLogin(email, password) {
   if (user) {
     var role = user.role || user.Role || 'umum';
     var verified = isTruthy(user.isVerified || user.isverified || user.IsVerified);
-    if (role !== 'superadmin' && role !== 'admin' && role !== 'admin_pandu' && role !== 'admin_diklat' && role !== 'diklat' && !verified) {
+    if (role !== 'superadmin' && role !== 'admin' && role !== 'admin_pandu' && role !== 'admin_bendahara' && role !== 'admin_diklat' && role !== 'diklat' && !verified) {
        return responseError("Akun Anda belum diverifikasi oleh admin.");
     }
     
@@ -698,7 +698,7 @@ function isPrivilegedAccountRow_(row) {
   var roleStr = (getRobustValue(row, ['role', 'Role']) || '').toString().trim().toLowerCase();
   var rolesStr = (getRobustValue(row, ['roles', 'Roles']) || '').toString().trim().toLowerCase();
   var combined = roleStr + ' ' + rolesStr;
-  return combined.indexOf('superadmin') !== -1 || combined.indexOf('admin_diklat') !== -1 || combined.indexOf('admin_pandu') !== -1 || /\badmin\b/.test(combined);
+  return combined.indexOf('superadmin') !== -1 || combined.indexOf('admin_diklat') !== -1 || combined.indexOf('admin_pandu') !== -1 || combined.indexOf('admin_bendahara') !== -1 || /\badmin\b/.test(combined);
 }
 
 function findUserRowByEmailAndPhone_(sheet, cleanEmail, inputPhone) {
@@ -1559,7 +1559,7 @@ function handleSaveMember(data) {
     umum: true, umum_pandu: true, jati1: true, jati2: true,
     jari1: true, jari2: true, jawi: true, sugli: true,
     kwarda: true, ptma: true, pelatih: true, diklat: true,
-    admin_pandu: true, admin: true, superadmin: true
+    admin_pandu: true, admin_bendahara: true, admin: true, superadmin: true
   };
 
   function sanitizeRoleArray_(rawVal) {
@@ -1588,6 +1588,7 @@ function handleSaveMember(data) {
         else if (clean === 'dewansugli') clean = 'sugli';
         else if (clean === 'umumpandu') clean = 'umum_pandu';
         else if (clean === 'adminpandu' || clean === 'panduadmin') clean = 'admin_pandu';
+        else if (clean === 'adminbendahara' || clean === 'bendaharaadmin') clean = 'admin_bendahara';
         if (VALID_ROLES_MAP[clean] && list.indexOf(clean) === -1) {
           list.push(clean);
         }
@@ -1614,6 +1615,7 @@ function handleSaveMember(data) {
             if (r === 'superadmin') return existingRolesArr.indexOf('superadmin') !== -1;
             if (r === 'admin') return existingRolesArr.indexOf('admin') !== -1;
             if (r === 'admin_pandu') return existingRolesArr.indexOf('admin_pandu') !== -1;
+            if (r === 'admin_bendahara') return existingRolesArr.indexOf('admin_bendahara') !== -1;
             return true;
           }));
   if (finalRolesArr.length === 0) finalRolesArr = ['umum'];
@@ -5280,7 +5282,43 @@ function verifyFinanceAdminActor_(actor) {
     if (matched) {
       var mRole = String(matched.role || '').trim().toLowerCase();
       var mRoles = String(matched.roles || '').toLowerCase();
-      var isAllowed = (mRole === 'superadmin' || mRole === 'admin' || mRoles.indexOf('superadmin') !== -1 || mRoles.indexOf('"admin"') !== -1 || mRoles === 'admin');
+      var isAllowed = (
+        mRole === 'superadmin' ||
+        mRole === 'admin' ||
+        mRole === 'admin_bendahara' ||
+        mRoles.indexOf('superadmin') !== -1 ||
+        mRoles.indexOf('admin_bendahara') !== -1 ||
+        mRoles.indexOf('"admin"') !== -1 ||
+        mRoles === 'admin'
+      );
+      if (!isAllowed) {
+        try {
+          var setSheet = getSheet('Settings');
+          var setRows = getRowsAsObjects(setSheet);
+          for (var sIdx = 0; sIdx < setRows.length; sIdx++) {
+            var k = String(setRows[sIdx].key || setRows[sIdx].Key || '').trim();
+            if (k === 'bendaharaAdminAccounts') {
+              var rawList = setRows[sIdx].value || setRows[sIdx].Value || '';
+              var parsedList = typeof rawList === 'string' && rawList.trim().indexOf('[') === 0 ? JSON.parse(rawList) : [];
+              if (Array.isArray(parsedList)) {
+                var mIdClean = String(matched.id || '').trim().replace(/^user-/, '');
+                var mEmailClean = String(matched.email || '').trim().toLowerCase();
+                for (var bIdx = 0; bIdx < parsedList.length; bIdx++) {
+                  var entry = parsedList[bIdx] || {};
+                  var bIdClean = String(entry.id || '').trim().replace(/^user-/, '');
+                  var bEmailClean = String(entry.email || '').trim().toLowerCase();
+                  if ((mEmailClean && bEmailClean && mEmailClean === bEmailClean) || (mIdClean && bIdClean && mIdClean === bIdClean)) {
+                    isAllowed = true;
+                    mRole = 'admin_bendahara';
+                    break;
+                  }
+                }
+              }
+              break;
+            }
+          }
+        } catch (regErr) {}
+      }
       if (isAllowed) {
         return {
           ok: true,
@@ -5290,7 +5328,7 @@ function verifyFinanceAdminActor_(actor) {
           actorRole: mRole || 'admin'
         };
       }
-      return { ok: false, message: 'Akses ditolak: hanya Super Admin atau Admin berwenang yang dapat mengubah data keuangan.' };
+      return { ok: false, message: 'Akses ditolak: hanya Super Admin, Admin Petugas, atau Admin Bendahara yang dapat mengubah data keuangan.' };
     }
   } catch (e) {}
 

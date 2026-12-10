@@ -10,7 +10,7 @@ import {
   User,
 } from '../types';
 import { fetchSheetsApi, postSheetsApi } from '../utils/sheetsClient';
-import { getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
+import { getKwardaPtmaByCode, getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
 import { canManageBendaharaContact, canManageKwardaFinance } from '../utils/authRoles';
 import { normalizeWhatsappNumber, parseRupiahInput } from '../utils/keuanganUtils';
 
@@ -34,18 +34,32 @@ function getEmptyBundle(): FinanceBundleData {
   };
 }
 
+function normalizeBundleOrgNames(bundle: FinanceBundleData): FinanceBundleData {
+  return {
+    ...bundle,
+    bills: bundle.bills.map((b) => {
+      const canonical = getKwardaPtmaByCode(b.orgCode);
+      return canonical ? { ...b, orgName: canonical.name, orgType: canonical.type } : b;
+    }),
+    payments: bundle.payments.map((p) => {
+      const canonical = getKwardaPtmaByCode(p.orgCode);
+      return canonical ? { ...p, orgName: canonical.name } : p;
+    }),
+  };
+}
+
 function readLocalBundle(): FinanceBundleData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return getEmptyBundle();
     const parsed = JSON.parse(raw);
-    return {
+    return normalizeBundleOrgNames({
       feeTypes: Array.isArray(parsed.feeTypes) ? parsed.feeTypes : [],
       bills: Array.isArray(parsed.bills) ? parsed.bills : [],
       payments: Array.isArray(parsed.payments) ? parsed.payments : [],
       treasurer: parsed.treasurer && typeof parsed.treasurer === 'object' ? parsed.treasurer : null,
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-    };
+    });
   } catch {
     return getEmptyBundle();
   }
@@ -147,16 +161,16 @@ function mergeBundles(local: FinanceBundleData, remote: FinanceBundleData): Fina
     Boolean(remote.treasurer);
 
   if (!remoteHasAny) {
-    return local;
+    return normalizeBundleOrgNames(local);
   }
 
-  return {
+  return normalizeBundleOrgNames({
     feeTypes: remote.feeTypes,
     bills: remote.bills,
     payments: remote.payments,
     treasurer: remote.treasurer || local.treasurer,
     auditLogs: remote.auditLogs.length > 0 ? remote.auditLogs : local.auditLogs,
-  };
+  });
 }
 
 export interface SaveFeeTypeInput {
