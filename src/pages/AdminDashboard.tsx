@@ -4215,12 +4215,25 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       : safeJsonParse(member.upgradeRequests, []);
     const remainingReqs = currentReqs.filter(r => r !== roleKey);
 
+    const currentDetails =
+      member.upgradeRequestDetails && typeof member.upgradeRequestDetails === 'object'
+        ? { ...member.upgradeRequestDetails }
+        : safeJsonParse(member.upgradeRequestDetails, {});
+    if (currentDetails && currentDetails[roleKey]) {
+      currentDetails[roleKey] = {
+        ...currentDetails[roleKey],
+        status: 'approved',
+        updatedAt: new Date().toISOString()
+      };
+    }
+
     const updatedMember = {
       ...member,
       roles: synced.roles,
       role: member.role === 'umum' ? synced.primaryRole : (member.role || synced.primaryRole),
       pelatihan: synced.pelatihan,
       upgradeRequests: remainingReqs,
+      upgradeRequestDetails: currentDetails,
       isVerified: true,
       statusAktivasi: 'Aktif',
       status: 'approved'
@@ -4251,9 +4264,21 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     const currentReqs: string[] = Array.isArray(member.upgradeRequests)
       ? member.upgradeRequests
       : safeJsonParse(member.upgradeRequests, []);
+    const currentDetails =
+      member.upgradeRequestDetails && typeof member.upgradeRequestDetails === 'object'
+        ? { ...member.upgradeRequestDetails }
+        : safeJsonParse(member.upgradeRequestDetails, {});
+    if (currentDetails && currentDetails[roleKey]) {
+      currentDetails[roleKey] = {
+        ...currentDetails[roleKey],
+        status: 'rejected',
+        updatedAt: new Date().toISOString()
+      };
+    }
     const updatedMember = {
       ...member,
-      upgradeRequests: currentReqs.filter(r => r !== roleKey)
+      upgradeRequests: currentReqs.filter(r => r !== roleKey),
+      upgradeRequestDetails: currentDetails
     };
 
     setMembers(prev => prev.map(m => (m.id === member.id ? updatedMember : m)));
@@ -5419,6 +5444,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       .slice(0, 6)
                       .map((m, idx) => {
                         const reqs: string[] = Array.isArray(m.upgradeRequests) ? m.upgradeRequests : safeJsonParse(m.upgradeRequests, []);
+                        const detailsMap: Record<string, any> =
+                          m.upgradeRequestDetails && typeof m.upgradeRequestDetails === 'object'
+                            ? m.upgradeRequestDetails
+                            : safeJsonParse(m.upgradeRequestDetails, {});
                         const canApproveRole = canManageRoles;
                         return (
                           <div key={`pending-upg-${m.id || idx}`} className="bg-white p-3 rounded-2xl border border-purple-200/80 flex flex-col gap-2">
@@ -5428,34 +5457,63 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 <p className="text-[10px] text-gray-500 truncate">{m.asalKwarda || m.email || '-'}</p>
                               </div>
                             </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {reqs.map((reqKey: string) => (
-                                <div key={`${m.id}-q-${reqKey}`} className="inline-flex items-center gap-1.5 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-xl">
-                                  <span className="text-[10px] font-black text-purple-900">
-                                    {ROLE_LABELS[reqKey] || reqKey}
-                                  </span>
-                                  {canApproveRole ? (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleApproveUpgradeMember(m, reqKey)}
-                                        className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
-                                      >
-                                        Setujui
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRejectUpgradeMember(m, reqKey)}
-                                        className="px-2 py-0.5 bg-rose-500 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
-                                      >
-                                        Tolak
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <span className="text-[10px] font-semibold text-amber-700">Khusus Admin / Super Admin</span>
-                                  )}
-                                </div>
-                              ))}
+                            <div className="flex flex-col gap-1.5">
+                              {reqs.map((reqKey: string) => {
+                                const reqDetail = detailsMap?.[reqKey];
+                                const reqKta = reqDetail?.noKta || m.noKta || (m as any).nomorKta || m.nbm || '';
+                                const rawDocUrl = String(reqDetail?.documentUrl || '').trim();
+                                const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
+                                return (
+                                  <div key={`${m.id}-q-${reqKey}`} className="flex flex-col gap-1 bg-purple-50 border border-purple-200 px-2.5 py-2 rounded-xl">
+                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                      <span className="text-[10px] font-black text-purple-900">
+                                        {ROLE_LABELS[reqKey] || reqKey}
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        {canApproveRole ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleApproveUpgradeMember(m, reqKey)}
+                                              className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                                            >
+                                              Setujui
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRejectUpgradeMember(m, reqKey)}
+                                              className="px-2 py-0.5 bg-rose-500 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                                            >
+                                              Tolak
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <span className="text-[10px] font-semibold text-amber-700">Khusus Admin / Super Admin</span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {(reqKta || safeDocUrl) && (
+                                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-600">
+                                        {reqKta && (
+                                          <span className="font-mono font-bold text-slate-700 bg-white/80 px-1.5 py-0.5 rounded border border-purple-100">
+                                            KTA: {reqKta}
+                                          </span>
+                                        )}
+                                        {safeDocUrl && (
+                                          <a
+                                            href={safeDocUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex items-center gap-1 font-bold text-teal-700 hover:text-teal-900 underline underline-offset-2"
+                                          >
+                                            Lihat Sertifikat / SK <ExternalLink size={10} />
+                                          </a>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
                         );
@@ -5875,32 +5933,51 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                     <div className="flex flex-col gap-1">
                                       {upgradeReqs.map((reqKey: string) => {
                                         const canApproveRole = canManageRoles;
+                                        const detailsMap: Record<string, any> =
+                                          m.upgradeRequestDetails && typeof m.upgradeRequestDetails === 'object'
+                                            ? m.upgradeRequestDetails
+                                            : safeJsonParse(m.upgradeRequestDetails, {});
+                                        const reqDetail = detailsMap?.[reqKey];
+                                        const rawDocUrl = String(reqDetail?.documentUrl || '').trim();
+                                        const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
                                         return (
-                                          <div key={`${m.id}-upg-${reqKey}`} className="flex items-center gap-1 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
-                                            <span className="text-[10px] font-bold text-purple-800">
-                                              Ajuan: {ROLE_LABELS[reqKey] || reqKey}
-                                            </span>
-                                            {canApproveRole ? (
-                                              <>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleApproveUpgradeMember(m, reqKey)}
-                                                  className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
-                                                  title="Setujui Pengajuan Role (Admin / Super Admin)"
-                                                >
-                                                  <Check size={10} />
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleRejectUpgradeMember(m, reqKey)}
-                                                  className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
-                                                  title="Tolak Pengajuan Role (Admin / Super Admin)"
-                                                >
-                                                  <X size={10} />
-                                                </button>
-                                              </>
-                                            ) : (
-                                              <span className="text-[9px] font-bold text-amber-700">(ACC Admin / Super Admin)</span>
+                                          <div key={`${m.id}-upg-${reqKey}`} className="flex flex-col gap-0.5 bg-purple-50 border border-purple-200 px-2 py-1 rounded-lg">
+                                            <div className="flex items-center gap-1">
+                                              <span className="text-[10px] font-bold text-purple-800">
+                                                Ajuan: {ROLE_LABELS[reqKey] || reqKey}
+                                              </span>
+                                              {canApproveRole ? (
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleApproveUpgradeMember(m, reqKey)}
+                                                    className="p-0.5 bg-emerald-600 text-white rounded hover:bg-emerald-700 cursor-pointer"
+                                                    title="Setujui Pengajuan Role (Admin / Super Admin)"
+                                                  >
+                                                    <Check size={10} />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleRejectUpgradeMember(m, reqKey)}
+                                                    className="p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
+                                                    title="Tolak Pengajuan Role (Admin / Super Admin)"
+                                                  >
+                                                    <X size={10} />
+                                                  </button>
+                                                </>
+                                              ) : (
+                                                <span className="text-[9px] font-bold text-amber-700">(ACC Admin / Super Admin)</span>
+                                              )}
+                                            </div>
+                                            {safeDocUrl && (
+                                              <a
+                                                href={safeDocUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1 text-[9px] font-bold text-teal-700 hover:text-teal-900 underline"
+                                              >
+                                                Link Sertifikat / SK <ExternalLink size={9} />
+                                              </a>
                                             )}
                                           </div>
                                         );

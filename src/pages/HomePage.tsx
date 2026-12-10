@@ -21,6 +21,7 @@ import {
   GraduationCap,
   Layers,
   Award,
+  ArrowUpCircle,
   Users,
   Calendar,
   Languages,
@@ -1795,7 +1796,7 @@ export default function HomePage() {
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
                 <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
                 <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
-                <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                <MenuCard surface="onDark" to="/upgrade" icon={ArrowUpCircle} label="Upgrade" gradient="from-purple-500 to-fuchsia-600" />
                 <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-rose-500 to-pink-600" />
               </div>
             </div>

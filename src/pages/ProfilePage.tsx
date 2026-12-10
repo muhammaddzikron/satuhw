@@ -33,6 +33,8 @@ import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
+import RoleUpgradeRequestModal, { RoleUpgradeTarget } from '../components/upgrade/RoleUpgradeRequestModal';
+import { DEFAULT_MEDKOM_WA, getRoleUpgradeConfig } from '../utils/roleUpgradeConfig';
 
 const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
   <div className="flex items-center gap-4 p-4">
@@ -78,10 +80,20 @@ export default function ProfilePage() {
   const [highlightKta, setHighlightKta] = React.useState(false);
   const ktaInputRef = React.useRef<HTMLInputElement>(null);
   const [loading, setLoading] = React.useState(false);
-  const [requestingRoleId, setRequestingRoleId] = React.useState<string | null>(null);
+  const [upgradeModalRole, setUpgradeModalRole] = React.useState<RoleUpgradeTarget | null>(null);
+  const [upgradeFeeMap, setUpgradeFeeMap] = React.useState<Record<string, string>>({});
+  const [waNumber, setWaNumber] = React.useState(DEFAULT_MEDKOM_WA);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
   const [trainingActivities, setTrainingActivities] = React.useState<any[]>([]);
   const isSuperAdminUser = Boolean(user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin')));
+  const hasKwardaPtmaRole = React.useMemo(() => {
+    const roleList = Array.isArray(user?.roles) && user.roles.length > 0
+      ? user.roles.map((r) => String(r || '').trim().toLowerCase())
+      : [String(user?.role || '').trim().toLowerCase()];
+    const active = String(activeRole || user?.activeRole || '').trim().toLowerCase();
+    const combined = [...roleList, active].filter(Boolean);
+    return combined.some((r) => ['kwarda', 'ptma', 'admin_kwarda', 'qabilah_ptma', 'kwarda_ptma'].includes(r));
+  }, [user?.roles, user?.role, user?.activeRole, activeRole]);
 
   React.useEffect(() => {
     const state = location.state as { openEdit?: boolean; focusKta?: boolean } | null;
@@ -103,6 +115,18 @@ export default function ProfilePage() {
         const settings = await sheetsService.getSettings();
         if (settings && settings.trainingActivities) {
           setTrainingActivities(settings.trainingActivities);
+        }
+        if (settings && Array.isArray(settings.upgradeFees)) {
+          const map: Record<string, string> = {};
+          settings.upgradeFees.forEach((fee: any) => {
+            const key = String(fee.id || fee.key || '').trim().toLowerCase();
+            const val = String(fee.value || fee.price || '').trim();
+            if (key && val) map[key] = val;
+          });
+          setUpgradeFeeMap(map);
+        }
+        if (settings?.waConfirmation) {
+          setWaNumber(settings.waConfirmation);
         }
       } catch (e) {
         console.error('Error loading training activities in ProfilePage:', e);
@@ -259,6 +283,7 @@ export default function ProfilePage() {
             ? currentUser.activeRole
             : (freshRoles[0] || 'umum'),
           upgradeRequests: Array.isArray(freshUpgrades) ? freshUpgrades : [],
+          upgradeRequestDetails: freshUser.upgradeRequestDetails || currentUser.upgradeRequestDetails,
           namaLengkap: freshUser.namaLengkap && freshUser.namaLengkap !== 'Tanpa Nama' ? freshUser.namaLengkap : currentUser.namaLengkap,
           noKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (freshUser as any).nbm ?? (currentUser as any).noKta ?? '',
           nomorKta: (freshUser as any).noKta ?? (freshUser as any).nomorKta ?? (freshUser as any).nbm ?? (currentUser as any).noKta ?? '',
@@ -286,31 +311,37 @@ export default function ProfilePage() {
     }
   };
 
-  const handleRequestRoleAccess = async (roleId: string, roleLabel: string) => {
+  const handleOpenUpgradeModal = (roleId: string, roleLabel: string) => {
+    const cfg = getRoleUpgradeConfig(roleId, roleLabel, upgradeFeeMap[roleId]);
+    setUpgradeModalRole({
+      id: roleId,
+      label: roleLabel,
+      price: upgradeFeeMap[roleId] || cfg.defaultFee
+    });
+  };
+
+  const handleRoleUpgradeSubmitted = async (result: {
+    roleId: string;
+    roleLabel: string;
+    noKta: string;
+    documentUrl: string;
+    upgradeRequests: string[];
+    upgradeRequestDetails?: Record<string, any>;
+  }) => {
     if (!user) return;
-    setRequestingRoleId(roleId);
-    setMessage(null);
-    try {
-      const res = await sheetsService.requestUpgrade(user.id, roleId, user);
-      if (res && res.success) {
-        const currentReqs = Array.isArray(user.upgradeRequests) ? user.upgradeRequests : [];
-        const nextReqs = Array.isArray(res.upgradeRequests)
-          ? res.upgradeRequests
-          : (currentReqs.includes(roleId) ? currentReqs : [...currentReqs, roleId]);
-        updateUser({ ...user, upgradeRequests: nextReqs });
-        setMessage({
-          type: 'success',
-          text: `Pengajuan role ${roleLabel} berhasil dikirim ke Google Spreadsheet dan menunggu aktivasi oleh Admin / Super Admin.`
-        });
-        await fetchFreshProfile(false);
-      } else {
-        setMessage({ type: 'error', text: res?.message || 'Gagal mengajukan role.' });
-      }
-    } catch (err: any) {
-      setMessage({ type: 'error', text: err?.message || 'Gagal mengajukan akses role.' });
-    } finally {
-      setRequestingRoleId(null);
-    }
+    updateUser({
+      ...user,
+      noKta: result.noKta || user.noKta,
+      nomorKta: result.noKta || (user as any).nomorKta,
+      nbm: result.noKta || user.nbm,
+      upgradeRequests: result.upgradeRequests,
+      upgradeRequestDetails: result.upgradeRequestDetails || user.upgradeRequestDetails
+    });
+    setMessage({
+      type: 'success',
+      text: `Pengajuan role ${result.roleLabel} berhasil tersimpan realtime di Spreadsheet dan menunggu verifikasi Admin / Super Admin.`
+    });
+    await fetchFreshProfile(false);
   };
 
   React.useEffect(() => {
@@ -362,8 +393,8 @@ export default function ProfilePage() {
         roles: synced.roles,
         pelatihan: formData.pelatihan || [],
         activeRole: synced.roles.includes(user?.activeRole as any) ? user?.activeRole : primaryRole,
-        golongan: isJM ? (formData.golonganPelatih || formData.golongan) : formData.golongan,
-        golonganPelatih: isJM ? (formData.golonganPelatih || formData.golongan) : (user as any)?.golonganPelatih,
+        golongan: String(formData.golongan || '').trim() || 'Dewasa',
+        golonganPelatih: isJM ? String(formData.golonganPelatih || '').trim() : String((user as any)?.golonganPelatih || '').trim(),
         photo: formData.photo || user.photo || ''
       };
       
@@ -710,12 +741,14 @@ export default function ProfilePage() {
                     <Shield size={16} /> Buka Dasbor Admin
                   </Link>
                 )}
-                <Link 
-                  to="/kwarda-ptma" 
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs"
-                >
-                  <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
-                </Link>
+                {hasKwardaPtmaRole && (
+                  <Link
+                    to="/kwarda-ptma"
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs"
+                  >
+                    <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
+                  </Link>
+                )}
                 <button 
                   onClick={() => {
                     setIsEditing(true);
@@ -856,12 +889,12 @@ export default function ProfilePage() {
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].map((gol) => {
-                    const isSelected = formData.golonganPelatih === gol || formData.golongan === gol;
+                    const isSelected = formData.golonganPelatih === gol;
                     return (
                       <button
                         key={`prof-gol-pelatih-${gol}`}
                         type="button"
-                        onClick={() => setFormData({ ...formData, golonganPelatih: gol, golongan: gol })}
+                        onClick={() => setFormData({ ...formData, golonganPelatih: gol })}
                         className={cn(
                           "py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
                           isSelected
@@ -1063,6 +1096,11 @@ export default function ProfilePage() {
             <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex flex-col gap-1">
               <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Golongan</span>
               <span className="text-sm font-bold text-gray-800">{user?.golongan || '-'}</span>
+              {(user as any)?.golonganPelatih && (
+                <span className="text-[10px] font-semibold text-amber-700">
+                  Pelatih: {(user as any).golonganPelatih}
+                </span>
+              )}
             </div>
             <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex flex-col gap-1">
               <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Pendidikan</span>
@@ -1142,11 +1180,10 @@ export default function ProfilePage() {
                         ) : (
                           <button
                             type="button"
-                            disabled={requestingRoleId === opt.id}
-                            onClick={() => handleRequestRoleAccess(opt.id, opt.label)}
-                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-wider shadow-2xs transition-all cursor-pointer"
+                            onClick={() => handleOpenUpgradeModal(opt.id, opt.label)}
+                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[10px] font-black uppercase tracking-wider shadow-2xs transition-all cursor-pointer"
                           >
-                            {requestingRoleId === opt.id ? 'Mengirim...' : 'Ajukan'}
+                            Ajukan
                           </button>
                         )}
                       </div>
@@ -1161,6 +1198,15 @@ export default function ProfilePage() {
           </div>
         </div>
       </section>
+
+      <RoleUpgradeRequestModal
+        isOpen={Boolean(upgradeModalRole)}
+        role={upgradeModalRole}
+        user={user}
+        waNumber={waNumber}
+        onClose={() => setUpgradeModalRole(null)}
+        onSubmitted={handleRoleUpgradeSubmitted}
+      />
     </div>
   );
 }

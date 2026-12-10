@@ -92,7 +92,7 @@ function compactMembersForLocalStorage(members: User[]): any[] {
     if (Array.isArray(m.pelatihan) && m.pelatihan.length > 0) out.pelatihan = m.pelatihan;
     if (m.jenisKelamin) out.jenisKelamin = m.jenisKelamin;
     if (m.golongan) out.golongan = m.golongan;
-    if (m.golonganPelatih && m.golonganPelatih !== m.golongan) out.golonganPelatih = m.golonganPelatih;
+    if (m.golonganPelatih) out.golonganPelatih = m.golonganPelatih;
     if (m.asalKwarda) out.asalKwarda = m.asalKwarda;
     if (m.qabilah) out.qabilah = m.qabilah;
     if (m.alamat) out.alamat = m.alamat;
@@ -104,6 +104,9 @@ function compactMembersForLocalStorage(members: User[]): any[] {
     if (m.statusAktivasi) out.statusAktivasi = m.statusAktivasi;
     if (m.statusPembayaran) out.statusPembayaran = m.statusPembayaran;
     if (Array.isArray(m.upgradeRequests) && m.upgradeRequests.length > 0) out.upgradeRequests = m.upgradeRequests;
+    if (m.upgradeRequestDetails && typeof m.upgradeRequestDetails === 'object' && Object.keys(m.upgradeRequestDetails).length > 0) {
+      out.upgradeRequestDetails = m.upgradeRequestDetails;
+    }
     if (typeof m.photo === 'string' && m.photo && !m.photo.startsWith('data:')) out.photo = m.photo;
     if (m.updatedAt) out.updatedAt = m.updatedAt;
     return out;
@@ -587,6 +590,27 @@ export const sheetsService = {
     const rawVerified = data.isVerified !== undefined ? data.isVerified : data.isverified;
     const isVerified = rawVerified === true || rawVerified === 'true' || rawVerified === 1 || rawVerified === '1';
 
+    const parseUpgradeDetailsField = (val: any): Record<string, any> => {
+      if (!val) return {};
+      if (typeof val === 'object' && !Array.isArray(val)) return val;
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+          } catch {}
+        }
+      }
+      return {};
+    };
+    const rawUpgradeDetails =
+      data.upgradeRequestDetails !== undefined
+        ? data.upgradeRequestDetails
+        : data.upgraderequestdetails !== undefined
+        ? data.upgraderequestdetails
+        : getVal(['upgradeRequestDetails', 'upgraderequestdetails']);
+
     const properName = toProperName(namaValue);
     const user: User = {
       id: stableId,
@@ -612,6 +636,7 @@ export const sheetsService = {
       noKta: ktaValue,
       nomorKta: ktaValue,
       upgradeRequests: parseArrayField(getVal(['upgradeRequests', 'upgraderequests'])),
+      upgradeRequestDetails: parseUpgradeDetailsField(rawUpgradeDetails),
       photo: photoValue,
       password: data.password || '',
       updatedAt: getVal(['updatedAt', 'updatedat'])
@@ -1568,12 +1593,35 @@ export const sheetsService = {
       ? existingMember.upgradeRequests
       : [];
 
+    const cleanUpgradeDetails: Record<string, any> = (() => {
+      const base =
+        existingMember?.upgradeRequestDetails && typeof existingMember.upgradeRequestDetails === 'object'
+          ? { ...existingMember.upgradeRequestDetails }
+          : {};
+      const incoming = (userData as any).upgradeRequestDetails;
+      if (incoming && typeof incoming === 'object' && !Array.isArray(incoming)) {
+        return { ...base, ...incoming };
+      }
+      if (typeof incoming === 'string' && incoming.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(incoming);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return { ...base, ...parsed };
+          }
+        } catch {}
+      }
+      return base;
+    })();
+
     const hasExplicitNoKta =
       Object.prototype.hasOwnProperty.call(userData, 'noKta') ||
       Object.prototype.hasOwnProperty.call(userData, 'nomorKta');
     const cleanNoKta = hasExplicitNoKta
       ? String((userData as any).noKta ?? (userData as any).nomorKta ?? '').trim()
       : String((userData as any).noKta ?? (userData as any).nomorKta ?? userData.nbm ?? '').trim();
+
+    const cleanGolongan = String(userData.golongan ?? existingMember?.golongan ?? 'Dewasa').trim() || 'Dewasa';
+    const cleanGolonganPelatih = String((userData as any).golonganPelatih ?? (existingMember as any)?.golonganPelatih ?? '').trim();
 
     const cleanUserData: User = {
       ...(existingMember || {}),
@@ -1582,6 +1630,8 @@ export const sheetsService = {
       namaLengkap: properName || userData.namaLengkap || existingMember?.namaLengkap || 'Anggota HW',
       tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || existingMember?.tanggalLahir || ''),
       photo: finalPhoto,
+      golongan: cleanGolongan,
+      golonganPelatih: cleanGolonganPelatih,
       noKta: cleanNoKta,
       nomorKta: cleanNoKta,
       nbm: cleanNoKta,
@@ -1589,6 +1639,7 @@ export const sheetsService = {
       roles: synced.roles as UserRole[],
       pelatihan: synced.pelatihan,
       upgradeRequests: cleanUpgradeReqs,
+      upgradeRequestDetails: cleanUpgradeDetails,
       activeRole: (effectiveActiveRole && synced.roles.includes(effectiveActiveRole) ? effectiveActiveRole : primaryRole) as UserRole,
       isVerified: effectiveIsVerified,
       statusAktivasi: effectiveStatusAktivasi as any,
@@ -1677,6 +1728,8 @@ export const sheetsService = {
         noKta: cleanNoKta,
         nomorKta: cleanNoKta,
         nbm: cleanNoKta,
+        golongan: cleanGolongan,
+        golonganPelatih: cleanGolonganPelatih,
         asalDaerah: cleanUserData.asalKwarda ?? '',
         asalKwarda: cleanUserData.asalKwarda ?? '',
         qabilah: cleanUserData.qabilah ?? '',
@@ -1691,6 +1744,7 @@ export const sheetsService = {
         pelatihan: JSON.stringify(Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan : []),
         pelatihanJson: JSON.stringify(Array.isArray(cleanUserData.pelatihan) ? cleanUserData.pelatihan : []),
         upgradeRequests: JSON.stringify(cleanUpgradeReqs),
+        upgradeRequestDetails: JSON.stringify(cleanUpgradeDetails),
         isVerified: effectiveIsVerified,
         statusAktivasi: effectiveStatusAktivasi,
         status: effectiveStatus,
@@ -1933,12 +1987,30 @@ export const sheetsService = {
     };
   },
 
-  async requestUpgrade(userId: string, category: string, userObj?: any): Promise<any> {
+  async requestUpgrade(
+    userId: string,
+    category: string,
+    userObj?: any,
+    details?: {
+      noKta?: string;
+      documentUrl?: string;
+      roleLabel?: string;
+      documentLabel?: string;
+      fee?: string;
+    }
+  ): Promise<any> {
     try {
       const cleanCat = normalizeTrainingKey(String(category || '').trim().toLowerCase());
       if (!cleanCat || !REQUESTABLE_MEMBER_ROLES.has(cleanCat)) {
         return { success: false, message: 'Role pengajuan tidak valid atau tidak dapat diajukan secara mandiri.' };
       }
+
+      const cleanNoKta = String(details?.noKta ?? userObj?.noKta ?? userObj?.nomorKta ?? userObj?.nbm ?? '').trim();
+      const cleanDocUrl = String(details?.documentUrl ?? '').trim();
+      const cleanRoleLabel = String(details?.roleLabel ?? cleanCat).trim();
+      const cleanDocLabel = String(details?.documentLabel ?? '').trim();
+      const cleanFee = String(details?.fee ?? '').trim();
+      const nowIso = new Date().toISOString();
 
       const members = await this.getMembers(true);
       let memberToUpdate: any = members.find(
@@ -1957,7 +2029,27 @@ export const sheetsService = {
       }
       const updatedRequests = currentRequests;
 
-      // Update ONLY upgradeRequests — NEVER alter approved roles or activation status!
+      const existingDetails =
+        memberToUpdate?.upgradeRequestDetails && typeof memberToUpdate.upgradeRequestDetails === 'object'
+          ? { ...memberToUpdate.upgradeRequestDetails }
+          : {};
+      const detailEntry = {
+        role: cleanCat,
+        roleLabel: cleanRoleLabel,
+        noKta: cleanNoKta,
+        documentUrl: cleanDocUrl,
+        documentLabel: cleanDocLabel,
+        fee: cleanFee,
+        status: 'pending' as const,
+        requestedAt: nowIso,
+        updatedAt: nowIso
+      };
+      const updatedDetails = {
+        ...existingDetails,
+        [cleanCat]: detailEntry
+      };
+
+      // Update ONLY upgradeRequests / upgradeRequestDetails / noKta — NEVER alter approved roles or activation status!
       let remoteSynced = false;
       updateApiUrlFromStorage();
       if (IS_API_VALID) {
@@ -1966,7 +2058,16 @@ export const sheetsService = {
             action: 'requestUpgrade',
             userId: memberToUpdate?.id || userId,
             category: cleanCat,
-            email: memberToUpdate?.email || userObj?.email || ''
+            roleLabel: cleanRoleLabel,
+            email: memberToUpdate?.email || userObj?.email || '',
+            namaLengkap: memberToUpdate?.namaLengkap || userObj?.namaLengkap || '',
+            noHp: memberToUpdate?.noHp || userObj?.noHp || '',
+            asalKwarda: memberToUpdate?.asalKwarda || userObj?.asalKwarda || '',
+            noKta: cleanNoKta,
+            documentLabel: cleanDocLabel,
+            documentUrl: cleanDocUrl,
+            fee: cleanFee,
+            requestedAt: nowIso
           });
           if (reqRes && !reqRes.error) {
             remoteSynced = true;
@@ -1976,15 +2077,21 @@ export const sheetsService = {
         }
       }
 
+      let saveRes: any = null;
       if (memberToUpdate) {
-        await this.saveMember(
+        saveRes = await this.saveMember(
           {
             ...memberToUpdate,
             id: memberToUpdate.id || userId,
-            upgradeRequests: updatedRequests
+            ...(cleanNoKta ? { noKta: cleanNoKta, nomorKta: cleanNoKta, nbm: cleanNoKta } : {}),
+            upgradeRequests: updatedRequests,
+            upgradeRequestDetails: updatedDetails
           },
           { allowRoleAndActivationChange: false }
         );
+        if (saveRes?.synced) {
+          remoteSynced = true;
+        }
       }
 
       clearSheetsCache('members');
@@ -1992,6 +2099,8 @@ export const sheetsService = {
         success: true,
         synced: remoteSynced,
         upgradeRequests: updatedRequests,
+        upgradeRequestDetails: updatedDetails,
+        noKta: cleanNoKta,
         message: 'Pengajuan role berhasil dikirim ke Google Spreadsheet dan menunggu persetujuan Admin / Super Admin!'
       };
     } catch (e: any) {

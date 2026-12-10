@@ -1,5 +1,17 @@
 export type UserRole = 'umum' | 'umum_pandu' | 'kwarda' | 'sugli' | 'sugli_daerah' | 'sugli_wilayah' | 'admin_kwarda' | 'jati1' | 'jayamelati1' | 'jati2' | 'jayamelati2' | 'jari1' | 'jayamatahari1' | 'jari2' | 'jayamatahari2' | 'jawi' | 'jayapertiwi' | 'admin' | 'superadmin' | 'admin_diklat' | 'diklat' | 'pelatih';
 
+export interface RoleUpgradeRequestDetail {
+  role: string;
+  roleLabel?: string;
+  noKta: string;
+  documentUrl: string;
+  documentLabel?: string;
+  fee?: string;
+  status?: 'pending' | 'approved' | 'rejected';
+  requestedAt: string;
+  updatedAt?: string;
+}
+
 export interface User {
   id: string;
   uid?: string;
@@ -23,6 +35,7 @@ export interface User {
   adminType?: string;
   isVerified?: boolean;
   upgradeRequests?: string[]; // Array of categories requested for upgrade
+  upgradeRequestDetails?: Record<string, RoleUpgradeRequestDetail>;
   photo?: string;
   nbm?: string;
   noKta?: string;
