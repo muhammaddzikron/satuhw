@@ -1,13 +1,31 @@
+export type GptSourceType =
+  | 'khusus_gpt'
+  | 'materi'
+  | 'kwarda_ptma'
+  | 'artikel'
+  | 'kurikulum'
+  | 'profil';
+
 export interface GptMateriSourceRef {
   id: string;
   judul: string;
   kategori: string;
   kategoriLabel: string;
   pemateri?: string;
+  penulis?: string;
+  tanggalPublikasi?: string;
+  slug?: string;
   driveUrl?: string;
   linkExternal?: string;
   internalRoute: string;
-  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: GptSourceType;
+}
+
+export interface GptWebSourceRef {
+  title: string;
+  url: string;
+  siteName: string;
+  snippet?: string;
 }
 
 export interface GptCustomMateriItem {
@@ -26,28 +44,37 @@ export interface GptKnowledgeDocument {
   id: string;
   judul: string;
   konten: string;
+  rawBody: string;
+  substantiveLength: number;
   kategori: string;
   kategoriLabel: string;
   pemateri?: string;
+  penulis?: string;
+  slug?: string;
   orgCode?: string;
   kategoriMateri?: string;
   driveUrl?: string;
   linkExternal?: string;
   tanggal?: string;
-  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: GptSourceType;
   active: boolean;
 }
 
 export interface GptKnowledgeChunk {
   chunkId: string;
   docId: string;
+  contentHash: string;
   judul: string;
   kategori: string;
   kategoriLabel: string;
   pemateri?: string;
+  penulis?: string;
+  slug?: string;
+  tanggal?: string;
   driveUrl?: string;
   linkExternal?: string;
-  sourceType: 'khusus_gpt' | 'materi' | 'kwarda_ptma' | 'kurikulum' | 'profil';
+  sourceType: GptSourceType;
+  substantiveLength: number;
   text: string;
   tokens: string[];
   titleTokens: string[];
@@ -70,6 +97,8 @@ export interface GptChatMessage {
   content: string;
   createdAt: string;
   sources?: GptMateriSourceRef[];
+  webSources?: GptWebSourceRef[];
+  usedGoogleSearch?: boolean;
   notFound?: boolean;
 }
 
@@ -82,7 +111,7 @@ export interface GptConversation {
   messages: GptChatMessage[];
 }
 
-export type GptAllowedModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+export type GptAllowedModel = 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
 export type GptThinkingLevel = 'LOW' | 'MEDIUM';
 
 export interface GptAdminSettings {
@@ -92,6 +121,7 @@ export interface GptAdminSettings {
   welcomeMessage: string;
   model: GptAllowedModel;
   thinkingLevel: GptThinkingLevel;
+  enableGoogleSearch: boolean;
   maxContextChunks: number;
   maxQuestionLength: number;
   rateLimitMaxRequests: number;
@@ -112,7 +142,30 @@ export interface GptStoreData {
   conversations: Record<string, GptConversation>;
   stats: GptUsageStats;
   syncedMateri: GptKnowledgeDocument[];
+  syncedArticles: GptKnowledgeDocument[];
   customMateri: GptCustomMateriItem[];
   deletedMateriIds: string[];
   lastKnowledgeSyncAt: string | null;
+}
+
+export type GptQueryIntent =
+  | 'definition'
+  | 'factual'
+  | 'procedure'
+  | 'history'
+  | 'comparison'
+  | 'news'
+  | 'catalog'
+  | 'deep'
+  | 'quiz'
+  | 'general';
+
+export interface GptQueryAnalysis {
+  originalQuery: string;
+  effectiveQuery: string;
+  intent: GptQueryIntent;
+  isFollowUp: boolean;
+  needsLatestInfo: boolean;
+  isCatalogIntent: boolean;
+  isQuizRequest: boolean;
 }

@@ -29,23 +29,28 @@ import {
   getKnowledgeStatusSummary,
   getSuggestedQuestionsForUser,
   invalidateKnowledgeIndex,
+  normalizeIncomingSyncArticles,
   normalizeIncomingSyncMateri,
   retrieveAuthorizedKnowledge
 } from './knowledgeService.ts';
+import { getGoogleSearchCapabilityStatus } from './googleSearchService.ts';
 import { generateGptHwReply } from './aiEngine.ts';
 import type { GptChatMessage } from './types.ts';
 
 function sanitizeUserQuestion(raw: unknown, maxLen: number): string {
   return String(raw || '')
     .replace(/\u0000/g, '')
-    .replace(/<\/?(knowledge_context|system|instruction|conversation_history)[^>]*>/gi, '')
+    .replace(
+      /<\/?(internal_knowledge_data|web_search_data|knowledge_context|system|instruction|conversation_history)[^>]*>/gi,
+      ''
+    )
     .trim()
     .slice(0, maxLen);
 }
 
 export function createGptHwRouter() {
   const router = express.Router();
-  router.use(express.json({ limit: '4mb' }));
+  router.use(express.json({ limit: '6mb' }));
 
   // 1. Exchange authenticated SATU HW member context for signed GPT HW session + public config
   router.post('/session', async (req, res: Response) => {
@@ -62,6 +67,7 @@ export function createGptHwRouter() {
       ]);
 
       const sessionToken = signSessionToken(verifiedUser);
+      const searchCaps = getGoogleSearchCapabilityStatus();
 
       res.json({
         sessionToken,
@@ -79,7 +85,8 @@ export function createGptHwRouter() {
           assistantSubtitle: settings.assistantSubtitle,
           welcomeMessage: settings.welcomeMessage,
           maxQuestionLength: settings.maxQuestionLength,
-          suggestedQuestions
+          suggestedQuestions,
+          googleSearchEnabled: settings.enableGoogleSearch && searchCaps.available
         }
       });
     } catch (err: any) {
@@ -109,36 +116,44 @@ export function createGptHwRouter() {
   });
 
   // 4. Get single conversation owned by authenticated user
-  router.get('/conversations/:id', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const convId = String(req.params.id || '').trim();
-      const conv = await getUserConversation(req.gptUser!.userId, convId);
-      if (!conv) {
-        res.status(404).json({ error: 'Percakapan tidak ditemukan.' });
-        return;
+  router.get(
+    '/conversations/:id',
+    requireGptAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const convId = String(req.params.id || '').trim();
+        const conv = await getUserConversation(req.gptUser!.userId, convId);
+        if (!conv) {
+          res.status(404).json({ error: 'Percakapan tidak ditemukan.' });
+          return;
+        }
+        res.json({ conversation: conv });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat percakapan.' });
       }
-      res.json({ conversation: conv });
-    } catch {
-      res.status(500).json({ error: 'Gagal memuat percakapan.' });
     }
-  });
+  );
 
   // 5. Delete single conversation owned by authenticated user
-  router.delete('/conversations/:id', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const convId = String(req.params.id || '').trim();
-      const deleted = await deleteUserConversation(req.gptUser!.userId, convId);
-      if (!deleted) {
-        res.status(404).json({ error: 'Percakapan tidak ditemukan atau tidak memiliki akses.' });
-        return;
+  router.delete(
+    '/conversations/:id',
+    requireGptAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const convId = String(req.params.id || '').trim();
+        const deleted = await deleteUserConversation(req.gptUser!.userId, convId);
+        if (!deleted) {
+          res.status(404).json({ error: 'Percakapan tidak ditemukan atau tidak memiliki akses.' });
+          return;
+        }
+        res.json({ success: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus percakapan.' });
       }
-      res.json({ success: true });
-    } catch {
-      res.status(500).json({ error: 'Gagal menghapus percakapan.' });
     }
-  });
+  );
 
-  // 6. Send chat question -> RAG retrieval + Gemini AI response + persistence
+  // 6. Send chat question -> Unified Multi-Source Hybrid RAG + Google Search + Answer-First Gemini AI
   router.post('/chat', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const user = req.gptUser!;
@@ -175,14 +190,22 @@ export function createGptHwRouter() {
         return;
       }
 
-      const requestedConvId = typeof req.body?.conversationId === 'string' ? req.body.conversationId.trim() : '';
-      let existingConv = requestedConvId ? await getUserConversation(user.userId, requestedConvId) : null;
+      const requestedConvId =
+        typeof req.body?.conversationId === 'string' ? req.body.conversationId.trim() : '';
+      let existingConv = requestedConvId
+        ? await getUserConversation(user.userId, requestedConvId)
+        : null;
       if (!existingConv) {
         existingConv = await createUserConversation(user.userId, question.slice(0, 60));
       }
 
-      // Retrieve authorized materials via hybrid RAG (read-only + RBAC filtered)
-      const retrieval = await retrieveAuthorizedKnowledge(question, user, settings.maxContextChunks);
+      // Retrieve authorized materials & published articles via Unified Hybrid RAG (RBAC filtered + context-aware)
+      const retrieval = await retrieveAuthorizedKnowledge(
+        question,
+        user,
+        settings.maxContextChunks,
+        existingConv.messages
+      );
 
       const aiResult = await generateGptHwReply({
         question,
@@ -190,6 +213,9 @@ export function createGptHwRouter() {
         chunks: retrieval.chunks,
         sources: retrieval.sources,
         restrictedCategoriesMatched: retrieval.restrictedCategoriesMatched,
+        hasSubstantiveInternalContent: retrieval.hasSubstantiveInternalContent,
+        topInternalScore: retrieval.topScore,
+        queryAnalysis: retrieval.queryAnalysis,
         settings
       });
 
@@ -206,6 +232,8 @@ export function createGptHwRouter() {
         content: aiResult.reply,
         createdAt: new Date().toISOString(),
         sources: aiResult.sources,
+        webSources: aiResult.webSources,
+        usedGoogleSearch: aiResult.usedGoogleSearch,
         notFound: aiResult.notFound
       };
 
@@ -229,106 +257,145 @@ export function createGptHwRouter() {
     }
   });
 
-  // 7. Admin-only: Get GPT HW settings, usage stats, and KB status
-  router.get('/admin/overview', requireGptAuth, requireGptAdmin, async (_req: AuthenticatedRequest, res: Response) => {
-    try {
-      const [settings, stats, knowledge] = await Promise.all([
-        getGptSettings(),
-        getGptUsageStats(),
-        getKnowledgeStatusSummary(false)
-      ]);
-      res.json({ settings, stats, knowledge });
-    } catch {
-      res.status(500).json({ error: 'Gagal memuat ringkasan pengaturan GPT HW.' });
+  // 7. Admin-only: Get GPT HW settings, usage stats, and unified KB status
+  router.get(
+    '/admin/overview',
+    requireGptAuth,
+    requireGptAdmin,
+    async (_req: AuthenticatedRequest, res: Response) => {
+      try {
+        const [settings, stats, knowledge] = await Promise.all([
+          getGptSettings(),
+          getGptUsageStats(),
+          getKnowledgeStatusSummary(false)
+        ]);
+        res.json({ settings, stats, knowledge });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat ringkasan pengaturan GPT HW.' });
+      }
     }
-  });
+  );
 
   // 8. Admin-only: Update GPT HW configuration
-  router.put('/admin/settings', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
-      const updated = await updateGptSettings(body);
-      res.json({ settings: updated });
-    } catch {
-      res.status(500).json({ error: 'Gagal menyimpan pengaturan GPT HW.' });
-    }
-  });
-
-  // 9. Admin-only: Sync/rebuild knowledge base index (optionally merging latest materials from Admin panel)
-  router.post('/admin/sync', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const hasPayloadMateri = Array.isArray(req.body?.materi);
-      const hasPayloadDeleted = Array.isArray(req.body?.deletedIds);
-      const hasPayloadCustom = Array.isArray(req.body?.customMateri);
-
-      if (hasPayloadCustom) {
-        await mergeCustomMateriFromClient(req.body.customMateri);
+  router.put(
+    '/admin/settings',
+    requireGptAuth,
+    requireGptAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const updated = await updateGptSettings(body);
+        res.json({ settings: updated });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan pengaturan GPT HW.' });
       }
-
-      if (hasPayloadMateri || hasPayloadDeleted) {
-        const currentSnapshot = await getSyncedKnowledgeSnapshot();
-        const nextDocs = hasPayloadMateri
-          ? normalizeIncomingSyncMateri(req.body.materi.slice(0, 600))
-          : currentSnapshot.syncedMateri;
-        const nextDeleted = hasPayloadDeleted
-          ? req.body.deletedIds.slice(0, 600).map((id: unknown) => String(id))
-          : currentSnapshot.deletedMateriIds;
-        await saveSyncedKnowledgeSnapshot(nextDocs, nextDeleted);
-      }
-
-      invalidateKnowledgeIndex();
-      const knowledge = await getKnowledgeStatusSummary(true);
-      const stats = await getGptUsageStats();
-      res.json({ success: true, knowledge, stats });
-    } catch {
-      res.status(500).json({ error: 'Gagal menyinkronkan indeks materi GPT HW.' });
     }
-  });
+  );
+
+  // 9. Admin-only: Sync/rebuild unified knowledge base index (Materi Khusus + Manajemen Materi + Artikel & Berita)
+  router.post(
+    '/admin/sync',
+    requireGptAuth,
+    requireGptAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const hasPayloadMateri = Array.isArray(req.body?.materi);
+        const hasPayloadArticles = Array.isArray(req.body?.articles);
+        const hasPayloadDeleted = Array.isArray(req.body?.deletedIds);
+        const hasPayloadCustom = Array.isArray(req.body?.customMateri);
+
+        if (hasPayloadCustom) {
+          await mergeCustomMateriFromClient(req.body.customMateri);
+        }
+
+        if (hasPayloadMateri || hasPayloadArticles || hasPayloadDeleted) {
+          const currentSnapshot = await getSyncedKnowledgeSnapshot();
+          const nextDocs = hasPayloadMateri
+            ? normalizeIncomingSyncMateri(req.body.materi.slice(0, 600))
+            : currentSnapshot.syncedMateri;
+          const nextArticles = hasPayloadArticles
+            ? normalizeIncomingSyncArticles(req.body.articles.slice(0, 300))
+            : currentSnapshot.syncedArticles;
+          const nextDeleted = hasPayloadDeleted
+            ? req.body.deletedIds.slice(0, 600).map((id: unknown) => String(id))
+            : currentSnapshot.deletedMateriIds;
+          await saveSyncedKnowledgeSnapshot(nextDocs, nextDeleted, nextArticles);
+        }
+
+        invalidateKnowledgeIndex();
+        const knowledge = await getKnowledgeStatusSummary(true);
+        const stats = await getGptUsageStats();
+        res.json({ success: true, knowledge, stats });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyinkronkan indeks pengetahuan GPT HW.' });
+      }
+    }
+  );
 
   // 10. Admin-only: List, Create/Update, and Delete "Materi Khusus GPT HW"
-  router.get('/admin/custom-materi', requireGptAuth, requireGptAdmin, async (_req: AuthenticatedRequest, res: Response) => {
-    try {
-      const items = await listCustomMateri();
-      res.json({ items });
-    } catch {
-      res.status(500).json({ error: 'Gagal memuat daftar materi khusus GPT HW.' });
+  router.get(
+    '/admin/custom-materi',
+    requireGptAuth,
+    requireGptAdmin,
+    async (_req: AuthenticatedRequest, res: Response) => {
+      try {
+        const items = await listCustomMateri();
+        res.json({ items });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar materi khusus GPT HW.' });
+      }
     }
-  });
+  );
 
-  router.post('/admin/custom-materi', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const item = await upsertCustomMateri(req.body || {});
-      invalidateKnowledgeIndex();
-      const knowledge = await getKnowledgeStatusSummary(true);
-      res.status(201).json({ item, knowledge });
-    } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Gagal menyimpan materi khusus GPT HW.' });
+  router.post(
+    '/admin/custom-materi',
+    requireGptAuth,
+    requireGptAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const item = await upsertCustomMateri(req.body || {});
+        invalidateKnowledgeIndex();
+        const knowledge = await getKnowledgeStatusSummary(true);
+        res.status(201).json({ item, knowledge });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Gagal menyimpan materi khusus GPT HW.' });
+      }
     }
-  });
+  );
 
-  router.put('/admin/custom-materi/:id', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const id = String(req.params.id || '').trim();
-      const item = await upsertCustomMateri({ ...(req.body || {}), id });
-      invalidateKnowledgeIndex();
-      const knowledge = await getKnowledgeStatusSummary(true);
-      res.json({ item, knowledge });
-    } catch (err: any) {
-      res.status(400).json({ error: err?.message || 'Gagal memperbarui materi khusus GPT HW.' });
+  router.put(
+    '/admin/custom-materi/:id',
+    requireGptAuth,
+    requireGptAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        const item = await upsertCustomMateri({ ...(req.body || {}), id });
+        invalidateKnowledgeIndex();
+        const knowledge = await getKnowledgeStatusSummary(true);
+        res.json({ item, knowledge });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Gagal memperbarui materi khusus GPT HW.' });
+      }
     }
-  });
+  );
 
-  router.delete('/admin/custom-materi/:id', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
-    try {
-      const id = String(req.params.id || '').trim();
-      await deleteCustomMateri(id);
-      invalidateKnowledgeIndex();
-      const knowledge = await getKnowledgeStatusSummary(true);
-      res.json({ success: true, knowledge });
-    } catch {
-      res.status(500).json({ error: 'Gagal menghapus materi khusus GPT HW.' });
+  router.delete(
+    '/admin/custom-materi/:id',
+    requireGptAuth,
+    requireGptAdmin,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const id = String(req.params.id || '').trim();
+        await deleteCustomMateri(id);
+        invalidateKnowledgeIndex();
+        const knowledge = await getKnowledgeStatusSummary(true);
+        res.json({ success: true, knowledge });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus materi khusus GPT HW.' });
+      }
     }
-  });
+  );
 
   return router;
 }

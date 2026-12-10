@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type {
   GptAdminSettings,
+  GptAllowedModel,
   GptChatMessage,
   GptConversation,
   GptCustomMateriItem,
@@ -18,9 +19,9 @@ const TMP_STORE_PATH = path.resolve(TMP_STORE_DIR, 'gpt-hw-store.json');
 
 export const DEFAULT_WELCOME_MESSAGE = `Halo! Saya GPT HW 👋
 
-Saya siap membantu Anda mempelajari Gerakan Kepanduan Hizbul Wathan.
+Saya siap membantu Anda memahami Gerakan Kepanduan Hizbul Wathan secara langsung, ringkas, dan akurat.
 
-Silakan tanyakan apa saja seputar materi, sejarah, organisasi, kepanduan, keterampilan, pendidikan, dan pengetahuan Hizbul Wathan yang tersedia di SATU HW.`;
+Silakan tanyakan apa saja seputar pengertian HW, sejarah, Janji & Undang-Undang Pandu, materi pelatihan, artikel & berita, maupun informasi organisasi Hizbul Wathan.`;
 
 export const DEFAULT_GPT_SETTINGS: GptAdminSettings = {
   enabled: true,
@@ -30,12 +31,20 @@ export const DEFAULT_GPT_SETTINGS: GptAdminSettings = {
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'LOW',
-  maxContextChunks: 6,
+  enableGoogleSearch: true,
+  maxContextChunks: 7,
   maxQuestionLength: 1500,
   rateLimitMaxRequests: 20,
   rateLimitWindowSeconds: 60,
   updatedAt: new Date().toISOString()
 };
+
+function normalizeAllowedModel(raw?: unknown): GptAllowedModel {
+  if (raw === 'gemini-3.5-flash-lite' || raw === 'gemini-3.1-flash-lite') {
+    return 'gemini-3.5-flash-lite';
+  }
+  return 'gemini-4-hydrogen';
+}
 
 function createEmptyStore(): GptStoreData {
   return {
@@ -49,6 +58,7 @@ function createEmptyStore(): GptStoreData {
       lastQuestionAt: null
     },
     syncedMateri: [],
+    syncedArticles: [],
     customMateri: [],
     deletedMateriIds: [],
     lastKnowledgeSyncAt: null
@@ -78,11 +88,12 @@ async function loadStore(): Promise<GptStoreData> {
           ...empty.settings,
           ...rawSettings,
           assistantSubtitle: migratedSubtitle,
-          model:
-            rawSettings.model === 'gemini-3.1-flash-lite' || rawSettings.model === 'gemini-4-hydrogen'
-              ? rawSettings.model
-              : 'gemini-4-hydrogen',
-          thinkingLevel: rawSettings.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW'
+          model: normalizeAllowedModel(rawSettings.model),
+          thinkingLevel: rawSettings.thinkingLevel === 'MEDIUM' ? 'MEDIUM' : 'LOW',
+          enableGoogleSearch:
+            typeof rawSettings.enableGoogleSearch === 'boolean'
+              ? rawSettings.enableGoogleSearch
+              : true
         },
         conversations:
           parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
@@ -92,6 +103,7 @@ async function loadStore(): Promise<GptStoreData> {
           uniqueUserIds: Array.isArray(parsed.stats?.uniqueUserIds) ? parsed.stats.uniqueUserIds : []
         },
         syncedMateri: Array.isArray(parsed.syncedMateri) ? parsed.syncedMateri : [],
+        syncedArticles: Array.isArray(parsed.syncedArticles) ? parsed.syncedArticles : [],
         customMateri: Array.isArray(parsed.customMateri) ? parsed.customMateri : [],
         deletedMateriIds: Array.isArray(parsed.deletedMateriIds) ? parsed.deletedMateriIds : [],
         lastKnowledgeSyncAt: parsed.lastKnowledgeSyncAt || null
@@ -155,13 +167,15 @@ export async function updateGptSettings(patch: Partial<GptAdminSettings>): Promi
       typeof patch.welcomeMessage === 'string' && patch.welcomeMessage.trim()
         ? patch.welcomeMessage.trim().slice(0, 2000)
         : store.settings.welcomeMessage,
-    model:
-      patch.model === 'gemini-3.1-flash-lite' || patch.model === 'gemini-4-hydrogen'
-        ? patch.model
-        : store.settings.model,
-    thinkingLevel: patch.thinkingLevel === 'MEDIUM' || patch.thinkingLevel === 'LOW'
-      ? patch.thinkingLevel
-      : store.settings.thinkingLevel,
+    model: patch.model ? normalizeAllowedModel(patch.model) : store.settings.model,
+    thinkingLevel:
+      patch.thinkingLevel === 'MEDIUM' || patch.thinkingLevel === 'LOW'
+        ? patch.thinkingLevel
+        : store.settings.thinkingLevel,
+    enableGoogleSearch:
+      typeof patch.enableGoogleSearch === 'boolean'
+        ? patch.enableGoogleSearch
+        : store.settings.enableGoogleSearch,
     maxContextChunks:
       typeof patch.maxContextChunks === 'number' && Number.isFinite(patch.maxContextChunks)
         ? Math.min(12, Math.max(3, Math.round(patch.maxContextChunks)))
@@ -186,7 +200,9 @@ export async function updateGptSettings(patch: Partial<GptAdminSettings>): Promi
   return next;
 }
 
-export async function listUserConversations(userId: string): Promise<Array<Pick<GptConversation, 'id' | 'title' | 'createdAt' | 'updatedAt'> & { messageCount: number }>> {
+export async function listUserConversations(
+  userId: string
+): Promise<Array<Pick<GptConversation, 'id' | 'title' | 'createdAt' | 'updatedAt'> & { messageCount: number }>> {
   const store = await loadStore();
   return Object.values(store.conversations)
     .filter((c) => c.ownerId === userId)
@@ -201,14 +217,20 @@ export async function listUserConversations(userId: string): Promise<Array<Pick<
     }));
 }
 
-export async function getUserConversation(userId: string, conversationId: string): Promise<GptConversation | null> {
+export async function getUserConversation(
+  userId: string,
+  conversationId: string
+): Promise<GptConversation | null> {
   const store = await loadStore();
   const conv = store.conversations[conversationId];
   if (!conv || conv.ownerId !== userId) return null;
   return conv;
 }
 
-export async function createUserConversation(userId: string, title?: string): Promise<GptConversation> {
+export async function createUserConversation(
+  userId: string,
+  title?: string
+): Promise<GptConversation> {
   const store = await loadStore();
   const now = new Date().toISOString();
   const id = `gptc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
@@ -236,7 +258,10 @@ export async function appendConversationMessages(
   if (!conv || conv.ownerId !== userId) {
     const now = new Date().toISOString();
     conv = {
-      id: conversationId && conversationId.startsWith('gptc-') ? conversationId : `gptc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+      id:
+        conversationId && conversationId.startsWith('gptc-')
+          ? conversationId
+          : `gptc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
       ownerId: userId,
       title: userMessage.content.trim().slice(0, 60) || 'Percakapan GPT HW',
       createdAt: now,
@@ -269,7 +294,10 @@ export async function appendConversationMessages(
   return conv;
 }
 
-export async function deleteUserConversation(userId: string, conversationId: string): Promise<boolean> {
+export async function deleteUserConversation(
+  userId: string,
+  conversationId: string
+): Promise<boolean> {
   const store = await loadStore();
   const conv = store.conversations[conversationId];
   if (!conv || conv.ownerId !== userId) return false;
@@ -294,21 +322,27 @@ export async function getGptUsageStats() {
 
 export async function getSyncedKnowledgeSnapshot(): Promise<{
   syncedMateri: GptKnowledgeDocument[];
+  syncedArticles: GptKnowledgeDocument[];
   deletedMateriIds: string[];
 }> {
   const store = await loadStore();
   return {
-    syncedMateri: store.syncedMateri,
-    deletedMateriIds: store.deletedMateriIds
+    syncedMateri: store.syncedMateri || [],
+    syncedArticles: store.syncedArticles || [],
+    deletedMateriIds: store.deletedMateriIds || []
   };
 }
 
 export async function saveSyncedKnowledgeSnapshot(
   docs: GptKnowledgeDocument[],
-  deletedIds: string[]
+  deletedIds: string[],
+  articles?: GptKnowledgeDocument[]
 ): Promise<void> {
   const store = await loadStore();
   store.syncedMateri = docs;
+  if (Array.isArray(articles)) {
+    store.syncedArticles = articles;
+  }
   store.deletedMateriIds = Array.from(new Set(deletedIds.map(String)));
   store.lastKnowledgeSyncAt = new Date().toISOString();
   await persistStore(store);
@@ -388,7 +422,6 @@ export async function upsertCustomMateri(input: {
     store.customMateri.unshift(item);
   }
 
-  // Ensure if re-created/edited it is not marked deleted
   store.deletedMateriIds = store.deletedMateriIds.filter((dId) => dId !== item.id);
   await persistStore(store);
   return item;
@@ -406,7 +439,9 @@ export async function deleteCustomMateri(id: string): Promise<boolean> {
   return store.customMateri.length !== before;
 }
 
-export async function mergeCustomMateriFromClient(items: Array<Record<string, unknown>>): Promise<void> {
+export async function mergeCustomMateriFromClient(
+  items: Array<Record<string, unknown>>
+): Promise<void> {
   if (!Array.isArray(items) || items.length === 0) return;
   const store = await loadStore();
   const deletedSet = new Set(store.deletedMateriIds.map(String));

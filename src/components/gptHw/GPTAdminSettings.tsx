@@ -3,6 +3,7 @@ import {
   Bot,
   CheckCircle2,
   Database,
+  Globe,
   RefreshCw,
   Save,
   ShieldCheck,
@@ -31,7 +32,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   jawi: 'Jaya Pertiwi',
   sugli: 'Dewan Sugli',
   kwarda: 'Kwarda',
-  ptma: 'Qabilah PTMA'
+  ptma: 'Qabilah PTMA',
+  artikel: 'Artikel & Berita'
 };
 
 export const GPTAdminSettings: React.FC = () => {
@@ -84,6 +86,7 @@ export const GPTAdminSettings: React.FC = () => {
         welcomeMessage: settings.welcomeMessage,
         model: settings.model,
         thinkingLevel: settings.thinkingLevel,
+        enableGoogleSearch: settings.enableGoogleSearch !== false,
         maxContextChunks: Number(settings.maxContextChunks) || 7,
         maxQuestionLength: Number(settings.maxQuestionLength) || 800,
         rateLimitMaxRequests: Number(settings.rateLimitMaxRequests) || 20,
@@ -233,8 +236,8 @@ export const GPTAdminSettings: React.FC = () => {
                     <Database size={18} />
                   </div>
                   <div>
-                    <h5 className="text-xs font-bold text-slate-900 flex items-center gap-2">
-                      Indeks Pengetahuan Materi SATU HW
+                    <h5 className="text-xs font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                      Indeks Pengetahuan Multi-Sumber SATU HW
                       <span
                         className={cn(
                           'text-[9px] font-bold px-2 py-0.5 rounded-full uppercase',
@@ -245,10 +248,25 @@ export const GPTAdminSettings: React.FC = () => {
                       >
                         {knowledge.sheetsConnected ? 'Sheets Live + Lokal' : 'Materi Default + Kurikulum'}
                       </span>
+                      <span
+                        className={cn(
+                          'text-[9px] font-bold px-2 py-0.5 rounded-full uppercase',
+                          knowledge.googleSearchReady && knowledge.googleSearchEnabled !== false
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-slate-200 text-slate-600'
+                        )}
+                      >
+                        {knowledge.googleSearchReady && knowledge.googleSearchEnabled !== false
+                          ? 'Google Search Aktif'
+                          : 'Google Search Nonaktif'}
+                      </span>
                     </h5>
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      <strong>{knowledge.totalDocuments}</strong> dokumen materi aktif &bull;{' '}
-                      <strong>{knowledge.totalChunks}</strong> potongan pengetahuan terindeks
+                      <strong>{knowledge.totalDocuments}</strong> dokumen terindeks (
+                      <strong>{knowledge.customMateriCount ?? 0}</strong> materi khusus,{' '}
+                      <strong>{knowledge.materiCount ?? 0}</strong> manajemen materi,{' '}
+                      <strong>{knowledge.articleCount ?? 0}</strong> artikel) &bull;{' '}
+                      <strong>{knowledge.totalChunks}</strong> potongan pengetahuan
                     </p>
                   </div>
                 </div>
@@ -334,7 +352,7 @@ export const GPTAdminSettings: React.FC = () => {
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800"
               >
                 <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cepat &amp; Cerdas)</option>
-                <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Ringan)</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Ringan &amp; Cepat)</option>
               </select>
             </div>
 
@@ -387,6 +405,37 @@ export const GPTAdminSettings: React.FC = () => {
                 }
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800"
               />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-3 bg-sky-50/60 border border-sky-200/80 rounded-2xl px-4 py-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Globe size={16} className="text-sky-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Pencarian Internet (Google Search Grounding)
+                  </p>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">
+                    Saat aktif, GPT HW dapat mencari informasi tambahan atau berita terbaru dari internet (memprioritaskan situs resmi Muhammadiyah &amp; Hizbul Wathan) apabila materi internal SATU HW belum mencukupi.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    enableGoogleSearch: settings.enableGoogleSearch === false
+                  })
+                }
+                className={cn(
+                  'px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer shrink-0',
+                  settings.enableGoogleSearch !== false
+                    ? 'bg-sky-600 border-sky-600 text-white hover:bg-sky-700'
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100'
+                )}
+              >
+                {settings.enableGoogleSearch !== false ? 'Aktif' : 'Nonaktif'}
+              </button>
             </div>
           </div>
 

@@ -1,7 +1,20 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Bot, ExternalLink, ArrowUpRight, User as UserIcon } from 'lucide-react';
-import { GptChatMessage, GptMateriSourceRef } from '../../services/gptHw/types';
+import {
+  ArrowUpRight,
+  BookOpen,
+  Bot,
+  ExternalLink,
+  Globe,
+  Newspaper,
+  Sparkles,
+  User as UserIcon
+} from 'lucide-react';
+import {
+  GptChatMessage,
+  GptMateriSourceRef,
+  GptWebSourceRef
+} from '../../services/gptHw/types';
 import { cn } from '../../lib/utils';
 
 function isSafeExternalUrl(raw?: string): boolean {
@@ -14,11 +27,28 @@ function isSafeExternalUrl(raw?: string): boolean {
   }
 }
 
+function formatShortRefDate(raw?: string): string {
+  if (!raw) return '';
+  try {
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    }).format(d);
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Safe inline formatter supporting **bold**, *italic*, and `inline code` without HTML injection.
+ * Safe inline formatter supporting [label](https://...), raw URLs, **bold**, *italic*, and `inline code`
+ * without ever using raw HTML injection.
  */
 function renderInlineSegments(text: string, keyPrefix: string): React.ReactNode[] {
-  const tokenRegex = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  const tokenRegex =
+    /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
   const parts = text.split(tokenRegex);
   return parts.map((part, idx) => {
     const k = `${keyPrefix}-${idx}`;
@@ -84,7 +114,8 @@ function renderInlineSegments(text: string, keyPrefix: string): React.ReactNode[
 }
 
 /**
- * Safe structured Markdown block renderer (headings, paragraphs, bullet lists, numbered lists, simple tables).
+ * Safe structured Markdown block renderer (headings, blockquotes, horizontal rules,
+ * paragraphs with line-break awareness, bullet lists, numbered lists, and comparison tables).
  */
 function renderSafeMarkdown(content: string): React.ReactNode {
   const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
@@ -100,8 +131,15 @@ function renderSafeMarkdown(content: string): React.ReactNode {
       continue;
     }
 
+    // Horizontal Rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      blocks.push(<hr key={`hr-${i}`} className="my-2 border-slate-200/90" />);
+      i++;
+      continue;
+    }
+
     // Headings
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const text = headingMatch[2];
@@ -120,7 +158,27 @@ function renderSafeMarkdown(content: string): React.ReactNode {
       continue;
     }
 
-    // Simple Markdown Table
+    // Blockquote
+    if (trimmed.startsWith('>')) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      blocks.push(
+        <blockquote
+          key={`bq-${i}`}
+          className="my-1.5 pl-3 border-l-2 border-teal-500/80 bg-teal-50/40 rounded-r-lg py-1.5 pr-2 text-xs leading-relaxed text-slate-700 space-y-1"
+        >
+          {quoteLines.map((ql, qIdx) => (
+            <p key={qIdx}>{renderInlineSegments(ql, `bqi-${i}-${qIdx}`)}</p>
+          ))}
+        </blockquote>
+      );
+      continue;
+    }
+
+    // Markdown Table
     if (
       trimmed.startsWith('|') &&
       i + 1 < lines.length &&
@@ -148,7 +206,10 @@ function renderSafeMarkdown(content: string): React.ReactNode {
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
                 {headers.map((h, hIdx) => (
-                  <th key={hIdx} className="px-2.5 py-1.5 font-bold text-slate-700 whitespace-nowrap">
+                  <th
+                    key={hIdx}
+                    className="px-2.5 py-1.5 font-bold text-slate-700 whitespace-nowrap"
+                  >
                     {renderInlineSegments(h, `th-${i}-${hIdx}`)}
                   </th>
                 ))}
@@ -209,15 +270,21 @@ function renderSafeMarkdown(content: string): React.ReactNode {
       continue;
     }
 
-    // Standard Paragraph (group consecutive plain lines)
+    // Standard Paragraph (group consecutive plain lines while keeping explicit line breaks crisp)
     const paraLines: string[] = [];
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
-      !/^(#{1,3})\s+/.test(lines[i].trim()) &&
+      !/^(-{3,}|\*{3,}|_{3,})$/.test(lines[i].trim()) &&
+      !/^(#{1,4})\s+/.test(lines[i].trim()) &&
+      !lines[i].trim().startsWith('>') &&
       !/^[-*•]\s+/.test(lines[i].trim()) &&
       !/^\d+[.)]\s+/.test(lines[i].trim()) &&
-      !(lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:-]+\|/.test(lines[i + 1]))
+      !(
+        lines[i].trim().startsWith('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|[\s:-]+\|/.test(lines[i + 1])
+      )
     ) {
       paraLines.push(lines[i].trim());
       i++;
@@ -225,8 +292,13 @@ function renderSafeMarkdown(content: string): React.ReactNode {
 
     if (paraLines.length > 0) {
       blocks.push(
-        <p key={`p-${i}`} className="text-xs leading-relaxed text-slate-700 my-1">
-          {renderInlineSegments(paraLines.join(' '), `pi-${i}`)}
+        <p key={`p-${i}`} className="text-xs leading-relaxed text-slate-700 my-1.5">
+          {paraLines.map((pl, pIdx) => (
+            <React.Fragment key={pIdx}>
+              {pIdx > 0 && <br />}
+              {renderInlineSegments(pl, `pi-${i}-${pIdx}`)}
+            </React.Fragment>
+          ))}
         </p>
       );
     }
@@ -248,7 +320,15 @@ export const GPTMessageBubble: React.FC<GPTMessageBubbleProps> = ({
   const isUser = message.role === 'user';
 
   const handleOpenInternalSource = (src: GptMateriSourceRef) => {
-    if (src.internalRoute === '/materi') {
+    if (src.sourceType === 'artikel') {
+      const targetRoute =
+        src.internalRoute && src.internalRoute.startsWith('/artikel/')
+          ? src.internalRoute
+          : src.slug
+            ? `/artikel/${src.slug}`
+            : '/artikel';
+      navigate(targetRoute);
+    } else if (src.internalRoute === '/materi') {
       navigate('/materi', {
         state: {
           selectedMateriId: src.id,
@@ -276,7 +356,14 @@ export const GPTMessageBubble: React.FC<GPTMessageBubbleProps> = ({
     );
   }
 
-  const sources = Array.isArray(message.sources) ? message.sources : [];
+  const internalSources: GptMateriSourceRef[] = Array.isArray(message.sources)
+    ? message.sources.slice(0, 5)
+    : [];
+  const verifiedWebSources: GptWebSourceRef[] = Array.isArray(message.webSources)
+    ? message.webSources.filter((w) => w && isSafeExternalUrl(w.url)).slice(0, 4)
+    : [];
+
+  const hasAnyReferences = internalSources.length > 0 || verifiedWebSources.length > 0;
 
   return (
     <div className="flex items-start gap-2.5">
@@ -288,77 +375,140 @@ export const GPTMessageBubble: React.FC<GPTMessageBubbleProps> = ({
           {renderSafeMarkdown(message.content)}
         </div>
 
-        {sources.length > 0 && (
-          <div className="bg-emerald-50/75 border border-emerald-200/80 rounded-xl p-2.5 space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
-              <BookOpen size={11} />
-              Tautan Materi SATU HW ({sources.length})
-            </p>
-            <div className="space-y-1">
-              {sources.slice(0, 4).map((src) => {
-                const extUrl = isSafeExternalUrl(src.driveUrl)
-                  ? src.driveUrl
-                  : isSafeExternalUrl(src.linkExternal)
-                    ? src.linkExternal
-                    : undefined;
-                const isCustomOnly = src.sourceType === 'khusus_gpt';
-                return (
-                  <div
-                    key={src.id}
-                    className="flex items-center justify-between gap-2 bg-white/90 border border-emerald-100 rounded-lg px-2.5 py-1.5"
-                  >
-                    {isCustomOnly ? (
-                      <div className="min-w-0 flex-1 text-left">
-                        <span className="block text-[11px] font-semibold text-slate-800 truncate">
-                          {src.judul}
-                        </span>
-                        <span className="block text-[10px] text-teal-700 truncate">
-                          Materi Khusus GPT HW &bull; {src.kategoriLabel}
-                        </span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenInternalSource(src)}
-                        className="min-w-0 flex-1 text-left group cursor-pointer"
+        {hasAnyReferences && (
+          <div className="space-y-2">
+            {/* Referensi Internal SATU HW (Materi Khusus, Manajemen Materi, Artikel & Berita) */}
+            {internalSources.length > 0 && (
+              <div className="bg-emerald-50/75 border border-emerald-200/80 rounded-xl p-2.5 space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                  <BookOpen size={11} />
+                  Referensi SATU HW ({internalSources.length})
+                </p>
+                <div className="space-y-1">
+                  {internalSources.map((src) => {
+                    const extUrl = isSafeExternalUrl(src.driveUrl)
+                      ? src.driveUrl
+                      : isSafeExternalUrl(src.linkExternal)
+                        ? src.linkExternal
+                        : undefined;
+                    const isCustomOnly = src.sourceType === 'khusus_gpt';
+                    const isArticle = src.sourceType === 'artikel';
+                    const pubDate = formatShortRefDate(src.tanggalPublikasi);
+
+                    return (
+                      <div
+                        key={src.id}
+                        className="flex items-center justify-between gap-2 bg-white/95 border border-emerald-100 rounded-lg px-2.5 py-1.5"
                       >
-                        <span className="block text-[11px] font-semibold text-slate-800 group-hover:text-teal-700 truncate">
-                          {src.judul}
+                        {isCustomOnly ? (
+                          <div className="min-w-0 flex-1 text-left">
+                            <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-800">
+                              <Sparkles size={11} className="text-amber-500 shrink-0" />
+                              <span className="truncate">{src.judul}</span>
+                            </span>
+                            <span className="block text-[10px] text-teal-700 truncate">
+                              Materi Khusus GPT HW &bull; {src.kategoriLabel}
+                            </span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInternalSource(src)}
+                            className="min-w-0 flex-1 text-left group cursor-pointer"
+                          >
+                            <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-800 group-hover:text-teal-700">
+                              {isArticle ? (
+                                <Newspaper size={11} className="text-sky-600 shrink-0" />
+                              ) : (
+                                <BookOpen size={11} className="text-emerald-600 shrink-0" />
+                              )}
+                              <span className="truncate">{src.judul}</span>
+                            </span>
+                            <span className="block text-[10px] text-slate-500 truncate">
+                              {isArticle
+                                ? `Artikel SATU HW${pubDate ? ` • ${pubDate}` : ''}`
+                                : src.kategoriLabel}
+                            </span>
+                          </button>
+                        )}
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {!isCustomOnly && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenInternalSource(src)}
+                              title={isArticle ? 'Baca artikel di SATU HW' : 'Lihat materi di SATU HW'}
+                              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              {isArticle ? 'Baca Artikel' : 'Lihat Materi'}
+                              <ArrowUpRight size={11} />
+                            </button>
+                          )}
+                          {extUrl && (
+                            <a
+                              href={extUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={
+                                isCustomOnly
+                                  ? 'Buka referensi materi khusus'
+                                  : 'Buka dokumen / berkas materi'
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-sky-700 bg-sky-50 hover:bg-sky-100 text-[10px] font-semibold transition-colors whitespace-nowrap"
+                            >
+                              {isCustomOnly ? 'Buka Referensi' : 'Dokumen'}
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Referensi Internet (Verified Real Google Search Results) */}
+            {verifiedWebSources.length > 0 && (
+              <div className="bg-sky-50/75 border border-sky-200/80 rounded-xl p-2.5 space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-sky-800 flex items-center gap-1">
+                  <Globe size={11} />
+                  Referensi Internet ({verifiedWebSources.length})
+                </p>
+                <div className="space-y-1">
+                  {verifiedWebSources.map((web, idx) => (
+                    <div
+                      key={`${web.url}-${idx}`}
+                      className="flex items-center justify-between gap-2 bg-white/95 border border-sky-100 rounded-lg px-2.5 py-1.5"
+                    >
+                      <a
+                        href={web.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-w-0 flex-1 text-left group"
+                      >
+                        <span className="block text-[11px] font-semibold text-slate-800 group-hover:text-sky-700 truncate">
+                          {web.title}
                         </span>
                         <span className="block text-[10px] text-slate-500 truncate">
-                          {src.kategoriLabel}
+                          {web.siteName}
                         </span>
-                      </button>
-                    )}
-                    <div className="flex items-center gap-1 shrink-0">
-                      {!isCustomOnly && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenInternalSource(src)}
-                          title="Buka di halaman SATU HW"
-                          className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-semibold transition-colors cursor-pointer"
-                        >
-                          Buka
-                          <ArrowUpRight size={11} />
-                        </button>
-                      )}
-                      {extUrl && (
-                        <a
-                          href={extUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title="Buka Dokumen / Link Materi"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-sky-700 bg-sky-50 hover:bg-sky-100 text-[10px] font-semibold transition-colors"
-                        >
-                          Link
-                          <ExternalLink size={11} />
-                        </a>
-                      )}
+                      </a>
+                      <a
+                        href={web.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Kunjungi ${web.siteName}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-sky-800 bg-sky-50 hover:bg-sky-100 text-[10px] font-semibold transition-colors shrink-0 whitespace-nowrap"
+                      >
+                        Kunjungi Website
+                        <ExternalLink size={11} />
+                      </a>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

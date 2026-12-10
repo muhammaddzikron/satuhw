@@ -224,17 +224,19 @@ export const GPTMessageList: React.FC<GPTMessageListProps> = ({
                 </p>
                 <p className="text-[10px] font-medium text-teal-700 flex items-center gap-1">
                   <BookOpenCheck size={11} />
-                  Terhubung ke Pustaka Materi SATU HW
+                  Pustaka Materi, Artikel &amp; Pencarian HW
                 </p>
               </div>
             </div>
-            <p className="text-xs leading-relaxed text-slate-700">{welcomeMessage}</p>
+            <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+              {welcomeMessage}
+            </p>
           </div>
 
           {suggestedQuestions.length > 0 && (
             <div className="space-y-2">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1">
-                Contoh Pertanyaan Materi
+                Contoh Pertanyaan
               </p>
               <div className="space-y-1.5">
                 {suggestedQuestions.map((q, idx) => (

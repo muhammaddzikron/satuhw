@@ -426,7 +426,7 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
         window.dispatchEvent(new Event('gpt_hw_settings_updated'));
         setFeedback({
           type: 'success',
-          text: `Sinkronisasi berhasil: ${res.knowledge.totalDocuments} total dokumen (${res.knowledge.customMateriCount || 0} materi khusus GPT HW & link Manajemen Materi) siap dibaca AI.`
+          text: `Sinkronisasi berhasil: ${res.knowledge.totalDocuments} total dokumen (${res.knowledge.customMateriCount || 0} materi khusus, ${res.knowledge.materiCount || 0} manajemen materi, ${res.knowledge.articleCount || 0} artikel terbit) siap dianalisis GPT HW.`
         });
       } else {
         throw new Error('Sinkronisasi tidak mengembalikan status terbaru.');
@@ -473,7 +473,7 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
               Manajemen Pengetahuan &amp; Materi Khusus GPT HW
             </h3>
             <p className="text-xs text-sky-50/95 max-w-2xl leading-relaxed">
-              Tambahkan materi khusus yang berisi uraian, pedoman, atau tanya-jawab untuk dibaca secara khusus dan diprioritaskan oleh GPT HW. Untuk materi lain di tab <strong>Materi</strong>, GPT HW membaca informasi dasarnya dan menyarankan link materinya kepada anggota.
+              Tambahkan materi khusus yang berisi uraian, pedoman, atau tanya-jawab untuk diprioritaskan oleh GPT HW. Selain itu, GPT HW secara otomatis membaca isi <strong>Manajemen Materi</strong>, <strong>Artikel &amp; Berita</strong> yang terbit, serta pencarian internet bila diperlukan.
             </p>
           </div>
 
@@ -595,11 +595,11 @@ export const GPTCustomMateriManager: React.FC<GPTCustomMateriManagerProps> = ({
                 <Database size={18} />
               </div>
               <div>
-                <p className="text-[10px] font-bold uppercase text-teal-700">Total Indeks GPT HW</p>
+                <p className="text-[10px] font-bold uppercase text-teal-700">Total Indeks Multi-Sumber</p>
                 <p className="text-xl font-black text-teal-950">
                   {knowledge?.totalDocuments ?? '-'}{' '}
                   <span className="text-xs font-semibold text-teal-700">
-                    Dokumen ({knowledge?.totalChunks ?? 0} blok)
+                    Dokumen ({knowledge?.articleCount ?? 0} artikel &bull; {knowledge?.totalChunks ?? 0} blok)
                   </span>
                 </p>
               </div>

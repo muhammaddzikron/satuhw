@@ -1,4 +1,5 @@
 import { sheetsService } from '../sheetsService';
+import { articleService } from '../articleService';
 import { gptConversationService } from './gptConversationService';
 import { User } from '../../types';
 
@@ -141,8 +142,8 @@ export async function deleteCustomMateriFromSheets(
 
 export const GPTKnowledgeService = {
   /**
-   * Collects latest active materials & deleted IDs from SATU HW sources
-   * (Materi Khusus GPT HW + Menu Materi) and pushes a compacted snapshot to GPT HW backend.
+   * Collects latest active materials, published articles & deleted IDs from SATU HW sources
+   * (Materi Khusus GPT HW + Menu Materi + Artikel & Berita) and pushes a compacted snapshot to GPT HW backend.
    */
   async syncKnowledgeIndex(user?: User | null, authToken?: string | null) {
     try {
@@ -150,10 +151,11 @@ export const GPTKnowledgeService = {
         await gptConversationService.initSession(user, authToken || null);
       }
 
-      const [allMateri, remoteCustomContents, remoteCustomParts] = await Promise.all([
+      const [allMateri, remoteCustomContents, remoteCustomParts, publishedArticles] = await Promise.all([
         sheetsService.getMateri('semua').catch(() => []),
         sheetsService.getContents('gpt_khusus').catch(() => []),
-        sheetsService.getContents('gpt_khusus_part').catch(() => [])
+        sheetsService.getContents('gpt_khusus_part').catch(() => []),
+        articleService.getPublishedArticles(false).catch(() => [])
       ]);
 
       let deletedIds: string[] = [];
@@ -225,10 +227,25 @@ export const GPTKnowledgeService = {
         source: m.source
       }));
 
+      // Compact published articles payload (strictly published only; strip thumbnail/image data)
+      const compactArticles = (Array.isArray(publishedArticles) ? publishedArticles : [])
+        .filter((a: any) => a && a.status === 'published' && a.judul)
+        .map((a: any) => ({
+          id: a.id,
+          judul: a.judul,
+          slug: a.slug,
+          cuplikan: typeof a.cuplikan === 'string' ? a.cuplikan.slice(0, 800) : '',
+          isi_artikel: typeof a.isi_artikel === 'string' ? a.isi_artikel.slice(0, 24000) : '',
+          status: 'published',
+          tanggal_publikasi: a.tanggal_publikasi || a.tanggal_dibuat || '',
+          created_by: a.created_by || 'Redaksi SATU HW'
+        }));
+
       return await gptConversationService.syncAdminKnowledge({
         materi: compactMateri,
         deletedIds: mergedDeletedIds,
-        customMateri: Array.from(mergedCustomMap.values())
+        customMateri: Array.from(mergedCustomMap.values()),
+        articles: compactArticles
       });
     } catch (err) {
       // Non-blocking fallback so normal material operations are never interrupted

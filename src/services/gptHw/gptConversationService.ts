@@ -195,6 +195,7 @@ export const gptConversationService = {
     materi?: any[];
     deletedIds?: string[];
     customMateri?: any[];
+    articles?: any[];
   }): Promise<{
     success: boolean;
     knowledge: GptKnowledgeStatusData;

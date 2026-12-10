@@ -4,6 +4,7 @@ import { AnimatePresence } from 'motion/react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { sheetsService } from '../../services/sheetsService';
 import { gptConversationService } from '../../services/gptHw/gptConversationService';
+import { GPTKnowledgeService } from '../../services/gptHw/gptKnowledgeService';
 import {
   GptChatMessage,
   GptConversationSummary,
@@ -109,6 +110,23 @@ export const GPTWidgetRoot: React.FC = () => {
     window.addEventListener('gpt_hw_settings_updated', handleSettingsUpdated);
     return () => window.removeEventListener('gpt_hw_settings_updated', handleSettingsUpdated);
   }, [isAuthenticated, user, initGptSession]);
+
+  // Auto-sync published articles to GPT HW knowledge index when an Admin publishes/edits/deletes an article
+  useEffect(() => {
+    if (!isAuthenticated || !user || !sessionState?.user?.isAdmin) return;
+    let timer: number | undefined;
+    const handleArticlesUpdated = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        GPTKnowledgeService.syncKnowledgeIndex(user, token).catch(() => {});
+      }, 600);
+    };
+    window.addEventListener('articles_updated', handleArticlesUpdated);
+    return () => {
+      window.removeEventListener('articles_updated', handleArticlesUpdated);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [isAuthenticated, user, token, sessionState?.user?.isAdmin]);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -237,12 +255,13 @@ export const GPTWidgetRoot: React.FC = () => {
     'Asisten Sahabat HW yang menjadi teman belajar, bertanya, dan mencari referensi materi Hizbul Wathan.';
   const welcomeMessage =
     sessionState?.config.welcomeMessage ||
-    'Halo! Saya GPT HW 👋\n\nSaya siap membantu Anda mempelajari Gerakan Kepanduan Hizbul Wathan.\n\nSilakan tanyakan apa saja seputar materi, sejarah, organisasi, kepanduan, keterampilan, pendidikan, dan pengetahuan Hizbul Wathan yang tersedia di SATU HW.';
+    'Halo! Saya GPT HW (Asisten Sahabat HW).\n\nTanyakan apa saja seputar Hizbul Wathan — mulai dari pengertian, sejarah, Janji & Undang-Undang Pandu HW, materi pelatihan, hingga artikel terbaru di SATU HW.';
   const maxQuestionLength = sessionState?.config.maxQuestionLength || 800;
   const suggestedQuestions = sessionState?.config.suggestedQuestions || [
-    'Apa tujuan dan prinsip dasar Gerakan Kepanduan Hizbul Wathan?',
-    'Jelaskan materi kepanduan Umum yang tersedia di SATU HW',
-    'Buat ringkasan atau latihan soal dari materi yang dapat saya akses'
+    'Apa itu Hizbul Wathan?',
+    'Apa isi Undang-Undang Pandu HW?',
+    'Apa saja materi Jaya Melati 1?',
+    'Jelaskan perbedaan Jaya Melati 1 dan Jaya Melati 2'
   ];
 
   return (
