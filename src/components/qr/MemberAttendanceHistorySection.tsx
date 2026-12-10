@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, MapPin, QrCode, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Calendar, CheckCircle2, ChevronRight, Clock, MapPin, QrCode, RefreshCw } from 'lucide-react';
 import type { AttendanceNotificationRecord, MemberAttendanceHistoryItem, User } from '../../types';
 import { qrAttendanceService } from '../../services/qrAttendanceService';
+import { sheetsService } from '../../services/sheetsService';
+import { isOnlyTrainingActivity } from '../../utils/activityUtils';
 
 interface MemberAttendanceHistorySectionProps {
   user: User | null;
@@ -24,6 +27,23 @@ function formatWibDateTime(iso: string): string {
   );
 }
 
+function formatEventDateLabel(raw?: string): string {
+  const val = String(raw || '').trim();
+  if (!val) return '-';
+  if (/^\d{4}-\d{2}-\d{2}T/.test(val)) {
+    const d = new Date(val);
+    if (!Number.isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'Asia/Jakarta'
+      }).format(d);
+    }
+  }
+  return val;
+}
+
 export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySectionProps> = ({ user }) => {
   const [history, setHistory] = useState<MemberAttendanceHistoryItem[]>([]);
   const [notifications, setNotifications] = useState<AttendanceNotificationRecord[]>([]);
@@ -33,11 +53,47 @@ export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySec
     if (!user) return;
     setLoading(true);
     try {
-      const [hist, notifs] = await Promise.all([
+      const [hist, notifs, activeActivities] = await Promise.all([
         qrAttendanceService.getMyAttendanceHistory(forceRefresh),
-        qrAttendanceService.getMyAttendanceNotifications(forceRefresh)
+        qrAttendanceService.getMyAttendanceNotifications(forceRefresh),
+        sheetsService.getActivities(forceRefresh).catch(() => [])
       ]);
-      setHistory(hist);
+
+      const validActs = Array.isArray(activeActivities)
+        ? activeActivities.filter((a: any) => a && !isOnlyTrainingActivity(a))
+        : [];
+      const actById = new Map<string, any>();
+      const actByTitle = new Map<string, any>();
+      validActs.forEach((a: any) => {
+        const id = String(a.id || '').trim();
+        const title = String(a.namaKegiatan || a.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        if (id) actById.set(id, a);
+        if (title) actByTitle.set(title, a);
+      });
+
+      const cleanedHistory = hist
+        .filter((item) => {
+          // Always show genuine HADIR / IZIN attendance records
+          if (item.attendanceStatus === 'HADIR' || item.attendanceStatus === 'IZIN') return true;
+          // For BELUM_HADIR, strictly show only if the activity currently exists in activeActivities
+          if (validActs.length === 0) return false;
+          const normT = String(item.eventName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          return actById.has(item.eventId) || (normT && actByTitle.has(normT));
+        })
+        .map((item) => {
+          const normT = String(item.eventName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const matchedAct = actById.get(item.eventId) || (normT ? actByTitle.get(normT) : undefined);
+          if (!matchedAct) return item;
+          return {
+            ...item,
+            eventId: String(matchedAct.id || item.eventId),
+            eventName: String(matchedAct.namaKegiatan || matchedAct.title || item.eventName),
+            eventDate: String(matchedAct.tanggal || item.eventDate || '-'),
+            eventLocation: String(matchedAct.lokasi || item.eventLocation || '-')
+          };
+        });
+
+      setHistory(cleanedHistory);
       setNotifications(notifs);
     } catch {
       // Keep previous list on transient network issue
@@ -73,16 +129,25 @@ export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySec
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => loadData(true)}
-          disabled={loading}
-          className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          title="Muat ulang riwayat presensi"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-          <span className="hidden sm:inline">Sinkron</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            to="/kegiatan?tab=saya"
+            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+          >
+            <span>Kegiatan Saya</span>
+            <ChevronRight size={13} />
+          </Link>
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            title="Muat ulang riwayat presensi"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            <span className="hidden sm:inline">Sinkron</span>
+          </button>
+        </div>
       </div>
 
       {/* Latest attendance confirmation highlight for this member */}
@@ -139,7 +204,7 @@ export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySec
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-slate-500">
                       <span className="inline-flex items-center gap-1">
                         <Calendar size={12} className="text-emerald-600 shrink-0" />
-                        {item.eventDate || '-'}
+                        {formatEventDateLabel(item.eventDate)}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <MapPin size={12} className="text-teal-600 shrink-0" />

@@ -404,7 +404,7 @@ export interface AttendanceScanLog {
   memberName: string;
   ktaNumber: string;
   qrToken: string;
-  action: 'SCAN_CHECKIN' | 'QR_GENERATED' | 'QR_ACTIVATED' | 'QR_DEACTIVATED' | 'QR_REGENERATED';
+  action: 'SCAN_CHECKIN' | 'DIRECT_CHECKIN' | 'QR_GENERATED' | 'QR_ACTIVATED' | 'QR_DEACTIVATED' | 'QR_REGENERATED';
   result: 'SUCCESS' | 'REJECTED';
   reason: string;
   scannerAdminId: string;
@@ -425,6 +425,7 @@ export interface MemberAttendanceHistoryItem {
 
 export interface AttendanceRecapRow {
   attendanceId: string;
+  registrationId?: string;
   eventId: string;
   eventName: string;
   memberId: string;
@@ -434,9 +435,12 @@ export interface AttendanceRecapRow {
   membershipType: string;
   kwarda: string;
   qabilah: string;
+  noHp?: string;
   checkInTime: string;
   attendanceStatus: AttendanceStatusType;
   scannerAdminName: string;
   scannerDevice: string;
   isRegistered: boolean;
+  accountMatched?: boolean;
+  matchedVia?: 'USER_ID' | 'EMAIL' | 'KTA' | 'NONE';
 }

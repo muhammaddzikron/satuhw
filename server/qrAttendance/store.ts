@@ -61,6 +61,12 @@ export function normalizeKtaValue(raw: unknown): string {
   return String(raw ?? '').trim().slice(0, 80);
 }
 
+export function canonicalKtaKey(raw: unknown): string {
+  if (!isValidKtaValue(raw)) return '';
+  const clean = String(raw ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean.length >= 4 ? clean : '';
+}
+
 export function formatMembershipLabel(userLike: Record<string, unknown>): string {
   const roleMap: Record<string, string> = {
     superadmin: 'Super Admin',
@@ -601,16 +607,33 @@ export async function recordAtomicQrAttendance(input: {
   scannerAdminId: string;
   scannerAdminName: string;
   scannerDevice: string;
+  action?: 'SCAN_CHECKIN' | 'DIRECT_CHECKIN';
+  logReason?: string;
+  skipNotification?: boolean;
+  alternateMemberIds?: string[];
 }): Promise<
   | { duplicate: true; existing: EventAttendanceRecord }
-  | { duplicate: false; attendance: EventAttendanceRecord; notification: AttendanceNotificationRecord }
+  | { duplicate: false; attendance: EventAttendanceRecord; notification: AttendanceNotificationRecord | null }
 > {
-  const lockKey = `checkin:${input.eventId}::${input.qrRecord.memberId}`;
+  const canonicalKta = canonicalKtaKey(input.qrRecord.ktaNumber);
+  const lockIdentity = input.qrRecord.memberId || canonicalKta || input.qrRecord.memberEmail;
+  const lockKey = `checkin:${input.eventId}::${lockIdentity}`;
   return withAtomicLock(lockKey, async () => {
     const state = await getQrAttendanceState(false);
-    const existing = state.attendances.find(
-      (a) => a.eventId === input.eventId && a.memberId === input.qrRecord.memberId && a.attendanceStatus === 'HADIR'
+    const cleanEmail = String(input.qrRecord.memberEmail || '').trim().toLowerCase();
+    const idCandidates = new Set<string>(
+      [input.qrRecord.memberId, ...(input.alternateMemberIds || [])]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
     );
+
+    const existing = state.attendances.find((a) => {
+      if (a.eventId !== input.eventId || a.attendanceStatus !== 'HADIR') return false;
+      if (a.memberId && idCandidates.has(a.memberId)) return true;
+      if (cleanEmail && a.memberEmail && a.memberEmail.trim().toLowerCase() === cleanEmail) return true;
+      if (canonicalKta && canonicalKtaKey(a.ktaNumber) === canonicalKta) return true;
+      return false;
+    });
     if (existing) {
       return { duplicate: true, existing };
     }
@@ -623,7 +646,7 @@ export async function recordAtomicQrAttendance(input: {
       eventDate: input.eventDate,
       eventLocation: input.eventLocation,
       memberId: input.qrRecord.memberId,
-      memberEmail: input.qrRecord.memberEmail,
+      memberEmail: cleanEmail,
       memberName: input.qrRecord.memberName,
       ktaNumber: input.qrRecord.ktaNumber,
       membershipType: input.qrRecord.membershipType,
@@ -647,24 +670,26 @@ export async function recordAtomicQrAttendance(input: {
       timeZone: 'Asia/Jakarta'
     }).format(new Date(nowIso));
 
-    const notification: AttendanceNotificationRecord = {
-      notificationId: `NOTIF-ATT-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      memberId: input.qrRecord.memberId,
-      memberEmail: input.qrRecord.memberEmail,
-      eventId: input.eventId,
-      eventName: input.eventName,
-      eventDate: input.eventDate,
-      checkInTime: nowIso,
-      title: 'Alhamdulillah, presensi Anda berhasil!',
-      message: `Kehadiran Anda pada kegiatan "${input.eventName}"${input.eventDate ? ` (${input.eventDate})` : ''} telah tercatat pada ${formattedWib} WIB.`,
-      notificationStatus: 'unread',
-      createdAt: nowIso
-    };
+    const notification: AttendanceNotificationRecord | null = input.skipNotification
+      ? null
+      : {
+          notificationId: `NOTIF-ATT-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+          memberId: input.qrRecord.memberId,
+          memberEmail: cleanEmail,
+          eventId: input.eventId,
+          eventName: input.eventName,
+          eventDate: input.eventDate,
+          checkInTime: nowIso,
+          title: 'Alhamdulillah, presensi Anda berhasil!',
+          message: `Kehadiran Anda pada kegiatan "${input.eventName}"${input.eventDate ? ` (${input.eventDate})` : ''} telah tercatat pada ${formattedWib} WIB.`,
+          notificationStatus: 'unread',
+          createdAt: nowIso
+        };
 
     // Attempt atomic write on Google Spreadsheet first when Apps Script is deployed
     const remoteRes = await callAppsScriptPost('recordQrAttendance', {
       attendance,
-      notification
+      ...(notification ? { notification } : {})
     });
 
     if (remoteRes && remoteRes.code === 'ALREADY_CHECKED_IN' && remoteRes.existing) {
@@ -675,7 +700,9 @@ export async function recordAtomicQrAttendance(input: {
     }
 
     state.attendances.unshift(attendance);
-    state.notifications.unshift(notification);
+    if (notification) {
+      state.notifications.unshift(notification);
+    }
     state.logs.unshift({
       logId: `LOG-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       eventId: input.eventId,
@@ -684,9 +711,9 @@ export async function recordAtomicQrAttendance(input: {
       memberName: input.qrRecord.memberName,
       ktaNumber: input.qrRecord.ktaNumber,
       qrToken: input.qrRecord.qrToken,
-      action: 'SCAN_CHECKIN',
+      action: input.action || 'SCAN_CHECKIN',
       result: 'SUCCESS',
-      reason: 'Presensi berhasil dicatat.',
+      reason: input.logReason || 'Presensi berhasil dicatat.',
       scannerAdminId: input.scannerAdminId,
       scannerAdminName: input.scannerAdminName,
       scannerDevice: input.scannerDevice,

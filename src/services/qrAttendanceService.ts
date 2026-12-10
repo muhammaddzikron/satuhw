@@ -33,6 +33,8 @@ export interface ScanQrAttendanceResponse {
   message: string;
   previousCheckInTime?: string;
   attendance?: any;
+  accountMatched?: boolean;
+  matchedVia?: 'USER_ID' | 'EMAIL' | 'KTA' | 'NONE';
   member?: {
     memberId: string;
     memberName: string;
@@ -222,6 +224,72 @@ export const qrAttendanceService = {
     }
     if (data?.ok) {
       window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: payload.eventId } }));
+    }
+    return data;
+  },
+
+  async directCheckInParticipant(payload: {
+    eventId: string;
+    event?: Record<string, unknown>;
+    registrationId?: string;
+    ktaNumber?: string;
+    participant?: Record<string, unknown>;
+    scannerDevice?: string;
+  }): Promise<ScanQrAttendanceResponse> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/direct-checkin', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = (await res.json().catch(() => ({}))) as ScanQrAttendanceResponse;
+    if (res.status === 403 && !data?.code) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        title: 'AKSES DITOLAK',
+        message: 'Fitur Presensi Langsung hanya dapat digunakan oleh Admin / Panitia yang berwenang.'
+      };
+    }
+    if (data?.ok) {
+      window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: payload.eventId } }));
+    }
+    return data;
+  },
+
+  async directCheckInBulk(payload: {
+    eventId?: string;
+    event?: Record<string, unknown>;
+    items: Array<{
+      eventId: string;
+      event?: Record<string, unknown>;
+      registrationId?: string;
+      ktaNumber?: string;
+      participant?: Record<string, unknown>;
+    }>;
+  }): Promise<{
+    ok: boolean;
+    succeeded: number;
+    alreadyCheckedIn: number;
+    matchedAccounts: number;
+    failed: number;
+    results: Array<{
+      registrationId: string;
+      memberName: string;
+      ok: boolean;
+      code: string;
+      accountMatched?: boolean;
+      message: string;
+    }>;
+  }> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/direct-checkin-bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memproses presensi langsung massal.');
+    }
+    if (data?.succeeded > 0) {
+      window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: payload.eventId || 'semua' } }));
     }
     return data;
   },

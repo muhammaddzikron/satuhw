@@ -17,6 +17,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  UserCheck,
   Users,
   X
 } from 'lucide-react';
@@ -80,6 +81,10 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
   const [statusFilter, setStatusFilter] = useState<'semua' | 'HADIR' | 'BELUM_HADIR'>('semua');
   const [sortBy, setSortBy] = useState<'time_desc' | 'time_asc' | 'name_asc'>('time_desc');
   const [detailRow, setDetailRow] = useState<AttendanceRecapRow | null>(null);
+  const [checkingInKey, setCheckingInKey] = useState<string | null>(null);
+  const [directModalOpen, setDirectModalOpen] = useState(false);
+  const [directSearch, setDirectSearch] = useState('');
+  const [directKtaInputs, setDirectKtaInputs] = useState<Record<string, string>>({});
 
   // QR Token Management & Scan Logs
   const [qrList, setQrList] = useState<MemberQrRecord[]>([]);
@@ -92,6 +97,64 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
     () => activities.find((a) => String(a.id) === String(selectedEventId)) || null,
     [activities, selectedEventId]
   );
+
+  const getRowKey = (row: AttendanceRecapRow) =>
+    `${row.eventId}::${row.registrationId || row.memberId || row.memberEmail || row.memberName}`;
+
+  const handleDirectCheckIn = async (row: AttendanceRecapRow, ktaOverride?: string) => {
+    const act = activities.find((a) => String(a.id) === String(row.eventId)) || selectedActivity;
+    const rowKey = getRowKey(row);
+    const effectiveKta = String(ktaOverride !== undefined ? ktaOverride : (row.ktaNumber && row.ktaNumber !== '-' ? row.ktaNumber : '')).trim();
+    setCheckingInKey(rowKey);
+    try {
+      const res = await qrAttendanceService.directCheckInParticipant({
+        eventId: row.eventId || String(selectedActivity?.id || ''),
+        event: act
+          ? {
+              id: act.id,
+              namaKegiatan: act.namaKegiatan || act.title,
+              tanggal: act.tanggal,
+              lokasi: act.lokasi,
+              status: act.status || 'Buka'
+            }
+          : undefined,
+        registrationId: row.registrationId || undefined,
+        ktaNumber: effectiveKta || undefined,
+        participant: {
+          id: row.registrationId,
+          userId: row.memberId,
+          email: row.memberEmail,
+          namaLengkap: row.memberName,
+          noKta: effectiveKta || (row.ktaNumber !== '-' ? row.ktaNumber : ''),
+          unsur: row.membershipType,
+          asalKwarda: row.kwarda,
+          qabilah: row.qabilah,
+          noHp: row.noHp
+        }
+      });
+
+      if (res.ok) {
+        showToast?.('success', res.message || `Presensi langsung ${row.memberName} berhasil dicatat.`);
+        await loadRecap(true);
+      } else {
+        showToast?.('error', res.message || 'Gagal mencatat presensi langsung.');
+      }
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memproses presensi langsung.');
+    } finally {
+      setCheckingInKey(null);
+    }
+  };
+
+  const pendingRegisteredRows = useMemo(() => {
+    const q = directSearch.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (r.attendanceStatus === 'HADIR') return false;
+      if (!q) return true;
+      const hay = `${r.memberName} ${r.ktaNumber} ${r.kwarda} ${r.qabilah} ${r.noHp || ''} ${r.memberEmail || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [rows, directSearch]);
 
   const loadRecap = async (forceRefresh = false) => {
     setLoading(true);
@@ -377,13 +440,26 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
 
         <div className="flex flex-wrap items-center gap-2">
           {selectedActivity && isSelectedEventActive && (
-            <button
-              type="button"
-              onClick={() => onOpenScanner(selectedActivity)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <QrCode size={15} /> Scan Presensi
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setDirectSearch('');
+                  setDirectModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                title="Catat presensi langsung dari daftar peserta terdaftar tanpa scan QR"
+              >
+                <UserCheck size={15} /> Presensi Langsung
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenScanner(selectedActivity)}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              >
+                <QrCode size={15} /> Scan Presensi
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -552,7 +628,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                     <th className="py-3.5 px-4">Kwarda / Qabilah PTMA</th>
                     <th className="py-3.5 px-4">Waktu Presensi</th>
                     <th className="py-3.5 px-4">Status Kehadiran</th>
-                    <th className="py-3.5 px-4 text-right">Detail</th>
+                    <th className="py-3.5 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -570,10 +646,29 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                       </td>
                     </tr>
                   ) : (
-                    filteredRows.map((row, idx) => (
+                    filteredRows.map((row, idx) => {
+                      const rowKey = getRowKey(row);
+                      const isRowCheckingIn = checkingInKey === rowKey;
+                      const rowEvent = activities.find((a) => String(a.id) === String(row.eventId));
+                      const canDirectCheckIn =
+                        row.attendanceStatus !== 'HADIR' &&
+                        (!rowEvent || String(rowEvent.status || 'Buka').trim().toLowerCase() !== 'tutup');
+                      return (
                       <tr key={`${row.eventId}-${row.memberId}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3 px-4 font-bold text-slate-500">{idx + 1}</td>
-                        <td className="py-3 px-4 font-extrabold text-slate-900">{row.memberName}</td>
+                        <td className="py-3 px-4">
+                          <div className="font-extrabold text-slate-900">{row.memberName}</div>
+                          {row.accountMatched ? (
+                            <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                              <ShieldCheck size={10} />
+                              {row.matchedVia === 'KTA' ? 'Akun HW Cocok (KTA)' : 'Akun HW Terhubung'}
+                            </span>
+                          ) : (
+                            <span className="inline-block mt-0.5 text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
+                              Daftar Tanpa Login
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 px-4 font-mono font-bold text-emerald-700">{row.ktaNumber || '-'}</td>
                         <td className="py-3 px-4 text-slate-700 font-semibold">{row.membershipType || '-'}</td>
                         <td className="py-3 px-4 text-slate-700">
@@ -603,18 +698,33 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                             )}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setDetailRow(row)}
-                            className="p-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
-                            title="Lihat detail anggota"
-                          >
-                            <Eye size={14} />
-                          </button>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {canDirectCheckIn && (
+                              <button
+                                type="button"
+                                disabled={isRowCheckingIn}
+                                onClick={() => void handleDirectCheckIn(row)}
+                                className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                                title="Catat hadir langsung tanpa scan QR"
+                              >
+                                {isRowCheckingIn ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />}
+                                Hadir
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDetailRow(row)}
+                              className="p-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                              title="Lihat detail anggota"
+                            >
+                              <Eye size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
               </table>
@@ -857,6 +967,134 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
             >
               Tutup
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Direct Check-In Modal (Tanpa Scan QR — Membaca Peserta Terdaftar + Auto-Match KTA HW Jateng) */}
+      {directModalOpen && selectedActivity && (
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDirectModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm sm:text-base font-display font-black flex items-center gap-2">
+                  <UserCheck size={18} /> Presensi Langsung Peserta Terdaftar
+                </h4>
+                <p className="text-[11px] text-emerald-100 mt-0.5 line-clamp-1">
+                  {selectedActivity.namaKegiatan || selectedActivity.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDirectModalOpen(false)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-slate-100 space-y-2.5 bg-slate-50/70">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-[11px] text-emerald-900 leading-relaxed">
+                <strong>Otomatis Terhubung Akun Anggota HW:</strong> Peserta yang mendaftar tanpa login namun memiliki/memasukkan <strong>Nomor KTA HW Jateng</strong> yang cocok akan otomatis terekam valid pada riwayat &amp; notifikasi akun Anggota HW.
+              </div>
+              <div className="relative">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={directSearch}
+                  onChange={(e) => setDirectSearch(e.target.value)}
+                  placeholder="Cari nama peserta, Nomor KTA HW Jateng, Kwarda, atau No. HP..."
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 divide-y divide-slate-100">
+              {pendingRegisteredRows.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <CheckCircle2 size={32} className="mx-auto text-emerald-500" />
+                  <p className="text-xs font-bold text-slate-600">
+                    {directSearch
+                      ? 'Tidak ada peserta belum hadir yang cocok dengan pencarian.'
+                      : 'Semua peserta terdaftar pada kegiatan ini sudah tercatat HADIR.'}
+                  </p>
+                </div>
+              ) : (
+                pendingRegisteredRows.map((row, idx) => {
+                  const rowKey = getRowKey(row);
+                  const isBusy = checkingInKey === rowKey;
+                  const currentKtaVal =
+                    directKtaInputs[rowKey] !== undefined
+                      ? directKtaInputs[rowKey]
+                      : row.ktaNumber && row.ktaNumber !== '-'
+                        ? row.ktaNumber
+                        : '';
+                  return (
+                    <div key={`${rowKey}-${idx}`} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs sm:text-sm font-black text-slate-900">{row.memberName}</span>
+                          {row.accountMatched ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800">
+                              <ShieldCheck size={10} />
+                              {row.matchedVia === 'KTA' ? 'KTA Cocok Akun HW' : 'Akun HW Terhubung'}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              Daftar Tanpa Login
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {[row.kwarda, row.qabilah].filter((v) => v && v !== '-').join(' · ') || 'HW Jawa Tengah'}
+                          {row.noHp ? ` · ${row.noHp}` : ''}
+                        </p>
+                        <div className="flex items-center gap-2 pt-1">
+                          <label className="text-[10px] font-bold text-slate-500 shrink-0">KTA HW Jateng:</label>
+                          <input
+                            type="text"
+                            value={currentKtaVal}
+                            onChange={(e) =>
+                              setDirectKtaInputs((prev) => ({ ...prev, [rowKey]: e.target.value }))
+                            }
+                            placeholder="Opsional / verifikasi No. KTA"
+                            className="w-full max-w-[210px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 font-mono text-[11px] font-bold text-slate-800 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleDirectCheckIn(row, currentKtaVal)}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 shadow-xs shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy ? <Loader2 size={14} className="animate-spin" /> : <UserCheck size={14} />}
+                        Catat Hadir
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-500">
+                Belum Hadir: <strong className="text-slate-900">{pendingRegisteredRows.length}</strong> peserta
+              </span>
+              <button
+                type="button"
+                onClick={() => setDirectModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}

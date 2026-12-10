@@ -248,6 +248,8 @@ import {
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
 import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
+import { qrAttendanceService } from '../services/qrAttendanceService';
+import type { AttendanceRecapRow } from '../types';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
 import { RichTextEditor } from '../components/articles/RichTextEditor';
 import { articleService } from '../services/articleService';
@@ -648,6 +650,9 @@ export default function AdminDashboard() {
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [activitySubTab, setActivitySubTab] = useState<'kegiatan' | 'jenis' | 'peserta' | 'presensi'>('kegiatan');
   const [scannerActivity, setScannerActivity] = useState<any | null>(null);
+  const [pendingDeleteActivity, setPendingDeleteActivity] = useState<{ id: string; title: string } | null>(null);
+  const [activityAttendanceRows, setActivityAttendanceRows] = useState<AttendanceRecapRow[]>([]);
+  const [directCheckInBusyId, setDirectCheckInBusyId] = useState<string | null>(null);
   const [isKegiatanModalOpen, setIsKegiatanModalOpen] = useState(false);
   const [editingKegiatan, setEditingKegiatan] = useState<any | null>(null);
   const [kegiatanFormData, setKegiatanFormData] = useState({
@@ -2210,8 +2215,11 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleDeleteActivity = async (id: string, title?: string) => {
-    if (!window.confirm(`Apakah Anda yakin ingin menghapus kegiatan${title ? ` "${title}"` : ' ini'}?`)) return;
+  const handleDeleteActivity = async (id: string, title?: string, skipConfirm = false) => {
+    if (!skipConfirm) {
+      setPendingDeleteActivity({ id, title: title || 'kegiatan ini' });
+      return;
+    }
     setBackgroundProcessingText('Menghapus kegiatan dan menyinkronkan ke Google Spreadsheet...');
     try {
       // Optimistic UI removal
@@ -4002,6 +4010,163 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         }
       }
     });
+  };
+
+  // === DIRECT CHECK-IN (PRESENSI LANGSUNG TANPA SCAN) DARI PESERTA TERDAFTAR ===
+  const refreshActivityAttendanceRows = React.useCallback(async (forceRefresh = false) => {
+    try {
+      const recap = await qrAttendanceService.getAdminAttendanceRecap('semua', forceRefresh);
+      setActivityAttendanceRows(Array.isArray(recap?.rows) ? recap.rows : []);
+    } catch {
+      // ignore background recap load errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'kegiatan') {
+      void refreshActivityAttendanceRows(false);
+    }
+  }, [activeTab, activitySubTab, refreshActivityAttendanceRows]);
+
+  useEffect(() => {
+    const onAttUpdated = () => {
+      if (activeTab === 'kegiatan') {
+        void refreshActivityAttendanceRows(true);
+      }
+    };
+    window.addEventListener('qr_attendance_updated', onAttUpdated);
+    return () => window.removeEventListener('qr_attendance_updated', onAttUpdated);
+  }, [activeTab, refreshActivityAttendanceRows]);
+
+  const getParticipantAttendanceRow = React.useCallback((app: any): AttendanceRecapRow | undefined => {
+    if (!app || activityAttendanceRows.length === 0) return undefined;
+    const evId = String(app.activityId || app.eventId || '').trim();
+    const regId = String(app.id || '').trim();
+    const uId = String(app.userId || app.memberId || '').trim();
+    const email = String(app.email || '').trim().toLowerCase();
+    const normKta = (v: any) => {
+      const clean = String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      return clean.length >= 4 ? clean : '';
+    };
+    const appKta = normKta(app.noKta || app.nomorKta || app.nbm);
+
+    return activityAttendanceRows.find((r) => {
+      if (evId && r.eventId && String(r.eventId).trim() !== evId) return false;
+      if (regId && r.registrationId && String(r.registrationId).trim() === regId) return true;
+      if (uId && r.memberId && String(r.memberId).trim() === uId) return true;
+      if (email && r.memberEmail && r.memberEmail.trim().toLowerCase() === email) return true;
+      if (appKta && normKta(r.ktaNumber) === appKta) return true;
+      return false;
+    });
+  }, [activityAttendanceRows]);
+
+  const resolveActivityForParticipant = React.useCallback((app: any) => {
+    const actId = String(app?.activityId || app?.eventId || '').trim();
+    return (
+      activitiesList.find((a) => String(a.id) === actId) ||
+      activitiesList.find(
+        (a) =>
+          app?.namaKegiatan &&
+          String(a.namaKegiatan || '').trim().toLowerCase() === String(app.namaKegiatan).trim().toLowerCase()
+      ) ||
+      null
+    );
+  }, [activitiesList]);
+
+  const handleDirectCheckInRegisteredParticipant = async (app: any) => {
+    if (!app || directCheckInBusyId) return;
+    const matchedAct = resolveActivityForParticipant(app);
+    const eventId = String(app.activityId || app.eventId || matchedAct?.id || '').trim();
+    if (!eventId) {
+      showToast('error', 'Kegiatan tujuan peserta tidak ditemukan.');
+      return;
+    }
+    const appIdStr = String(app.id || app.userId || '');
+    setDirectCheckInBusyId(appIdStr);
+    try {
+      const res = await qrAttendanceService.directCheckInParticipant({
+        eventId,
+        event: matchedAct
+          ? {
+              id: matchedAct.id,
+              namaKegiatan: matchedAct.namaKegiatan || matchedAct.title,
+              tanggal: matchedAct.tanggal,
+              lokasi: matchedAct.lokasi,
+              status: matchedAct.status || 'Buka'
+            }
+          : {
+              id: eventId,
+              namaKegiatan: app.namaKegiatan || 'Kegiatan HW Jateng',
+              status: 'Buka'
+            },
+        registrationId: app.id ? String(app.id) : undefined,
+        ktaNumber: String(app.noKta || app.nomorKta || app.nbm || '').trim() || undefined,
+        participant: app
+      });
+
+      if (res.ok) {
+        showToast('success', res.message || `Presensi ${app.namaLengkap || 'peserta'} berhasil dicatat!`);
+        await refreshActivityAttendanceRows(true);
+      } else {
+        showToast('error', res.message || 'Gagal mencatat presensi langsung.');
+      }
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal memproses presensi langsung.');
+    } finally {
+      setDirectCheckInBusyId(null);
+    }
+  };
+
+  const handleBulkDirectCheckInParticipants = async () => {
+    const selectedSet = new Set(selectedActivityParticipantIds);
+    const targets = activityApplicationsList.filter((a) => selectedSet.has(String(a.id)));
+    if (targets.length === 0 || bulkActivityBusy) return;
+    setBulkActivityBusy(true);
+    setBackgroundProcessingText(`Mencatat presensi langsung untuk ${targets.length} peserta...`);
+    try {
+      const items = targets
+        .map((app) => {
+          const matchedAct = resolveActivityForParticipant(app);
+          const eventId = String(app.activityId || app.eventId || matchedAct?.id || '').trim();
+          if (!eventId) return null;
+          return {
+            eventId,
+            event: matchedAct
+              ? {
+                  id: matchedAct.id,
+                  namaKegiatan: matchedAct.namaKegiatan || matchedAct.title,
+                  tanggal: matchedAct.tanggal,
+                  lokasi: matchedAct.lokasi,
+                  status: matchedAct.status || 'Buka'
+                }
+              : { id: eventId, namaKegiatan: app.namaKegiatan || 'Kegiatan HW Jateng', status: 'Buka' },
+            registrationId: app.id ? String(app.id) : undefined,
+            ktaNumber: String(app.noKta || app.nomorKta || app.nbm || '').trim() || undefined,
+            participant: app
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+      if (items.length === 0) {
+        showToast('error', 'Tidak ada peserta dengan kegiatan valid untuk dipresensi.');
+        return;
+      }
+
+      const res = await qrAttendanceService.directCheckInBulk({ items });
+      setSelectedActivityParticipantIds([]);
+      await refreshActivityAttendanceRows(true);
+      const parts: string[] = [];
+      if (res.succeeded > 0) parts.push(`${res.succeeded} hadir tercatat`);
+      if (res.matchedAccounts > 0) parts.push(`${res.matchedAccounts} otomatis terhubung ke Akun Anggota HW`);
+      if (res.alreadyCheckedIn > 0) parts.push(`${res.alreadyCheckedIn} sudah hadir sebelumnya`);
+      if (res.failed > 0) parts.push(`${res.failed} gagal`);
+      showToast(res.succeeded > 0 || res.alreadyCheckedIn > 0 ? 'success' : 'error', `Presensi Langsung: ${parts.join(', ') || 'selesai'}.`);
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal mencatat presensi massal.');
+    } finally {
+      setBulkActivityBusy(false);
+      setBackgroundProcessingText(null);
+    }
   };
 
   // === BULK ACTIONS: DATA PESERTA KEGIATAN ===
@@ -7969,14 +8134,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={`grid grid-cols-1 gap-6 ${activitiesList.filter(a => !isOnlyTrainingActivity(a)).length > 1 ? 'xl:grid-cols-2' : 'max-w-4xl'}`}>
                       {activitiesList.filter(a => !isOnlyTrainingActivity(a)).map((act) => {
                         const isExt = isExternalRegistration(act);
                         const extLinks = getExternalLinks(act);
+                        const isEventOpen = String(act.status || 'Buka').trim().toLowerCase() !== 'tutup';
                         return (
-                          <div key={act.id} className="bg-white rounded-3xl border border-gray-150 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+                          <div key={act.id} className="bg-white rounded-3xl border border-gray-200/90 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
                             <div>
-                              <div className="relative h-40 bg-gray-100 overflow-hidden">
+                              <div className="relative h-52 sm:h-60 bg-gray-100 overflow-hidden">
                                 <img src={getCorsSafeUrl(act.gambarUrl, act.updatedAt || act.id) || 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800'} alt={act.namaKegiatan} className="w-full h-full object-cover" />
                                 <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                                   <span className="bg-hw-dark/80 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full">
@@ -7999,13 +8165,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 </span>
                               </div>
 
-                              <div className="p-5 space-y-3">
+                              <div className="p-5 sm:p-6 space-y-3.5">
                                 <div>
-                                  <h4 className="font-display font-black text-sm text-gray-900 leading-snug">{act.namaKegiatan}</h4>
-                                  <p className="text-xs text-gray-500 line-clamp-2 mt-1">{act.deskripsi}</p>
+                                  <h4 className="font-display font-black text-base sm:text-lg text-gray-900 leading-snug">{act.namaKegiatan}</h4>
+                                  <p className="text-xs sm:text-sm text-gray-500 line-clamp-2 mt-1.5 leading-relaxed">{act.deskripsi}</p>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-bold text-gray-600 bg-gray-50 p-3 rounded-2xl border border-gray-100">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-bold text-gray-600 bg-gray-50 p-3.5 rounded-2xl border border-gray-100">
                                   <div className="break-words leading-snug">📅 {act.tanggal}</div>
                                   <div className="break-words leading-snug">📍 {act.lokasi}</div>
                                   {hasActivityFee(act) && (
@@ -8016,87 +8182,107 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               </div>
                             </div>
 
-                            <div className="p-4 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                              {!isExt ? (
-                                <button
-                                  onClick={() => {
-                                    setSelectedActivityForParticipants(act.id);
-                                    setActivitySubTab('peserta');
-                                  }}
-                                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
-                                  title="Lihat pendaftar kegiatan ini"
-                                >
-                                  <Users size={14} /> Cek Peserta ({activityParticipantCountMap[act.id] || 0})
-                                </button>
-                              ) : (
-                                <div className="flex items-center gap-1.5 text-xs text-purple-800 font-bold bg-purple-50 px-3 py-1.5 rounded-xl border border-purple-100">
-                                  <ExternalLink size={13} className="text-purple-600" />
-                                  <span>{extLinks.length} Tautan Eksternal</span>
-                                </div>
-                              )}
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {String(act.status || 'Buka').trim().toLowerCase() !== 'tutup' && (
+                            <div className="p-4 sm:p-5 bg-gray-50/90 border-t border-gray-100 space-y-2.5">
+                              {/* Baris 1: Cek Peserta - Share WA - Rekap WA - Edit - Hapus */}
+                              <div className={`grid gap-2 w-full ${!isExt ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                                {!isExt ? (
                                   <button
                                     type="button"
-                                    onClick={() => setScannerActivity(act)}
-                                    className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
-                                    title="Buka kamera scanner QR Code untuk presensi kegiatan ini"
+                                    onClick={() => {
+                                      setSelectedActivityForParticipants(act.id);
+                                      setActivitySubTab('peserta');
+                                    }}
+                                    className="w-full px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                    title="Lihat pendaftar kegiatan ini"
                                   >
-                                    <QrCode size={14} /> Scan Presensi
+                                    <Users size={14} className="shrink-0" />
+                                    <span className="truncate">Cek Peserta ({activityParticipantCountMap[act.id] || 0})</span>
+                                  </button>
+                                ) : (
+                                  <div className="w-full flex items-center justify-center gap-1.5 text-xs text-purple-800 font-bold bg-purple-50 px-3 py-2.5 rounded-xl border border-purple-100 whitespace-nowrap">
+                                    <ExternalLink size={13} className="text-purple-600 shrink-0" />
+                                    <span className="truncate">{extLinks.length} Link</span>
+                                  </div>
+                                )}
+
+                                <a
+                                  href={buildActivityShareWhatsAppUrl(act)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full px-3 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  title="Bagikan link pendaftaran kegiatan ke WhatsApp"
+                                >
+                                  <Share2 size={14} className="shrink-0" />
+                                  <span>Share WA</span>
+                                </a>
+
+                                {!isExt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenShareRecapModal(act.id)}
+                                    className="w-full px-3 py-2.5 bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                    title="Bagikan rekap daftar peserta kegiatan ini ke WhatsApp"
+                                  >
+                                    <MessageCircle size={14} className="shrink-0" />
+                                    <span>Rekap WA</span>
                                   </button>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenActivityModal(act)}
+                                  className="w-full px-3 py-2.5 bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                >
+                                  <Edit size={14} className="shrink-0" />
+                                  <span>Edit</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteActivity({ id: act.id, title: act.namaKegiatan || act.title || act.jenisPelatihan || 'Kegiatan ini' })}
+                                  className="w-full px-3 py-2.5 bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap col-span-2 sm:col-span-1"
+                                >
+                                  <Trash2 size={14} className="shrink-0" />
+                                  <span>Hapus</span>
+                                </button>
+                              </div>
+
+                              {/* Baris 2: Preview - Presensi - Scan Presensi */}
+                              <div className={`grid gap-2 w-full ${isEventOpen ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewActivity(act)}
+                                  className="w-full px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  title="Preview Tampilan Lengkap Kegiatan"
+                                >
+                                  <Eye size={14} className="shrink-0" />
+                                  <span>Preview</span>
+                                </button>
+
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelectedActivityForParticipants(act.id);
                                     setActivitySubTab('presensi');
                                   }}
-                                  className="px-3 py-2 bg-cyan-50 border border-cyan-200 text-cyan-800 hover:bg-cyan-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  className="w-full px-3.5 py-2.5 bg-cyan-50 border border-cyan-200 text-cyan-800 hover:bg-cyan-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
                                   title="Lihat rekap presensi QR kegiatan ini"
                                 >
-                                  <CheckCircle2 size={14} /> Presensi
+                                  <CheckCircle2 size={14} className="shrink-0" />
+                                  <span>Presensi</span>
                                 </button>
-                                <a
-                                  href={buildActivityShareWhatsAppUrl(act)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
-                                  title="Bagikan link pendaftaran kegiatan ke WhatsApp"
-                                >
-                                  <Share2 size={14} /> Share WA
-                                </a>
-                                {!isExt && (
+
+                                {isEventOpen && (
                                   <button
                                     type="button"
-                                    onClick={() => handleOpenShareRecapModal(act.id)}
-                                    className="px-3 py-2 bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
-                                    title="Bagikan rekap daftar peserta kegiatan ini ke WhatsApp"
+                                    onClick={() => setScannerActivity(act)}
+                                    className="w-full px-3.5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                                    title="Buka kamera scanner QR Code untuk presensi kegiatan ini"
                                   >
-                                    <MessageCircle size={14} /> Rekap WA
+                                    <QrCode size={14} className="shrink-0" />
+                                    <span>Scan Presensi</span>
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => handlePreviewActivity(act)}
-                                  className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs"
-                                  title="Preview Tampilan Lengkap Kegiatan"
-                                >
-                                  <Eye size={14} /> Preview
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenActivityModal(act)}
-                                  className="px-3 py-2 bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Edit size={14} /> Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteActivity(act.id, act.namaKegiatan || act.title || act.jenisPelatihan)}
-                                  className="px-3 py-2 bg-rose-50 border border-rose-100 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Trash2 size={14} /> Hapus
-                                </button>
                               </div>
                             </div>
                           </div>
@@ -8199,6 +8385,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             <button
                               type="button"
                               disabled={bulkActivityBusy}
+                              onClick={() => void handleBulkDirectCheckInParticipants()}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              title="Catat hadir langsung tanpa scan QR (otomatis cocokkan KTA HW Jateng)"
+                            >
+                              <UserCheck size={13} /> Presensi Hadir ({activeSelectedActIds.length})
+                            </button>
+                            <button
+                              type="button"
+                              disabled={bulkActivityBusy}
                               onClick={() => handleBulkUpdateActivityParticipantsStatus('approved')}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                             >
@@ -8283,6 +8478,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         const itemIndex = (activityPage - 1) * activityPageSize + index;
                         const appIdStr = String(app.id);
                         const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
+                        const attRow = getParticipantAttendanceRow(app);
+                        const isPresent = attRow?.attendanceStatus === 'HADIR';
+                        const isBusyChecking = directCheckInBusyId === appIdStr;
                         return (
                           <div key={app.id || index} className={`p-4 space-y-2 transition-colors ${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'}`}>
                             <div className="flex items-start justify-between gap-2">
@@ -8301,11 +8499,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 <div className="space-y-0.5">
                                   <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">#{itemIndex + 1} • {app.namaKegiatan || 'Kegiatan HW'}</span>
                                   <h4 className="text-sm font-black text-gray-900">{app.namaLengkap}</h4>
-                                  {(app.noKta || app.nomorKta) && (
-                                    <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
-                                      KTA HW Jateng: {app.noKta || app.nomorKta}
-                                    </span>
-                                  )}
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {(app.noKta || app.nomorKta) && (
+                                      <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
+                                        KTA HW Jateng: {app.noKta || app.nomorKta}
+                                      </span>
+                                    )}
+                                    {isPresent && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                                        <CheckCircle2 size={10} /> HADIR
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                               <span className="text-[10px] text-gray-400 font-mono shrink-0">
@@ -8333,9 +8538,20 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               </div>
                             </div>
 
-                            <div className="pt-2 flex items-center justify-between text-xs border-t border-gray-100">
+                            <div className="pt-2 flex items-center justify-between text-xs border-t border-gray-100 gap-2 flex-wrap">
                               <span className="font-mono font-bold text-gray-900">{app.noHp || '-'}</span>
                               <div className="flex items-center gap-1.5">
+                                {!isPresent && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusyChecking}
+                                    onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
+                                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                    title="Presensi langsung tanpa scan QR"
+                                  >
+                                    {isBusyChecking ? <Loader2 size={11} className="animate-spin" /> : <UserCheck size={11} />} Presensi
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => handleOpenEditActivityParticipantModal(app)}
                                   className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg border border-emerald-200 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
@@ -8394,6 +8610,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             const itemIndex = (activityPage - 1) * activityPageSize + index;
                             const appIdStr = String(app.id);
                             const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
+                            const attRow = getParticipantAttendanceRow(app);
+                            const isPresent = attRow?.attendanceStatus === 'HADIR';
+                            const isBusyChecking = directCheckInBusyId === appIdStr;
                             return (
                               <tr key={app.id || index} className={`${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'} transition-colors`}>
                                 <td className="p-4 pl-5 pr-2">
@@ -8448,12 +8667,35 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   <div className="font-mono font-bold text-gray-900">{app.noHp || '-'}</div>
                                 </td>
                                 <td className="p-4 text-center">
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                    {app.status || 'Terdaftar'}
-                                  </span>
+                                  {isPresent ? (
+                                    <div className="inline-flex flex-col items-center gap-0.5">
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                        <CheckCircle2 size={11} /> HADIR
+                                      </span>
+                                      {attRow?.accountMatched && (
+                                        <span className="text-[9px] font-bold text-teal-700">Akun HW Valid</span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      {app.status || 'Terdaftar'}
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="p-4 text-right pr-6">
                                   <div className="flex items-center justify-end gap-1.5">
+                                    {!isPresent && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusyChecking}
+                                        onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
+                                        className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-black inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                        title="Catat presensi langsung tanpa scan QR (otomatis cocokkan KTA HW Jateng)"
+                                      >
+                                        {isBusyChecking ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />}
+                                        Presensi
+                                      </button>
+                                    )}
                                     <button
                                       onClick={() => handleOpenEditActivityParticipantModal(app)}
                                       className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-600 hover:text-emerald-800 rounded-lg border border-gray-200 transition-colors cursor-pointer"
@@ -12657,6 +12899,56 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           }
         }}
       />
+
+      {/* Konfirmasi Hapus Kegiatan (Ya / Tidak) */}
+      {pendingDeleteActivity && (
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPendingDeleteActivity(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Konfirmasi Hapus Kegiatan"
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h4 className="text-sm sm:text-base font-display font-black text-slate-900 leading-snug">
+                  Apakah Anda yakin akan menghapus kegiatan ini?
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Kegiatan <strong className="text-slate-900">"{pendingDeleteActivity.title}"</strong> akan dihapus dari daftar kegiatan dan disinkronkan ke Google Spreadsheet.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteActivity(null)}
+                className="w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition-colors cursor-pointer"
+              >
+                Tidak
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingDeleteActivity;
+                  setPendingDeleteActivity(null);
+                  await handleDeleteActivity(target.id, target.title, true);
+                }}
+                className="w-full py-3 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-sm transition-colors cursor-pointer"
+              >
+                Ya
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

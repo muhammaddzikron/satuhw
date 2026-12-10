@@ -69,13 +69,16 @@ import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
+import { qrAttendanceService } from '../services/qrAttendanceService';
+import type { MemberAttendanceHistoryItem } from '../types';
 
 export default function KegiatanPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuthStore();
+  const { user, isAuthenticated } = useAuthStore();
 
   const isAdmin = isAdminPortalUser(user);
+  const [myAttendanceHistory, setMyAttendanceHistory] = useState<MemberAttendanceHistoryItem[]>([]);
 
   const [activities, setActivities] = useState<any[]>(() => {
     try {
@@ -85,32 +88,7 @@ export default function KegiatanPage() {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch (e) {}
-    return [
-      {
-        id: 'keg-silaturahmi-pelatih',
-        namaKegiatan: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
-        title: 'Pertemuan Silaturahmi Pelatih Nasional, Pandu Senior HW Jateng dan Alumni Jaya Melati 2',
-        kategori: 'Silaturahmi',
-        category: 'Silaturahmi',
-        tanggal: '29-30 Agustus 2026',
-        startDate: '2026-08-29',
-        endDate: '2026-08-30',
-        lokasi: 'Unimugo Kebumen',
-        location: 'Unimugo Kebumen',
-        biaya: 'Infaq: Rp 100.000 / Kwarda/Qabilah PTMA',
-        status: 'Buka',
-        kuota: '200 Orang',
-        deskripsi: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
-        description: 'Pertemuan silaturahmi Pelatih Nasional, Pandu Senior HW Jateng, dan Alumni Jaya Melati 2 HW Jateng (di Klaten) - di Universitas Muhammadiyah Gombong',
-        gambarUrl: '',
-        imageUrl: '',
-        rekeningPembayaran: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-        konfirmasiPembayaran: '089688754000',
-        noWhatsappPanitia: '089688754000',
-        penyelenggara: 'Kwartir Wilayah HW Jawa Tengah',
-        isPublished: true
-      }
-    ];
+    return [];
   });
   const [activityApps, setActivityApps] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -469,11 +447,98 @@ export default function KegiatanPage() {
     }
   }, [activities]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab') === 'saya' && isAuthenticated && user) {
+      setSelectedCategory('Kegiatan Saya');
+    }
+  }, [location.search, isAuthenticated, user]);
+
+  // Load logged-in member's QR attendance history so attended events appear in "Kegiatan Saya"
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      setMyAttendanceHistory([]);
+      if (selectedCategory === 'Kegiatan Saya') {
+        setSelectedCategory('Semua');
+      }
+      return;
+    }
+    let cancelled = false;
+    const loadMyAttendance = async (forceRefresh = false) => {
+      try {
+        const hist = await qrAttendanceService.getMyAttendanceHistory(forceRefresh);
+        if (!cancelled) setMyAttendanceHistory(hist);
+      } catch {
+        // Keep existing state on transient error
+      }
+    };
+    void loadMyAttendance(false);
+    const onAttendanceUpdated = () => void loadMyAttendance(true);
+    window.addEventListener('qr_attendance_updated', onAttendanceUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('qr_attendance_updated', onAttendanceUpdated);
+    };
+  }, [isAuthenticated, user?.id, user?.email]);
+
+  const myAttendanceByEvent = useMemo(() => {
+    const byId = new Map<string, MemberAttendanceHistoryItem>();
+    const byTitle = new Map<string, MemberAttendanceHistoryItem>();
+    myAttendanceHistory.forEach((item) => {
+      if (item.eventId) byId.set(String(item.eventId).trim(), item);
+      const normTitle = String(item.eventName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (normTitle) byTitle.set(normTitle, item);
+    });
+    return { byId, byTitle };
+  }, [myAttendanceHistory]);
+
+  const getMyAttendanceForActivity = useCallback((act: any): MemberAttendanceHistoryItem | undefined => {
+    if (!act) return undefined;
+    const id = String(act.id || '').trim();
+    if (id && myAttendanceByEvent.byId.has(id)) {
+      return myAttendanceByEvent.byId.get(id);
+    }
+    const normTitle = String(act.namaKegiatan || act.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (normTitle && myAttendanceByEvent.byTitle.has(normTitle)) {
+      return myAttendanceByEvent.byTitle.get(normTitle);
+    }
+    return undefined;
+  }, [myAttendanceByEvent]);
+
+  const isUserRegisteredForActivity = useCallback((act: any): boolean => {
+    if (!isAuthenticated || !user || !act) return false;
+    const uId = String(user.id || '').trim();
+    const uEmail = String(user.email || '').trim().toLowerCase();
+    const normKta = (k: any) => String(k || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const uKta = normKta((user as any).noKta || (user as any).nomorKta || (user as any).nbm);
+    const normP = (p: any) => {
+      let s = String(p || '').replace(/\D/g, '');
+      if (s.startsWith('0')) s = s.slice(1);
+      else if (s.startsWith('62')) s = s.slice(2);
+      return s;
+    };
+    const uPhone = normP(user.noHp);
+
+    return activityApps.some((app: any) => {
+      if (!isParticipantOfActivity(app, act)) return false;
+      const aId = String(app.userId || app.memberId || '').trim();
+      const aEmail = String(app.email || '').trim().toLowerCase();
+      const aKta = normKta(app.noKta || app.nomorKta || app.nbm);
+      const aPhone = normP(app.noHp || app.noWa);
+      return (
+        (uId && aId && uId === aId) ||
+        (uEmail && aEmail && uEmail === aEmail) ||
+        (uKta && uKta.length >= 4 && aKta && uKta === aKta) ||
+        (uPhone && uPhone.length >= 8 && aPhone && uPhone === aPhone)
+      );
+    });
+  }, [isAuthenticated, user, activityApps]);
+
   const categories = useMemo(() => [
-    'Semua', 
-    'Kegiatan Saya', 
+    'Semua',
+    ...(isAuthenticated && user ? ['Kegiatan Saya'] : []),
     ...activityCategoriesList.filter(c => c !== 'Semua' && c !== 'Kegiatan Saya' && c.toLowerCase() !== 'pelatihan' && c.toLowerCase() !== 'kegiatan pelatihan')
-  ], [activityCategoriesList]);
+  ], [activityCategoriesList, isAuthenticated, user]);
 
   // Accurate participant counting per activity (excluding activities with external registration)
   const participantCountMap = useMemo(() => {
@@ -506,10 +571,14 @@ export default function KegiatanPage() {
       // Exclude training activities from Kegiatan Page
       if (isOnlyTrainingActivity(act)) return false;
 
-      // Completed / Closed activities: Only accessible by Admin
+      const myAtt = getMyAttendanceForActivity(act);
+      const hasAttended = Boolean(myAtt && (myAtt.attendanceStatus === 'HADIR' || myAtt.attendanceStatus === 'IZIN'));
+      const isRegistered = isUserRegisteredForActivity(act);
+
+      // Completed / Closed activities: accessible by Admin OR by logged-in member who attended it in "Kegiatan Saya"
       const statusLower = String(act.status || '').trim().toLowerCase();
       const isCompleted = statusLower === 'selesai' || statusLower === 'tutup';
-      if (isCompleted && !isAdmin) {
+      if (isCompleted && !isAdmin && !(selectedCategory === 'Kegiatan Saya' && hasAttended)) {
         return false;
       }
 
@@ -519,17 +588,14 @@ export default function KegiatanPage() {
       if (!matchesSearch) return false;
 
       if (selectedCategory === 'Kegiatan Saya') {
-        const isMine = act.createdBy === user?.email || 
-                       act.creatorName === user?.namaLengkap || 
-                       act.createdBy === 'muhammaddzikron@gmail.com' ||
-                       !act.createdBy; // Include default activities as created by user
-        return isMine;
+        if (!isAuthenticated || !user) return false;
+        return hasAttended || isRegistered;
       }
       return selectedCategory === 'Semua' || act.kategori === selectedCategory;
     });
 
     return sortActivitiesNewestFirst(result);
-  }, [activities, searchQuery, selectedCategory, user, isAdmin]);
+  }, [activities, searchQuery, selectedCategory, user, isAuthenticated, isAdmin, getMyAttendanceForActivity, isUserRegisteredForActivity]);
 
   const resolveImageUrl = useCallback((url?: string | null) => {
     if (!url || typeof url !== 'string' || url.includes('unsplash.com')) return '';
@@ -954,6 +1020,28 @@ export default function KegiatanPage() {
         </div>
       </div>
 
+      {/* Rekap Kehadiran Ringkas saat membuka tab Kegiatan Saya (khusus saat login) */}
+      {selectedCategory === 'Kegiatan Saya' && isAuthenticated && user && (
+        <div className="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-sky-50/70 rounded-2xl border border-emerald-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-display font-black text-emerald-950">
+              Rekap Kegiatan &amp; Presensi Saya
+            </h2>
+            <p className="text-xs text-emerald-800/90">
+              Menampilkan kegiatan yang Anda daftar atau sudah terekap hadir melalui pemindaian QR Code HW Jawa Tengah.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-black">
+              Hadir QR: {filteredActivities.filter((a) => getMyAttendanceForActivity(a)?.attendanceStatus === 'HADIR').length}
+            </span>
+            <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold">
+              Total Kegiatan Saya: {filteredActivities.length}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Activity Horizontal Grid */}
       {isLoading ? (
         <div className="py-12 text-center text-gray-400 space-y-2">
@@ -963,7 +1051,11 @@ export default function KegiatanPage() {
       ) : filteredActivities.length === 0 ? (
         <div className="py-12 bg-white rounded-3xl border border-gray-100 text-center p-6 space-y-3">
           <Info size={40} className="mx-auto text-gray-300" />
-          <p className="text-xs font-bold text-gray-500">Belum ada kegiatan untuk kategori ini.</p>
+          <p className="text-xs font-bold text-gray-500">
+            {selectedCategory === 'Kegiatan Saya'
+              ? 'Belum ada kegiatan yang Anda ikuti atau terekap hadir. Daftar kegiatan atau lakukan presensi QR pada agenda aktif.'
+              : 'Belum ada kegiatan untuk kategori ini.'}
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -971,6 +1063,8 @@ export default function KegiatanPage() {
             const isExt = isExternalRegistration(activity);
             const extLinks = getExternalLinks(activity);
             const coverSrc = resolveImageUrl(activity.gambarUrl);
+            const myAtt = isAuthenticated && user ? getMyAttendanceForActivity(activity) : undefined;
+            const myRegistered = isAuthenticated && user ? isUserRegisteredForActivity(activity) : false;
 
             return (
               <div
@@ -1050,6 +1144,39 @@ export default function KegiatanPage() {
                         <span className="leading-snug">{activity.kuota || 'Terbuka'}</span>
                       </div>
                     </div>
+
+                    {isAuthenticated && user && (myAtt?.attendanceStatus === 'HADIR' || myAtt?.attendanceStatus === 'IZIN' || myRegistered) && (
+                      <div className="pt-1.5">
+                        {myAtt?.attendanceStatus === 'HADIR' ? (
+                          <div className="px-3 py-2 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-black text-emerald-800 inline-flex items-center gap-1.5">
+                              <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                              TEREKAP HADIR (QR)
+                            </span>
+                            {myAtt.checkInTime && (
+                              <span className="font-semibold text-emerald-700 truncate">
+                                {new Intl.DateTimeFormat('id-ID', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Asia/Jakarta'
+                                }).format(new Date(myAtt.checkInTime))} WIB
+                              </span>
+                            )}
+                          </div>
+                        ) : myAtt?.attendanceStatus === 'IZIN' ? (
+                          <div className="px-3 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-800">
+                            STATUS PRESENSI: IZIN
+                          </div>
+                        ) : (
+                          <div className="px-3 py-2 rounded-2xl bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-800 flex items-center gap-1.5">
+                            <Clock size={13} className="text-sky-600 shrink-0" />
+                            <span>Terdaftar · Belum Presensi QR</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-gray-100">
