@@ -283,7 +283,8 @@ import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { CODE_GS_CONTENT as codeGsText } from '../services/codeGsText';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { DEFAULT_JM1_SOLO_ACTIVITY } from '../utils/trainingUtils';
-import { uploadImageToDrive } from '../utils/imageUploadUtils';
+import { uploadImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
+import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 import { exportRowsToXlsx } from '../utils/trainingExcelUtils';
 import { TestManagementPanel } from '../components/training/TestManagementPanel';
 import { TestSubmissionViewerModal } from '../components/training/TestSubmissionViewerModal';
@@ -377,7 +378,7 @@ export default function AdminDashboard() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      alert('Ukuran foto maksimal 10MB');
+      showToast('error', 'Ukuran foto maksimal 10MB');
       return;
     }
     try {
@@ -385,12 +386,23 @@ export default function AdminDashboard() {
       const uploaded = await uploadImageToDrive(file, {
         prefix: 'Profil',
         folder: 'Profil',
+        folderId: PROFILE_DRIVE_FOLDER_ID,
         nameHint: formData.namaLengkap || 'Anggota',
-        maxDim: 480
+        maxDim: 400,
+        quality: 0.78
       });
-      const finalUrl = uploaded.previewUrl || uploaded.url;
+      const finalUrl = uploaded.isDriveUrl
+        ? (getDriveDirectLink(uploaded.previewUrl || uploaded.url) || uploaded.previewUrl || uploaded.url)
+        : (uploaded.previewUrl || uploaded.url);
       setFormData(prev => ({ ...prev, photo: finalUrl }));
-      showToast('success', uploaded.isDriveUrl ? 'Foto anggota berhasil diunggah ke Google Drive!' : 'Foto anggota siap disimpan.');
+      if (uploaded.isDriveUrl) {
+        showToast('success', 'Foto anggota berhasil diunggah ke Google Drive! Klik Simpan untuk memperbarui Spreadsheet.');
+      } else {
+        showToast(
+          'error',
+          uploaded.error || 'Foto belum berhasil diunggah ke Google Drive (masih pratinjau lokal). Pastikan Code.gs terbaru sudah di-deploy dan izin Google Drive disetujui.'
+        );
+      }
     } catch (err: any) {
       showToast('error', 'Gagal mengunggah foto: ' + (err?.message || 'Error'));
     } finally {
@@ -3917,14 +3929,25 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       if (saveRes && saveRes.error) {
         throw new Error(saveRes.error);
       }
+      if (saveRes?.member?.photo && saveRes.member.photo !== payload.photo) {
+        setMembers(prev =>
+          prev.map(m =>
+            m.id === payload.id || (m.email && payload.email && m.email.toLowerCase().trim() === payload.email.toLowerCase().trim())
+              ? { ...m, photo: saveRes.member.photo }
+              : m
+          )
+        );
+      }
       try {
         const freshMembers = await sheetsService.getMembers(true);
         if (Array.isArray(freshMembers)) setMembers(freshMembers);
       } catch {}
 
       showToast(
-        saveRes && saveRes.synced === false ? 'info' : 'success',
-        saveRes && saveRes.synced === false
+        saveRes && (saveRes.synced === false || saveRes.driveWarning) ? 'info' : 'success',
+        saveRes && saveRes.driveWarning
+          ? saveRes.message
+          : saveRes && saveRes.synced === false
           ? 'Data tersimpan di cache lokal, sinkronisasi Google Spreadsheet tertunda.'
           : editingMember
           ? (isStaffModal ? 'Data staff admin berhasil diperbarui & tersinkron real-time ke Spreadsheet!' : 'Role & data anggota berhasil diperbarui secara real-time ke Spreadsheet!')
@@ -6203,11 +6226,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               <td className="py-3.5 px-3">
                                 <div className="flex items-center gap-3 min-w-[180px]">
                                   <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black shrink-0 overflow-hidden border border-emerald-200/60">
-                                    {m.photo ? (
-                                      <img src={getCorsSafeUrl(m.photo)} alt={m.namaLengkap} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                    ) : (
-                                      (m.namaLengkap || 'A').charAt(0).toUpperCase()
-                                    )}
+                                    <SmartAvatarImg
+                                      src={m.photo}
+                                      alt={m.namaLengkap || 'Anggota'}
+                                      fallback={(m.namaLengkap || 'A').charAt(0).toUpperCase()}
+                                    />
                                   </div>
                                   <div className="min-w-0">
                                     <p className="font-bold text-gray-900 truncate max-w-[200px]">{m.namaLengkap}</p>
@@ -8845,11 +8868,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 <td className="p-4">
                                   <div className="flex items-center gap-3">
                                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 overflow-hidden flex items-center justify-center font-black shrink-0">
-                                      {app.photo || app.foto ? (
-                                        <img src={app.photo || app.foto} alt="" className="w-full h-full object-cover" />
-                                      ) : (
-                                        (app.namaLengkap || app.nama || 'P').charAt(0).toUpperCase()
-                                      )}
+                                      <SmartAvatarImg
+                                        src={app.photo || app.foto}
+                                        alt={app.namaLengkap || app.nama || 'Peserta'}
+                                        fallback={(app.namaLengkap || app.nama || 'P').charAt(0).toUpperCase()}
+                                      />
                                     </div>
                                     <div>
                                       <div className="font-bold text-gray-900 leading-snug">{app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}</div>
@@ -10223,11 +10246,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto pr-1">
               <div className="col-span-1 sm:col-span-2 flex items-center gap-3 p-3 bg-gray-50 rounded-2xl border border-gray-200">
                 <div className="w-14 h-16 rounded-xl bg-white border border-gray-200 overflow-hidden shrink-0 flex items-center justify-center">
-                  {formData.photo ? (
-                    <img src={getCorsSafeUrl(formData.photo)} alt="Foto Staff" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                  ) : (
-                    <UserIcon size={22} className="text-gray-400" />
-                  )}
+                  <SmartAvatarImg
+                    src={formData.photo}
+                    alt={formData.namaLengkap || 'Foto Anggota'}
+                    fallback={<UserIcon size={22} className="text-gray-400" />}
+                  />
                 </div>
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <label className="text-xs font-bold text-gray-700 block">

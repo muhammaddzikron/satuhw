@@ -25,6 +25,7 @@ import { sheetsService } from './services/sheetsService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationBell } from './components/NotificationBell';
 import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
+import { SmartAvatarImg } from './components/common/SmartAvatarImg';
 import LoadingPage from './pages/LoadingPage';
 import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
@@ -169,15 +170,14 @@ const Header = React.memo(() => {
                     : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
                 )}
               >
-                {user?.photo ? (
-                  <img
-                    src={user.photo}
-                    alt={user.namaLengkap || 'Profil'}
-                    className="w-5 h-5 rounded-full object-cover border border-teal-500/40"
+                <div className="w-5 h-5 rounded-full overflow-hidden border border-teal-500/40 flex items-center justify-center shrink-0">
+                  <SmartAvatarImg
+                    src={user?.photo}
+                    alt={user?.namaLengkap || 'Profil'}
+                    size={120}
+                    fallback={<UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />}
                   />
-                ) : (
-                  <UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />
-                )}
+                </div>
                 <span className="hidden sm:inline">Akun Saya</span>
               </Link>
             </>

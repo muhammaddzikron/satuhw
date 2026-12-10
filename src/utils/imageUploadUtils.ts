@@ -1,6 +1,8 @@
 import { getDriveDirectLink } from '../lib/utils';
 import { IS_API_VALID, postSheetsApi, updateApiUrlFromStorage } from './sheetsClient';
 
+export const PROFILE_DRIVE_FOLDER_ID = '1VEWQRfIbHjvyG619bnTxzQVtELtc7kn6';
+
 export interface UploadImageOptions {
   /** Descriptive prefix for the Google Drive filename (e.g. 'Profil', 'Kegiatan', 'Materi', 'Pelatihan') */
   prefix?: string;
@@ -8,7 +10,9 @@ export interface UploadImageOptions {
   nameHint?: string;
   /** Optional subfolder name inside the root Drive folder (e.g. 'Profil', 'Kegiatan', 'Materi', 'Pelatihan') */
   folder?: string;
-  /** Max image dimension in pixels when compressing (default: 900 for general images, 480 for profile photos) */
+  /** Optional explicit Google Drive folder ID (profile uploads default to PROFILE_DRIVE_FOLDER_ID) */
+  folderId?: string;
+  /** Max image dimension in pixels when compressing (default: 900 for general images, 400 for profile photos) */
   maxDim?: number;
   /** JPEG compression quality between 0.1 and 1.0 (default: 0.82) */
   quality?: number;
@@ -168,6 +172,12 @@ export async function uploadBase64ImageToDrive(
   const fileName = `${prefix}${hint}_${Date.now()}${ext}`;
   const mimeType = base64Data.split(';base64,')[0].split(':')[1] || 'image/jpeg';
 
+  const resolvedFolder = options.folder || prefix;
+  const resolvedFolderLower = resolvedFolder.trim().toLowerCase();
+  const resolvedFolderId =
+    (options.folderId || '').trim() ||
+    (resolvedFolderLower === 'profil' || resolvedFolderLower === 'profile' ? PROFILE_DRIVE_FOLDER_ID : '');
+
   try {
     const res = await postSheetsApi(
       {
@@ -175,19 +185,21 @@ export async function uploadBase64ImageToDrive(
         imageData: base64Data,
         base64: base64Data,
         fileName,
-        folder: options.folder || prefix,
+        folder: resolvedFolder,
+        folderId: resolvedFolderId,
         mimeType
       },
       45000
     );
 
-    const driveUrl = res?.url || res?.driveUrl || res?.fileUrl || res?.data?.url;
+    const driveUrl = res?.previewUrl || res?.url || res?.driveUrl || res?.fileUrl || res?.data?.url;
     const fileId = res?.fileId || res?.data?.fileId;
 
     if (driveUrl && typeof driveUrl === 'string' && driveUrl.startsWith('http')) {
+      const directUrl = getDriveDirectLink(driveUrl) || driveUrl;
       return {
-        url: driveUrl,
-        previewUrl: res?.previewUrl || getDriveDirectLink(driveUrl) || driveUrl,
+        url: directUrl,
+        previewUrl: directUrl,
         fileId,
         isDriveUrl: true,
         localBase64: base64Data

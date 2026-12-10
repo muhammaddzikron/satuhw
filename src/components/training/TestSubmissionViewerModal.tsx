@@ -19,6 +19,7 @@ import {
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
 import { sheetsService } from '../../services/sheetsService';
+import { SmartAvatarImg } from '../common/SmartAvatarImg';
 
 interface TestSubmissionViewerModalProps {
   isOpen: boolean;
@@ -325,11 +326,11 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         <div className="bg-gradient-to-r from-emerald-800 via-hw-green to-teal-800 p-5 sm:p-6 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-2xl bg-white/20 border border-white/30 overflow-hidden shrink-0 flex items-center justify-center">
-              {currentApp.photo ? (
-                <img src={currentApp.photo} alt="" className="w-full h-full object-cover" />
-              ) : (
-                <UserIcon size={24} className="text-white" />
-              )}
+              <SmartAvatarImg
+                src={currentApp.photo}
+                alt={currentApp.nama || 'Peserta'}
+                fallback={<UserIcon size={24} className="text-white" />}
+              />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">

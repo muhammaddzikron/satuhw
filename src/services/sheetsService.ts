@@ -4,8 +4,8 @@ import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
 import { getMasterMembersList, invalidateMasterMembersCache } from './masterMembersService';
 import { resolveEffectiveMateriApproval } from './kwardaPtmaService';
 import { toProperName, sanitizeMemberList } from '../utils/nameUtils';
-import { pickValidImageUrl, normalizeDateForInput } from '../lib/utils';
-import { isBase64Image, uploadBase64ImageToDrive } from '../utils/imageUploadUtils';
+import { pickValidImageUrl, normalizeDateForInput, getDriveDirectLink } from '../lib/utils';
+import { isBase64Image, uploadBase64ImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
 import {
   DEFAULT_TRAINING_TYPES,
   DEFAULT_UPGRADE_FEES,
@@ -693,7 +693,15 @@ export const sheetsService = {
     const golonganPelatihValue = getVal(['golonganPelatih', 'golonganpelatih', 'Golongan Pelatih', 'Pelatih Golongan']);
     const pendidikanValue = getVal(['pendidikan', 'Pendidikan', 'Pendidikan Terakhir']);
     const sosmedValue = getVal(['sosmed', 'Sosmed', 'instagram', 'Instagram', 'Media Sosial']);
-    const photoValue = getVal(['photo', 'foto', 'Photo', 'Foto', 'photoUrl', 'image', 'Image', 'Foto Profil']);
+    const rawPhotoValue = getVal(['photo', 'foto', 'Photo', 'Foto', 'photoUrl', 'image', 'Image', 'Foto Profil']);
+    const photoValue =
+      typeof rawPhotoValue === 'string' && rawPhotoValue.trim()
+        ? rawPhotoValue.includes('...[truncated-local-cache]')
+          ? ''
+          : rawPhotoValue.startsWith('data:')
+          ? rawPhotoValue
+          : getDriveDirectLink(rawPhotoValue) || rawPhotoValue.trim()
+        : '';
 
     const stableId = idValue
       ? String(idValue)
@@ -980,9 +988,14 @@ export const sheetsService = {
       const uploaded = await uploadBase64ImageToDrive(finalPhoto, {
         prefix: 'Profil',
         folder: 'Profil',
+        folderId: PROFILE_DRIVE_FOLDER_ID,
         nameHint: userData.namaLengkap || cleanEmail.split('@')[0]
       });
-      finalPhoto = uploaded.url || finalPhoto;
+      finalPhoto = uploaded.isDriveUrl
+        ? (getDriveDirectLink(uploaded.previewUrl || uploaded.url) || uploaded.previewUrl || uploaded.url)
+        : (uploaded.url || finalPhoto);
+    } else if (finalPhoto) {
+      finalPhoto = getDriveDirectLink(finalPhoto) || finalPhoto;
     }
 
     const cleanNoKta = String(userData.noKta || userData.nomorKta || '').trim();
@@ -2050,14 +2063,26 @@ export const sheetsService = {
       primaryRole !== 'admin';
     const shouldSyncPanduRegistry = canModifyProtectedFields && (hasPanduAdminRole || wasPanduInRegistry);
 
-    let finalPhoto = userData.photo || '';
+    let finalPhoto = typeof userData.photo === 'string' ? userData.photo.trim() : '';
+    let clientPhotoDriveError = '';
+    if (finalPhoto.includes('...[truncated-local-cache]')) {
+      finalPhoto = '';
+    }
     if (isBase64Image(finalPhoto)) {
       const uploaded = await uploadBase64ImageToDrive(finalPhoto, {
         prefix: 'Profil',
         folder: 'Profil',
+        folderId: PROFILE_DRIVE_FOLDER_ID,
         nameHint: properName || userData.namaLengkap || rawId
       });
-      finalPhoto = uploaded.url || finalPhoto;
+      if (uploaded.isDriveUrl) {
+        finalPhoto = getDriveDirectLink(uploaded.previewUrl || uploaded.url) || uploaded.previewUrl || uploaded.url;
+      } else {
+        finalPhoto = uploaded.url || finalPhoto;
+        if (uploaded.error) clientPhotoDriveError = uploaded.error;
+      }
+    } else if (finalPhoto) {
+      finalPhoto = getDriveDirectLink(finalPhoto) || finalPhoto;
     }
 
     const nowIso = new Date().toISOString();
@@ -2249,6 +2274,30 @@ export const sheetsService = {
         if (res && res.error) {
           return { success: false, synced: false, error: res.error, message: res.error, member: cleanUserData };
         }
+        // Sync server-converted Drive photo URL (if Apps Script converted base64 during saveMember)
+        if (res && typeof res.photo === 'string' && res.photo.trim() && !res.photo.startsWith('data:')) {
+          const normalizedServerPhoto = getDriveDirectLink(res.photo.trim()) || res.photo.trim();
+          cleanUserData.photo = normalizedServerPhoto;
+          if (
+            actor &&
+            ((actor.id && String(actor.id) === String(cleanUserData.id)) ||
+              (actor.email && cleanEmailLookup && String(actor.email).toLowerCase().trim() === cleanEmailLookup))
+          ) {
+            useAuthStore.getState().updateUser({ photo: normalizedServerPhoto });
+          }
+          try {
+            const stored = localStorage.getItem('mock_members');
+            const parsed = stored ? JSON.parse(stored) : [];
+            if (Array.isArray(parsed)) {
+              const updatedList = parsed.map((m: any) =>
+                m && (String(m.id) === String(cleanUserData.id) || (cleanEmailLookup && String(m.email || '').toLowerCase().trim() === cleanEmailLookup))
+                  ? { ...m, photo: normalizedServerPhoto }
+                  : m
+              );
+              persistMembersCache(updatedList, REMOTE_MEMBERS_FETCHED_AT > 0);
+            }
+          } catch {}
+        }
         if (nextPanduListForRemote !== null) {
           await this.post({
             action: 'saveSettings',
@@ -2262,7 +2311,19 @@ export const sheetsService = {
         clearMemberOverrideKeys();
         clearSheetsCache('members');
         emitEvent('member_updated', cleanUserData);
-        return { success: true, synced: true, message: 'Data anggota tersimpan realtime ke Google Spreadsheet', member: cleanUserData, ...res };
+        const driveWarning =
+          (res && typeof res.driveError === 'string' && res.driveError) ||
+          (isBase64Image(cleanUserData.photo) ? clientPhotoDriveError : '');
+        return {
+          success: true,
+          synced: true,
+          driveWarning: driveWarning || undefined,
+          message: driveWarning
+            ? `Data tersimpan ke Spreadsheet, namun unggah foto ke Google Drive belum berhasil: ${driveWarning}`
+            : 'Data anggota tersimpan realtime ke Google Spreadsheet',
+          member: cleanUserData,
+          ...res
+        };
       } catch (err: any) {
         console.warn('Google Sheets saveMember warning:', err);
         return { success: true, synced: false, message: 'Data tersimpan lokal, sinkronisasi Spreadsheet tertunda', member: cleanUserData };

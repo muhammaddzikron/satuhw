@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { normalizeTrainingKey } from '../../utils/trainingUtils';
 import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
+import { SmartAvatarImg } from '../common/SmartAvatarImg';
 
 interface DataPesertaPelatihanPanelProps {
   trainingApps: any[];
@@ -574,11 +575,11 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
-                            {photo ? (
-                              <img src={photo} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              displayName.charAt(0).toUpperCase()
-                            )}
+                            <SmartAvatarImg
+                              src={photo}
+                              alt={displayName}
+                              fallback={displayName.charAt(0).toUpperCase()}
+                            />
                           </div>
                           <div className="min-w-0">
                             <div className="font-semibold text-slate-900 truncate max-w-[190px]">{displayName}</div>
@@ -760,11 +761,11 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
                 <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
                   <div className="w-14 h-14 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-slate-600">
-                    {(detailApp.photo || m?.photo) ? (
-                      <img src={detailApp.photo || m?.photo} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      (m?.namaLengkap || detailApp.nama || 'P').charAt(0)
-                    )}
+                    <SmartAvatarImg
+                      src={detailApp.photo || m?.photo}
+                      alt={m?.namaLengkap || detailApp.nama || 'Peserta'}
+                      fallback={(m?.namaLengkap || detailApp.nama || 'P').charAt(0)}
+                    />
                   </div>
                   <div>
                     <div className="text-base font-bold text-slate-900">{m?.namaLengkap || detailApp.nama || '-'}</div>

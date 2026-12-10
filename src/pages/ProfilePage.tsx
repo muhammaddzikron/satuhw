@@ -32,7 +32,9 @@ import { Navigate, Link, useLocation } from 'react-router-dom';
 import { cn, safeJsonParse } from '../lib/utils';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
-import { uploadImageToDrive } from '../utils/imageUploadUtils';
+import { uploadImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
+import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
+import { getDriveDirectLink } from '../lib/utils';
 import { isAdminPortalUser } from '../utils/authRoles';
 import RoleUpgradeRequestModal, { RoleUpgradeTarget } from '../components/upgrade/RoleUpgradeRequestModal';
 import { DEFAULT_MEDKOM_WA, getRoleUpgradeConfig } from '../utils/roleUpgradeConfig';
@@ -154,29 +156,59 @@ export default function ProfilePage() {
       const uploaded = await uploadImageToDrive(file, {
         prefix: 'Profil',
         folder: 'Profil',
+        folderId: PROFILE_DRIVE_FOLDER_ID,
         nameHint: user?.namaLengkap || 'Anggota',
-        maxDim: 480
+        maxDim: 400,
+        quality: 0.78
       });
-      const finalPhotoUrl = uploaded.previewUrl || uploaded.url;
+      const finalPhotoUrl = uploaded.isDriveUrl
+        ? (getDriveDirectLink(uploaded.previewUrl || uploaded.url) || uploaded.previewUrl || uploaded.url)
+        : (uploaded.previewUrl || uploaded.url);
       setFormData(prev => ({ ...prev, photo: finalPhotoUrl }));
 
       if (!isEditing && user) {
-        const updatedUser = { ...user, photo: uploaded.url };
-        await sheetsService.saveMember(updatedUser, { allowRoleAndActivationChange: false });
-        updateUser({ photo: finalPhotoUrl });
+        const updatedUser = { ...user, photo: finalPhotoUrl };
+        const saveRes = await sheetsService.saveMember(updatedUser, { allowRoleAndActivationChange: false });
+        if (saveRes?.error) {
+          throw new Error(saveRes.error);
+        }
+        const syncedPhotoUrl = saveRes?.member?.photo || finalPhotoUrl;
+        setFormData(prev => ({ ...prev, photo: syncedPhotoUrl }));
+        updateUser({ photo: syncedPhotoUrl });
+
+        if (!uploaded.isDriveUrl && syncedPhotoUrl.startsWith('data:')) {
+          setMessage({
+            type: 'error',
+            text:
+              uploaded.error ||
+              saveRes?.driveWarning ||
+              'Foto belum tersimpan ke Google Drive (masih lokal). Pastikan Code.gs terbaru sudah di-deploy ulang dan izin Google Drive disetujui.'
+          });
+        } else if (saveRes?.synced === false) {
+          setMessage({
+            type: 'error',
+            text: saveRes.message || 'Foto gagal tersimpan realtime ke Google Spreadsheet. Cek koneksi/URL Web App.'
+          });
+        } else {
+          await fetchFreshProfile(false);
+          setMessage({
+            type: 'success',
+            text: 'Foto profil berhasil diunggah ke Google Drive & tersimpan realtime di Spreadsheet!'
+          });
+          setTimeout(() => setMessage(null), 3500);
+        }
+      } else if (!uploaded.isDriveUrl) {
         setMessage({
-          type: 'success',
-          text: uploaded.isDriveUrl
-            ? 'Foto profil berhasil diunggah ke Google Drive dan tersimpan!'
-            : 'Foto profil berhasil diperbarui dan tersimpan di Spreadsheet!'
+          type: 'error',
+          text: uploaded.error || 'Foto belum berhasil diunggah ke Google Drive.'
         });
-        setTimeout(() => setMessage(null), 3500);
       }
     } catch (err: any) {
       console.error('Error auto saving photo:', err);
       setMessage({ type: 'error', text: 'Gagal memperbarui foto profil: ' + (err.message || 'Error') });
     } finally {
       setLoading(false);
+      e.target.value = '';
     }
   };
   
@@ -416,6 +448,7 @@ export default function ProfilePage() {
 
       // Update local state - Merge with current user to keep fields not in formData
       const { password, ...formDataWithoutPassword } = formData;
+      const syncedPhoto = res?.member?.photo || payload.photo;
       updateUser({
         ...user,
         ...formDataWithoutPassword,
@@ -429,8 +462,9 @@ export default function ProfilePage() {
         activeRole: payload.activeRole as UserRole,
         golongan: payload.golongan,
         golonganPelatih: payload.golonganPelatih,
-        photo: payload.photo
+        photo: syncedPhoto
       } as any);
+      setFormData(prev => ({ ...prev, photo: syncedPhoto }));
       setHighlightKta(false);
       
       // Fetch fresh profile immediately from Spreadsheet to ensure perfect sync
@@ -645,13 +679,11 @@ export default function ProfilePage() {
                     className="hidden" 
                   />
                   <div className="w-20 h-20 lg:w-24 lg:h-24 rounded-2xl bg-slate-50 flex items-center justify-center border-4 border-white shadow-md overflow-hidden text-slate-300 relative group">
-                    {formData.photo ? (
-                      <img src={formData.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    ) : user?.photo ? (
-                      <img src={user.photo} alt="Foto Profil" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    ) : (
-                      <UserIcon size={40} />
-                    )}
+                    <SmartAvatarImg
+                      src={formData.photo || user?.photo}
+                      alt={user?.namaLengkap || 'Foto Profil'}
+                      fallback={<UserIcon size={40} />}
+                    />
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}

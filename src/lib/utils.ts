@@ -319,26 +319,55 @@ export function safeJsonParse<T>(val: any, fallback: T): T {
   return fallback;
 }
 
-export function getDriveDirectLink(url: string | null | undefined): string {
+export function extractDriveFileId(url: string | null | undefined): string {
   if (!url || typeof url !== 'string') return '';
   const trimmed = url.trim();
-  if (!trimmed) return '';
+  if (!trimmed || trimmed.includes('...[truncated-local-cache]')) return '';
 
   // Do not treat Google Sheets / Docs / Slides URLs as image URLs
   if (trimmed.includes('spreadsheets/d/') || trimmed.includes('document/d/') || trimmed.includes('presentation/d/')) {
     return '';
   }
 
+  if (trimmed.includes('lh3.googleusercontent.com/d/')) {
+    const match = trimmed.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+    if (match && match[1]) return match[1];
+  }
+
   if (trimmed.includes('drive.google.com') || trimmed.includes('docs.google.com')) {
-    const match = trimmed.match(/\/file\/d\/(.+?)(\/|$|\?|#)/) ||
-                  trimmed.match(/\/d\/(.+?)(\/|$|\?|#)/) || 
-                  trimmed.match(/[?&]id=(.+?)(&|$|#)/);
+    const match =
+      trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+      trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
+      trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
     if (match && match[1]) {
-      // Use lh3.googleusercontent.com format for native Google CORS support and direct image loading
-      return `https://lh3.googleusercontent.com/d/${match[1]}`;
+      return match[1];
     }
   }
+  return '';
+}
+
+export function getDriveDirectLink(url: string | null | undefined): string {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.includes('...[truncated-local-cache]')) return '';
+
+  // Do not treat Google Sheets / Docs / Slides URLs as image URLs
+  if (trimmed.includes('spreadsheets/d/') || trimmed.includes('document/d/') || trimmed.includes('presentation/d/')) {
+    return '';
+  }
+
+  const fileId = extractDriveFileId(trimmed);
+  if (fileId) {
+    // Use lh3.googleusercontent.com format for native Google CORS support and direct image loading
+    return `https://lh3.googleusercontent.com/d/${fileId}`;
+  }
   return trimmed;
+}
+
+export function getDriveThumbnailUrl(url: string | null | undefined, size = 400): string {
+  const fileId = extractDriveFileId(url);
+  if (!fileId) return '';
+  return `https://drive.google.com/thumbnail?id=${fileId}&sz=w${size}`;
 }
 
 export function isUnsplashDefaultImage(url?: string | null): boolean {
@@ -370,22 +399,33 @@ export function pickValidImageUrl(
 export function getCorsSafeUrl(url: string | null | undefined, version?: string | number): string {
   if (!url || typeof url !== 'string') return '';
   const trimmed = url.trim();
-  if (!trimmed) return '';
+  if (!trimmed || trimmed.includes('...[truncated-local-cache]')) return '';
   if (trimmed.startsWith('data:')) return trimmed;
   if (trimmed.startsWith('blob:')) return trimmed;
 
   // Resolve Google Drive links first
-  let resolvedUrl = getDriveDirectLink(trimmed);
+  const resolvedUrl = getDriveDirectLink(trimmed);
+  if (!resolvedUrl) return '';
+
+  // Google Drive / lh3.googleusercontent.com load directly in <img> across devices;
+  // proxying them via images.weserv.nl frequently fails (403/404/429).
+  if (
+    resolvedUrl.includes('lh3.googleusercontent.com') ||
+    resolvedUrl.includes('googleusercontent.com') ||
+    resolvedUrl.includes('drive.google.com')
+  ) {
+    return resolvedUrl;
+  }
 
   // Derive cache-buster version if not explicitly provided
-  const cacheVersion = version 
-    ? String(version) 
+  const cacheVersion = version
+    ? String(version)
     : String(Math.floor(Date.now() / 300000)); // 5-minute rolling timestamp cache buster
 
   // Local / relative assets or direct hwjateng.com domain
   if (
-    resolvedUrl.startsWith('/') || 
-    resolvedUrl.startsWith('http://localhost') || 
+    resolvedUrl.startsWith('/') ||
+    resolvedUrl.startsWith('http://localhost') ||
     resolvedUrl.startsWith('https://localhost') ||
     resolvedUrl.includes('hwjateng.com')
   ) {
@@ -393,7 +433,7 @@ export function getCorsSafeUrl(url: string | null | undefined, version?: string 
     return `${resolvedUrl}${sep}_v=${cacheVersion}`;
   }
 
-  // Proxy ALL external HTTP/HTTPS URLs (including googleusercontent / drive / wikimedia / etc) via images.weserv.nl for CORS headers
+  // Proxy other external HTTP/HTTPS URLs (e.g. wikimedia) via images.weserv.nl for CORS headers
   if (resolvedUrl.startsWith('http://') || resolvedUrl.startsWith('https://')) {
     if (resolvedUrl.includes('images.weserv.nl')) {
       return resolvedUrl;
@@ -534,31 +574,44 @@ export async function imageUrlToBase64(url: string): Promise<string> {
 
   const cacheVersion = String(Math.floor(Date.now() / 300000));
 
-  // 1. Try fetch with getCorsSafeUrl (images.weserv.nl) with fast timeout
-  try {
-    const corsUrl = getCorsSafeUrl(url, cacheVersion);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
-    const response = await fetch(corsUrl, { mode: 'cors', signal: controller.signal });
-    clearTimeout(timeoutId);
-    if (response.ok) {
-      const blob = await response.blob();
-      const b64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          if (reader.result && typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
-            resolve(reader.result);
-          } else {
-            resolve('');
-          }
-        };
-        reader.onerror = () => resolve('');
-        reader.readAsDataURL(blob);
-      });
-      if (b64) return b64;
+  // 1. Try fetch directly (works natively for Google lh3 / CORS-enabled URLs) or via getCorsSafeUrl
+  const directResolved = getDriveDirectLink(url) || url;
+  const candidateFetchUrls = Array.from(
+    new Set(
+      [
+        getCorsSafeUrl(url, cacheVersion),
+        directResolved.startsWith('http')
+          ? `https://images.weserv.nl/?url=${encodeURIComponent(directResolved.replace(/^https?:\/\//, ''))}&_v=${cacheVersion}`
+          : '',
+      ].filter(Boolean)
+    )
+  );
+
+  for (const candidateUrl of candidateFetchUrls) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2200);
+      const response = await fetch(candidateUrl, { mode: 'cors', signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (response.ok) {
+        const blob = await response.blob();
+        const b64 = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (reader.result && typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+              resolve(reader.result);
+            } else {
+              resolve('');
+            }
+          };
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(blob);
+        });
+        if (b64) return b64;
+      }
+    } catch {
+      // Try next URL
     }
-  } catch (e) {
-    // Ignore fetch error
   }
 
   // 2. Try corsproxy.io as fallback CORS proxy with fast timeout

@@ -590,8 +590,9 @@ function handleLogin(email, password) {
        return responseError("Akun Anda belum diverifikasi oleh admin.");
     }
     
-    // Normalisasi role
+    // Normalisasi role & foto profil
     user.role = role;
+    user.photo = user.photo || user.Photo || user.foto || user.Foto || user.photoUrl || "";
     
     // Convert pelatihan and upgradeRequests back to objects for clarity if string
     var pelatihan = user.pelatihan || user.Pelatihan;
@@ -908,7 +909,11 @@ function handleRegister(data) {
       rowData[i] = data.tanggalLahir || "";
     }
     else if (hLower === 'photo' || hLower === 'foto') {
-      rowData[i] = ensureDriveUrlIfBase64(data.photo || data.foto || "", "Profile", data.namaLengkap || cleanEmail || "user", "Profil");
+      var regPhoto = ensureDriveUrlIfBase64(data.photo || data.foto || "", "Profile", data.namaLengkap || cleanEmail || "user", "Profil", PROFILE_DRIVE_FOLDER_ID);
+      if (isBase64DataUrl(regPhoto) && regPhoto.length > 45000) {
+        regPhoto = "";
+      }
+      rowData[i] = regPhoto;
     }
     else if (hLower === 'updatedat') {
       rowData[i] = nowIso;
@@ -1181,6 +1186,7 @@ function handleSaveMember(data) {
   var prevName = (getRobustValue(data, ['previousName', 'oldName']) || '').toString().trim().toLowerCase();
   var dataPhone = (getRobustValue(data, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'telepon', 'No HP', 'No WA']) || '').toString().replace(/[^0-9]/g, '');
   var finalProfilePhoto = "";
+  var profilePhotoDriveError = "";
   var nowIso = (data && data.updatedAt) ? String(data.updatedAt) : new Date().toISOString();
 
   function pickDefined(keys, fallback) {
@@ -1446,13 +1452,21 @@ function handleSaveMember(data) {
       rowData[i] = typeof urd === 'string' ? urd : JSON.stringify(urd || {});
     }
     else if (hClean === 'photo' || hClean === 'foto' || hClean === 'image' || hClean === 'photourl') {
-      var profilePhoto = pickDefined(['photo', 'Photo', 'foto', 'Foto', 'photoUrl'], existing ? (existing.photo || existing.Photo || existing.foto || existing.Foto || "") : "");
+      var existingPhotoVal = existing ? (existing.photo || existing.Photo || existing.foto || existing.Foto || "") : "";
+      var profilePhoto = pickDefined(['photo', 'Photo', 'foto', 'Foto', 'photoUrl'], existingPhotoVal);
       profilePhoto = ensureDriveUrlIfBase64(
         profilePhoto,
         "Profile",
         getRobustValue(data, ['namaLengkap', 'namalengkap', 'nama']) || "user",
-        "Profil"
+        "Profil",
+        PROFILE_DRIVE_FOLDER_ID
       );
+      if (isBase64DataUrl(profilePhoto)) {
+        profilePhotoDriveError = "Gagal mengunggah foto profil ke folder Google Drive. Pastikan izin DriveApp Apps Script telah disetujui.";
+        if (profilePhoto.length > 45000) {
+          profilePhoto = existingPhotoVal;
+        }
+      }
       rowData[i] = profilePhoto;
       finalProfilePhoto = profilePhoto;
     }
@@ -1512,7 +1526,8 @@ function handleSaveMember(data) {
     isVerified: finalIsVerified,
     statusAktivasi: finalStatusAktivasi,
     updatedAt: nowIso,
-    photo: finalProfilePhoto
+    photo: finalProfilePhoto,
+    driveError: profilePhotoDriveError || ""
   });
 }
 
@@ -2211,26 +2226,40 @@ function handleGetSettings() {
   return responseOk(settings);
 }
 
-function getOrCreateDriveSubfolder(subFolderName) {
-  var folderId = '1uEEaot_deNU6nGhixxSNl6-axw-sLMPQ';
+var PROFILE_DRIVE_FOLDER_ID = '1VEWQRfIbHjvyG619bnTxzQVtELtc7kn6';
+var DEFAULT_MEDIA_FOLDER_ID = '1uEEaot_deNU6nGhixxSNl6-axw-sLMPQ';
+
+function getOrCreateDriveSubfolder(subFolderName, explicitFolderId) {
+  var cleanSub = (subFolderName || '').toString().trim();
+  var cleanSubLower = cleanSub.toLowerCase();
+  var isProfileFolder = cleanSubLower === 'profil' || cleanSubLower === 'profile';
+  var cleanExplicitId = (explicitFolderId || '').toString().trim();
+  var folderId = cleanExplicitId || (isProfileFolder ? PROFILE_DRIVE_FOLDER_ID : DEFAULT_MEDIA_FOLDER_ID);
+
   var rootFolder;
   try {
     rootFolder = DriveApp.getFolderById(folderId);
   } catch (e) {
     try {
-      var folders = DriveApp.getFoldersByName("HW_Jateng_Media");
+      var fallbackName = isProfileFolder ? "HW_Jateng_Profil" : "HW_Jateng_Media";
+      var folders = DriveApp.getFoldersByName(fallbackName);
       if (folders.hasNext()) {
         rootFolder = folders.next();
       } else {
-        rootFolder = DriveApp.createFolder("HW_Jateng_Media");
+        rootFolder = DriveApp.createFolder(fallbackName);
       }
     } catch (err) {
       rootFolder = DriveApp.getRootFolder();
     }
   }
 
-  if (subFolderName) {
-    var segments = subFolderName.toString().split('/').map(function(seg) {
+  // Save directly inside the target folder when explicit folderId is specified or targeting the Profile folder
+  if (cleanExplicitId || isProfileFolder) {
+    return rootFolder;
+  }
+
+  if (cleanSub) {
+    var segments = cleanSub.split('/').map(function(seg) {
       return seg.replace(/[^a-zA-Z0-9_-]/g, '_').trim();
     }).filter(Boolean);
     var currentFolder = rootFolder;
@@ -2252,8 +2281,8 @@ function getOrCreateDriveSubfolder(subFolderName) {
   return rootFolder;
 }
 
-function uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName) {
-  var folder = getOrCreateDriveSubfolder(subFolderName);
+function uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName, explicitFolderId) {
+  var folder = getOrCreateDriveSubfolder(subFolderName, explicitFolderId);
   try {
     var parts = base64Data.split(';base64,');
     if (parts.length < 2) {
@@ -2268,14 +2297,21 @@ function uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName) {
     try {
       file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     } catch (sharingErr) {
-      // Ignore sharing error in case of domain restrictions (e.g. Workspace GSuite accounts)
+      try {
+        file.setSharing(DriveApp.Access.ANYONE, DriveApp.Permission.VIEW);
+      } catch (sharingErr2) {
+        // Ignore sharing error in case of domain restrictions (e.g. Workspace GSuite accounts)
+      }
     }
     
     var fileId = file.getId();
+    var directUrl = "https://lh3.googleusercontent.com/d/" + fileId;
     return {
       fileId: fileId,
-      url: "https://drive.google.com/uc?export=view&id=" + fileId,
-      previewUrl: "https://lh3.googleusercontent.com/d/" + fileId,
+      url: directUrl,
+      previewUrl: directUrl,
+      driveUrl: "https://drive.google.com/uc?export=view&id=" + fileId,
+      folderId: folder ? folder.getId() : (explicitFolderId || ''),
       fileName: file.getName()
     };
   } catch (err) {
@@ -2283,15 +2319,15 @@ function uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName) {
   }
 }
 
-function uploadBase64ToDrive(base64Data, fileName, subFolderName) {
-  return uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName).url;
+function uploadBase64ToDrive(base64Data, fileName, subFolderName, explicitFolderId) {
+  return uploadBase64ToDriveWithMeta(base64Data, fileName, subFolderName, explicitFolderId).url;
 }
 
 function isBase64DataUrl(val) {
   return typeof val === 'string' && val.indexOf('data:') === 0 && val.indexOf(';base64,') > -1;
 }
 
-function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName) {
+function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName, explicitFolderId) {
   if (!isBase64DataUrl(val)) return val;
   try {
     var mimeType = val.split(';base64,')[0].split(':')[1] || 'image/jpeg';
@@ -2305,8 +2341,9 @@ function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName) {
     var cleanHint = (nameHint || 'file').toString().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
     var timestamp = new Date().getTime().toString();
     var fileName = cleanPrefix + "_" + cleanHint + "_" + timestamp + extension;
-    return uploadBase64ToDrive(val, fileName, subFolderName || cleanPrefix);
+    return uploadBase64ToDrive(val, fileName, subFolderName || cleanPrefix, explicitFolderId || '');
   } catch (err) {
+    try { Logger.log('ensureDriveUrlIfBase64 error: ' + err); } catch (e) {}
     return val;
   }
 }
@@ -2329,12 +2366,20 @@ function handleUploadImage(data) {
     rawFileName = rawFileName + extension;
   }
 
-  var meta = uploadBase64ToDriveWithMeta(base64Data, rawFileName, data.folder || '');
+  var folderName = (data.folder || '').toString().trim();
+  var folderId = (data.folderId || '').toString().trim();
+  if (!folderId && (folderName.toLowerCase() === 'profil' || folderName.toLowerCase() === 'profile')) {
+    folderId = PROFILE_DRIVE_FOLDER_ID;
+  }
+
+  var meta = uploadBase64ToDriveWithMeta(base64Data, rawFileName, folderName, folderId);
   return responseOk({
     success: true,
     url: meta.url,
     previewUrl: meta.previewUrl,
+    driveUrl: meta.driveUrl,
     fileId: meta.fileId,
+    folderId: meta.folderId,
     fileName: meta.fileName
   });
 }

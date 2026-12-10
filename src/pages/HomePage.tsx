@@ -80,6 +80,7 @@ import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from 
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 import { HomeArticlesSection } from '../components/articles/HomeArticlesSection';
 import { MemberAttendanceNotificationBanner } from '../components/qr/MemberAttendanceNotificationBanner';
+import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
@@ -1768,11 +1769,11 @@ export default function HomePage() {
               <div className="relative flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-emerald-500 text-slate-950 flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-2 ring-white/30 shadow-md">
-                    {user.photo ? (
-                      <img src={user.photo} alt={user.namaLengkap || 'Anggota'} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    ) : (
-                      (user.namaLengkap || 'A').charAt(0).toUpperCase()
-                    )}
+                    <SmartAvatarImg
+                      src={user.photo}
+                      alt={user.namaLengkap || 'Anggota'}
+                      fallback={(user.namaLengkap || 'A').charAt(0).toUpperCase()}
+                    />
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
