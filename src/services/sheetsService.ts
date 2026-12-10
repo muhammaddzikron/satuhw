@@ -787,8 +787,8 @@ export const sheetsService = {
           : cleanPass === '12345hw' || cleanPass === 'adnimku';
       } else {
         isValid = storedPass && storedPass !== 'adnimku' && storedPass !== 'admin'
-          ? cleanPass === storedPass || cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email)
-          : cleanPass === '12345hw' || cleanPass === '12345' || (found.email && cleanPass === found.email);
+          ? cleanPass === storedPass
+          : cleanPass === '12345hw';
       }
 
       if (isValid) {
@@ -979,6 +979,292 @@ export const sheetsService = {
       return { success: true, message: 'Instruksi reset password telah dicatat (Mode Lokal).' };
     }
     return this.post({ action: 'forgotPassword', email });
+  },
+
+  async verifyForgotPassword(
+    email: string,
+    noHp: string
+  ): Promise<{
+    success: boolean;
+    password?: string;
+    user?: Partial<User>;
+    message?: string;
+    source?: 'spreadsheet' | 'fallback';
+  }> {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPhone = String(noHp || '').trim();
+    const normalizePhone = (val: unknown): string => {
+      let digits = String(val ?? '').replace(/[^0-9]/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('0062')) digits = '62' + digits.slice(4);
+      else if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+      else if (digits.startsWith('8')) digits = '62' + digits;
+      return digits;
+    };
+
+    const normInputPhone = normalizePhone(rawPhone);
+    if (!cleanEmail || !rawPhone) {
+      return {
+        success: false,
+        message: 'Silakan isi Email aktif dan Nomor WhatsApp aktif yang terdaftar.'
+      };
+    }
+    if (normInputPhone.length < 9) {
+      return {
+        success: false,
+        message: 'Format Nomor WhatsApp tidak valid. Masukkan minimal 9 digit nomor aktif.'
+      };
+    }
+
+    const isPrivilegedAccount = (m: any): boolean => {
+      if (!m) return false;
+      const mEmail = String(m.email || '').trim().toLowerCase();
+      const mId = String(m.id || '').trim().toLowerCase();
+      if (
+        mEmail === 'admin@hw.org' ||
+        mEmail === 'medkom@hwjateng.com' ||
+        mEmail === 'diklat@hwjateng.com' ||
+        mId === 'super-admin' ||
+        mId === '1777209184010'
+      ) {
+        return true;
+      }
+      const roles = Array.isArray(m.roles) ? m.roles : m.role ? [m.role] : [];
+      return roles.some((r: any) => {
+        const s = String(r || '').trim().toLowerCase();
+        return s === 'admin' || s === 'superadmin' || s === 'admin_diklat' || s === 'diklat';
+      });
+    };
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      try {
+        const res: any = await postSheetsApi(
+          { action: 'verifyForgotPassword', email: cleanEmail, noHp: rawPhone },
+          12000
+        );
+        if (res && res.success && res.password) {
+          return {
+            success: true,
+            password: String(res.password).trim(),
+            user: res.user,
+            source: 'spreadsheet'
+          };
+        }
+        if (res && res.error) {
+          const errStr = String(res.error);
+          if (!errStr.toLowerCase().includes('action not found')) {
+            return { success: false, message: errStr };
+          }
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        const isMissingAction =
+          msg.toLowerCase().includes('action not found') ||
+          msg.toLowerCase().includes('belum tersedia') ||
+          msg.toLowerCase().includes('verifyforgotpassword');
+        if (!isMissingAction) {
+          return {
+            success: false,
+            message: msg || 'Email atau Nomor WhatsApp tidak cocok dengan database anggota.'
+          };
+        }
+      }
+    }
+
+    // Fallback when Apps Script is offline or hasn't been redeployed with verifyForgotPassword yet
+    const members = await this.getMembers(true);
+    const matched = members.find((m: any) => {
+      if (!m) return false;
+      const mEmail = String(m.email || '').trim().toLowerCase();
+      const mId = String(m.id || '').trim().toLowerCase();
+      const mPhone = normalizePhone(m.noHp || m.noWa || m.telepon || m.nohp || '');
+      const emailOk = mEmail === cleanEmail || mId === cleanEmail;
+      const phoneOk = Boolean(mPhone && mPhone.length >= 9 && mPhone === normInputPhone);
+      return emailOk && phoneOk;
+    });
+
+    if (!matched) {
+      return {
+        success: false,
+        message: 'Email dan Nomor WhatsApp tidak cocok atau belum terdaftar di database anggota.'
+      };
+    }
+
+    if (isPrivilegedAccount(matched)) {
+      return {
+        success: false,
+        message: 'Akun Admin/Super Admin tidak dapat dicek lewat formulir publik. Silakan hubungi Super Admin / Medkom HW Jateng.'
+      };
+    }
+
+    // Check local cache for any password previously saved on this browser
+    let savedPass = String((matched as any).password || '').trim();
+    if (!savedPass) {
+      try {
+        const ovStr = localStorage.getItem('member_custom_edits');
+        if (ovStr) {
+          const ov = JSON.parse(ovStr) || {};
+          const cand = ov[String(matched.id)] || ov[cleanEmail];
+          if (cand && cand.password) savedPass = String(cand.password).trim();
+        }
+      } catch {}
+    }
+    if (!savedPass || savedPass === 'adnimku' || savedPass === 'admin') {
+      savedPass = '12345hw';
+    }
+
+    return {
+      success: true,
+      password: savedPass,
+      user: matched,
+      source: 'fallback'
+    };
+  },
+
+  async resetMemberPassword(
+    email: string,
+    noHp: string,
+    newPassword: string
+  ): Promise<{
+    success: boolean;
+    password?: string;
+    user?: Partial<User>;
+    message: string;
+  }> {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const rawPhone = String(noHp || '').trim();
+    const cleanNewPass = String(newPassword || '').trim();
+
+    if (!cleanEmail || !rawPhone) {
+      throw new Error('Email aktif dan Nomor WhatsApp aktif wajib diisi untuk verifikasi.');
+    }
+    if (cleanNewPass.length < 5) {
+      throw new Error('Password baru minimal 5 karakter.');
+    }
+    if (cleanNewPass.length > 64) {
+      throw new Error('Password baru maksimal 64 karakter.');
+    }
+
+    const normalizePhone = (val: unknown): string => {
+      let digits = String(val ?? '').replace(/[^0-9]/g, '');
+      if (!digits) return '';
+      if (digits.startsWith('0062')) digits = '62' + digits.slice(4);
+      else if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+      else if (digits.startsWith('8')) digits = '62' + digits;
+      return digits;
+    };
+    const normInputPhone = normalizePhone(rawPhone);
+    if (normInputPhone.length < 9) {
+      throw new Error('Format Nomor WhatsApp tidak valid.');
+    }
+
+    const syncLocalPasswordCache = (targetId: string, targetEmail: string, updatedPass: string) => {
+      try {
+        const stored = localStorage.getItem('mock_members');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            const next = parsed.map((m: any) => {
+              const mId = String(m?.id || '').trim();
+              const mEmail = String(m?.email || '').trim().toLowerCase();
+              if ((targetId && mId === targetId) || (targetEmail && mEmail === targetEmail)) {
+                return { ...m, password: updatedPass, updatedAt: new Date().toISOString() };
+              }
+              return m;
+            });
+            safeStorageSet('mock_members', next);
+          }
+        }
+      } catch {}
+      if (FULL_MEMBERS_MEMORY_CACHE) {
+        FULL_MEMBERS_MEMORY_CACHE = FULL_MEMBERS_MEMORY_CACHE.map((m: any) => {
+          const mId = String(m?.id || '').trim();
+          const mEmail = String(m?.email || '').trim().toLowerCase();
+          if ((targetId && mId === targetId) || (targetEmail && mEmail === targetEmail)) {
+            return { ...m, password: updatedPass, updatedAt: new Date().toISOString() };
+          }
+          return m;
+        });
+      }
+      clearSheetsCache('members');
+    };
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      try {
+        const res: any = await postSheetsApi(
+          {
+            action: 'resetMemberPassword',
+            email: cleanEmail,
+            noHp: rawPhone,
+            newPassword: cleanNewPass
+          },
+          15000
+        );
+        if (res && res.success) {
+          syncLocalPasswordCache(String(res.user?.id || ''), cleanEmail, cleanNewPass);
+          return {
+            success: true,
+            password: cleanNewPass,
+            user: res.user,
+            message: res.message || 'Password berhasil diubah dan tersimpan realtime di Spreadsheet.'
+          };
+        }
+        if (res && res.error && !String(res.error).toLowerCase().includes('action not found')) {
+          throw new Error(String(res.error));
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        const isMissingAction =
+          msg.toLowerCase().includes('action not found') ||
+          msg.toLowerCase().includes('belum tersedia') ||
+          msg.toLowerCase().includes('resetmemberpassword');
+        if (!isMissingAction) {
+          throw err;
+        }
+      }
+    }
+
+    // Realtime fallback via existing saveMember action (writes password column directly to Users sheet)
+    const members = await this.getMembers(true);
+    const matched = members.find((m: any) => {
+      if (!m) return false;
+      const mEmail = String(m.email || '').trim().toLowerCase();
+      const mId = String(m.id || '').trim().toLowerCase();
+      const mPhone = normalizePhone(m.noHp || m.noWa || m.telepon || m.nohp || '');
+      return (mEmail === cleanEmail || mId === cleanEmail) && Boolean(mPhone && mPhone.length >= 9 && mPhone === normInputPhone);
+    });
+
+    if (!matched) {
+      throw new Error('Verifikasi gagal: Email dan Nomor WhatsApp tidak cocok dengan data anggota.');
+    }
+
+    const roles = Array.isArray(matched.roles) ? matched.roles : matched.role ? [matched.role] : [];
+    const isPriv =
+      cleanEmail === 'admin@hw.org' ||
+      cleanEmail === 'medkom@hwjateng.com' ||
+      cleanEmail === 'diklat@hwjateng.com' ||
+      roles.some((r: any) => ['admin', 'superadmin', 'admin_diklat', 'diklat'].includes(String(r || '').toLowerCase()));
+    if (isPriv) {
+      throw new Error('Password akun Admin/Super Admin tidak dapat diubah lewat formulir publik.');
+    }
+
+    await this.saveMember(
+      {
+        ...matched,
+        password: cleanNewPass
+      },
+      { allowRoleAndActivationChange: false }
+    );
+    syncLocalPasswordCache(String(matched.id || ''), cleanEmail, cleanNewPass);
+
+    return {
+      success: true,
+      password: cleanNewPass,
+      user: matched,
+      message: 'Password baru berhasil disimpan realtime ke Spreadsheet.'
+    };
   },
 
   // --- MATERI ---

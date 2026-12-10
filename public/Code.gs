@@ -133,6 +133,14 @@ function doPost(e) {
     if (action == 'login') {
       return handleLogin(data.email, data.password);
     }
+
+    if (action == 'verifyForgotPassword') {
+      return handleVerifyForgotPassword(data);
+    }
+
+    if (action == 'resetMemberPassword') {
+      return handleResetMemberPassword(data);
+    }
     
     if (action == 'register') {
       return handleRegister(data);
@@ -511,7 +519,7 @@ function handleLogin(email, password) {
       }
     } else {
       if (uPass && uPass !== 'adnimku' && uPass !== 'admin') {
-        passMatch = (cleanPass === uPass || cleanPass === '12345hw');
+        passMatch = (cleanPass === uPass);
       } else {
         passMatch = (cleanPass === '12345hw');
       }
@@ -546,6 +554,187 @@ function handleLogin(email, password) {
   }
   
   return responseError("Email atau Password salah");
+}
+
+function normalizePhoneForAuth_(val) {
+  var digits = (val !== undefined && val !== null ? val.toString() : '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.indexOf('0062') === 0) digits = '62' + digits.slice(4);
+  else if (digits.indexOf('0') === 0) digits = '62' + digits.slice(1);
+  else if (digits.indexOf('8') === 0) digits = '62' + digits;
+  return digits;
+}
+
+function isPhoneMatchStrict_(storedPhone, inputPhone) {
+  var normStored = normalizePhoneForAuth_(storedPhone);
+  var normInput = normalizePhoneForAuth_(inputPhone);
+  if (!normStored || !normInput) return false;
+  if (normStored.length < 9 || normInput.length < 9) return false;
+  return normStored === normInput;
+}
+
+function isPrivilegedAccountRow_(row) {
+  var uEmail = (getRobustValue(row, ['email', 'Email', 'alamatEmail', 'alamat_email']) || '').toString().trim().toLowerCase();
+  var uId = (getRobustValue(row, ['id', 'Id', 'userId', 'userid']) || '').toString().trim().toLowerCase();
+  if (uEmail === 'admin@hw.org' || uEmail === 'medkom@hwjateng.com' || uEmail === 'diklat@hwjateng.com' || uId === 'super-admin' || uId === '1777209184010') {
+    return true;
+  }
+  var roleStr = (getRobustValue(row, ['role', 'Role']) || '').toString().trim().toLowerCase();
+  var rolesStr = (getRobustValue(row, ['roles', 'Roles']) || '').toString().trim().toLowerCase();
+  var combined = roleStr + ' ' + rolesStr;
+  return combined.indexOf('superadmin') !== -1 || combined.indexOf('admin_diklat') !== -1 || /\badmin\b/.test(combined);
+}
+
+function findUserRowByEmailAndPhone_(sheet, cleanEmail, inputPhone) {
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return null;
+  var headers = data[0].map(function(h) { return h ? h.toString().trim() : ''; });
+
+  for (var r = 1; r < data.length; r++) {
+    var rowObj = {};
+    for (var c = 0; c < headers.length; c++) {
+      var key = headers[c];
+      if (key) {
+        rowObj[key] = data[r][c];
+        rowObj[key.toLowerCase()] = data[r][c];
+      }
+    }
+    var rEmail = (getRobustValue(rowObj, ['email', 'Email', 'alamatEmail', 'alamat_email', 'E-mail']) || '').toString().trim().toLowerCase();
+    var rId = (getRobustValue(rowObj, ['id', 'Id', 'userId', 'userid']) || '').toString().trim().toLowerCase();
+    var rPhone = getRobustValue(rowObj, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'telepon', 'whatsapp', 'No HP', 'No WA']) || '';
+
+    var emailMatched = cleanEmail && (rEmail === cleanEmail || rId === cleanEmail);
+    if (emailMatched && isPhoneMatchStrict_(rPhone, inputPhone)) {
+      return {
+        rowIndex: r + 1,
+        headers: headers,
+        rowObj: rowObj
+      };
+    }
+  }
+  return null;
+}
+
+function handleVerifyForgotPassword(data) {
+  var cleanEmail = data && data.email ? data.email.toString().trim().toLowerCase() : '';
+  var rawPhone = data && (data.noHp || data.noWa || data.phone) ? (data.noHp || data.noWa || data.phone).toString().trim() : '';
+
+  if (!cleanEmail || !rawPhone) {
+    return responseError("Email aktif dan Nomor WhatsApp aktif wajib diisi.");
+  }
+  if (normalizePhoneForAuth_(rawPhone).length < 9) {
+    return responseError("Format Nomor WhatsApp tidak valid. Masukkan minimal 9 digit nomor aktif.");
+  }
+
+  var userSheet = getSheet('Users');
+  ensureHeaders('Users', [
+    'id', 'email', 'password', 'namaLengkap', 'nbm', 'noKta',
+    'role', 'roles', 'activeRole', 'pendidikan', 'pelatihan',
+    'jenisKelamin', 'golongan', 'golonganPelatih', 'asalKwarda',
+    'qabilah', 'alamat', 'tempatLahir', 'tanggalLahir', 'noHp',
+    'sosmed', 'statusAktivasi', 'statusPembayaran', 'isVerified',
+    'status', 'upgradeRequests', 'upgradeRequestDetails', 'photo', 'token', 'updatedAt'
+  ]);
+
+  var match = findUserRowByEmailAndPhone_(userSheet, cleanEmail, rawPhone);
+  if (!match) {
+    return responseError("Email dan Nomor WhatsApp tidak cocok atau belum terdaftar di database anggota.");
+  }
+
+  if (isPrivilegedAccountRow_(match.rowObj)) {
+    return responseError("Akun Admin/Super Admin tidak dapat dicek lewat formulir publik. Silakan hubungi Super Admin / Medkom HW Jateng.");
+  }
+
+  var rowObj = match.rowObj;
+  var savedPass = (getRobustValue(rowObj, ['password', 'Password']) || '').toString().trim();
+  if (!savedPass || savedPass === 'adnimku' || savedPass === 'admin') {
+    savedPass = '12345hw';
+  }
+
+  var rawVerified = getRobustValue(rowObj, ['isVerified', 'isverified', 'verified', 'Verified']);
+  var isVer = rawVerified === true || rawVerified === 'true' || rawVerified === 1 || rawVerified === '1' || String(rawVerified || '').toLowerCase() === 'aktif';
+
+  return responseOk({
+    success: true,
+    password: savedPass,
+    user: {
+      id: (getRobustValue(rowObj, ['id', 'Id', 'userId', 'userid']) || '').toString().trim(),
+      email: (getRobustValue(rowObj, ['email', 'Email', 'alamatEmail', 'alamat_email']) || cleanEmail).toString().trim(),
+      namaLengkap: (getRobustValue(rowObj, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'Nama Lengkap']) || 'Anggota HW').toString().trim(),
+      noHp: (getRobustValue(rowObj, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'whatsapp', 'No HP', 'No WA']) || rawPhone).toString().trim(),
+      isVerified: isVer,
+      statusAktivasi: (getRobustValue(rowObj, ['statusAktivasi', 'statusaktivasi']) || (isVer ? 'Aktif' : 'Belum Aktif')).toString().trim()
+    }
+  });
+}
+
+function handleResetMemberPassword(data) {
+  var cleanEmail = data && data.email ? data.email.toString().trim().toLowerCase() : '';
+  var rawPhone = data && (data.noHp || data.noWa || data.phone) ? (data.noHp || data.noWa || data.phone).toString().trim() : '';
+  var newPassword = data && data.newPassword ? data.newPassword.toString().trim() : '';
+
+  if (!cleanEmail || !rawPhone) {
+    return responseError("Email aktif dan Nomor WhatsApp aktif wajib diisi untuk verifikasi.");
+  }
+  if (!newPassword || newPassword.length < 5) {
+    return responseError("Password baru minimal 5 karakter.");
+  }
+  if (newPassword.length > 64) {
+    return responseError("Password baru maksimal 64 karakter.");
+  }
+
+  var userSheet = getSheet('Users');
+  ensureHeaders('Users', [
+    'id', 'email', 'password', 'namaLengkap', 'nbm', 'noKta',
+    'role', 'roles', 'activeRole', 'pendidikan', 'pelatihan',
+    'jenisKelamin', 'golongan', 'golonganPelatih', 'asalKwarda',
+    'qabilah', 'alamat', 'tempatLahir', 'tanggalLahir', 'noHp',
+    'sosmed', 'statusAktivasi', 'statusPembayaran', 'isVerified',
+    'status', 'upgradeRequests', 'upgradeRequestDetails', 'photo', 'token', 'updatedAt'
+  ]);
+
+  var match = findUserRowByEmailAndPhone_(userSheet, cleanEmail, rawPhone);
+  if (!match) {
+    return responseError("Verifikasi gagal: Email dan Nomor WhatsApp tidak cocok dengan data anggota terdaftar.");
+  }
+
+  if (isPrivilegedAccountRow_(match.rowObj)) {
+    return responseError("Password akun Admin/Super Admin tidak dapat diubah lewat formulir publik.");
+  }
+
+  var headersLower = match.headers.map(function(h) { return (h || '').toString().trim().toLowerCase(); });
+  var passColIdx = headersLower.indexOf('password');
+  var updatedAtColIdx = headersLower.indexOf('updatedat');
+  var nowIso = new Date().toISOString();
+
+  if (passColIdx === -1) {
+    passColIdx = match.headers.length;
+    userSheet.getRange(1, passColIdx + 1).setValue('password');
+  }
+  userSheet.getRange(match.rowIndex, passColIdx + 1).setValue(newPassword);
+
+  if (updatedAtColIdx !== -1) {
+    userSheet.getRange(match.rowIndex, updatedAtColIdx + 1).setValue(nowIso);
+  }
+  SpreadsheetApp.flush();
+
+  var rowObj = match.rowObj;
+  var rawVerified = getRobustValue(rowObj, ['isVerified', 'isverified', 'verified', 'Verified']);
+  var isVer = rawVerified === true || rawVerified === 'true' || rawVerified === 1 || rawVerified === '1' || String(rawVerified || '').toLowerCase() === 'aktif';
+
+  return responseOk({
+    success: true,
+    message: "Password akun Anda berhasil diubah dan tersimpan realtime di Spreadsheet.",
+    password: newPassword,
+    updatedAt: nowIso,
+    user: {
+      id: (getRobustValue(rowObj, ['id', 'Id', 'userId', 'userid']) || '').toString().trim(),
+      email: (getRobustValue(rowObj, ['email', 'Email', 'alamatEmail', 'alamat_email']) || cleanEmail).toString().trim(),
+      namaLengkap: (getRobustValue(rowObj, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'Nama Lengkap']) || 'Anggota HW').toString().trim(),
+      noHp: (getRobustValue(rowObj, ['noHp', 'nohp', 'noWa', 'nowa', 'phone', 'whatsapp', 'No HP', 'No WA']) || rawPhone).toString().trim(),
+      isVerified: isVer
+    }
+  });
 }
 
 function isTruthy(val) {

@@ -17,7 +17,10 @@ import {
   Phone,
   Key,
   HelpCircle,
-  ArrowRight
+  ArrowRight,
+  Copy,
+  Check,
+  Save
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -44,6 +47,13 @@ export default function LoginPage() {
     message?: string;
     user?: any;
   } | null>(null);
+  const [showRetrievedPass, setShowRetrievedPass] = useState(true);
+  const [copiedRetrievedPass, setCopiedRetrievedPass] = useState(false);
+  const [newPassInput, setNewPassInput] = useState('');
+  const [confirmNewPassInput, setConfirmNewPassInput] = useState('');
+  const [showNewPassInput, setShowNewPassInput] = useState(false);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [passwordUpdateNotice, setPasswordUpdateNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   
   // Cek Email Status states
   const [checkEmailInput, setCheckEmailInput] = useState('');
@@ -147,77 +157,106 @@ export default function LoginPage() {
       setForgotResult({
         checked: true,
         success: false,
-        message: 'Silakan isi Email dan Nomor HP/WhatsApp terdaftar secara lengkap.'
+        message: 'Silakan isi Email aktif dan Nomor WhatsApp aktif yang terdaftar secara lengkap.'
       });
       return;
     }
 
     setIsCheckingForgot(true);
     setForgotResult(null);
+    setPasswordUpdateNotice(null);
+    setNewPassInput('');
+    setConfirmNewPassInput('');
 
     try {
-      const members = await sheetsService.getMembers();
-      
-      const found = members.find((m: any) => {
-        const mEmail = (m.email || '').trim().toLowerCase();
-        const mId = String(m.id || '').trim().toLowerCase();
-        const mPhone = String(m.noHp || m.noWa || m.telepon || m.nohp || '').replace(/[^0-9]/g, '');
+      const res = await sheetsService.verifyForgotPassword(cleanEmail, resetPhone.trim());
 
-        const isEmailMatch = cleanEmail && (mEmail === cleanEmail || mId === cleanEmail);
-        
-        let isPhoneMatch = false;
-        if (mPhone && cleanPhoneInput) {
-          if (mPhone === cleanPhoneInput) {
-            isPhoneMatch = true;
-          } else {
-            const normM = mPhone.replace(/^62/, '0');
-            const normInput = cleanPhoneInput.replace(/^62/, '0');
-            if (normM === normInput) {
-              isPhoneMatch = true;
-            } else if (normM.length >= 8 && normInput.length >= 8 && normM.slice(-8) === normInput.slice(-8)) {
-              isPhoneMatch = true;
-            }
-          }
-        }
-
-        return isEmailMatch && isPhoneMatch;
-      });
-
-      if (found) {
-        const roles = Array.isArray(found.roles) ? found.roles : (found.role ? [found.role] : ['umum']);
-        const isAdmin = found.role === 'superadmin' || found.role === 'admin' || roles.includes('superadmin') || roles.includes('admin');
-        
-        const isMedkom = (found.email && found.email.toLowerCase() === 'medkom@hwjateng.com') || found.id === '1777209184010';
-        let detectedPassword = found.password;
-        if (isMedkom) {
-          detectedPassword = (found.password && found.password !== 'adnimku' && found.password !== 'admin') ? found.password : '12345hwhw';
-        } else {
-          detectedPassword = (found.password && found.password !== 'adnimku' && found.password !== 'admin') ? found.password : '12345hw';
-        }
-
+      if (res.success && res.password) {
+        setShowRetrievedPass(true);
         setForgotResult({
           checked: true,
           success: true,
-          userName: found.namaLengkap || found.nama || 'Anggota HW',
-          password: detectedPassword || '12345hw',
-          user: found
+          userName: res.user?.namaLengkap || (res.user as any)?.nama || 'Anggota HW',
+          password: res.password,
+          user: res.user
         });
       } else {
         setForgotResult({
           checked: true,
           success: false,
-          message: 'Email atau Nomor HP/WhatsApp tidak cocok atau belum terdaftar.'
+          message: res.message || 'Email atau Nomor WhatsApp aktif tidak cocok atau belum terdaftar.'
         });
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error checking forgot password:', err);
       setForgotResult({
         checked: true,
         success: false,
-        message: 'Gagal memverifikasi data. Silakan hubungi Admin atau lakukan pendaftaran jika belum terdaftar.'
+        message: err?.message || 'Gagal memverifikasi data. Silakan hubungi Admin atau lakukan pendaftaran jika belum terdaftar.'
       });
     } finally {
       setIsCheckingForgot(false);
+    }
+  };
+
+  const handleSaveNewForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotResult?.success || isUpdatingPassword) return;
+
+    const nextPass = newPassInput.trim();
+    const confirmPass = confirmNewPassInput.trim();
+
+    if (nextPass.length < 5) {
+      setPasswordUpdateNotice({ type: 'error', text: 'Password baru minimal 5 karakter.' });
+      return;
+    }
+    if (nextPass.length > 64) {
+      setPasswordUpdateNotice({ type: 'error', text: 'Password baru maksimal 64 karakter.' });
+      return;
+    }
+    if (nextPass !== confirmPass) {
+      setPasswordUpdateNotice({ type: 'error', text: 'Konfirmasi password baru tidak sama.' });
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    setPasswordUpdateNotice(null);
+    try {
+      const targetEmail = (forgotResult.user?.email || resetEmail || '').trim();
+      const res = await sheetsService.resetMemberPassword(targetEmail, resetPhone.trim(), nextPass);
+      setForgotResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              password: res.password || nextPass,
+              user: res.user ? { ...(prev.user || {}), ...res.user } : prev.user
+            }
+          : prev
+      );
+      setNewPassInput('');
+      setConfirmNewPassInput('');
+      setShowRetrievedPass(true);
+      setPasswordUpdateNotice({
+        type: 'success',
+        text: res.message || 'Password baru berhasil disimpan realtime ke Spreadsheet!'
+      });
+    } catch (err: any) {
+      setPasswordUpdateNotice({
+        type: 'error',
+        text: err?.message || 'Gagal menyimpan password baru ke Spreadsheet.'
+      });
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
+
+  const handleCopyRetrievedPassword = () => {
+    const passVal = forgotResult?.password;
+    if (!passVal) return;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(passVal);
+      setCopiedRetrievedPass(true);
+      setTimeout(() => setCopiedRetrievedPass(false), 2000);
     }
   };
 
@@ -325,7 +364,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
               </h2>
               <p className="text-slate-500 text-xs sm:text-sm mt-1">
                 {showForgotModal 
-                  ? 'Masukkan Email dan Nomor HP terdaftar untuk mengecek password Anda' 
+                  ? 'Masukkan Email aktif dan Nomor WhatsApp aktif terdaftar untuk membaca atau mengubah password Anda' 
                   : 'Masukkan Username/Email dan Password akun Anda untuk masuk'}
               </p>
             </div>
@@ -456,8 +495,9 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                           onClick={() => {
                             setShowForgotModal(true);
                             setResetEmail(checkResult.user?.email || checkResult.emailSearched || '');
-                            if (checkResult.user?.noHp) setResetPhone(checkResult.user.noHp);
+                            setResetPhone('');
                             setForgotResult(null);
+                            setPasswordUpdateNotice(null);
                           }}
                           className="text-[11px] font-bold text-emerald-800 hover:text-emerald-950 underline flex items-center gap-1 cursor-pointer"
                         >
@@ -495,7 +535,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           {!forgotResult ? (
             <form onSubmit={handleCheckForgot} className="space-y-4">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Email Terdaftar</label>
+                <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Email Aktif Terdaftar</label>
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                   <input 
@@ -510,7 +550,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Nomor HP / WhatsApp Terdaftar</label>
+                <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Nomor WhatsApp Aktif Terdaftar</label>
                 <div className="relative">
                   <Phone className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                   <input 
@@ -527,7 +567,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
               <button 
                 type="submit"
                 disabled={isCheckingForgot}
-                className="w-full gradient-bg text-white font-bold py-4 rounded-2xl shadow-lg shadow-hw-green/20 hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full gradient-bg text-white font-bold py-4 rounded-2xl shadow-lg shadow-hw-green/20 hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {isCheckingForgot ? <Loader2 className="animate-spin" size={20} /> : <><Key size={18} /> Cek Password Akun</>}
               </button>
@@ -540,19 +580,116 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                     <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center shrink-0">
                       <CheckCircle2 size={24} />
                     </div>
-                    <div>
-                      <h3 className="text-sm font-black text-emerald-950">Password Ditemukan!</h3>
-                      <p className="text-xs text-emerald-800">Assalamu'alaikum <strong>{forgotResult.userName}</strong></p>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-black text-emerald-950">Verifikasi Berhasil!</h3>
+                      <p className="text-xs text-emerald-800 truncate">Assalamu&apos;alaikum <strong>{forgotResult.userName}</strong></p>
                     </div>
                   </div>
 
-                  <div className="bg-white p-4 rounded-2xl border border-emerald-200/80 text-center space-y-1 shadow-xs">
-                    <p className="text-xs text-gray-600 font-medium">Password Akun Anda adalah:</p>
-                    <div className="text-2xl font-mono font-black text-emerald-800 tracking-wider my-1 bg-emerald-50 py-2.5 px-4 rounded-xl border border-emerald-200 inline-block select-all">
-                      {forgotResult.password || '12345hw'}
+                  {/* Saved Password Display */}
+                  <div className="bg-white p-4 rounded-2xl border border-emerald-200/80 text-center space-y-2 shadow-xs">
+                    <p className="text-xs text-gray-600 font-medium">Password Tersimpan Akun Anda:</p>
+                    <div className="flex items-center justify-center gap-2">
+                      <div className="text-xl sm:text-2xl font-mono font-black text-emerald-800 tracking-wider bg-emerald-50 py-2 px-4 rounded-xl border border-emerald-200 select-all break-all">
+                        {showRetrievedPass ? (forgotResult.password || '12345hw') : '••••••••'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowRetrievedPass((prev) => !prev)}
+                        className="p-2.5 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-xl transition-colors cursor-pointer"
+                        title={showRetrievedPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                      >
+                        {showRetrievedPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyRetrievedPassword}
+                        className="p-2.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl transition-colors cursor-pointer"
+                        title="Salin password"
+                      >
+                        {copiedRetrievedPass ? <Check size={16} /> : <Copy size={16} />}
+                      </button>
                     </div>
-                    <p className="text-[11px] text-gray-500">Gunakan password di atas untuk login ke aplikasi HW.</p>
+                    <p className="text-[11px] text-gray-500">Gunakan password di atas untuk masuk, atau ubah password baru di bawah ini.</p>
                   </div>
+
+                  {/* Realtime Change Password Form */}
+                  <form
+                    onSubmit={handleSaveNewForgotPassword}
+                    className="bg-white p-4 rounded-2xl border border-teal-200/90 space-y-3 shadow-xs"
+                  >
+                    <div className="flex items-center gap-2 text-teal-900">
+                      <Lock size={15} className="text-teal-700 shrink-0" />
+                      <h4 className="text-xs font-black uppercase tracking-wider">Ubah Password Baru (Realtime)</h4>
+                    </div>
+
+                    {passwordUpdateNotice && (
+                      <div
+                        className={`p-3 rounded-xl text-xs font-medium border flex items-start gap-2 ${
+                          passwordUpdateNotice.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                        }`}
+                      >
+                        {passwordUpdateNotice.type === 'success' ? (
+                          <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                        ) : (
+                          <XCircle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                        )}
+                        <span>{passwordUpdateNotice.text}</span>
+                      </div>
+                    )}
+
+                    <div className="space-y-2.5">
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
+                        <input
+                          type={showNewPassInput ? 'text' : 'password'}
+                          value={newPassInput}
+                          onChange={(e) => setNewPassInput(e.target.value)}
+                          placeholder="Password baru (min. 5 karakter)"
+                          minLength={5}
+                          maxLength={64}
+                          required
+                          className="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 pl-10 pr-10 text-xs font-medium focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPassInput((prev) => !prev)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                        >
+                          {showNewPassInput ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+
+                      <div className="relative">
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={15} />
+                        <input
+                          type={showNewPassInput ? 'text' : 'password'}
+                          value={confirmNewPassInput}
+                          onChange={(e) => setConfirmNewPassInput(e.target.value)}
+                          placeholder="Ulangi password baru"
+                          minLength={5}
+                          maxLength={64}
+                          required
+                          className="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 pl-10 pr-4 text-xs font-medium focus:bg-white focus:ring-2 focus:ring-teal-500/20 focus:border-teal-600 outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={isUpdatingPassword || !newPassInput.trim() || !confirmNewPassInput.trim()}
+                        className="w-full bg-teal-700 hover:bg-teal-800 text-white font-bold py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer text-xs disabled:opacity-50"
+                      >
+                        {isUpdatingPassword ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <Save size={15} />
+                        )}
+                        <span>{isUpdatingPassword ? 'Menyimpan ke Spreadsheet...' : 'Simpan Password Baru'}</span>
+                      </button>
+                    </div>
+                  </form>
 
                   <button
                     type="button"
@@ -563,6 +700,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                       setPassword(targetPass);
                       setShowForgotModal(false);
                       setForgotResult(null);
+                      setPasswordUpdateNotice(null);
                       handleLoginDirect(targetEmail, targetPass);
                     }}
                     className="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3.5 rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer text-xs"
