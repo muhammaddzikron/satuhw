@@ -7262,7 +7262,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
           {/* ADMIN TAB (SUPER ADMIN ONLY) */}
           {activeTab === 'admin' && isSuperAdminAccount && (() => {
-            const staffAdmins = members.filter(m => {
+            const rawStaffAdmins = members.filter(m => {
+              if (!m) return false;
               const rArr = parseRolesField(m.roles, m.role);
               return (
                 rArr.includes('superadmin') ||
@@ -7273,6 +7274,25 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 m.role === 'admin_pandu'
               );
             });
+            const staffAdminsMap = new Map<string, any>();
+            rawStaffAdmins.forEach((m: any) => {
+              const emailKey = String(m.email || '').trim().toLowerCase();
+              const idKey = String(m.id || '').trim().toLowerCase();
+              const nameKey = String(m.namaLengkap || m.nama || '').trim().toLowerCase();
+              const dedupKey = emailKey || idKey || nameKey;
+              if (!dedupKey) return;
+              if (!staffAdminsMap.has(dedupKey)) {
+                staffAdminsMap.set(dedupKey, m);
+              } else {
+                const existing = staffAdminsMap.get(dedupKey);
+                staffAdminsMap.set(dedupKey, {
+                  ...existing,
+                  ...m,
+                  roles: Array.from(new Set([...parseRolesField(existing.roles, existing.role), ...parseRolesField(m.roles, m.role)]))
+                });
+              }
+            });
+            const staffAdmins = Array.from(staffAdminsMap.values());
             return (
               <div className="p-4 sm:p-8">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 sm:mb-8">
@@ -7331,7 +7351,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       : 'admin';
                     const isSelfOrMaster = adm.id === user?.id || adm.email === 'admin@hw.org';
                     return (
-                      <div key={`admin-row-${adm.id || idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
+                      <div key={`admin-row-${adm.id || adm.email || 'staff'}-${idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
                         <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
                           <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-2xl shadow-sm flex items-center justify-center font-black shrink-0 ${
                             isStaffSuperAdmin ? 'bg-red-600 text-white' : isStaffAdminPandu ? 'bg-emerald-600 text-white' : 'bg-white text-hw-dark'
@@ -10397,7 +10417,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
       {/* 10B. APPOINT STAFF ADMIN MODAL (SUPER ADMIN ONLY — MEMBER PICKER) */}
       {isAppointAdminModalOpen && isSuperAdminAccount && (() => {
-        const candidateMembers = members.filter(m => {
+        const candidateMembers = deduplicatedMembers.filter(m => {
           const rArr = parseRolesField(m.roles, m.role);
           const alreadyAdmin =
             rArr.includes('superadmin') ||
@@ -10467,7 +10487,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     return (
                       <button
                         type="button"
-                        key={`pick-admin-${m.id || idx}`}
+                        key={`pick-admin-${m.id || m.email || 'member'}-${idx}`}
                         onClick={() => setSelectedMemberToAppoint(m)}
                         className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                           isPicked ? 'bg-red-50 border-l-4 border-l-red-600' : 'hover:bg-white'
