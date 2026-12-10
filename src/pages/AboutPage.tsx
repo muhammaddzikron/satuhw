@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { BookOpen, MapPin, Calendar, Users, Shield, Flag, ArrowLeft, Award, Compass } from 'lucide-react';
+import { BookOpen, MapPin, Calendar, Shield, Flag, ArrowLeft, Award, Compass } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
 import { sanitizeArticleHtml } from '../utils/articleUtils';
@@ -118,28 +118,6 @@ export default function AboutPage() {
           animate={{ opacity: 1, y: 0 }}
           className="lg:col-span-4 space-y-4"
         >
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-sky-600 text-white flex items-center justify-center shrink-0">
-                <Users size={18} />
-              </div>
-              <div>
-                <h3 className="text-sm font-display font-bold text-slate-900">Pimpinan Kwarwil Jateng</h3>
-                <p className="text-[11px] text-slate-500">Periode Aktif Jawa Tengah</p>
-              </div>
-            </div>
-            <div className="space-y-2.5">
-              <div className="bg-gradient-to-r from-emerald-50/80 to-teal-50/70 p-3.5 rounded-2xl border border-emerald-100">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">Ketua Kwarwil HW Jateng</span>
-                <span className="text-sm font-black text-slate-900">Taufiq</span>
-              </div>
-              <div className="bg-gradient-to-r from-teal-50/80 to-sky-50/70 p-3.5 rounded-2xl border border-sky-100">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">Sekretaris Kwarwil HW Jateng</span>
-                <span className="text-sm font-black text-slate-900">Muhammad Dzikron</span>
-              </div>
-            </div>
-          </div>
-
           <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
             <h3 className="text-sm font-display font-bold text-slate-900">Pilar Kepanduan Islami</h3>
             <div className="space-y-2.5 text-xs text-slate-600">
