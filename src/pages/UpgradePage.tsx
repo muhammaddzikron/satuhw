@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { motion } from 'motion/react';
-import { Star, ArrowUpCircle, MessageCircle, Info, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Star, ArrowUpCircle, MessageCircle, Info, ArrowLeft, CheckCircle2, ShieldCheck, Clock } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { cn } from '../lib/utils';
 import RoleUpgradeRequestModal, { RoleUpgradeTarget } from '../components/upgrade/RoleUpgradeRequestModal';
@@ -12,11 +12,17 @@ const ROLE_OPTIONS = [
   { id: 'jati1', title: 'Jaya Melati 1 (Jati 1)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 1. Pengajuan wajib diaktifkan Admin / Super Admin.' },
   { id: 'jati2', title: 'Jaya Melati 2 (Jati 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Melati 2. Pengajuan wajib diaktifkan Admin / Super Admin.' },
   { id: 'jari1', title: 'Jaya Matahari 1 (Jari 1)', price: 'Rp 50.000', description: 'Akses penuh materi & modul pelatih tingkat Jaya Matahari 1. Pengajuan wajib diaktifkan Admin / Super Admin.' },
-  { id: 'jawi', title: 'Jaya Pertiwi (Jawi)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Pertiwi. Pengajuan wajib diaktifkan Admin / Super Admin.' },
   { id: 'sugli', title: 'Dewan Sugli', price: 'Rp 0', description: 'Akses manajemen materi Dewan Sugli dan koordinasi daerah. Wajib aktivasi Admin / Super Admin.' },
   { id: 'kwarda', title: 'Kwarda / Qabilah PTMA', price: 'Rp 0', description: 'Akses manajemen data dan materi tingkat Kwarda / Qabilah PTMA. Wajib aktivasi Admin / Super Admin.' },
-  { id: 'jari2', title: 'Jaya Matahari 2 (Jari 2)', price: 'Rp 50.000', description: 'Akses penuh materi pelatihan tingkat Jaya Matahari 2. Pengajuan wajib diaktifkan Admin / Super Admin.' },
 ];
+
+const ROLE_ACTIVE_ALIASES: Record<string, string[]> = {
+  jati1: ['jati1', 'jayamelati1'],
+  jati2: ['jati2', 'jayamelati2'],
+  jari1: ['jari1', 'jayamatahari1'],
+  sugli: ['sugli', 'sugli_daerah', 'sugli_wilayah'],
+  kwarda: ['kwarda', 'ptma', 'admin_kwarda', 'qabilah_ptma'],
+};
 
 export default function UpgradePage() {
   const navigate = useNavigate();
@@ -88,6 +94,18 @@ export default function UpgradePage() {
     fetchFeesAndFreshStatus();
   }, [user?.id]);
 
+  const activeRolesSet = React.useMemo(() => {
+    const rolesList = Array.isArray(user?.roles) && user.roles.length > 0
+      ? user.roles
+      : (user?.role ? [user.role] : []);
+    return new Set(rolesList.map((r) => String(r || '').trim().toLowerCase()));
+  }, [user?.roles, user?.role]);
+
+  const isRoleActive = (roleId: string): boolean => {
+    const keys = ROLE_ACTIVE_ALIASES[roleId] || [roleId];
+    return keys.some((k) => activeRolesSet.has(k));
+  };
+
   if (!isAuthenticated) return <Navigate to="/login" />;
 
   const handleModalSubmitted = (result: {
@@ -139,7 +157,7 @@ export default function UpgradePage() {
             </div>
             <div>
               <h2 className="text-xl sm:text-2xl font-display font-bold text-white">Pengajuan Akses Role</h2>
-              <p className="text-[11px] text-emerald-50/90 font-bold uppercase tracking-widest">Jati 1 · Jati 2 · Jari 1 · Jawi · Dewan Sugli · Kwarda / Qabilah PTMA</p>
+              <p className="text-[11px] text-emerald-50/90 font-bold uppercase tracking-widest">Jaya Melati 1 · Jaya Melati 2 · Jaya Matahari 1 · Dewan Sugli · Kwarda / Qabilah PTMA</p>
             </div>
           </div>
 
@@ -186,12 +204,9 @@ export default function UpgradePage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {roleOptions.filter(option => {
-          const isCurrentRole = user?.role === option.id;
-          const isInRolesList = user?.roles?.includes(option.id as any);
-          return !isCurrentRole && !isInRolesList;
-        }).map((option, idx) => {
-          const isRequested = Array.isArray(user?.upgradeRequests) && user.upgradeRequests.includes(option.id);
+        {roleOptions.map((option, idx) => {
+          const isActive = isRoleActive(option.id);
+          const isRequested = !isActive && Array.isArray(user?.upgradeRequests) && user.upgradeRequests.includes(option.id);
           const itemKey = option.id ? `role-option-${option.id}` : `role-option-index-${idx}`;
           const cfg = getRoleUpgradeConfig(option.id, option.title, option.price);
 
@@ -200,34 +215,74 @@ export default function UpgradePage() {
               key={itemKey}
               className={cn(
                 "p-6 rounded-3xl border transition-all relative overflow-hidden flex flex-col justify-between gap-4",
-                isRequested
-                  ? "bg-slate-50 border-slate-200 opacity-90"
+                isActive
+                  ? "bg-gradient-to-br from-emerald-50 via-teal-50/90 to-emerald-100/70 border-emerald-400 shadow-sm ring-1 ring-emerald-200/80"
+                  : isRequested
+                  ? "bg-amber-50/40 border-amber-200 shadow-2xs"
                   : "bg-white border-slate-200/80 shadow-xs hover:border-teal-300 hover:shadow-md"
               )}
             >
               <div className="space-y-3">
                 <div className="flex justify-between items-start gap-2">
                   <div>
-                    <h4 className="font-display font-black text-slate-800 text-lg leading-tight">{option.title}</h4>
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">
-                      {isRequested ? 'Menunggu Aktivasi Admin / Super Admin' : 'Aktivasi oleh Admin / Super Admin'}
+                    <h4 className={cn(
+                      "font-display font-black text-lg leading-tight",
+                      isActive ? "text-emerald-950" : "text-slate-800"
+                    )}>
+                      {option.title}
+                    </h4>
+                    <p className={cn(
+                      "text-[10px] font-bold uppercase tracking-widest mt-0.5",
+                      isActive
+                        ? "text-emerald-700"
+                        : isRequested
+                        ? "text-amber-700"
+                        : "text-slate-400"
+                    )}>
+                      {isActive
+                        ? 'Hak Akses Telah Aktif'
+                        : isRequested
+                        ? 'Menunggu Aktivasi Admin / Super Admin'
+                        : 'Aktivasi oleh Admin / Super Admin'}
                     </p>
                   </div>
-                  <div className="text-base font-black text-teal-700 bg-emerald-50 border border-teal-100 px-3 py-1 rounded-xl shrink-0">
-                    {option.price}
-                  </div>
+                  {isActive ? (
+                    <div className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-white bg-emerald-600 px-3 py-1.5 rounded-xl shrink-0 shadow-xs">
+                      <ShieldCheck size={14} />
+                      Telah Aktif
+                    </div>
+                  ) : (
+                    <div className="text-base font-black text-teal-700 bg-emerald-50 border border-teal-100 px-3 py-1 rounded-xl shrink-0">
+                      {option.price}
+                    </div>
+                  )}
                 </div>
 
-                <p className="text-xs leading-relaxed text-slate-500">
+                <p className={cn(
+                  "text-xs leading-relaxed",
+                  isActive ? "text-emerald-900/85 font-medium" : "text-slate-500"
+                )}>
                   {option.description}
                 </p>
 
-                <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-xl px-3 py-2">
-                  Syarat: {cfg.requirementLabel}
-                </p>
+                {!isActive && (
+                  <p className="text-[11px] font-semibold text-emerald-800 bg-emerald-50/70 border border-emerald-100 rounded-xl px-3 py-2">
+                    Syarat: {cfg.requirementLabel}
+                  </p>
+                )}
               </div>
 
-              {!isRequested ? (
+              {isActive ? (
+                <div className="w-full py-3 px-4 rounded-xl bg-emerald-600/15 border border-emerald-400/70 text-emerald-900 text-xs font-black flex items-center justify-center gap-2">
+                  <CheckCircle2 size={16} className="text-emerald-700 shrink-0" />
+                  Role Telah Aktif pada Akun Anda
+                </div>
+              ) : isRequested ? (
+                <div className="flex items-center justify-center gap-2 text-amber-800 text-xs font-bold bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                  <Clock size={16} className="text-amber-600 shrink-0" />
+                  Menunggu Aktivasi Admin / Super Admin
+                </div>
+              ) : (
                 <button
                   type="button"
                   onClick={() =>
@@ -242,11 +297,6 @@ export default function UpgradePage() {
                   <Star size={16} />
                   AJUKAN AKSES ROLE
                 </button>
-              ) : (
-                <div className="flex items-center justify-center gap-2 text-amber-800 text-xs font-bold bg-amber-50 border border-amber-200 p-3 rounded-xl">
-                  <CheckCircle2 size={16} className="text-amber-600" />
-                  Menunggu Aktivasi Admin / Super Admin
-                </div>
               )}
             </div>
           );

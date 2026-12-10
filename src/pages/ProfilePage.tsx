@@ -63,13 +63,11 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 const APPROVAL_ROLE_OPTIONS = [
-  { id: 'jati1', label: 'Jaya Melati 1 (Jati 1)', desc: 'Akses materi & modul tingkat Jaya Melati 1' },
-  { id: 'jati2', label: 'Jaya Melati 2 (Jati 2)', desc: 'Akses materi & modul tingkat Jaya Melati 2' },
-  { id: 'jari1', label: 'Jaya Matahari 1 (Jari 1)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 1' },
-  { id: 'jari2', label: 'Jaya Matahari 2 (Jari 2)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 2' },
-  { id: 'jawi', label: 'Jaya Pertiwi (Jawi)', desc: 'Akses materi & modul tingkat Jaya Pertiwi' },
-  { id: 'sugli', label: 'Dewan Sugli', desc: 'Akses koordinasi & materi Dewan Sugli' },
-  { id: 'kwarda', label: 'Kwarda / Qabilah PTMA', desc: 'Akses pengelolaan Kwarda & Qabilah PTMA' }
+  { id: 'jati1', label: 'Jaya Melati 1 (Jati 1)', desc: 'Akses materi & modul tingkat Jaya Melati 1', aliases: ['jati1', 'jayamelati1'] },
+  { id: 'jati2', label: 'Jaya Melati 2 (Jati 2)', desc: 'Akses materi & modul tingkat Jaya Melati 2', aliases: ['jati2', 'jayamelati2'] },
+  { id: 'jari1', label: 'Jaya Matahari 1 (Jari 1)', desc: 'Akses pelatih & materi tingkat Jaya Matahari 1', aliases: ['jari1', 'jayamatahari1'] },
+  { id: 'sugli', label: 'Dewan Sugli', desc: 'Akses koordinasi & materi Dewan Sugli', aliases: ['sugli', 'sugli_daerah', 'sugli_wilayah'] },
+  { id: 'kwarda', label: 'Kwarda / Qabilah PTMA', desc: 'Akses pengelolaan Kwarda & Qabilah PTMA', aliases: ['kwarda', 'ptma', 'admin_kwarda', 'qabilah_ptma'] }
 ];
 
 export default function ProfilePage() {
@@ -1152,26 +1150,32 @@ export default function ProfilePage() {
               </div>
               <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {APPROVAL_ROLE_OPTIONS.map((opt) => {
-                  const userRoles = Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []);
+                  const userRoles = (Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : (user?.role ? [user.role] : []))
+                    .map((r) => String(r || '').trim().toLowerCase());
                   const userReqs = Array.isArray(user?.upgradeRequests)
                     ? user.upgradeRequests
                     : safeJsonParse((user as any)?.upgradeRequests, []);
-                  const isApproved = userRoles.includes(opt.id as any) || user?.role === opt.id;
-                  const isPending = Array.isArray(userReqs) && userReqs.includes(opt.id);
+                  const isApproved = opt.aliases.some((alias) => userRoles.includes(alias));
+                  const isPending = !isApproved && Array.isArray(userReqs) && userReqs.includes(opt.id);
 
                   return (
                     <div
                       key={`req-role-${opt.id}`}
-                      className="p-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-3"
+                      className={cn(
+                        "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all",
+                        isApproved
+                          ? "bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-100/60 border-emerald-400 shadow-2xs"
+                          : "border-slate-200/80 bg-slate-50/50"
+                      )}
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-slate-800 truncate">{opt.label}</p>
-                        <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+                        <p className={cn("text-xs font-extrabold truncate", isApproved ? "text-emerald-950" : "text-slate-800")}>{opt.label}</p>
+                        <p className={cn("text-[10px] mt-0.5 leading-snug", isApproved ? "text-emerald-800 font-medium" : "text-slate-500")}>{opt.desc}</p>
                       </div>
                       <div className="shrink-0">
                         {isApproved ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                            <ShieldCheck size={12} /> Aktif
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10px] font-black shadow-2xs">
+                            <ShieldCheck size={12} /> Telah Aktif
                           </span>
                         ) : isPending ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-black">
