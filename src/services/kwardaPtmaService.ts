@@ -919,6 +919,68 @@ export const kwardaPtmaService = {
     return cleanItem;
   },
 
+  async saveQabilahBatch(orgCode: string, items: QabilahOrgItem[]): Promise<QabilahOrgItem[]> {
+    const normCode = normalizeOrgCode(orgCode);
+    if (!Array.isArray(items) || items.length === 0) return [];
+
+    const nowIso = new Date().toISOString();
+    const baseTs = Date.now();
+    const batchPayload: QabilahOrgItem[] = items.map((item, idx) =>
+      cleanData(
+        normalizeItem<QabilahOrgItem>('qabilah', {
+          ...item,
+          id: item.id || `qab-${normCode}-${baseTs}-${idx}`,
+          orgCode: normCode,
+          jumlahAnggota: Math.max(0, Number(item.jumlahAnggota) || 0),
+          createdAt: item.createdAt || nowIso,
+          updatedAt: nowIso
+        })
+      )
+    );
+
+    let savedList: QabilahOrgItem[] = batchPayload;
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      await ensureInitialSeedSyncedIfRemoteEmpty('qabilah');
+      const res = await postSheetsApi({
+        action: 'saveKwardaPtmaBatch',
+        type: 'qabilah',
+        items: batchPayload
+      });
+      markTypeHasRemoteRows('qabilah');
+      if (Array.isArray(res?.items) && res.items.length > 0) {
+        savedList = res.items.map((raw: any) => normalizeItem<QabilahOrgItem>('qabilah', raw));
+      }
+    }
+
+    let fullList: QabilahOrgItem[] = [];
+    try {
+      fullList = safeStorageGet<QabilahOrgItem[]>(STORAGE_KEYS.qabilah, []);
+      if (!Array.isArray(fullList)) fullList = [];
+    } catch {
+      fullList = [];
+    }
+
+    const savedMap = new Map<string, QabilahOrgItem>();
+    savedList.forEach((s) => {
+      savedMap.set(s.id, s);
+      clearItemDeletedLocally(s.id);
+    });
+
+    const updatedFullList = fullList.map((existing) => savedMap.get(existing.id) || existing);
+    savedList.forEach((s) => {
+      if (!updatedFullList.some((x) => x.id === s.id)) {
+        updatedFullList.push(s);
+      }
+    });
+
+    safeStorageSet(STORAGE_KEYS.qabilah, updatedFullList);
+    invalidateKwardaCache('qabilah');
+    broadcastKwardaUpdate('qabilah', normCode);
+    return savedList;
+  },
+
   async deleteQabilah(id: string, orgCode: string): Promise<boolean> {
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
