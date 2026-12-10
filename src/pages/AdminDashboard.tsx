@@ -8134,7 +8134,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       </button>
                     </div>
                   ) : (
-                    <div className={`grid grid-cols-1 gap-6 ${activitiesList.filter(a => !isOnlyTrainingActivity(a)).length > 1 ? 'xl:grid-cols-2' : 'max-w-4xl'}`}>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                       {activitiesList.filter(a => !isOnlyTrainingActivity(a)).map((act) => {
                         const isExt = isExternalRegistration(act);
                         const extLinks = getExternalLinks(act);
@@ -8142,7 +8142,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         return (
                           <div key={act.id} className="bg-white rounded-3xl border border-gray-200/90 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
                             <div>
-                              <div className="relative h-52 sm:h-60 bg-gray-100 overflow-hidden">
+                              <div className="relative h-52 sm:h-56 bg-gray-100 overflow-hidden">
                                 <img src={getCorsSafeUrl(act.gambarUrl, act.updatedAt || act.id) || 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800'} alt={act.namaKegiatan} className="w-full h-full object-cover" />
                                 <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
                                   <span className="bg-hw-dark/80 backdrop-blur-md text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full">
@@ -8165,7 +8165,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 </span>
                               </div>
 
-                              <div className="p-5 sm:p-6 space-y-3.5">
+                              <div className="p-5 space-y-3.5">
                                 <div>
                                   <h4 className="font-display font-black text-base sm:text-lg text-gray-900 leading-snug">{act.namaKegiatan}</h4>
                                   <p className="text-xs sm:text-sm text-gray-500 line-clamp-2 mt-1.5 leading-relaxed">{act.deskripsi}</p>
@@ -8182,9 +8182,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               </div>
                             </div>
 
-                            <div className="p-4 sm:p-5 bg-gray-50/90 border-t border-gray-100 space-y-2.5">
+                            <div className="p-4 bg-gray-50/90 border-t border-gray-100 space-y-2">
                               {/* Baris 1: Cek Peserta - Share WA - Rekap WA - Edit - Hapus */}
-                              <div className={`grid gap-2 w-full ${!isExt ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                              <div className={`grid gap-1.5 w-full ${!isExt ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-[1.35fr_1fr_1fr_0.8fr_0.85fr]' : 'grid-cols-2 sm:grid-cols-4'}`}>
                                 {!isExt ? (
                                   <button
                                     type="button"
@@ -8192,14 +8192,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                       setSelectedActivityForParticipants(act.id);
                                       setActivitySubTab('peserta');
                                     }}
-                                    className="w-full px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                    className="w-full px-2 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 shadow-xs transition-all cursor-pointer whitespace-nowrap"
                                     title="Lihat pendaftar kegiatan ini"
                                   >
-                                    <Users size={14} className="shrink-0" />
+                                    <Users size={13} className="shrink-0" />
                                     <span className="truncate">Cek Peserta ({activityParticipantCountMap[act.id] || 0})</span>
                                   </button>
                                 ) : (
-                                  <div className="w-full flex items-center justify-center gap-1.5 text-xs text-purple-800 font-bold bg-purple-50 px-3 py-2.5 rounded-xl border border-purple-100 whitespace-nowrap">
+                                  <div className="w-full flex items-center justify-center gap-1 text-[11px] text-purple-800 font-bold bg-purple-50 px-2 py-2.5 rounded-xl border border-purple-100 whitespace-nowrap">
                                     <ExternalLink size={13} className="text-purple-600 shrink-0" />
                                     <span className="truncate">{extLinks.length} Link</span>
                                   </div>
@@ -8209,10 +8209,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   href={buildActivityShareWhatsAppUrl(act)}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="w-full px-3 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  className="w-full px-2 py-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
                                   title="Bagikan link pendaftaran kegiatan ke WhatsApp"
                                 >
-                                  <Share2 size={14} className="shrink-0" />
+                                  <Share2 size={13} className="shrink-0" />
                                   <span>Share WA</span>
                                 </a>
 
@@ -8220,10 +8220,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   <button
                                     type="button"
                                     onClick={() => handleOpenShareRecapModal(act.id)}
-                                    className="w-full px-3 py-2.5 bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                    className="w-full px-2 py-2.5 bg-teal-50 border border-teal-200 text-teal-800 hover:bg-teal-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
                                     title="Bagikan rekap daftar peserta kegiatan ini ke WhatsApp"
                                   >
-                                    <MessageCircle size={14} className="shrink-0" />
+                                    <MessageCircle size={13} className="shrink-0" />
                                     <span>Rekap WA</span>
                                   </button>
                                 )}
@@ -8231,24 +8231,24 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 <button
                                   type="button"
                                   onClick={() => handleOpenActivityModal(act)}
-                                  className="w-full px-3 py-2.5 bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  className="w-full px-2 py-2.5 bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
                                 >
-                                  <Edit size={14} className="shrink-0" />
+                                  <Edit size={13} className="shrink-0" />
                                   <span>Edit</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => setPendingDeleteActivity({ id: act.id, title: act.namaKegiatan || act.title || act.jenisPelatihan || 'Kegiatan ini' })}
-                                  className="w-full px-3 py-2.5 bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap col-span-2 sm:col-span-1"
+                                  className="w-full px-2 py-2.5 bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap col-span-2 sm:col-span-1"
                                 >
-                                  <Trash2 size={14} className="shrink-0" />
+                                  <Trash2 size={13} className="shrink-0" />
                                   <span>Hapus</span>
                                 </button>
                               </div>
 
                               {/* Baris 2: Preview - Presensi - Scan Presensi */}
-                              <div className={`grid gap-2 w-full ${isEventOpen ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
+                              <div className={`grid gap-1.5 w-full ${isEventOpen ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'}`}>
                                 <button
                                   type="button"
                                   onClick={() => handlePreviewActivity(act)}
