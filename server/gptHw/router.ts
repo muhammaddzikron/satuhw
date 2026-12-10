@@ -34,7 +34,12 @@ import {
   retrieveAuthorizedKnowledge
 } from './knowledgeService.ts';
 import { getGoogleSearchCapabilityStatus } from './googleSearchService.ts';
-import { generateGptHwReply } from './aiEngine.ts';
+import {
+  generateGptHwLightweightChatReply,
+  generateGptHwReply
+} from './aiEngine.ts';
+import type { GenerateReplyResult } from './aiEngine.ts';
+import { classifyUserMessage } from './conversationIntent.ts';
 import type { GptChatMessage } from './types.ts';
 
 function sanitizeUserQuestion(raw: unknown, maxLen: number): string {
@@ -199,32 +204,63 @@ export function createGptHwRouter() {
         existingConv = await createUserConversation(user.userId, question.slice(0, 60));
       }
 
-      // Retrieve authorized materials & published articles via Unified Hybrid RAG (RBAC filtered + context-aware)
-      const retrieval = await retrieveAuthorizedKnowledge(
+      // Intent Recognition Gate BEFORE database retrieval, embeddings, or Google Search
+      const classification = classifyUserMessage(
         question,
-        user,
-        settings.maxContextChunks,
-        existingConv.messages
+        existingConv.messages,
+        settings.assistantName
       );
 
-      const aiResult = await generateGptHwReply({
-        question,
-        history: existingConv.messages,
-        chunks: retrieval.chunks,
-        sources: retrieval.sources,
-        restrictedCategoriesMatched: retrieval.restrictedCategoriesMatched,
-        hasSubstantiveInternalContent: retrieval.hasSubstantiveInternalContent,
-        topInternalScore: retrieval.topScore,
-        queryAnalysis: retrieval.queryAnalysis,
-        settings
-      });
+      let aiResult: GenerateReplyResult;
+
+      if (classification.routeMode === 'direct_social' && classification.directReply) {
+        // Zero-retrieval, zero-search, zero-token instant natural conversation response
+        aiResult = {
+          reply: classification.directReply,
+          sources: [],
+          webSources: [],
+          usedGoogleSearch: false,
+          notFound: false
+        };
+      } else if (classification.routeMode === 'lightweight_chat') {
+        // Natural conversational Gemini response without database lookup, Search, or document references
+        aiResult = await generateGptHwLightweightChatReply({
+          message: question,
+          intent: classification.intent,
+          history: existingConv.messages,
+          settings
+        });
+      } else {
+        // Full Answer-First Unified Hybrid RAG + optional Google Search (uses coreQuestion for focused retrieval on combined messages)
+        const retrievalQuery = classification.coreQuestion || question;
+        const retrieval = await retrieveAuthorizedKnowledge(
+          retrievalQuery,
+          user,
+          settings.maxContextChunks,
+          existingConv.messages,
+          classification
+        );
+
+        aiResult = await generateGptHwReply({
+          question,
+          history: existingConv.messages,
+          chunks: retrieval.chunks,
+          sources: retrieval.sources,
+          restrictedCategoriesMatched: retrieval.restrictedCategoriesMatched,
+          hasSubstantiveInternalContent: retrieval.hasSubstantiveInternalContent,
+          topInternalScore: retrieval.topScore,
+          queryAnalysis: retrieval.queryAnalysis,
+          settings
+        });
+      }
 
       const now = new Date().toISOString();
       const userMsg: GptChatMessage = {
         id: `msg-u-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         role: 'user',
         content: question,
-        createdAt: now
+        createdAt: now,
+        intent: classification.intent
       };
       const assistantMsg: GptChatMessage = {
         id: `msg-a-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -234,7 +270,8 @@ export function createGptHwRouter() {
         sources: aiResult.sources,
         webSources: aiResult.webSources,
         usedGoogleSearch: aiResult.usedGoogleSearch,
-        notFound: aiResult.notFound
+        notFound: aiResult.notFound,
+        intent: classification.intent
       };
 
       const updatedConv = await appendConversationMessages(

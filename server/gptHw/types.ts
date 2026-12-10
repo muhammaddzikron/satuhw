@@ -91,6 +91,42 @@ export interface GptSessionUser {
   allowedCategories: string[];
 }
 
+export type GptConversationIntent =
+  | 'GREETING'
+  | 'GRATITUDE'
+  | 'FAREWELL'
+  | 'APOLOGY'
+  | 'COMPLIMENT'
+  | 'CASUAL_CONVERSATION'
+  | 'EMOTIONAL_RESPONSE'
+  | 'KNOWLEDGE_QUESTION'
+  | 'FOLLOW_UP_QUESTION'
+  | 'OTHER_REQUEST';
+
+export type GptSocialPrefixType =
+  | 'salam_islam'
+  | 'pagi'
+  | 'siang'
+  | 'sore'
+  | 'malam'
+  | 'greeting'
+  | 'gratitude'
+  | 'apology';
+
+export type GptIntentRouteMode =
+  | 'direct_social'
+  | 'lightweight_chat'
+  | 'knowledge_rag';
+
+export interface GptConversationClassification {
+  intent: GptConversationIntent;
+  routeMode: GptIntentRouteMode;
+  originalMessage: string;
+  coreQuestion: string;
+  socialPrefixType: GptSocialPrefixType | null;
+  directReply?: string;
+}
+
 export interface GptChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -100,6 +136,7 @@ export interface GptChatMessage {
   webSources?: GptWebSourceRef[];
   usedGoogleSearch?: boolean;
   notFound?: boolean;
+  intent?: GptConversationIntent;
 }
 
 export interface GptConversation {
@@ -168,4 +205,6 @@ export interface GptQueryAnalysis {
   needsLatestInfo: boolean;
   isCatalogIntent: boolean;
   isQuizRequest: boolean;
+  conversationIntent?: GptConversationIntent;
+  socialPrefixType?: GptSocialPrefixType | null;
 }

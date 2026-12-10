@@ -4,6 +4,7 @@ import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 import type {
   GptChatMessage,
+  GptConversationClassification,
   GptCustomMateriItem,
   GptKnowledgeChunk,
   GptKnowledgeDocument,
@@ -23,6 +24,10 @@ import {
   getValidatedAppsScriptUrl
 } from '../articleSeo.ts';
 import { getGoogleSearchCapabilityStatus } from './googleSearchService.ts';
+import {
+  PURE_SOCIAL_INTENTS,
+  isPureSocialMessageHeuristic
+} from './conversationIntent.ts';
 
 export const CATEGORY_LABELS: Record<string, string> = {
   umum: 'Umum',
@@ -278,11 +283,13 @@ function hashText(text: string): string {
 }
 
 /**
- * Analyzes user query intent and resolves follow-up pronouns using conversation history.
+ * Analyzes user query intent and resolves follow-up pronouns using substantive conversation history
+ * (ignoring intermediate pure social turns like "Terima kasih" or "Selamat pagi").
  */
 export function analyzeUserQuery(
   question: string,
-  history: GptChatMessage[] = []
+  history: GptChatMessage[] = [],
+  classification?: GptConversationClassification
 ): GptQueryAnalysis {
   const originalQuery = String(question || '').trim();
   const lower = originalQuery.toLowerCase();
@@ -299,25 +306,51 @@ export function analyzeUserQuery(
       lower
     );
 
+  // Filter out pure social turns so context carries cleanly across e.g.:
+  // "Apa itu Hizbul Wathan?" -> "Terima kasih" -> "Siapa pendirinya?"
+  const substantiveUserMessages: GptChatMessage[] = [];
+  const substantiveAssistantMessages: GptChatMessage[] = [];
+  let lastUserWasSocial = false;
+  for (const m of history) {
+    if (m.role === 'user') {
+      const isSocial = Boolean(
+        (m.intent && PURE_SOCIAL_INTENTS.has(m.intent)) ||
+          (!m.intent && isPureSocialMessageHeuristic(m.content))
+      );
+      lastUserWasSocial = isSocial;
+      if (!isSocial) substantiveUserMessages.push(m);
+    } else if (m.role === 'assistant') {
+      const isSocial = Boolean(
+        (m.intent && PURE_SOCIAL_INTENTS.has(m.intent)) || (!m.intent && lastUserWasSocial)
+      );
+      if (!isSocial) substantiveAssistantMessages.push(m);
+    }
+  }
+
+  const hasSubstantiveHistory = substantiveUserMessages.length > 0;
   const followUpCueRe =
-    /(\bitu\b|\btersebut\b|\bsebelumnya\b|\btadi\b|lebih\s*lanjut|lebih\s*detail|lanjutkan|jelaskan\s*lagi|uraikan\s*lagi|bagaimana\s*caranya|contohnya|maksudnya|poin\s*(ke|nomor|\d+)|bagian\s*(itu|tersebut|tadi)|materi\s*sebelumnya)/i;
+    /(\bitu\b|\btersebut\b|\bsebelumnya\b|\btadi\b|lebih\s*lanjut|lebih\s*detail|lanjutkan|jelaskan\s*lagi|uraikan\s*lagi|bagaimana\s*caranya|contohnya|maksudnya|poin\s*(ke|nomor|\d+)|bagian\s*(itu|tersebut|tadi)|materi\s*sebelumnya|siapa\s+pendirinya|kapan\s+berdirinya|apa\s+tujuannya|apa\s+syaratnya|apa\s+manfaatnya|bagaimana\s+sejarahnya|apa\s+contohnya)/i;
+  const hasExplicitHwSubject =
+    /(hizbul|wathan|\bhw\b|muhammadiyah|athfal|pengenal|penghela|penuntun|melati|matahari|pertiwi|sugli|qabilah|kwarda|janji|undang)/i.test(
+      lower
+    );
+  const isPossessiveFollowUp =
+    originalQuery.split(/\s+/).length <= 5 && /\b\w+nya\b/i.test(lower) && !hasExplicitHwSubject;
+
   const isShortPronounFollowUp =
-    history.length > 0 &&
-    (followUpCueRe.test(lower) ||
-      (originalQuery.split(/\s+/).length <= 5 &&
-        !/(hizbul|wathan|\bhw\b|muhammadiyah|athfal|pengenal|penghela|penuntun|melati|matahari|pertiwi|sugli|qabilah|kwarda|janji|undang|sejarah|pendiri)/i.test(
-          lower
-        )));
+    hasSubstantiveHistory &&
+    (classification?.intent === 'FOLLOW_UP_QUESTION' ||
+      followUpCueRe.test(lower) ||
+      isPossessiveFollowUp ||
+      (originalQuery.split(/\s+/).length <= 5 && !hasExplicitHwSubject));
 
   let effectiveQuery = originalQuery;
-  if (isShortPronounFollowUp && history.length > 0) {
-    const recentUserContext = history
-      .filter((m) => m.role === 'user')
+  if (isShortPronounFollowUp && hasSubstantiveHistory) {
+    const recentUserContext = substantiveUserMessages
       .slice(-2)
       .map((m) => m.content)
       .join(' ');
-    const lastAssistantSnippet = history
-      .filter((m) => m.role === 'assistant')
+    const lastAssistantSnippet = substantiveAssistantMessages
       .slice(-1)
       .map((m) => m.content.slice(0, 260))
       .join(' ');
@@ -366,7 +399,9 @@ export function analyzeUserQuery(
     isFollowUp: isShortPronounFollowUp,
     needsLatestInfo,
     isCatalogIntent,
-    isQuizRequest
+    isQuizRequest,
+    conversationIntent: classification?.intent,
+    socialPrefixType: classification?.socialPrefixType ?? null
   };
 }
 
@@ -960,10 +995,11 @@ export async function retrieveAuthorizedKnowledge(
   query: string,
   user: GptSessionUser,
   maxChunks = 7,
-  history: GptChatMessage[] = []
+  history: GptChatMessage[] = [],
+  classification?: GptConversationClassification
 ): Promise<RetrievalResult> {
   const index = await buildKnowledgeIndex(false);
-  const queryAnalysis = analyzeUserQuery(query, history);
+  const queryAnalysis = analyzeUserQuery(query, history, classification);
 
   const effectiveLower = queryAnalysis.effectiveQuery.toLowerCase().trim();
   const originalLower = queryAnalysis.originalQuery.toLowerCase().trim();

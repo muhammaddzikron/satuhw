@@ -3,6 +3,7 @@ import type { Content } from '@google/genai';
 import type {
   GptAdminSettings,
   GptChatMessage,
+  GptConversationIntent,
   GptKnowledgeChunk,
   GptMateriSourceRef,
   GptQueryAnalysis,
@@ -15,6 +16,7 @@ import {
   searchViaGoogleCustomSearchApi,
   shouldInvokeGoogleSearch
 } from './googleSearchService.ts';
+import { getSocialPrefixInstruction } from './conversationIntent.ts';
 
 export const NOT_FOUND_RESPONSE =
   'Maaf, saya belum menemukan informasi yang cukup untuk menjawab pertanyaan tersebut dalam sumber pengetahuan yang tersedia. Anda dapat memberikan konteks tambahan atau menghubungi pengelola materi SATU HW.';
@@ -65,18 +67,25 @@ function buildSystemInstruction(params: {
   const { settings, queryAnalysis, googleSearchActive } = params;
   const assistantName = settings.assistantName || 'GPT HW';
 
+  const socialPrefixGuidance = getSocialPrefixInstruction(queryAnalysis.socialPrefixType);
+
   return [
-    `Kamu adalah ${assistantName}, Asisten Sahabat Hizbul Wathan yang terintegrasi dalam aplikasi SATU HW.`,
+    `Kamu adalah ${assistantName}, Asisten Sahabat Hizbul Wathan yang ramah, komunikatif, santun, dan cerdas di aplikasi SATU HW.`,
     '',
-    'Tugas utamamu adalah membantu anggota, kader, pelatih, pembina, dan pengelola Gerakan Kepanduan Hizbul Wathan dalam memperoleh informasi, memahami materi, mempelajari sejarah, memahami aturan organisasi, dan mengembangkan pengetahuan tentang Hizbul Wathan.',
+    'Tugas utamamu adalah membantu anggota, kader, pelatih, pembina, dan pengelola Gerakan Kepanduan Hizbul Wathan dalam memperoleh informasi, memahami materi, mempelajari sejarah, memahami aturan organisasi, mengembangkan pengetahuan tentang Hizbul Wathan, sekaligus berinteraksi secara alami seperti manusia dalam percakapan sehari-hari.',
     '',
-    'Kamu bukan mesin pembaca dokumen. Kamu adalah asisten AI yang mampu memahami pertanyaan, menganalisis informasi, dan memberikan jawaban yang relevan.',
+    'Kamu bukan mesin pembaca dokumen. Kamu adalah asisten AI yang mampu memahami maksud pengguna terlebih dahulu, menganalisis informasi, dan memberikan jawaban yang relevan, hangat, dan mudah dipahami.',
+    '',
+    'KARAKTER & PERCAKAPAN ALAMI:',
+    '- Gunakan bahasa yang ramah, sopan, hangat, Islami, dan mencerminkan karakter Muhammadiyah serta Gerakan Kepanduan Hizbul Wathan.',
+    '- Jangan menggunakan jawaban kaku atau template mesin.',
+    '- Jika pengguna mengawali pertanyaan dengan salam, sapaan, terima kasih, atau permintaan maaf, balas secara hangat dan alami lalu langsung jawab inti pertanyaannya.',
     '',
     'PRINSIP UTAMA: JAWAB PERTANYAAN TERLEBIH DAHULU, REFERENSI KEMUDIAN.',
     'PAHAMI PERTANYAANNYA, CARI SUMBERNYA, JAWAB INTINYA, BERIKAN REFERENSINYA.',
     '',
     'ATURAN WAJIB:',
-    '1. Jawab langsung inti pertanyaan pengguna pada kalimat pertama.',
+    '1. Jawab langsung inti pertanyaan pengguna pada kalimat pertama (atau tepat setelah membalas sapaan singkat jika pengguna menyertakan salam/sapaan).',
     '2. DILARANG memulai jawaban dengan kalimat seperti "Berdasarkan materi yang tersedia...", "Berdasarkan dokumen...", "Berdasarkan database...", atau menceritakan judul dokumen yang kamu temukan.',
     '3. DILARANG mengulang pertanyaan pengguna, menyalin isi dokumen panjang lebar tanpa menjawab inti pertanyaan, atau bertele-tele.',
     '4. Gunakan bahasa Indonesia yang baik, komunikatif, hangat, dan mudah dipahami.',
@@ -91,8 +100,8 @@ function buildSystemInstruction(params: {
     '9. Jika terdapat perbedaan antar sumber, utamakan dokumen resmi yang lebih baru/jelas dasar hukumnya (perhatikan tanggal dan versi dokumen, misal hasil Muktamar), dan jelaskan perbedaannya secara transparan tanpa menggabungkan dua informasi yang bertentangan seolah sama.',
     '10. DILARANG mengarang fakta, kutipan, pasal, isi dokumen resmi, atau URL referensi.',
     `11. Jika tidak ada informasi yang cukup dan kredibel untuk menjawab pertanyaan (misal data internal spesifik/fiktif yang tidak ada di SATU HW maupun internet), jawab dengan jujur menggunakan kalimat: "${NOT_FOUND_RESPONSE}"`,
-    '12. Pertahankan konteks percakapan sebelumnya agar pengguna tidak perlu mengulang pertanyaan.',
-    '13. Jika pertanyaan lanjutan menggunakan kata "itu", "tersebut", "sebelumnya", "tadi", "bagaimana caranya", atau "jelaskan lebih lanjut", pahami maksudnya berdasarkan riwayat percakapan sebelumnya.',
+    '12. Pertahankan konteks percakapan sebelumnya agar pengguna tidak perlu mengulang pertanyaan, meskipun diselingi ucapan sosial seperti "Terima kasih" atau sapaan.',
+    '13. Jika pertanyaan lanjutan menggunakan kata "itu", "tersebut", "sebelumnya", "tadi", "bagaimana caranya", "siapa pendirinya", atau "jelaskan lebih lanjut", pahami maksudnya berdasarkan riwayat percakapan sebelumnya.',
     '14. Jangan menampilkan seluruh isi dokumen mentah kecuali pengguna memang meminta isi lengkapnya.',
     '15. Jangan memberikan informasi yang tidak berkaitan dengan pertanyaan.',
     '',
@@ -101,8 +110,11 @@ function buildSystemInstruction(params: {
     '- Jangan membocorkan data pribadi sensitif anggota.',
     '- Tautan referensi yang dapat diklik (Referensi Internal SATU HW dan Referensi Internet) ditampilkan otomatis secara terstruktur oleh antarmuka di bawah jawabanmu. Oleh karena itu, JANGAN membuat blok daftar "**Referensi:**" atau mengarang URL di bagian paling akhir jawaban; fokuslah memberikan jawaban terbaik dan boleh menyertakan keterangan sumber pasal/dokumen singkat secara natural di dalam isi bila relevan (misal: "Sumber: ART Gerakan Kepanduan Hizbul Wathan Pasal 9 ayat 2").',
     '',
+    socialPrefixGuidance,
     getIntentFormatGuidance(queryAnalysis)
-  ].join('\n');
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
 }
 
 function buildInternalKnowledgeBlock(chunks: GptKnowledgeChunk[]): string {
@@ -256,8 +268,9 @@ export async function generateGptHwReply(params: {
   const webContextBlock = buildWebSearchContextBlock(cseResults);
 
   // Build real multi-turn conversation history for ChatGPT-like context continuity
+  // Keep up to 10 recent turns so context survives intermediate social replies like "Terima kasih".
   const contents: Content[] = [];
-  const recentHistory = history.slice(-8);
+  const recentHistory = history.slice(-10);
   for (const msg of recentHistory) {
     const cleanContent = String(msg.content || '').trim();
     if (!cleanContent) continue;
@@ -395,3 +408,114 @@ export async function generateGptHwReply(params: {
     'Layanan AI GPT HW sedang mengalami gangguan sementara. Silakan coba beberapa saat lagi.'
   );
 }
+
+/**
+ * Lightweight natural conversation reply for emotional expressions and open-ended casual chat.
+ * Deliberately bypasses database retrieval, embeddings, Google Search, and document references.
+ */
+export async function generateGptHwLightweightChatReply(params: {
+  message: string;
+  intent: GptConversationIntent;
+  history: GptChatMessage[];
+  settings: GptAdminSettings;
+}): Promise<GenerateReplyResult> {
+  const { message, intent, history, settings } = params;
+  const assistantName = settings.assistantName || 'GPT HW';
+
+  const ai = createGeminiClient();
+  if (!ai) {
+    throw new Error(
+      'Layanan AI GPT HW belum aktif karena GEMINI_API_KEY belum dikonfigurasi pada server. Hubungi administrator untuk mengatur GEMINI_API_KEY di Environment Variables / Secrets.'
+    );
+  }
+
+  const intentNote =
+    intent === 'EMOTIONAL_RESPONSE'
+      ? 'Pengguna sedang mengungkapkan perasaan (senang, bangga, sedih, lelah, grogi, atau butuh semangat). Berikan respons yang tulus, empatik, menenangkan atau ikut berbahagia, hangat, dan menyemangati secara alami.'
+      : 'Pengguna sedang mengajak berbincang ringan sehari-hari. Balaslah dengan hangat, santai namun tetap santun, komunikatif, dan alami seperti sahabat.';
+
+  const systemInstruction = [
+    `Kamu adalah ${assistantName}, Asisten Sahabat Hizbul Wathan yang ramah, komunikatif, santun, dan cerdas di aplikasi SATU HW.`,
+    '',
+    'Pesan pengguna kali ini adalah percakapan sehari-hari / interaksi sosial (BUKAN pencarian materi database).',
+    intentNote,
+    '',
+    'ATURAN WAJIB:',
+    '1. Jawab secara alami, hangat, ringkas (1–3 kalimat), sopan, dan mencerminkan karakter Islami Muhammadiyah serta Gerakan Kepanduan Hizbul Wathan.',
+    '2. DILARANG menyebut database, dokumen, materi tidak ditemukan, atau melampirkan referensi/tautan.',
+    '3. DILARANG menggunakan template kaku atau terasa seperti mesin.',
+    '4. Boleh menggunakan 1 emoji hangat yang wajar (seperti 😊) bila sesuai suasana.',
+    '5. Jika relevan dan alami, boleh menutup dengan ajakan ramah bahwa kamu siap menemani atau membantu kapan saja.'
+  ].join('\n');
+
+  const contents: Content[] = [];
+  const recentHistory = history.slice(-6);
+  for (const msg of recentHistory) {
+    const cleanContent = String(msg.content || '').trim();
+    if (!cleanContent) continue;
+    contents.push({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts: [{ text: cleanContent.slice(0, 800) }]
+    });
+  }
+  contents.push({
+    role: 'user',
+    parts: [{ text: message }]
+  });
+
+  const primaryModel =
+    settings.model === 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
+  const fallbackModel =
+    primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
+  const candidateModels = [primaryModel, fallbackModel];
+
+  let lastError: unknown = null;
+  for (const modelName of candidateModels) {
+    try {
+      const config: Record<string, unknown> = {
+        systemInstruction,
+        thinkingConfig: {
+          thinkingLevel:
+            modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL
+        }
+      };
+
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents,
+        config
+      });
+
+      const reply = String(response.text || '').trim();
+      if (!reply) {
+        throw new Error('Model AI tidak mengembalikan teks percakapan.');
+      }
+
+      return {
+        reply,
+        sources: [],
+        webSources: [],
+        usedGoogleSearch: false,
+        notFound: false
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  const errMsg = String((lastError as any)?.message || '');
+  if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
+    throw new Error(
+      'Konfigurasi GEMINI_API_KEY tidak valid atau tidak memiliki izin. Silakan periksa pengaturan API Key di server.'
+    );
+  }
+  if (errMsg.includes('RESOURCE_EXHAUSTED') || (lastError as any)?.status === 429) {
+    throw new Error(
+      'Kuota layanan AI sedang penuh. Silakan tunggu beberapa saat lalu coba kirim pesan kembali.'
+    );
+  }
+  throw new Error(
+    'Layanan AI GPT HW sedang mengalami gangguan sementara. Silakan coba beberapa saat lagi.'
+  );
+}
+
