@@ -58,7 +58,8 @@ import {
   CreditCard,
   Facebook,
   Twitter,
-  Send
+  Send,
+  Store
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -1668,7 +1669,7 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Main Services Grid (9 modules) */}
+      {/* Main Services Grid (10 modules) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -1678,7 +1679,7 @@ export default function HomePage() {
           <span className="text-xs text-slate-500">Akses cepat modul organisasi &amp; kepanduan</span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
           <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-500 to-teal-600" />
           <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-pink-500 to-rose-600" />
           <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-violet-500 to-purple-600" />
@@ -1688,6 +1689,7 @@ export default function HomePage() {
           <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-lime-500 to-emerald-600" />
           <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-fuchsia-500 to-pink-600" />
           <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-red-500 to-rose-600" />
+          <MenuCard href="https://kedaihw.com" target="_blank" icon={Store} label="Kedai HW" gradient="from-yellow-500 to-amber-600" />
         </div>
       </section>
 

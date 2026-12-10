@@ -68,7 +68,7 @@ import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
-import { isAdminPortalUser } from '../utils/authRoles';
+import { isAdminPortalUser, isPanduAdminUser } from '../utils/authRoles';
 import { qrAttendanceService } from '../services/qrAttendanceService';
 import type { MemberAttendanceHistoryItem } from '../types';
 
@@ -78,6 +78,7 @@ export default function KegiatanPage() {
   const { user, isAuthenticated } = useAuthStore();
 
   const isAdmin = isAdminPortalUser(user);
+  const canDeleteActivity = isAdmin && !isPanduAdminUser(user);
   const [myAttendanceHistory, setMyAttendanceHistory] = useState<MemberAttendanceHistoryItem[]>([]);
 
   const [activities, setActivities] = useState<any[]>(() => {
@@ -864,8 +865,8 @@ export default function KegiatanPage() {
   };
 
   const handleDeleteActivity = async (actId: string, actTitle: string) => {
-    if (!isAdmin) {
-      showToast('error', 'Hanya Admin yang memiliki hak akses untuk menghapus kegiatan.');
+    if (!canDeleteActivity) {
+      showToast('error', 'Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.');
       return;
     }
     if (!confirm(`Apakah Anda yakin ingin menghapus kegiatan "${actTitle}"?`)) return;
@@ -1233,13 +1234,15 @@ export default function KegiatanPage() {
                         >
                           <Edit3 size={14} />
                         </button>
-                        <button
-                          onClick={() => handleDeleteActivity(activity.id, activity.namaKegiatan || activity.title || '')}
-                          title="Hapus Kegiatan"
-                          className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-2xl text-xs font-bold transition-all cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        {canDeleteActivity && (
+                          <button
+                            onClick={() => handleDeleteActivity(activity.id, activity.namaKegiatan || activity.title || '')}
+                            title="Hapus Kegiatan"
+                            className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-2xl text-xs font-bold transition-all cursor-pointer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

@@ -51,6 +51,7 @@ import {
 import {
   canManageMemberRoles,
   isAdminPortalUser,
+  isPanduAdminUser,
   isSuperAdminUser,
   isValidMemberRole,
   REQUESTABLE_MEMBER_ROLES
@@ -4244,6 +4245,10 @@ export const sheetsService = {
   },
 
   async deleteActivityCategory(categoryName: string): Promise<string[]> {
+    const actor = useAuthStore.getState().user;
+    if (actor && isPanduAdminUser(actor)) {
+      throw new Error('Admin Pandu tidak memiliki hak akses untuk menghapus jenis kegiatan yang sudah ada.');
+    }
     const cleanRaw = (categoryName || '').trim();
     const clean = cleanRaw.toLowerCase();
     clearSheetsCache('activity_categories');
@@ -4643,6 +4648,10 @@ export const sheetsService = {
   },
 
   async deleteActivity(id: string, title?: string): Promise<boolean> {
+    const actor = useAuthStore.getState().user;
+    if (actor && isPanduAdminUser(actor)) {
+      throw new Error('Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.');
+    }
     clearSheetsCache('activities');
     const cleanId = String(id || '').trim();
     let resolvedTitle = String(title || '').trim();

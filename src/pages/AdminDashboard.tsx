@@ -2250,6 +2250,10 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteActivity = async (id: string, title?: string, skipConfirm = false) => {
+    if (isPanduAdmin) {
+      showToast('error', 'Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.');
+      return;
+    }
     if (!skipConfirm) {
       setPendingDeleteActivity({ id, title: title || 'kegiatan ini' });
       return;
@@ -7371,7 +7375,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
                     <div className="text-[11px] font-black text-emerald-800 uppercase tracking-wider mb-1">Admin Pandu</div>
                     <p className="text-[11px] text-emerald-900/80 leading-relaxed">
-                      Membantu proses input data dan presensi. Hanya dapat membuka &amp; mengelola fitur Kegiatan, Pelatihan, Konten, dan Akun Saya.
+                      Membantu proses input data dan presensi (Kegiatan, Pelatihan, Konten, dan Akun Saya). Dapat menambah Kegiatan &amp; Pelatihan, tetapi tidak dapat menghapus Kegiatan maupun Pelatihan yang sudah ada.
                     </p>
                   </div>
                 </div>
@@ -8041,6 +8045,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   onOpenNewActivityModal={() => handleOpenPelatihanModal()}
                   onOpenEditActivityModal={(act) => handleOpenPelatihanModal(act)}
                   onDeleteActivity={async (act) => {
+                    if (isPanduAdmin) {
+                      showToast('error', 'Admin Pandu tidak memiliki hak akses untuk menghapus pelatihan yang sudah ada.');
+                      return;
+                    }
                     const filtered = (settings.trainingActivities || []).filter((item: any) => item?.id !== act?.id);
                     const updatedSettings = { ...settings, trainingActivities: filtered };
                     setSettings(updatedSettings);
@@ -8066,6 +8074,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   }}
                   onExportActivitiesExcel={exportTrainingActivitiesToExcel}
                   onExportActivitiesPdf={exportTrainingActivitiesToPDF}
+                  canDeleteTraining={!isPanduAdmin}
                   showToast={showToast}
                 />
               )}
@@ -8273,29 +8282,31 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   >
                                     <Pencil size={15} />
                                   </button>
-                                  <button
-                                    type="button"
-                                    disabled={isSavingCategory}
-                                    onClick={async () => {
-                                      if (!window.confirm(`Hapus jenis kegiatan "${cat}"?`)) return;
-                                      setIsSavingCategory(true);
-                                      try {
-                                        const updated = await sheetsService.deleteActivityCategory(cat);
-                                        if (Array.isArray(updated)) setActivityCategoriesList(updated);
-                                        const fresh = await sheetsService.getActivityCategories(true);
-                                        if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
-                                        showToast('success', `Jenis kegiatan "${cat}" berhasil dihapus dari Spreadsheet!`);
-                                      } catch (err: any) {
-                                        showToast('error', 'Gagal menghapus jenis kegiatan: ' + (err?.message || err));
-                                      } finally {
-                                        setIsSavingCategory(false);
-                                      }
-                                    }}
-                                    className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
-                                    title="Hapus jenis kegiatan"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
+                                  {!isPanduAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={isSavingCategory}
+                                      onClick={async () => {
+                                        if (!window.confirm(`Hapus jenis kegiatan "${cat}"?`)) return;
+                                        setIsSavingCategory(true);
+                                        try {
+                                          const updated = await sheetsService.deleteActivityCategory(cat);
+                                          if (Array.isArray(updated)) setActivityCategoriesList(updated);
+                                          const fresh = await sheetsService.getActivityCategories(true);
+                                          if (Array.isArray(fresh)) setActivityCategoriesList(fresh);
+                                          showToast('success', `Jenis kegiatan "${cat}" berhasil dihapus dari Spreadsheet!`);
+                                        } catch (err: any) {
+                                          showToast('error', 'Gagal menghapus jenis kegiatan: ' + (err?.message || err));
+                                        } finally {
+                                          setIsSavingCategory(false);
+                                        }
+                                      }}
+                                      className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                                      title="Hapus jenis kegiatan"
+                                    >
+                                      <Trash2 size={16} />
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -8371,8 +8382,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             </div>
 
                             <div className="p-4 bg-gray-50/90 border-t border-gray-100 space-y-2">
-                              {/* Baris 1: Cek Peserta - Share WA - Rekap WA - Edit - Hapus */}
-                              <div className={`grid gap-1.5 w-full ${!isExt ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-[1.35fr_1fr_1fr_0.8fr_0.85fr]' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                              {/* Baris 1: Cek Peserta - Share WA - Rekap WA - Edit (- Hapus) */}
+                              <div
+                                className={`grid gap-1.5 w-full ${
+                                  !isExt
+                                    ? isPanduAdmin
+                                      ? 'grid-cols-2 sm:grid-cols-4 xl:grid-cols-[1.35fr_1fr_1fr_0.9fr]'
+                                      : 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-[1.35fr_1fr_1fr_0.8fr_0.85fr]'
+                                    : isPanduAdmin
+                                    ? 'grid-cols-3'
+                                    : 'grid-cols-2 sm:grid-cols-4'
+                                }`}
+                              >
                                 {!isExt ? (
                                   <button
                                     type="button"
@@ -8425,14 +8446,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   <span>Edit</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => setPendingDeleteActivity({ id: act.id, title: act.namaKegiatan || act.title || act.jenisPelatihan || 'Kegiatan ini' })}
-                                  className="w-full px-2 py-2.5 bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap col-span-2 sm:col-span-1"
-                                >
-                                  <Trash2 size={13} className="shrink-0" />
-                                  <span>Hapus</span>
-                                </button>
+                                {!isPanduAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteActivity({ id: act.id, title: act.namaKegiatan || act.title || act.jenisPelatihan || 'Kegiatan ini' })}
+                                    className="w-full px-2 py-2.5 bg-rose-50 border border-rose-200 text-rose-600 hover:bg-rose-100 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors shadow-2xs whitespace-nowrap col-span-2 sm:col-span-1"
+                                  >
+                                    <Trash2 size={13} className="shrink-0" />
+                                    <span>Hapus</span>
+                                  </button>
+                                )}
                               </div>
 
                               {/* Baris 2: Preview - Presensi - Scan Presensi */}

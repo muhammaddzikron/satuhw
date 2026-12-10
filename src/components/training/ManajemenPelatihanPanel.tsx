@@ -26,6 +26,7 @@ interface ManajemenPelatihanPanelProps {
   onBulkAssignActivity?: (actName: string) => Promise<void>;
   onExportActivitiesExcel: () => void;
   onExportActivitiesPdf: () => void;
+  canDeleteTraining?: boolean;
   showToast: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -41,6 +42,7 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   onBulkAssignActivity,
   onExportActivitiesExcel,
   onExportActivitiesPdf,
+  canDeleteTraining = true,
   showToast
 }) => {
   const [subSection, setSubSection] = useState<
@@ -429,19 +431,21 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                   className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800"
                 >
                   <span>{typeName}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setConfirmDialog({
-                        title: `Hapus Jenis "${typeName}"?`,
-                        message: 'Kategori ini akan dihapus dari daftar pilihan pelatihan baru.',
-                        onConfirm: () => handleRemoveTrainingType(typeName)
-                      })
-                    }
-                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                  >
-                    <X size={13} />
-                  </button>
+                  {canDeleteTraining && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDialog({
+                          title: `Hapus Jenis "${typeName}"?`,
+                          message: 'Kategori ini akan dihapus dari daftar pilihan pelatihan baru.',
+                          onConfirm: () => handleRemoveTrainingType(typeName)
+                        })
+                      }
+                      className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -498,20 +502,22 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                       >
                         <Edit2 size={14} />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDialog({
-                            title: `Hapus "${act.namaKegiatan}"?`,
-                            message: 'Program pelatihan ini akan dihapus dari daftar jadwal aktif.',
-                            onConfirm: () => onDeleteActivity(act)
-                          })
-                        }
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        title="Hapus Program"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {canDeleteTraining && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: `Hapus "${act.namaKegiatan}"?`,
+                              message: 'Program pelatihan ini akan dihapus dari daftar jadwal aktif.',
+                              onConfirm: () => onDeleteActivity(act)
+                            })
+                          }
+                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Hapus Program"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
                   <div className="text-xs text-slate-600 space-y-1">
@@ -631,19 +637,21 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                       >
                         <Edit2 size={13} />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDialog({
-                            title: `Hapus Jenjang "${j.name}"?`,
-                            message: 'Jenjang akan dihapus dari daftar pilihan konfigurasi.',
-                            onConfirm: () => handleSaveJenjangs(jenjangs.filter((_, i) => i !== idx))
-                          })
-                        }
-                        className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {canDeleteTraining && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: `Hapus Jenjang "${j.name}"?`,
+                              message: 'Jenjang akan dihapus dari daftar pilihan konfigurasi.',
+                              onConfirm: () => handleSaveJenjangs(jenjangs.filter((_, i) => i !== idx))
+                            })
+                          }
+                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -678,24 +686,26 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                   <option key={a.id} value={a.id}>Kegiatan: {a.namaKegiatan}</option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() =>
-                  setConfirmDialog({
-                    title: 'Reset Kurikulum ke Default?',
-                    message: 'Sesi kustom untuk target ini akan dihapus dan dikembalikan ke silabus bawaan sistem.',
-                    onConfirm: async () => {
-                      const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
-                      delete existingMap[selectedCurriculumTarget];
-                      await onSaveSettings({ ...settings, trainingCurricula: existingMap });
-                      showToast('success', 'Kurikulum dikembalikan ke standar default.');
-                    }
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-              >
-                <RotateCcw size={13} /> Reset Default
-              </button>
+              {canDeleteTraining && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: 'Reset Kurikulum ke Default?',
+                      message: 'Sesi kustom untuk target ini akan dihapus dan dikembalikan ke silabus bawaan sistem.',
+                      onConfirm: async () => {
+                        const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
+                        delete existingMap[selectedCurriculumTarget];
+                        await onSaveSettings({ ...settings, trainingCurricula: existingMap });
+                        showToast('success', 'Kurikulum dikembalikan ke standar default.');
+                      }
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <RotateCcw size={13} /> Reset Default
+                </button>
+              )}
             </div>
           </div>
 
@@ -808,20 +818,22 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                   >
                     <Edit2 size={13} />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setConfirmDialog({
-                        title: `Hapus "${ses.title}"?`,
-                        message: 'Sesi ini akan dihapus dari kurikulum target aktif.',
-                        onConfirm: () => handlePersistCurriculum(localCurriculum.filter((_, i) => i !== idx))
-                      })
-                    }
-                    className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    title="Hapus Sesi"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  {canDeleteTraining && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDialog({
+                          title: `Hapus "${ses.title}"?`,
+                          message: 'Sesi ini akan dihapus dari kurikulum target aktif.',
+                          onConfirm: () => handlePersistCurriculum(localCurriculum.filter((_, i) => i !== idx))
+                        })
+                      }
+                      className="p-1.5 rounded text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      title="Hapus Sesi"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
