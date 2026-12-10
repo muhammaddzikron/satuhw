@@ -1779,8 +1779,11 @@ function handleDeleteMateri(id) {
 
 function handleGetContents(section) {
   var sheet = getSheet('Contents');
-  ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6']);
-  var contents = getRowsAsObjects(sheet);
+  ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'vokalis', 'lirik', 'audioUrl', 'updatedAt']);
+  var contents = getRowsAsObjects(sheet).map(function(c) {
+    if (c && !c.updatedAt && c.updatedat) c.updatedAt = c.updatedat;
+    return c;
+  });
 
   // Also include rows from Galeri / Gallery / Videos sheets if present
   try {
@@ -1981,6 +1984,20 @@ function handleDeleteGaleriItem(id, meta) {
   return handleDeleteContent(id, meta);
 }
 
+function clampSheetCellText_(val, maxLen) {
+  if (val === undefined || val === null) return "";
+  var s = val.toString();
+  var limit = maxLen || 49000;
+  if (s.length > limit) {
+    // Strip accidental inline base64 data URIs inside HTML before truncating
+    s = s.replace(/src=["']data:image\/[^"']+["']/gi, 'src=""');
+    if (s.length > limit) {
+      s = s.substring(0, limit);
+    }
+  }
+  return s;
+}
+
 function handleSaveContent(data) {
   var sheet = getSheet('Contents');
   ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'vokalis', 'lirik', 'audioUrl', 'updatedAt']);
@@ -1989,56 +2006,85 @@ function handleSaveContent(data) {
   });
   
   var contents = getRowsAsObjects(sheet);
-  var targetId = (data.id || new Date().getTime().toString()).toString().trim();
+  var secLower = (data.section || '').toString().trim().toLowerCase();
+  var isPlaylist = secLower === 'playlist' || secLower === 'lagu' || secLower === 'musik' || secLower === 'audio';
+  var isGaleri = secLower === 'galeri' || secLower === 'video' || secLower === 'videos' || secLower === 'gallery' || secLower === 'youtube' || secLower === 'galeri_video' || secLower === 'galeri-video';
+  var isSingleton = secLower === 'profil' || secLower === 'sosmed' || secLower === 'kontak' || secLower === 'running-text';
+
+  var targetId = (data.id || '').toString().trim();
+  if (!targetId) {
+    targetId = isSingleton ? (secLower + '-1') : new Date().getTime().toString();
+  }
   var inputJudul = (data.field2 || data.judul || data.title || '').toString().trim();
   var inputUrl = (data.field1 || data.audioUrl || data.audiourl || data.videoUrl || data.url || '').toString().trim();
   var prevTitle = (data.previousTitle || data.oldTitle || '').toString().trim().toLowerCase();
   var prevUrl = (data.previousUrl || data.oldUrl || '').toString().trim().toLowerCase();
-  var secLower = (data.section || '').toString().trim().toLowerCase();
-  var isPlaylist = secLower === 'playlist' || secLower === 'lagu' || secLower === 'musik' || secLower === 'audio';
-  var isGaleri = secLower === 'galeri' || secLower === 'video' || secLower === 'videos' || secLower === 'gallery' || secLower === 'youtube' || secLower === 'galeri_video' || secLower === 'galeri-video';
 
-  var rowIndex = contents.findIndex(function(c) { 
+  var matchingIndices = [];
+  contents.forEach(function(c, idx) {
     var cId = (c.id || '').toString().trim();
     var cSection = (c.section || '').toString().trim().toLowerCase();
     var cJudul = (c.field2 || c.judul || c.title || '').toString().trim().toLowerCase();
     var cUrl = (c.field1 || c.audiourl || c.url || '').toString().trim().toLowerCase();
-    
-    if (cId && cId === targetId) return true;
+
+    if (isSingleton) {
+      if (cSection === secLower || (cId && cId === targetId)) {
+        matchingIndices.push(idx);
+      }
+      return;
+    }
+
+    if (cId && cId === targetId) {
+      matchingIndices.push(idx);
+      return;
+    }
     if (isPlaylist && (cSection === 'playlist' || cSection === 'lagu')) {
-      if (prevTitle && cJudul === prevTitle) return true;
-      if (inputJudul && cJudul === inputJudul.toLowerCase()) return true;
+      if ((prevTitle && cJudul === prevTitle) || (inputJudul && cJudul === inputJudul.toLowerCase())) {
+        matchingIndices.push(idx);
+      }
+      return;
     }
     if (isGaleri && (cSection === 'galeri' || cSection === 'video' || cSection === 'gallery')) {
-      if (prevUrl && cUrl && cUrl === prevUrl) return true;
-      if (prevTitle && cJudul && cJudul === prevTitle) return true;
-      if (inputUrl && cUrl && cUrl === inputUrl.toLowerCase()) return true;
+      if ((prevUrl && cUrl && cUrl === prevUrl) || (prevTitle && cJudul && cJudul === prevTitle) || (inputUrl && cUrl && cUrl === inputUrl.toLowerCase())) {
+        matchingIndices.push(idx);
+      }
+      return;
     }
-    return false;
   });
+
+  var rowIndex = matchingIndices.length > 0 ? matchingIndices[0] : -1;
+  if (isSingleton && rowIndex > -1) {
+    var existingSingletonId = (contents[rowIndex].id || '').toString().trim();
+    if (!targetId || targetId.indexOf('init-') === 0 || targetId === 'content-profil-1') {
+      targetId = existingSingletonId || (secLower + '-1');
+    }
+  } else if (isSingleton && (targetId.indexOf('init-') === 0 || targetId === 'content-profil-1')) {
+    targetId = secLower + '-1';
+  }
   
   var contentHint = data.field2 || data.judul || data.title || data.section || "konten";
   var contentFolder = "Konten";
-  var resolvedField1 = ensureDriveUrlIfBase64(data.field1 || data.audioUrl || data.audiourl || data.videoUrl || data.url || "", "Konten", contentHint, contentFolder);
-  var resolvedField2 = ensureDriveUrlIfBase64(data.field2 || data.judul || data.title || "", "Konten", contentHint, contentFolder);
-  var resolvedField3 = ensureDriveUrlIfBase64(data.field3 || data.pencipta || data.creator || data.kategori || data.category || "", "Konten", contentHint, contentFolder);
-  var resolvedField4 = ensureDriveUrlIfBase64(data.field4 || data.vokalis || data.vocalist || data.tanggal || data.date || "", "Konten", contentHint, contentFolder);
-  var resolvedField5 = ensureDriveUrlIfBase64(data.field5 || data.lyrics || data.lirik || data.deskripsi || data.description || "", "Konten", contentHint, contentFolder);
-  var resolvedField6 = ensureDriveUrlIfBase64(data.field6 || "", "Konten", contentHint, contentFolder);
+  var resolvedField1 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field1 || data.audioUrl || data.audiourl || data.videoUrl || data.url || "", "Konten", contentHint, contentFolder));
+  var resolvedField2 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field2 || data.judul || data.title || "", "Konten", contentHint, contentFolder));
+  var resolvedField3 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field3 || data.pencipta || data.creator || data.kategori || data.category || "", "Konten", contentHint, contentFolder));
+  var resolvedField4 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field4 || data.vokalis || data.vocalist || data.tanggal || data.date || "", "Konten", contentHint, contentFolder));
+  var resolvedField5 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field5 || data.lyrics || data.lirik || data.deskripsi || data.description || "", "Konten", contentHint, contentFolder));
+  var resolvedField6 = clampSheetCellText_(ensureDriveUrlIfBase64(data.field6 || "", "Konten", contentHint, contentFolder));
+  var resolvedJudul = clampSheetCellText_(data.judul || data.title || (secLower === 'profil' ? (resolvedField3 || 'Profil Hizbul Wathan') : resolvedField2));
   var nowIso = new Date().toISOString();
 
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
     if (header === 'id') rowData[i] = targetId;
-    else if (header === 'section') rowData[i] = isPlaylist ? 'playlist' : (isGaleri ? 'galeri' : (data.section || ""));
-    else if (header === 'type') rowData[i] = data.type || (isPlaylist || isGaleri ? 'list' : '');
+    else if (header === 'section') rowData[i] = isPlaylist ? 'playlist' : (isGaleri ? 'galeri' : (secLower || data.section || ""));
+    else if (header === 'type') rowData[i] = data.type || (isPlaylist || isGaleri ? 'list' : (isSingleton ? 'single' : ''));
     else if (header === 'field1') rowData[i] = resolvedField1;
     else if (header === 'field2') rowData[i] = resolvedField2;
     else if (header === 'field3') rowData[i] = resolvedField3;
     else if (header === 'field4') rowData[i] = resolvedField4;
     else if (header === 'field5') rowData[i] = resolvedField5;
     else if (header === 'field6') rowData[i] = resolvedField6;
-    else if (header === 'judul' || header === 'title') rowData[i] = resolvedField2;
+    else if (header === 'judul' || header === 'title') rowData[i] = resolvedJudul;
     else if (header === 'pencipta' || header === 'creator') rowData[i] = resolvedField3;
     else if (header === 'vokalis' || header === 'vocalist') rowData[i] = resolvedField4;
     else if (header === 'lirik' || header === 'lyrics') rowData[i] = resolvedField5;
@@ -2048,9 +2094,18 @@ function handleSaveContent(data) {
   
   if (rowIndex > -1) {
     sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+    // Remove duplicate singleton rows from bottom to top so Contents always stays clean
+    if (isSingleton && matchingIndices.length > 1) {
+      for (var d = matchingIndices.length - 1; d >= 1; d--) {
+        try {
+          sheet.deleteRow(matchingIndices[d] + 2);
+        } catch (delErr) {}
+      }
+    }
   } else {
     sheet.appendRow(rowData);
   }
+  SpreadsheetApp.flush();
 
   // If this is a playlist item, also keep Playlist sheet updated
   if (isPlaylist) {
@@ -2086,6 +2141,7 @@ function handleSaveContent(data) {
       } else {
         plSheet.appendRow(plRowData);
       }
+      SpreadsheetApp.flush();
     } catch(e) {}
   }
 

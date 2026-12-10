@@ -5,6 +5,7 @@ import { BookOpen, MapPin, Calendar, Shield, Flag, ArrowLeft, Award, Compass } f
 import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
 import { sanitizeArticleHtml } from '../utils/articleUtils';
+import { pickLatestSingletonContent } from '../utils/contentUtils';
 import LoadingPage from './LoadingPage';
 
 const DEFAULT_PROFIL = `Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.
@@ -33,27 +34,61 @@ export default function AboutPage() {
   const [coverFailed, setCoverFailed] = useState(false);
 
   useEffect(() => {
-    const fetchContent = async () => {
-      const data = await sheetsService.getContents('profil');
-      if (data.length > 0) setContent(data[0]);
-      setLoading(false);
+    let active = true;
+    const fetchContent = async (forceRefresh = true) => {
+      try {
+        const data = await sheetsService.getContents('profil', forceRefresh);
+        if (!active) return;
+        const latest = pickLatestSingletonContent(data, 'profil') || (Array.isArray(data) && data.length > 0 ? data[0] : null);
+        if (latest) {
+          setContent(latest);
+          setCoverFailed(false);
+        }
+      } catch {} finally {
+        if (active) setLoading(false);
+      }
     };
-    fetchContent();
+
+    fetchContent(true);
+
+    const handleRealtimeUpdate = () => {
+      fetchContent(true);
+    };
+    window.addEventListener('contents_updated', handleRealtimeUpdate);
+    window.addEventListener('hw_contents_updated', handleRealtimeUpdate);
+    window.addEventListener('focus', handleRealtimeUpdate);
+
+    let bc: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        bc = new BroadcastChannel('satuhw_realtime_contents');
+        bc.onmessage = () => fetchContent(true);
+      } catch {}
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('contents_updated', handleRealtimeUpdate);
+      window.removeEventListener('hw_contents_updated', handleRealtimeUpdate);
+      window.removeEventListener('focus', handleRealtimeUpdate);
+      if (bc) {
+        try { bc.close(); } catch {}
+      }
+    };
   }, []);
 
   if (loading) return <LoadingPage />;
 
   const hasHtmlMarkup = Boolean(content?.field2 && /<[a-z][\s\S]*>/i.test(content.field2));
+  const cleanField2 = String(content?.field2 || '').trim();
   const isOldDefault = !hasHtmlMarkup && Boolean(
-    content?.field2 && (
-      content.field2.includes('(disingkat HW)') ||
-      (
-        content.field2.includes('Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah') &&
-        !content.field2.includes('Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir')
-      )
+    cleanField2 && (
+      cleanField2 === 'Selamat Datang di Materi HW - Database Materi Hizbul Wathan di Jawa Tengah' ||
+      cleanField2.includes('(disingkat HW)') ||
+      (content?.id === 'content-profil-1' && !content?.updatedAt)
     )
   );
-  const rawProfilText = (!content?.field2 || isOldDefault) ? DEFAULT_PROFIL : content.field2;
+  const rawProfilText = (!cleanField2 || isOldDefault) ? DEFAULT_PROFIL : content!.field2;
   const isRichArticleHtml = /<[a-z][\s\S]*>/i.test(rawProfilText);
   const sanitizedProfilHtml = isRichArticleHtml ? sanitizeArticleHtml(rawProfilText) : '';
   const profilParagraphs = !isRichArticleHtml

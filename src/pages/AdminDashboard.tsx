@@ -2928,24 +2928,42 @@ export default function AdminDashboard() {
     setSelectedContentSection(section);
     if (section === 'playlist') {
       setContentList(getAllPlaylistTracks(contents));
-      sheetsService.getContents('playlist').then(fresh => {
-        if (fresh && fresh.length > 0) {
-          setContents(prev => {
-            const mergedMap = new Map<string, Content>();
-            prev.forEach(p => mergedMap.set(String(p.id), p));
-            fresh.forEach(f => mergedMap.set(String(f.id), { ...mergedMap.get(String(f.id)), ...f }));
-            const merged = Array.from(mergedMap.values());
-            setContentList(getAllPlaylistTracks(merged));
-            return merged;
-          });
-        }
-      }).catch(() => {});
     } else if (isSingletonContentSection(section)) {
       const single = pickLatestSingletonContent(contents, section);
       setContentList(single ? [single] : []);
     } else {
       setContentList(contents.filter(c => isContentSectionMatch(c.section, section)));
     }
+
+    // Fetch live authoritative rows from Google Spreadsheet whenever opening a content section
+    sheetsService.getContents(section, true).then(fresh => {
+      if (!Array.isArray(fresh)) return;
+      if (section === 'playlist') {
+        setContents(prev => {
+          const mergedMap = new Map<string, Content>();
+          prev.forEach(p => mergedMap.set(String(p.id), p));
+          fresh.forEach(f => mergedMap.set(String(f.id), { ...mergedMap.get(String(f.id)), ...f }));
+          const merged = Array.from(mergedMap.values());
+          setContentList(getAllPlaylistTracks(merged));
+          return merged;
+        });
+      } else if (isSingletonContentSection(section)) {
+        const latestSingle = pickLatestSingletonContent(fresh, section) || fresh[0] || null;
+        setContents(prev => {
+          const others = prev.filter(p => !isContentSectionMatch(p.section, section));
+          return latestSingle ? [latestSingle, ...others] : prev;
+        });
+        if (latestSingle) {
+          setContentList([latestSingle]);
+        }
+      } else {
+        setContents(prev => {
+          const others = prev.filter(p => !isContentSectionMatch(p.section, section));
+          return [...fresh, ...others];
+        });
+        setContentList(fresh);
+      }
+    }).catch(() => {});
   };
 
   const DEFAULT_PROFIL_ARTICLE_TEXT = `Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.
@@ -3379,13 +3397,58 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         setBackgroundProcessingText('Menyinkronkan ke Google Spreadsheet...');
         try {
           const saveRes = await sheetsService.saveContent(payload);
+          const confirmedItem = saveRes?.content || payload;
+
+          // Update React state with canonical ID / updatedAt returned from Spreadsheet
+          setContents(prev => {
+            if (isSingleton) {
+              return [confirmedItem, ...prev.filter(c => !isContentSectionMatch(c?.section, selectedContentSection))];
+            }
+            const idx = prev.findIndex(c => String(c.id) === String(payload.id) || String(c.id) === String(confirmedItem.id));
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = confirmedItem;
+              return next;
+            }
+            return [confirmedItem, ...prev];
+          });
+          setContentList(prev => {
+            if (isSingleton) return [confirmedItem];
+            const idx = prev.findIndex(c => String(c.id) === String(payload.id) || String(c.id) === String(confirmedItem.id));
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = confirmedItem;
+              return next;
+            }
+            return [confirmedItem, ...prev];
+          });
+
           window.dispatchEvent(new CustomEvent('hw_contents_updated'));
-          showToast(
-            'success',
-            saveRes?.spreadsheetSynced
-              ? `${isPl ? 'Lagu' : (isGal ? 'Video galeri' : 'Konten')} berhasil disimpan & disinkronkan ke Spreadsheet!`
-              : `${isPl ? 'Lagu' : (isGal ? 'Video galeri' : 'Konten')} berhasil disimpan!`
-          );
+
+          const itemLabel = isPl ? 'Lagu' : (isGal ? 'Video galeri' : (isProfil ? 'Konten profil' : 'Konten'));
+          if (saveRes?.spreadsheetSynced) {
+            // Re-sync live Spreadsheet state cleanly in the background
+            sheetsService.getContents(selectedContentSection, true).then(fresh => {
+              if (!Array.isArray(fresh) || fresh.length === 0) return;
+              if (isSingleton) {
+                const latest = pickLatestSingletonContent(fresh, selectedContentSection) || fresh[0];
+                if (latest) {
+                  setContentList([latest]);
+                  setContents(prev => [latest, ...prev.filter(c => !isContentSectionMatch(c?.section, selectedContentSection))]);
+                }
+              } else if (isPl) {
+                setContentList(getAllPlaylistTracks(fresh));
+              } else {
+                setContentList(fresh);
+              }
+            }).catch(() => {});
+
+            showToast('success', `${itemLabel} berhasil disimpan & tersinkron realtime ke Spreadsheet!`);
+          } else if (sheetsService.isMockEnabled()) {
+            showToast('info', `${itemLabel} tersimpan di cache lokal. Atur URL Google Spreadsheet di tab Pengaturan agar tersimpan ke Spreadsheet.`);
+          } else {
+            showToast('error', `${itemLabel} tersimpan lokal, tetapi gagal sinkron ke Spreadsheet: ${saveRes?.syncError || 'Periksa koneksi atau deploy ulang Apps Script.'}`);
+          }
         } finally {
           setBackgroundProcessingText(null);
         }
@@ -5549,30 +5612,31 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         </div>
       </div>
 
-      {/* Navigation Tabs */}
+      {/* Navigation Tabs - Full-Width Responsive Card (No Horizontal Scroll) */}
       {!isPelatihOnly && (
-        <div className="w-full pb-3 sticky top-0 bg-gray-50/95 backdrop-blur-xs z-10 -mx-4 px-4 pt-2 border-b border-gray-200/60">
-          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 max-w-7xl mx-auto overflow-x-auto scrollbar-none py-1 px-1 touch-pan-x justify-start xl:justify-center">
+        <div className="w-full bg-white p-3 sm:p-4 rounded-[2rem] sm:rounded-[2.5rem] border border-gray-100 shadow-sm">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
             {[
-              (!isDiklatAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
-              (!isDiklatAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
-              { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
-              { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
-              (!isDiklatAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
-              (!isDiklatAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
-              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
-              { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
+              (!isDiklatAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400 border-transparent', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
+              (!isDiklatAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400 border-transparent', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
+              { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400 border-transparent', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
+              { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isDiklatAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
+              (!isDiklatAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isDiklatAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400 border-transparent', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
+              (!isDiklatAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400 border-transparent', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
+              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600 border-transparent', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
+              { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400 border-transparent', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
             ].filter(Boolean).map((tab: any) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`shrink-0 flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer active:scale-95 whitespace-nowrap relative ${
+                className={`flex-auto min-w-[calc(50%-0.25rem)] sm:min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2.5 rounded-2xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer active:scale-95 whitespace-nowrap relative ${
                   activeTab === tab.id 
                   ? tab.activeClass
-                  : `bg-white text-gray-600 border border-gray-200/80 ${tab.hoverClass}`
+                  : `bg-gray-50/70 text-gray-600 border-gray-200/80 hover:bg-white ${tab.hoverClass}`
                 }`}
               >
                 <tab.icon size={15} className="shrink-0" />

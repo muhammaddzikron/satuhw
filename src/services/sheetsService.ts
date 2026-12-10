@@ -55,6 +55,7 @@ import {
   REQUESTABLE_MEMBER_ROLES
 } from '../utils/authRoles';
 import { useAuthStore } from '../store/useAuthStore';
+import { pickLatestSingletonContent } from '../utils/contentUtils';
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
@@ -171,6 +172,7 @@ const cachedFetch = async <T>(
 };
 
 const REALTIME_MEMBER_CHANNEL = 'satuhw_realtime_members';
+const REALTIME_CONTENT_CHANNEL = 'satuhw_realtime_contents';
 
 const emitEvent = (eventName: string, detail?: any) => {
   if (typeof window !== 'undefined') {
@@ -179,6 +181,13 @@ const emitEvent = (eventName: string, detail?: any) => {
       try {
         const ch = new BroadcastChannel(REALTIME_MEMBER_CHANNEL);
         ch.postMessage({ type: 'member_updated', memberId: detail?.id || null, email: detail?.email || null, ts: Date.now() });
+        ch.close();
+      } catch {}
+    }
+    if ((eventName === 'contents_updated' || eventName === 'hw_contents_updated') && typeof BroadcastChannel !== 'undefined') {
+      try {
+        const ch = new BroadcastChannel(REALTIME_CONTENT_CHANNEL);
+        ch.postMessage({ type: 'contents_updated', section: detail?.section || null, ts: Date.now() });
         ch.close();
       } catch {}
     }
@@ -3070,16 +3079,42 @@ export const sheetsService = {
     const handler = () => {
       try {
         const stored = localStorage.getItem('contents');
-        if (stored) callback(JSON.parse(stored));
+        if (stored) {
+          callback(JSON.parse(stored));
+          return;
+        }
       } catch {}
+      this.getContents(undefined, true).then(callback).catch(() => {});
     };
-    if (typeof window !== 'undefined') window.addEventListener('contents_updated', handler);
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('contents_updated', handler);
+      window.addEventListener('hw_contents_updated', handler);
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          bc = new BroadcastChannel(REALTIME_CONTENT_CHANNEL);
+          bc.onmessage = () => {
+            this.getContents(undefined, true).then(callback).catch(() => {});
+          };
+        } catch {}
+      }
+    }
     return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('contents_updated', handler);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('contents_updated', handler);
+        window.removeEventListener('hw_contents_updated', handler);
+      }
+      if (bc) {
+        try { bc.close(); } catch {}
+      }
     };
   },
 
-  async getContents(section?: string): Promise<Content[]> {
+  async getContents(section?: string, forceRefresh = false): Promise<Content[]> {
+    if (forceRefresh) {
+      clearSheetsCache('contents');
+    }
+
     const isSectionMatch = (cSec: string | undefined, targetSec: string) => {
       const c = (cSec || '').trim().toLowerCase();
       const t = (targetSec || '').trim().toLowerCase();
@@ -3104,22 +3139,39 @@ export const sheetsService = {
     } catch {}
 
     const contentMap = new Map<string, Content>();
+    const remoteSingletonSections = new Set<string>();
     const mockContents = this.getMockContents();
     mockContents.forEach((m: any) => {
       if (!m || m.section === 'playlist') return;
       if (m.id && deletedIds.includes(String(m.id))) return;
-      const key = (m.id || `${m.section}-${m.field2 || m.judul || m.field1 || ''}`).toString().trim().toLowerCase();
-      if (key) contentMap.set(key, m);
+      const secLower = String(m.section || '').trim().toLowerCase();
+      const isSingletonSeed = ['sosmed', 'kontak', 'running-text', 'profil'].includes(secLower);
+      const key = isSingletonSeed
+        ? `singleton:${secLower}`
+        : (m.id || `${m.section}-${m.field2 || m.judul || m.field1 || ''}`).toString().trim().toLowerCase();
+      if (key) contentMap.set(key, { ...m, _isMockSeed: true } as any);
     });
+
+    const isMockProfilSeed = (rec: any) => {
+      if (!rec) return false;
+      const sec = String(rec.section || '').trim().toLowerCase();
+      if (sec !== 'profil') return false;
+      if ((rec as any)._isMockSeed) return true;
+      return String(rec.id || '').trim() === 'content-profil-1' && !rec.updatedAt;
+    };
 
     const mergeList = (arr: any[], defaultSection?: string, isRemote = false) => {
       if (!Array.isArray(arr)) return;
       arr.forEach((c: any) => {
         if (!c) return;
         if (c.id && deletedIds.includes(String(c.id))) return;
-        const item = defaultSection ? { ...c, section: c.section || defaultSection } : c;
-        const isSingletonSec = ['sosmed', 'kontak', 'running-text', 'profil'].includes(String(item.section || '').trim().toLowerCase());
-        const singletonKey = isSingletonSec ? `singleton:${String(item.section || '').trim().toLowerCase()}` : '';
+        const item = defaultSection ? { ...c, section: c.section || defaultSection } : { ...c };
+        const secClean = String(item.section || '').trim().toLowerCase();
+        const isSingletonSec = ['sosmed', 'kontak', 'running-text', 'profil'].includes(secClean);
+        if (isRemote && isSingletonSec) {
+          remoteSingletonSections.add(secClean);
+        }
+        const singletonKey = isSingletonSec ? `singleton:${secClean}` : '';
         const titleKey = String(item.field2 ?? item.judul ?? item.title ?? '').trim().toLowerCase();
         const urlKey = String(item.field1 ?? item.url ?? item.videoUrl ?? item.audioUrl ?? '').trim().toLowerCase();
         const idKey = String(item.id ?? '').trim().toLowerCase();
@@ -3145,26 +3197,51 @@ export const sheetsService = {
         }
         if (existingKey) {
           const prev: any = contentMap.get(existingKey) || {};
-          const prevTime = prev.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
-          const itemTime = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
+          const prevTime = prev.updatedAt ? new Date(prev.updatedAt).getTime() || 0 : 0;
+          const itemTime = item.updatedAt ? new Date(item.updatedAt).getTime() || 0 : 0;
           const prevIsDefaultSosmed = String(prev.section || '').toLowerCase() === 'sosmed' && (String(prev.field4 || '').includes('L7r0U0u0U0u0U0u0U0u0') || String(prev.field1 || '') === '@hw_pusat' || String(prev.field1 || '') === 'HW Jateng') && !String(prev.field5 || '').trim().startsWith('[');
           const itemIsDefaultSosmed = String(item.section || '').toLowerCase() === 'sosmed' && (String(item.field4 || '').includes('L7r0U0u0U0u0U0u0U0u0') || String(item.field1 || '') === '@hw_pusat' || String(item.field1 || '') === 'HW Jateng') && !String(item.field5 || '').trim().startsWith('[');
           const prevIsDefaultKontak = String(prev.section || '').toLowerCase() === 'kontak' && String(prev.field2 || '') === 'Semarang, Jawa Tengah' && String(prev.field4 || '') === 'kwarwiljateng@gmail.com';
           const itemIsDefaultKontak = String(item.section || '').toLowerCase() === 'kontak' && String(item.field2 || '') === 'Semarang, Jawa Tengah' && String(item.field4 || '') === 'kwarwiljateng@gmail.com';
+          const prevIsMock = Boolean(prev._isMockSeed) || isMockProfilSeed(prev) || prevIsDefaultSosmed || prevIsDefaultKontak;
+          const itemIsMock = Boolean(item._isMockSeed) || isMockProfilSeed(item) || itemIsDefaultSosmed || itemIsDefaultKontak;
 
-          if ((prevIsDefaultSosmed && !itemIsDefaultSosmed) || (prevIsDefaultKontak && !itemIsDefaultKontak)) {
-            contentMap.set(existingKey, { ...item });
-          } else if ((!prevIsDefaultSosmed && itemIsDefaultSosmed) || (!prevIsDefaultKontak && itemIsDefaultKontak)) {
+          if (prevIsMock && !itemIsMock) {
+            const cleanItem = { ...item };
+            delete cleanItem._isMockSeed;
+            contentMap.set(existingKey, cleanItem);
+          } else if (!prevIsMock && itemIsMock) {
             contentMap.set(existingKey, { ...prev });
-          } else if (isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
+          } else if (isSingletonSec) {
+            if (isRemote) {
+              // For remote singleton rows: newer timestamp wins; equal/un-timestamped later row replaces stale seed cleanly
+              if (itemTime > prevTime || (prevTime === 0 && itemTime === 0)) {
+                const cleanItem = { ...item };
+                delete cleanItem._isMockSeed;
+                if (!cleanItem.id && prev.id && !prev._isMockSeed) cleanItem.id = prev.id;
+                contentMap.set(existingKey, cleanItem);
+              }
+            } else {
+              // Merging local cache after remote: keep authoritative remote unless local has pending unsynced or strictly newer edit
+              const isLocalPending = Boolean(item._pendingSync);
+              const remotePresent = remoteSingletonSections.has(secClean);
+              if (!remotePresent || isLocalPending || itemTime > prevTime) {
+                if (itemTime >= prevTime || isLocalPending || !remotePresent) {
+                  const cleanItem = { ...item };
+                  delete cleanItem._isMockSeed;
+                  contentMap.set(existingKey, cleanItem);
+                }
+              }
+            }
+          } else if (prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
             contentMap.set(existingKey, { ...item, ...prev });
-          } else if (!isRemote && prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
-            contentMap.set(existingKey, { ...item, ...prev });
-          } else if (isSingletonSec && itemTime > prevTime) {
-            contentMap.set(existingKey, { ...prev, ...item });
+          } else if (prevTime > 0 && itemTime === 0) {
+            contentMap.set(existingKey, { ...prev });
           } else {
             const merged: any = { ...prev };
+            delete merged._isMockSeed;
             Object.entries(item).forEach(([k, v]) => {
+              if (k === '_isMockSeed') return;
               if (v !== undefined && v !== null && String(v).trim() !== '') {
                 merged[k] = v;
               }
@@ -3172,17 +3249,19 @@ export const sheetsService = {
             contentMap.set(existingKey, merged);
           }
         } else {
-          contentMap.set(singletonKey || idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, item);
+          const cleanItem = { ...item };
+          if (!isRemote) delete cleanItem._isMockSeed;
+          contentMap.set(singletonKey || idKey || `content-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`, cleanItem);
         }
       });
     };
 
-    // Remote Google Spreadsheet first, then merge local caches (so newer local edits stay intact while remote updates flow in)
+    // Remote Google Spreadsheet first, then merge local caches (so newer/unsynced local edits stay intact while remote updates flow in)
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       const [remoteContents, remotePlaylist] = await Promise.all([
-        fetchSheetsApi('getContents', section ? { section } : {}, 9000),
-        !section || section === 'playlist' ? fetchSheetsApi('getPlaylist', {}, 9000) : Promise.resolve(null)
+        fetchSheetsApi('getContents', section ? { section } : {}, 12000),
+        !section || section === 'playlist' ? fetchSheetsApi('getPlaylist', {}, 12000) : Promise.resolve(null)
       ]);
       const apiContents: Content[] = Array.isArray(remoteContents)
         ? remoteContents
@@ -3204,13 +3283,26 @@ export const sheetsService = {
       mergeList(JSON.parse(localStorage.getItem('hw_galeri') || localStorage.getItem('galeri') || '[]'), 'galeri');
     } catch {}
 
-    let contents = Array.from(contentMap.values());
+    let contents = Array.from(contentMap.values()).map((c: any) => {
+      if (c && '_isMockSeed' in c) {
+        const copy = { ...c };
+        delete copy._isMockSeed;
+        return copy;
+      }
+      return c;
+    });
     if (deletedIds.length > 0) {
       contents = contents.filter(c => c && c.id && !deletedIds.includes(String(c.id)));
     }
     safeStorageSet('contents', contents);
 
-    return section ? contents.filter((c: any) => isSectionMatch(c.section, section)) : contents;
+    if (!section) return contents;
+    const filtered = contents.filter((c: any) => isSectionMatch(c.section, section));
+    if (['sosmed', 'kontak', 'running-text', 'profil'].includes(section.trim().toLowerCase()) && filtered.length > 1) {
+      const latest = pickLatestSingletonContent(filtered, section);
+      return latest ? [latest] : filtered.slice(0, 1);
+    }
+    return filtered;
   },
 
   async getGalleryVideos(): Promise<any[]> {
@@ -3330,9 +3422,21 @@ export const sheetsService = {
         ? f1 || 'Kwartir Wilayah HW Jawa Tengah'
         : f2;
 
+    let resolvedId = String(content.id || '').trim();
+    if (isSingleton && IS_API_VALID && (!resolvedId || resolvedId.startsWith('init-') || resolvedId === 'content-profil-1')) {
+      try {
+        const remoteRows = await fetchSheetsApi('getContents', { section: sec }, 8000);
+        const rowsArr = Array.isArray(remoteRows) ? remoteRows : remoteRows?.contents || [];
+        const matchedRemote = pickLatestSingletonContent(rowsArr, sec) || rowsArr.find((r: any) => String(r?.section || '').trim().toLowerCase() === sec);
+        if (matchedRemote && String(matchedRemote.id || '').trim()) {
+          resolvedId = String(matchedRemote.id).trim();
+        }
+      } catch {}
+    }
+
     const normalized: any = cleanData({
       ...content,
-      id: content.id || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : sec === 'sosmed' ? 'sosmed-1' : sec === 'kontak' ? 'kontak-1' : `content-${Date.now()}`),
+      id: resolvedId || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : isSingleton ? `${sec}-1` : `content-${Date.now()}`),
       section: content.section || (isPlaylist ? 'playlist' : isGallery ? 'galeri' : 'konten'),
       field1: f1,
       field2: f2,
@@ -3410,60 +3514,91 @@ export const sheetsService = {
       }
     } catch {}
 
-    try {
-      let parsed = JSON.parse(localStorage.getItem('contents') || '[]');
-      if (!Array.isArray(parsed)) parsed = [];
-      const isSectionMatch = (secA?: string, secB?: string) => {
-        const a = String(secA || '').toLowerCase().trim();
-        const b = String(secB || '').toLowerCase().trim();
-        if (a === b) return true;
-        if (isPlaylist && ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'].includes(a)) return true;
-        if (isGallery && ['galeri', 'gallery', 'video', 'videos'].includes(a)) return true;
-        return false;
-      };
-      if (isSingleton) {
-        parsed = parsed.filter((c: any) => !isSectionMatch(c?.section, normalized.section));
-        parsed.unshift(normalized);
-      } else {
-        const idx = parsed.findIndex(
-          (c: any) =>
-            String(c.id) === String(normalized.id) ||
-            (isSectionMatch(c.section, normalized.section) &&
-              ((prevTitle && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === prevTitle) ||
-                (prevUrl && String(c.field1 ?? c.url ?? c.videoUrl ?? '').trim().toLowerCase() === prevUrl) ||
-                (normalized.field2 && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === String(normalized.field2).toLowerCase())))
-        );
-        if (idx >= 0) parsed[idx] = { ...parsed[idx], ...normalized };
-        else parsed.unshift(normalized);
-      }
-      safeStorageSet('contents', parsed);
-    } catch {}
-
-    emitEvent('contents_updated');
-    emitEvent('hw_contents_updated');
+    const persistContentsLocally = (itemToStore: any) => {
+      try {
+        let parsed = JSON.parse(localStorage.getItem('contents') || '[]');
+        if (!Array.isArray(parsed)) parsed = [];
+        const isSectionMatch = (secA?: string, secB?: string) => {
+          const a = String(secA || '').toLowerCase().trim();
+          const b = String(secB || '').toLowerCase().trim();
+          if (a === b) return true;
+          if (isPlaylist && ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'].includes(a)) return true;
+          if (isGallery && ['galeri', 'gallery', 'video', 'videos'].includes(a)) return true;
+          return false;
+        };
+        if (isSingleton) {
+          parsed = parsed.filter((c: any) => !isSectionMatch(c?.section, itemToStore.section));
+          parsed.unshift(itemToStore);
+        } else {
+          const idx = parsed.findIndex(
+            (c: any) =>
+              String(c.id) === String(itemToStore.id) ||
+              (isSectionMatch(c.section, itemToStore.section) &&
+                ((prevTitle && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === prevTitle) ||
+                  (prevUrl && String(c.field1 ?? c.url ?? c.videoUrl ?? '').trim().toLowerCase() === prevUrl) ||
+                  (itemToStore.field2 && String(c.field2 ?? c.judul ?? c.title ?? '').trim().toLowerCase() === String(itemToStore.field2).toLowerCase())))
+          );
+          if (idx >= 0) parsed[idx] = { ...parsed[idx], ...itemToStore };
+          else parsed.unshift(itemToStore);
+        }
+        safeStorageSet('contents', parsed);
+      } catch {}
+    };
 
     let spreadsheetSynced = false;
+    let syncError = '';
     updateApiUrlFromStorage();
+
     if (IS_API_VALID) {
-      try {
-        // Send a single authoritative action to prevent Apps Script concurrent-write race conditions
-        const primaryAction = isPlaylist ? 'savePlaylistItem' : isGallery ? 'saveGaleriItem' : 'saveContent';
-        const res = await this.post({
-          action: primaryAction,
-          ...normalized,
-          previousTitle: content.previousTitle || content.oldTitle || '',
-          previousUrl: content.previousUrl || content.oldUrl || ''
-        });
-        spreadsheetSynced = Boolean(res && res.status !== 'error' && res.success !== false);
-        clearSheetsCache('contents');
-        clearSheetsCache('playlist');
-        clearSheetsCache('galeri');
-      } catch (err) {
-        console.warn('[SHEETS] saveContent warning:', err);
+      persistContentsLocally({ ...normalized, _pendingSync: true });
+      emitEvent('contents_updated', { section: sec });
+      emitEvent('hw_contents_updated', { section: sec });
+
+      const primaryAction = isPlaylist ? 'savePlaylistItem' : isGallery ? 'saveGaleriItem' : 'saveContent';
+      const postPayload = {
+        action: primaryAction,
+        ...normalized,
+        previousTitle: content.previousTitle || content.oldTitle || '',
+        previousUrl: content.previousUrl || content.oldUrl || ''
+      };
+
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const res = await postSheetsApi(postPayload, 25000);
+          if (res && res.status !== 'error' && res.success !== false && !res.error) {
+            spreadsheetSynced = true;
+            if (res.id) normalized.id = String(res.id);
+            if (res.updatedAt) normalized.updatedAt = String(res.updatedAt);
+            syncError = '';
+            break;
+          }
+          syncError = String(res?.error || res?.message || 'Respons Apps Script tidak valid.');
+        } catch (err: any) {
+          syncError = err?.message || 'Gagal terhubung ke Google Spreadsheet.';
+          console.warn(`[SHEETS] saveContent attempt ${attempt} warning:`, err);
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 600));
+          }
+        }
       }
+
+      if (spreadsheetSynced) {
+        delete normalized._pendingSync;
+        persistContentsLocally(normalized);
+      } else {
+        persistContentsLocally({ ...normalized, _pendingSync: true });
+      }
+      clearSheetsCache('contents');
+      clearSheetsCache('playlist');
+      clearSheetsCache('galeri');
+    } else {
+      persistContentsLocally(normalized);
     }
 
-    return { success: true, content: normalized, spreadsheetSynced };
+    emitEvent('contents_updated', { section: sec });
+    emitEvent('hw_contents_updated', { section: sec });
+
+    return { success: true, content: normalized, spreadsheetSynced, syncError };
   },
 
   async savePlaylistItem(item: any): Promise<any> {
