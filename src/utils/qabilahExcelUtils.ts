@@ -1,4 +1,6 @@
 import * as XLSX from 'xlsx';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { QabilahOrgItem } from '../types';
 
 export interface QabilahExcelErrorRow {
@@ -328,3 +330,88 @@ export const parseAndValidateQabilahExcel = async (
     totalDataRows
   };
 };
+
+/**
+ * Exports uploaded Qabilah list to an Excel (.xlsx) file.
+ */
+export const exportQabilahToExcel = (items: QabilahOrgItem[], orgName: string) => {
+  if (!items || items.length === 0) return;
+
+  const totalAnggota = items.reduce((sum, item) => sum + (Number(item.jumlahAnggota) || 0), 0);
+  const rows: Array<Record<string, string | number>> = items.map((item, idx) => ({
+    'No': idx + 1,
+    'Nama Qabilah / Sekolah': item.namaQabilah || '-',
+    'Jumlah Anggota Pandu HW': Number(item.jumlahAnggota) || 0
+  }));
+
+  rows.push({
+    'No': '',
+    'Nama Qabilah / Sekolah': `TOTAL (${items.length} Qabilah)`,
+    'Jumlah Anggota Pandu HW': totalAnggota
+  });
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows, { header: QABILAH_TEMPLATE_HEADERS });
+  ws['!cols'] = [{ wch: 8 }, { wch: 46 }, { wch: 28 }];
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Data_Qabilah');
+  const dateStr = new Date().toISOString().split('T')[0];
+  XLSX.writeFile(wb, `Data_Qabilah_${sanitizeFileSlug(orgName)}_${dateStr}.xlsx`);
+};
+
+/**
+ * Exports uploaded Qabilah list to a formatted PDF (.pdf) report.
+ */
+export const exportQabilahToPdf = (items: QabilahOrgItem[], orgName: string) => {
+  if (!items || items.length === 0) return;
+
+  const doc = new jsPDF() as any;
+  const totalAnggota = items.reduce((sum, item) => sum + (Number(item.jumlahAnggota) || 0), 0);
+
+  doc.setFontSize(14);
+  doc.setTextColor(26, 65, 61);
+  doc.text('DAFTAR DATA QABILAH HIZBUL WATHAN', 14, 16);
+
+  doc.setFontSize(10);
+  doc.setTextColor(40, 40, 40);
+  doc.text(`Kwartir Daerah: ${orgName}`, 14, 23);
+
+  doc.setFontSize(9);
+  doc.setTextColor(90, 90, 90);
+  doc.text(
+    `Kwartir Wilayah Hizbul Wathan Jawa Tengah - Dicetak: ${new Date().toLocaleString('id-ID')}`,
+    14,
+    28.5
+  );
+  doc.text(
+    `Total Qabilah: ${items.length} Qabilah   |   Total Anggota Pandu HW: ${totalAnggota.toLocaleString('id-ID')} Orang`,
+    14,
+    34
+  );
+
+  const body = items.map((item, idx) => [
+    idx + 1,
+    item.namaQabilah || '-',
+    `${(Number(item.jumlahAnggota) || 0).toLocaleString('id-ID')} Orang`
+  ]);
+
+  autoTable(doc, {
+    head: [['No', 'Nama Qabilah / Sekolah', 'Jumlah Anggota Pandu HW']],
+    body,
+    foot: [['', `TOTAL (${items.length} Qabilah)`, `${totalAnggota.toLocaleString('id-ID')} Orang`]],
+    startY: 39,
+    theme: 'grid',
+    styles: { fontSize: 9, cellPadding: 2.8, textColor: [30, 41, 59] },
+    headStyles: { fillColor: [26, 65, 61], textColor: [255, 255, 255], fontStyle: 'bold' },
+    footStyles: { fillColor: [236, 253, 245], textColor: [6, 95, 70], fontStyle: 'bold' },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 16 },
+      1: { halign: 'left' },
+      2: { halign: 'right', cellWidth: 48 }
+    }
+  });
+
+  const dateStr = new Date().toISOString().split('T')[0];
+  doc.save(`Data_Qabilah_${sanitizeFileSlug(orgName)}_${dateStr}.pdf`);
+};
+

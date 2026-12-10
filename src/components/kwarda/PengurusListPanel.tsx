@@ -394,13 +394,13 @@ export const PengurusListPanel: React.FC<PengurusListPanelProps> = ({ org, canMa
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                  Nama Lengkap & Gelar <span className="text-rose-500">*</span>
+                  Nama Lengkap (Tanpa Gelar) <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={namaLengkap}
                   onChange={(e) => setNamaLengkap(e.target.value)}
-                  placeholder="Contoh: Muhammad Ridwan, M.Pd."
+                  placeholder="Contoh: Muhammad Ridwan"
                   className="w-full px-3.5 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:border-emerald-500 focus:outline-none transition-all"
                 />
               </div>

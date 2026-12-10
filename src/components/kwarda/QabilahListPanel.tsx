@@ -9,6 +9,7 @@ import {
   X,
   AlertCircle,
   FileSpreadsheet,
+  FileText,
   Download,
   Upload,
   CheckCircle2,
@@ -18,6 +19,8 @@ import { QabilahOrgItem, KwardaPtmaEntity } from '../../types';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import {
   downloadQabilahTemplateExcel,
+  exportQabilahToExcel,
+  exportQabilahToPdf,
   parseAndValidateQabilahExcel,
   ParsedQabilahExcelResult
 } from '../../utils/qabilahExcelUtils';
@@ -112,6 +115,16 @@ export const QabilahListPanel: React.FC<QabilahListPanelProps> = ({ org, canMana
 
   const handleDownloadTemplate = () => {
     downloadQabilahTemplateExcel(org.name);
+  };
+
+  const handleExportPdf = () => {
+    if (items.length === 0) return;
+    exportQabilahToPdf(items, org.name);
+  };
+
+  const handleExportExcel = () => {
+    if (items.length === 0) return;
+    exportQabilahToExcel(items, org.name);
   };
 
   const handleExcelFileSelected = async (file?: File | null) => {
@@ -282,35 +295,65 @@ export const QabilahListPanel: React.FC<QabilahListPanelProps> = ({ org, canMana
             Pangkalan satuan qabilah (SD/MI, SMP/MTs, SMA/SMK/MA, Ponpes, Ranting) di bawah naungan Kwarda.
           </p>
         </div>
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadTemplate}
-              className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold active:scale-95 transition-all cursor-pointer touch-manipulation"
-              title="Download Master Template Excel (.xlsx)"
-            >
-              <Download size={15} />
-              <span>Template Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenImportModal}
-              className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer touch-manipulation"
-            >
-              <FileSpreadsheet size={15} />
-              <span>Import Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer touch-manipulation"
-            >
-              <Plus size={16} />
-              <span>Tambah Qabilah</span>
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={items.length === 0}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
+            title={
+              items.length === 0
+                ? 'Belum ada data Qabilah untuk dieksport ke PDF'
+                : 'Eksport daftar Qabilah ke format PDF'
+            }
+          >
+            <FileText size={15} />
+            <span>Export PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={items.length === 0}
+            className="flex items-center justify-center gap-1.5 px-3 py-2.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-xs font-bold active:scale-95 transition-all cursor-pointer touch-manipulation disabled:opacity-45 disabled:cursor-not-allowed disabled:active:scale-100"
+            title={
+              items.length === 0
+                ? 'Belum ada data Qabilah untuk dieksport ke Excel'
+                : 'Eksport daftar Qabilah ke format Excel (.xlsx)'
+            }
+          >
+            <FileSpreadsheet size={15} />
+            <span>Export Excel</span>
+          </button>
+          {canManage && (
+            <>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold active:scale-95 transition-all cursor-pointer touch-manipulation"
+                title="Download Master Template Excel (.xlsx)"
+              >
+                <Download size={15} />
+                <span>Template Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenImportModal}
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer touch-manipulation"
+              >
+                <FileSpreadsheet size={15} />
+                <span>Import Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer touch-manipulation"
+              >
+                <Plus size={16} />
+                <span>Tambah Qabilah</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {actionSuccess && (
