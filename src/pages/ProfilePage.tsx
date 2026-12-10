@@ -21,7 +21,8 @@ import {
   Camera,
   Check,
   Calendar,
-  Building2
+  Building2,
+  QrCode
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -35,6 +36,9 @@ import { uploadImageToDrive } from '../utils/imageUploadUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
 import RoleUpgradeRequestModal, { RoleUpgradeTarget } from '../components/upgrade/RoleUpgradeRequestModal';
 import { DEFAULT_MEDKOM_WA, getRoleUpgradeConfig } from '../utils/roleUpgradeConfig';
+import { DigitalMemberCardModal } from '../components/qr/DigitalMemberCardModal';
+import { MemberAttendanceHistorySection } from '../components/qr/MemberAttendanceHistorySection';
+import { qrAttendanceService } from '../services/qrAttendanceService';
 
 const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
   <div className="flex items-center gap-4 p-4">
@@ -79,6 +83,7 @@ export default function ProfilePage() {
   const ktaInputRef = React.useRef<HTMLInputElement>(null);
   const [loading, setLoading] = React.useState(false);
   const [upgradeModalRole, setUpgradeModalRole] = React.useState<RoleUpgradeTarget | null>(null);
+  const [showDigitalCardModal, setShowDigitalCardModal] = React.useState(false);
   const [upgradeFeeMap, setUpgradeFeeMap] = React.useState<Record<string, string>>({});
   const [waNumber, setWaNumber] = React.useState(DEFAULT_MEDKOM_WA);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
@@ -429,9 +434,26 @@ export default function ProfilePage() {
       
       // Fetch fresh profile immediately from Spreadsheet to ensure perfect sync
       await fetchFreshProfile(false);
+
+      // Automatically activate Digital Member Card & opaque QR Code when Nomor KTA HW Jateng is saved
+      let cardActivatedText = '';
+      if (cleanNoKta && cleanNoKta !== '-' && cleanNoKta.length >= 3) {
+        try {
+          const cardRes = await qrAttendanceService.getMyDigitalCard({
+            ...user,
+            ...payload,
+            noKta: cleanNoKta
+          } as User);
+          if (cardRes.status === 'AKTIF') {
+            cardActivatedText = ' Kartu Anggota Digital & QR Code Anda telah aktif otomatis.';
+          }
+        } catch {
+          // Non-blocking: card can still be opened from the Kartu Anggota Digital button
+        }
+      }
       
       setIsEditing(false);
-      setMessage({ type: 'success', text: 'Data anggota berhasil diperbarui dan tersinkron realtime ke Google Spreadsheet.' });
+      setMessage({ type: 'success', text: `Data anggota berhasil diperbarui dan tersinkron realtime ke Google Spreadsheet.${cardActivatedText}` });
       
       // Clear message after 4 seconds
       setTimeout(() => setMessage(null), 4000);
@@ -747,6 +769,13 @@ export default function ProfilePage() {
                     <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
                   </Link>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setShowDigitalCardModal(true)}
+                  className="w-full bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 hover:opacity-95 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-emerald-900/15 transition-all cursor-pointer text-xs"
+                >
+                  <QrCode size={16} /> Kartu Anggota Digital
+                </button>
                 <button 
                   onClick={() => {
                     setIsEditing(true);
@@ -1130,6 +1159,9 @@ export default function ProfilePage() {
             </div>
           </div>
 
+          {/* Riwayat Presensi Kegiatan Anggota (QR Code HW Jateng) */}
+          <MemberAttendanceHistorySection user={user} />
+
           {/* Pengajuan Hak Akses Role (Wajib Persetujuan Super Admin) */}
           {!isSuperAdminUser && (
             <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
@@ -1210,6 +1242,20 @@ export default function ProfilePage() {
         waNumber={waNumber}
         onClose={() => setUpgradeModalRole(null)}
         onSubmitted={handleRoleUpgradeSubmitted}
+      />
+
+      <DigitalMemberCardModal
+        isOpen={showDigitalCardModal}
+        onClose={() => setShowDigitalCardModal(false)}
+        user={user}
+        onRequestEditKta={() => {
+          setIsEditing(true);
+          setHighlightKta(true);
+          setTimeout(() => {
+            ktaInputRef.current?.focus();
+            ktaInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 180);
+        }}
       />
     </div>
   );

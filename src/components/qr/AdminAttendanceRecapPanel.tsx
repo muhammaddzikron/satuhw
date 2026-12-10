@@ -1,0 +1,865 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import {
+  Activity,
+  ArrowUpDown,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileSpreadsheet,
+  FileText,
+  History,
+  Loader2,
+  QrCode,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+  X
+} from 'lucide-react';
+import type { AttendanceRecapRow, AttendanceScanLog, MemberQrRecord } from '../../types';
+import { qrAttendanceService } from '../../services/qrAttendanceService';
+
+interface AdminAttendanceRecapPanelProps {
+  activities: any[];
+  initialEventId?: string;
+  onOpenScanner: (activity: any) => void;
+  showToast?: (type: 'success' | 'error', text: string) => void;
+}
+
+function formatWibDateTime(iso?: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return (
+    new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      timeZone: 'Asia/Jakarta'
+    }).format(d) + ' WIB'
+  );
+}
+
+function formatPercent(value: number): string {
+  return `${value.toFixed(1).replace('.', ',')}%`;
+}
+
+export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps> = ({
+  activities,
+  initialEventId,
+  onOpenScanner,
+  showToast
+}) => {
+  const [selectedEventId, setSelectedEventId] = useState<string>(
+    initialEventId || (activities[0]?.id ? String(activities[0].id) : 'semua')
+  );
+  const [subView, setSubView] = useState<'recap' | 'qr_tokens' | 'logs'>('recap');
+  const [loading, setLoading] = useState(false);
+
+  // Recap data
+  const [rows, setRows] = useState<AttendanceRecapRow[]>([]);
+  const [stats, setStats] = useState({
+    totalRegistered: 0,
+    totalParticipants: 0,
+    totalPresent: 0,
+    totalAbsent: 0,
+    attendancePercentage: 0
+  });
+
+  // Filters & sorting
+  const [searchQuery, setSearchQuery] = useState('');
+  const [kwardaFilter, setKwardaFilter] = useState('semua');
+  const [qabilahFilter, setQabilahFilter] = useState('semua');
+  const [statusFilter, setStatusFilter] = useState<'semua' | 'HADIR' | 'BELUM_HADIR'>('semua');
+  const [sortBy, setSortBy] = useState<'time_desc' | 'time_asc' | 'name_asc'>('time_desc');
+  const [detailRow, setDetailRow] = useState<AttendanceRecapRow | null>(null);
+
+  // QR Token Management & Scan Logs
+  const [qrList, setQrList] = useState<MemberQrRecord[]>([]);
+  const [canManageQrStatus, setCanManageQrStatus] = useState(false);
+  const [qrSearch, setQrSearch] = useState('');
+  const [updatingQrMemberId, setUpdatingQrMemberId] = useState<string | null>(null);
+  const [scanLogs, setScanLogs] = useState<AttendanceScanLog[]>([]);
+
+  const selectedActivity = useMemo(
+    () => activities.find((a) => String(a.id) === String(selectedEventId)) || null,
+    [activities, selectedEventId]
+  );
+
+  const loadRecap = async (forceRefresh = false) => {
+    setLoading(true);
+    try {
+      const res = await qrAttendanceService.getAdminAttendanceRecap(selectedEventId, forceRefresh);
+      setRows(res.rows || []);
+      setStats(res.stats);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memuat rekap presensi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadQrTokens = async (forceRefresh = false) => {
+    setLoading(true);
+    try {
+      const res = await qrAttendanceService.getAdminMemberQrList(forceRefresh);
+      setQrList(res.items);
+      setCanManageQrStatus(res.canManageStatus);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memuat daftar QR anggota.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadLogs = async (forceRefresh = false) => {
+    setLoading(true);
+    try {
+      const items = await qrAttendanceService.getAdminScanLogs(selectedEventId, forceRefresh);
+      setScanLogs(items);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memuat log presensi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialEventId) {
+      setSelectedEventId(initialEventId);
+    } else if (selectedEventId === 'semua' && activities.length > 0) {
+      setSelectedEventId(String(activities[0].id));
+    }
+  }, [initialEventId, activities.length]);
+
+  useEffect(() => {
+    if (subView === 'recap') {
+      void loadRecap(false);
+    } else if (subView === 'qr_tokens') {
+      void loadQrTokens(false);
+    } else {
+      void loadLogs(false);
+    }
+  }, [selectedEventId, subView]);
+
+  useEffect(() => {
+    const onUpdated = () => {
+      if (subView === 'recap') void loadRecap(true);
+      if (subView === 'logs') void loadLogs(true);
+    };
+    window.addEventListener('qr_attendance_updated', onUpdated);
+    return () => window.removeEventListener('qr_attendance_updated', onUpdated);
+  }, [selectedEventId, subView]);
+
+  const kwardaOptions = useMemo(() => {
+    const set = new Set<string>();
+    rows.forEach((r) => {
+      if (r.kwarda && r.kwarda !== '-') set.add(r.kwarda);
+    });
+    return Array.from<string>(set).sort();
+  }, [rows]);
+
+  const qabilahOptions = useMemo(() => {
+    const set = new Set<string>();
+    rows.forEach((r) => {
+      if (r.qabilah && r.qabilah !== '-') set.add(r.qabilah);
+    });
+    return Array.from<string>(set).sort();
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = rows.filter((r) => {
+      if (statusFilter === 'HADIR' && r.attendanceStatus !== 'HADIR') return false;
+      if (statusFilter === 'BELUM_HADIR' && r.attendanceStatus === 'HADIR') return false;
+      if (kwardaFilter !== 'semua' && r.kwarda !== kwardaFilter) return false;
+      if (qabilahFilter !== 'semua' && r.qabilah !== qabilahFilter) return false;
+      if (q) {
+        const hay = `${r.memberName} ${r.ktaNumber} ${r.kwarda} ${r.qabilah} ${r.membershipType}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'name_asc') return (a.memberName || '').localeCompare(b.memberName || '');
+      const ta = a.checkInTime ? new Date(a.checkInTime).getTime() : 0;
+      const tb = b.checkInTime ? new Date(b.checkInTime).getTime() : 0;
+      return sortBy === 'time_asc' ? ta - tb : tb - ta;
+    });
+  }, [rows, searchQuery, kwardaFilter, qabilahFilter, statusFilter, sortBy]);
+
+  const filteredQrList = useMemo(() => {
+    const q = qrSearch.trim().toLowerCase();
+    if (!q) return qrList;
+    return qrList.filter((item) =>
+      `${item.memberName} ${item.ktaNumber} ${item.kwarda} ${item.qabilah} ${item.qrToken}`.toLowerCase().includes(q)
+    );
+  }, [qrList, qrSearch]);
+
+  const handleToggleQrStatus = async (item: MemberQrRecord, nextStatus: 'AKTIF' | 'NONAKTIF') => {
+    setUpdatingQrMemberId(item.memberId);
+    try {
+      await qrAttendanceService.setMemberQrStatus({
+        memberId: item.memberId,
+        qrStatus: nextStatus
+      });
+      showToast?.('success', `Status QR ${item.memberName} diubah menjadi ${nextStatus}.`);
+      await loadQrTokens(true);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memperbarui status QR.');
+    } finally {
+      setUpdatingQrMemberId(null);
+    }
+  };
+
+  const handleRegenerateQrToken = async (item: MemberQrRecord) => {
+    setUpdatingQrMemberId(item.memberId);
+    try {
+      await qrAttendanceService.setMemberQrStatus({
+        memberId: item.memberId,
+        qrStatus: 'AKTIF',
+        regenerateToken: true
+      });
+      showToast?.('success', `Token QR baru untuk ${item.memberName} berhasil dibuat (token lama dicabut).`);
+      await loadQrTokens(true);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal memperbarui token QR.');
+    } finally {
+      setUpdatingQrMemberId(null);
+    }
+  };
+
+  const handleExportExcel = () => {
+    const eventTitle = selectedActivity?.namaKegiatan || 'Semua Kegiatan HW Jateng';
+    const eventDate = selectedActivity?.tanggal || '-';
+    const eventLocation = selectedActivity?.lokasi || '-';
+
+    const headerMeta = [
+      ['REKAP PRESENSI DIGITAL QR CODE - HIZBUL WATHAN JAWA TENGAH'],
+      ['Nama Kegiatan', eventTitle],
+      ['Tanggal', eventDate],
+      ['Tempat', eventLocation],
+      ['Total Peserta', stats.totalParticipants],
+      ['Total Hadir', stats.totalPresent],
+      ['Total Belum Hadir', stats.totalAbsent],
+      ['Persentase Kehadiran', formatPercent(stats.attendancePercentage)],
+      [],
+      [
+        'No',
+        'Nama Anggota',
+        'Nomor KTA',
+        'Jenis Keanggotaan',
+        'Kwarda / Qabilah PTMA',
+        'Waktu Presensi',
+        'Status Kehadiran'
+      ]
+    ];
+
+    const tableRows = filteredRows.map((row, idx) => [
+      idx + 1,
+      row.memberName,
+      row.ktaNumber,
+      row.membershipType,
+      [row.kwarda, row.qabilah].filter((v) => v && v !== '-').join(' / ') || '-',
+      row.checkInTime ? formatWibDateTime(row.checkInTime) : '-',
+      row.attendanceStatus === 'HADIR' ? 'HADIR' : row.attendanceStatus === 'IZIN' ? 'IZIN' : 'BELUM HADIR'
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet([...headerMeta, ...tableRows]);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 30 },
+      { wch: 18 },
+      { wch: 24 },
+      { wch: 32 },
+      { wch: 26 },
+      { wch: 16 }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Rekap Presensi');
+    const safeSlug = eventTitle.replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 40);
+    XLSX.writeFile(wb, `Rekap-Presensi-HW-${safeSlug}.xlsx`);
+    showToast?.('success', 'Rekap Presensi Excel (.xlsx) berhasil diunduh.');
+  };
+
+  const handleExportPdf = () => {
+    const eventTitle = selectedActivity?.namaKegiatan || 'Semua Kegiatan HW Jateng';
+    const eventDate = selectedActivity?.tanggal || '-';
+    const eventLocation = selectedActivity?.lokasi || '-';
+
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    doc.setFillColor(6, 95, 70);
+    doc.rect(0, 0, 297, 26, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('REKAP PRESENSI DIGITAL QR CODE - HIZBUL WATHAN JAWA TENGAH', 14, 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.text('SATU HW Jawa Tengah · www.satuhw.com', 14, 19);
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.text(`Kegiatan: ${eventTitle}`, 14, 34);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Tanggal: ${eventDate}   |   Tempat: ${eventLocation}`, 14, 40);
+    doc.text(
+      `Total Peserta: ${stats.totalParticipants}   |   Hadir: ${stats.totalPresent}   |   Belum Hadir: ${stats.totalAbsent}   |   Persentase Kehadiran: ${formatPercent(stats.attendancePercentage)}`,
+      14,
+      46
+    );
+
+    autoTable(doc, {
+      startY: 52,
+      head: [[
+        'No',
+        'Nama Anggota',
+        'Nomor KTA',
+        'Jenis Keanggotaan',
+        'Kwarda / Qabilah PTMA',
+        'Waktu Presensi',
+        'Status Kehadiran'
+      ]],
+      body: filteredRows.map((row, idx) => [
+        String(idx + 1),
+        row.memberName,
+        row.ktaNumber,
+        row.membershipType,
+        [row.kwarda, row.qabilah].filter((v) => v && v !== '-').join(' / ') || '-',
+        row.checkInTime ? formatWibDateTime(row.checkInTime) : '-',
+        row.attendanceStatus === 'HADIR' ? 'HADIR' : row.attendanceStatus === 'IZIN' ? 'IZIN' : 'BELUM HADIR'
+      ]),
+      styles: { fontSize: 8.5, cellPadding: 2.5 },
+      headStyles: { fillColor: [6, 95, 70], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] }
+    });
+
+    const safeSlug = eventTitle.replace(/[^a-zA-Z0-9]+/g, '-').slice(0, 40);
+    doc.save(`Rekap-Presensi-HW-${safeSlug}.pdf`);
+    showToast?.('success', 'Rekap Presensi PDF berhasil diunduh.');
+  };
+
+  const isSelectedEventActive = selectedActivity
+    ? String(selectedActivity.status || 'Buka').trim().toLowerCase() !== 'tutup'
+    : false;
+
+  return (
+    <div className="space-y-5">
+      {/* Top Action & Activity Selector Bar */}
+      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+          <span className="text-xs font-black text-slate-500 uppercase tracking-wider shrink-0">
+            Kegiatan:
+          </span>
+          <select
+            value={selectedEventId}
+            onChange={(e) => setSelectedEventId(e.target.value)}
+            className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 flex-1 min-w-0"
+          >
+            <option value="semua">Semua Kegiatan HW Jateng</option>
+            {activities.map((act) => (
+              <option key={act.id} value={act.id}>
+                {act.namaKegiatan || act.title} ({act.status || 'Buka'})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedActivity && isSelectedEventActive && (
+            <button
+              type="button"
+              onClick={() => onOpenScanner(selectedActivity)}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <QrCode size={15} /> Scan Presensi
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (subView === 'recap') void loadRecap(true);
+              else if (subView === 'qr_tokens') void loadQrTokens(true);
+              else void loadLogs(true);
+            }}
+            disabled={loading}
+            className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation: Rekap Presensi / Manajemen QR / Log Scan */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSubView('recap')}
+          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            subView === 'recap'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          <Users size={14} /> Rekap Presensi
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubView('qr_tokens')}
+          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            subView === 'qr_tokens'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          <QrCode size={14} /> Kartu &amp; Token QR Anggota
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubView('logs')}
+          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            subView === 'logs'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+          }`}
+        >
+          <History size={14} /> Log Aktivitas Scan
+        </button>
+      </div>
+
+      {subView === 'recap' && (
+        <>
+          {/* 4 KPI Stats */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
+              <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Peserta Terdaftar</p>
+              <p className="text-2xl font-display font-black text-slate-900 mt-1">{stats.totalParticipants}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 shadow-2xs">
+              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">Total Hadir</p>
+              <p className="text-2xl font-display font-black text-emerald-800 mt-1">{stats.totalPresent}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 shadow-2xs">
+              <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">Total Belum Hadir</p>
+              <p className="text-2xl font-display font-black text-amber-800 mt-1">{stats.totalAbsent}</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
+              <p className="text-[10px] font-black uppercase tracking-wider text-emerald-100">Persentase Kehadiran</p>
+              <p className="text-2xl font-display font-black mt-1">{formatPercent(stats.attendancePercentage)}</p>
+            </div>
+          </div>
+
+          {/* Search, Filter, Sort, Export Controls */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div className="relative lg:col-span-2">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama anggota atau Nomor KTA..."
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+
+              <select
+                value={kwardaFilter}
+                onChange={(e) => setKwardaFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+              >
+                <option value="semua">Semua Kwarda</option>
+                {kwardaOptions.map((k) => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+
+              <select
+                value={qabilahFilter}
+                onChange={(e) => setQabilahFilter(e.target.value)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+              >
+                <option value="semua">Semua Qabilah / PTMA</option>
+                {qabilahOptions.map((q) => (
+                  <option key={q} value={q}>{q}</option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as any)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+              >
+                <option value="semua">Semua Status</option>
+                <option value="HADIR">Hadir</option>
+                <option value="BELUM_HADIR">Belum Hadir</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <div className="flex items-center gap-2">
+                <ArrowUpDown size={14} className="text-slate-400" />
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none"
+                >
+                  <option value="time_desc">Urutkan: Waktu Presensi Terbaru</option>
+                  <option value="time_asc">Urutkan: Waktu Presensi Terlama</option>
+                  <option value="name_asc">Urutkan: Nama Anggota (A-Z)</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileSpreadsheet size={14} /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText size={14} /> Export PDF
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 7-Column Attendance Recap Table */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                    <th className="py-3.5 px-4">No</th>
+                    <th className="py-3.5 px-4">Nama Anggota</th>
+                    <th className="py-3.5 px-4">Nomor KTA</th>
+                    <th className="py-3.5 px-4">Jenis Keanggotaan</th>
+                    <th className="py-3.5 px-4">Kwarda / Qabilah PTMA</th>
+                    <th className="py-3.5 px-4">Waktu Presensi</th>
+                    <th className="py-3.5 px-4">Status Kehadiran</th>
+                    <th className="py-3.5 px-4 text-right">Detail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {loading && filteredRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
+                        <Loader2 size={22} className="animate-spin mx-auto mb-2 text-emerald-600" />
+                        Memuat data presensi...
+                      </td>
+                    </tr>
+                  ) : filteredRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
+                        Belum ada data presensi untuk filter/kegiatan yang dipilih.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRows.map((row, idx) => (
+                      <tr key={`${row.eventId}-${row.memberId}-${idx}`} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-bold text-slate-500">{idx + 1}</td>
+                        <td className="py-3 px-4 font-extrabold text-slate-900">{row.memberName}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-emerald-700">{row.ktaNumber || '-'}</td>
+                        <td className="py-3 px-4 text-slate-700 font-semibold">{row.membershipType || '-'}</td>
+                        <td className="py-3 px-4 text-slate-700">
+                          {[row.kwarda, row.qabilah].filter((v) => v && v !== '-').join(' / ') || '-'}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 font-medium whitespace-nowrap">
+                          {row.checkInTime ? formatWibDateTime(row.checkInTime) : '-'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black tracking-wider ${
+                              row.attendanceStatus === 'HADIR'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : row.attendanceStatus === 'IZIN'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {row.attendanceStatus === 'HADIR' ? (
+                              <>
+                                <CheckCircle2 size={12} /> HADIR
+                              </>
+                            ) : row.attendanceStatus === 'IZIN' ? (
+                              'IZIN'
+                            ) : (
+                              'BELUM HADIR'
+                            )}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setDetailRow(row)}
+                            className="p-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                            title="Lihat detail anggota"
+                          >
+                            <Eye size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {subView === 'qr_tokens' && (
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-display font-black text-slate-900">
+                Daftar Kartu Anggota Digital &amp; Token QR ({qrList.length})
+              </h4>
+              <p className="text-xs text-slate-500">
+                {canManageQrStatus
+                  ? 'Super Admin dapat menonaktifkan, mengaktifkan kembali, atau memperbarui token QR anggota.'
+                  : 'Daftar status kartu digital anggota HW Jawa Tengah yang aktif.'}
+              </p>
+            </div>
+            <div className="relative w-full sm:w-72">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={qrSearch}
+                onChange={(e) => setQrSearch(e.target.value)}
+                placeholder="Cari nama, KTA, Kwarda..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
+                  <th className="py-3 px-3">Anggota</th>
+                  <th className="py-3 px-3">Nomor KTA</th>
+                  <th className="py-3 px-3">Kwarda / Qabilah</th>
+                  <th className="py-3 px-3">Status QR</th>
+                  {canManageQrStatus && <th className="py-3 px-3 text-right">Kontrol Super Admin</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredQrList.length === 0 ? (
+                  <tr>
+                    <td colSpan={canManageQrStatus ? 5 : 4} className="py-10 text-center text-slate-400 font-bold">
+                      Belum ada Kartu Anggota Digital yang diterbitkan.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredQrList.map((item) => (
+                    <tr key={item.memberId} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <p className="font-extrabold text-slate-900">{item.memberName}</p>
+                        <p className="text-[10px] text-slate-500">{item.membershipType}</p>
+                      </td>
+                      <td className="py-3 px-3 font-mono font-bold text-emerald-700">{item.ktaNumber}</td>
+                      <td className="py-3 px-3 text-slate-600">
+                        {[item.kwarda, item.qabilah].filter((v) => v && v !== '-').join(' / ') || '-'}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black ${
+                            item.qrStatus === 'AKTIF'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {item.qrStatus === 'AKTIF' ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
+                          {item.qrStatus}
+                        </span>
+                      </td>
+                      {canManageQrStatus && (
+                        <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
+                          {item.qrStatus === 'AKTIF' ? (
+                            <button
+                              type="button"
+                              disabled={updatingQrMemberId === item.memberId}
+                              onClick={() => void handleToggleQrStatus(item, 'NONAKTIF')}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Nonaktifkan
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={updatingQrMemberId === item.memberId}
+                              onClick={() => void handleToggleQrStatus(item, 'AKTIF')}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Aktifkan
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={updatingQrMemberId === item.memberId}
+                            onClick={() => void handleRegenerateQrToken(item)}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            Reset Token
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subView === 'logs' && (
+        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Activity size={16} className="text-emerald-600" />
+            <h4 className="text-sm font-display font-black text-slate-900">
+              Log Aktivitas Pemindaian &amp; Keamanan QR ({scanLogs.length})
+            </h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
+                  <th className="py-3 px-3">Waktu</th>
+                  <th className="py-3 px-3">Aksi / Hasil</th>
+                  <th className="py-3 px-3">Anggota / KTA</th>
+                  <th className="py-3 px-3">Keterangan</th>
+                  <th className="py-3 px-3">Admin &amp; Perangkat</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {scanLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-400 font-bold">
+                      Belum ada catatan aktivitas pemindaian.
+                    </td>
+                  </tr>
+                ) : (
+                  scanLogs.map((log) => (
+                    <tr key={log.logId} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">{formatWibDateTime(log.createdAt)}</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                            log.result === 'SUCCESS'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {log.action} · {log.result}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <p className="font-bold text-slate-800">{log.memberName || '-'}</p>
+                        <p className="text-[10px] font-mono text-slate-500">{log.ktaNumber || '-'}</p>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700">{log.reason}</td>
+                      <td className="py-2.5 px-3 text-slate-500">
+                        <p className="font-bold text-slate-700">{log.scannerAdminName || '-'}</p>
+                        <p className="text-[10px]">{log.scannerDevice || '-'}</p>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Member Detail Modal */}
+      {detailRow && (
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setDetailRow(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h4 className="text-sm font-display font-black text-slate-900">Detail Presensi Anggota</h4>
+              <button
+                type="button"
+                onClick={() => setDetailRow(null)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Nama Anggota</span>
+                <span className="font-black text-slate-900 text-right">{detailRow.memberName}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Nomor KTA</span>
+                <span className="font-mono font-black text-emerald-700 text-right">{detailRow.ktaNumber}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Jenis Keanggotaan</span>
+                <span className="font-bold text-slate-800 text-right">{detailRow.membershipType}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Kwarda</span>
+                <span className="font-bold text-slate-800 text-right">{detailRow.kwarda || '-'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Qabilah / PTMA</span>
+                <span className="font-bold text-slate-800 text-right">{detailRow.qabilah || '-'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Status Kehadiran</span>
+                <span className="font-black text-emerald-700 text-right">{detailRow.attendanceStatus}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Waktu Presensi</span>
+                <span className="font-bold text-slate-800 text-right">{formatWibDateTime(detailRow.checkInTime)}</span>
+              </div>
+              {detailRow.scannerAdminName && (
+                <div className="flex justify-between gap-2 pt-2 border-t border-slate-100">
+                  <span className="text-slate-500 font-semibold">Petugas Scanner</span>
+                  <span className="font-bold text-slate-700 text-right">{detailRow.scannerAdminName}</span>
+                </div>
+              )}
+              {detailRow.scannerDevice && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 font-semibold">Perangkat</span>
+                  <span className="text-slate-600 text-right">{detailRow.scannerDevice}</span>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDetailRow(null)}
+              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

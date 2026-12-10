@@ -119,6 +119,30 @@ function doGet(e) {
     return handleGetRoleUpgradeRequests();
   }
 
+  if (action == 'getMemberQr') {
+    return handleGetMemberQr(e.parameter.memberId, e.parameter.qrToken);
+  }
+
+  if (action == 'getAllMemberQrs') {
+    return handleGetAllMemberQrs();
+  }
+
+  if (action == 'getEventAttendance') {
+    return handleGetEventAttendance(e.parameter.eventId);
+  }
+
+  if (action == 'getMemberAttendanceHistory') {
+    return handleGetMemberAttendanceHistory(e.parameter.memberId);
+  }
+
+  if (action == 'getAttendanceNotifications') {
+    return handleGetAttendanceNotifications(e.parameter.memberId);
+  }
+
+  if (action == 'getAttendanceLogs') {
+    return handleGetAttendanceLogs(e.parameter.eventId);
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -321,6 +345,26 @@ function doPost(e) {
     if (action == 'uploadArticleImage') {
       return handleUploadArticleImage(data);
     }
+
+    if (action == 'upsertMemberQr') {
+      return handleUpsertMemberQr(data);
+    }
+
+    if (action == 'setMemberQrStatus') {
+      return handleSetMemberQrStatus(data);
+    }
+
+    if (action == 'recordQrAttendance') {
+      return handleRecordQrAttendance(data);
+    }
+
+    if (action == 'logQrScanAttempt') {
+      return handleLogQrScanAttempt(data);
+    }
+
+    if (action == 'markAttendanceNotificationRead') {
+      return handleMarkAttendanceNotificationRead(data.notificationId);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -454,6 +498,10 @@ function handleSyncDatabase() {
   ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'approvalStatus', 'approvedAt', 'approvedBy', 'rejectionNote', 'createdAt', 'updatedAt']);
   ensureHeaders('ARTIKEL_BERITA', ['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
+  ensureHeaders('Member_QR', ['memberId', 'memberEmail', 'memberName', 'ktaNumber', 'qrToken', 'qrStatus', 'membershipType', 'kwarda', 'qabilah', 'createdAt', 'updatedAt']);
+  ensureHeaders('Event_Attendance', ['attendanceId', 'eventId', 'eventName', 'eventDate', 'eventLocation', 'memberId', 'memberEmail', 'memberName', 'ktaNumber', 'membershipType', 'kwarda', 'qabilah', 'attendanceStatus', 'checkInTime', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
+  ensureHeaders('Attendance_Notifications', ['notificationId', 'memberId', 'memberEmail', 'eventId', 'eventName', 'eventDate', 'checkInTime', 'title', 'message', 'notificationStatus', 'createdAt']);
+  ensureHeaders('Attendance_Logs', ['logId', 'eventId', 'eventName', 'memberId', 'memberName', 'ktaNumber', 'qrToken', 'action', 'result', 'reason', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -4554,4 +4602,214 @@ function handleIncrementArticleView(id, slug) {
   });
 }
 
+// ============================================================
+// KARTU ANGGOTA DIGITAL & PRESENSI QR CODE HW JAWA TENGAH
+// ============================================================
 
+var MEMBER_QR_HEADERS = ['memberId', 'memberEmail', 'memberName', 'ktaNumber', 'qrToken', 'qrStatus', 'membershipType', 'kwarda', 'qabilah', 'createdAt', 'updatedAt'];
+var EVENT_ATTENDANCE_HEADERS = ['attendanceId', 'eventId', 'eventName', 'eventDate', 'eventLocation', 'memberId', 'memberEmail', 'memberName', 'ktaNumber', 'membershipType', 'kwarda', 'qabilah', 'attendanceStatus', 'checkInTime', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt'];
+var ATTENDANCE_NOTIFICATION_HEADERS = ['notificationId', 'memberId', 'memberEmail', 'eventId', 'eventName', 'eventDate', 'checkInTime', 'title', 'message', 'notificationStatus', 'createdAt'];
+var ATTENDANCE_LOG_HEADERS = ['logId', 'eventId', 'eventName', 'memberId', 'memberName', 'ktaNumber', 'qrToken', 'action', 'result', 'reason', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt'];
+
+function handleGetAllMemberQrs() {
+  var sheet = getSheet('Member_QR');
+  ensureHeaders('Member_QR', MEMBER_QR_HEADERS);
+  return responseOk(getRowsAsObjects(sheet));
+}
+
+function handleGetMemberQr(memberId, qrToken) {
+  var sheet = getSheet('Member_QR');
+  ensureHeaders('Member_QR', MEMBER_QR_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var mId = (memberId || '').toString().trim();
+  var tok = (qrToken || '').toString().trim();
+  var found = rows.find(function(r) {
+    if (tok && String(r.qrToken || '').trim() === tok) return true;
+    if (mId && String(r.memberId || '').trim() === mId) return true;
+    return false;
+  });
+  return responseOk(found || null);
+}
+
+function handleUpsertMemberQr(data) {
+  var sheet = getSheet('Member_QR');
+  ensureHeaders('Member_QR', MEMBER_QR_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var memberId = String(data.memberId || '').trim();
+  if (!memberId) return responseError('memberId wajib diisi.');
+
+  var nowIso = new Date().toISOString();
+  var idx = rows.findIndex(function(r) {
+    return String(r.memberId || '').trim() === memberId;
+  });
+
+  if (idx >= 0) {
+    var existing = rows[idx];
+    var merged = {
+      memberId: memberId,
+      memberEmail: String(data.memberEmail || existing.memberEmail || '').trim().toLowerCase(),
+      memberName: String(data.memberName || existing.memberName || '').trim(),
+      ktaNumber: String(data.ktaNumber || existing.ktaNumber || '').trim(),
+      qrToken: String(existing.qrToken || data.qrToken || '').trim(),
+      qrStatus: String(existing.qrStatus === 'NONAKTIF' ? 'NONAKTIF' : (data.qrStatus || existing.qrStatus || 'AKTIF')).trim(),
+      membershipType: String(data.membershipType || existing.membershipType || '').trim(),
+      kwarda: String(data.kwarda || existing.kwarda || '').trim(),
+      qabilah: String(data.qabilah || existing.qabilah || '').trim(),
+      createdAt: String(existing.createdAt || data.createdAt || nowIso),
+      updatedAt: String(data.updatedAt || nowIso)
+    };
+    var rowValues = headers.map(function(h) { return merged[h] !== undefined ? merged[h] : ''; });
+    sheet.getRange(idx + 2, 1, 1, headers.length).setValues([rowValues]);
+    return responseOk({ success: true, record: merged });
+  }
+
+  var created = {
+    memberId: memberId,
+    memberEmail: String(data.memberEmail || '').trim().toLowerCase(),
+    memberName: String(data.memberName || '').trim(),
+    ktaNumber: String(data.ktaNumber || '').trim(),
+    qrToken: String(data.qrToken || '').trim(),
+    qrStatus: String(data.qrStatus || 'AKTIF').trim(),
+    membershipType: String(data.membershipType || '').trim(),
+    kwarda: String(data.kwarda || '').trim(),
+    qabilah: String(data.qabilah || '').trim(),
+    createdAt: String(data.createdAt || nowIso),
+    updatedAt: String(data.updatedAt || nowIso)
+  };
+  var newRow = headers.map(function(h) { return created[h] !== undefined ? created[h] : ''; });
+  sheet.appendRow(newRow);
+  return responseOk({ success: true, record: created });
+}
+
+function handleSetMemberQrStatus(data) {
+  var sheet = getSheet('Member_QR');
+  ensureHeaders('Member_QR', MEMBER_QR_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var memberId = String(data.memberId || '').trim();
+  var idx = rows.findIndex(function(r) {
+    return String(r.memberId || '').trim() === memberId;
+  });
+  if (idx === -1) return responseError('QR Anggota tidak ditemukan.');
+
+  var existing = rows[idx];
+  var updated = {
+    memberId: existing.memberId,
+    memberEmail: existing.memberEmail,
+    memberName: existing.memberName,
+    ktaNumber: existing.ktaNumber,
+    qrToken: String(data.qrToken || existing.qrToken || '').trim(),
+    qrStatus: String(data.qrStatus || existing.qrStatus || 'AKTIF').trim(),
+    membershipType: existing.membershipType,
+    kwarda: existing.kwarda,
+    qabilah: existing.qabilah,
+    createdAt: existing.createdAt,
+    updatedAt: String(data.updatedAt || new Date().toISOString())
+  };
+  var rowValues = headers.map(function(h) { return updated[h] !== undefined ? updated[h] : ''; });
+  sheet.getRange(idx + 2, 1, 1, headers.length).setValues([rowValues]);
+  return responseOk({ success: true, record: updated });
+}
+
+function handleGetEventAttendance(eventId) {
+  var sheet = getSheet('Event_Attendance');
+  ensureHeaders('Event_Attendance', EVENT_ATTENDANCE_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var targetEvent = (eventId || '').toString().trim();
+  if (targetEvent && targetEvent !== 'semua') {
+    rows = rows.filter(function(r) { return String(r.eventId || '').trim() === targetEvent; });
+  }
+  return responseOk(rows);
+}
+
+function handleGetMemberAttendanceHistory(memberId) {
+  var sheet = getSheet('Event_Attendance');
+  ensureHeaders('Event_Attendance', EVENT_ATTENDANCE_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var target = (memberId || '').toString().trim();
+  if (target) {
+    rows = rows.filter(function(r) { return String(r.memberId || '').trim() === target; });
+  }
+  return responseOk(rows);
+}
+
+function handleRecordQrAttendance(data) {
+  var att = data.attendance || data;
+  var notif = data.notification || null;
+  var eventId = String(att.eventId || '').trim();
+  var memberId = String(att.memberId || '').trim();
+  if (!eventId || !memberId) return responseError('eventId dan memberId wajib diisi.');
+
+  var attSheet = getSheet('Event_Attendance');
+  ensureHeaders('Event_Attendance', EVENT_ATTENDANCE_HEADERS);
+  var existingRows = getRowsAsObjects(attSheet);
+  var duplicate = existingRows.find(function(r) {
+    return String(r.eventId || '').trim() === eventId &&
+      String(r.memberId || '').trim() === memberId &&
+      String(r.attendanceStatus || '').trim().toUpperCase() === 'HADIR';
+  });
+  if (duplicate) {
+    return responseOk({ success: false, code: 'ALREADY_CHECKED_IN', existing: duplicate });
+  }
+
+  var attHeaders = attSheet.getRange(1, 1, 1, attSheet.getLastColumn()).getValues()[0];
+  var attRow = attHeaders.map(function(h) { return att[h] !== undefined ? att[h] : ''; });
+  attSheet.appendRow(attRow);
+
+  if (notif && notif.notificationId) {
+    var notifSheet = getSheet('Attendance_Notifications');
+    ensureHeaders('Attendance_Notifications', ATTENDANCE_NOTIFICATION_HEADERS);
+    var notifHeaders = notifSheet.getRange(1, 1, 1, notifSheet.getLastColumn()).getValues()[0];
+    var notifRow = notifHeaders.map(function(h) { return notif[h] !== undefined ? notif[h] : ''; });
+    notifSheet.appendRow(notifRow);
+  }
+
+  return responseOk({ success: true, code: 'SUCCESS', attendance: att, notification: notif });
+}
+
+function handleGetAttendanceNotifications(memberId) {
+  var sheet = getSheet('Attendance_Notifications');
+  ensureHeaders('Attendance_Notifications', ATTENDANCE_NOTIFICATION_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var target = (memberId || '').toString().trim();
+  if (target) {
+    rows = rows.filter(function(r) { return String(r.memberId || '').trim() === target; });
+  }
+  return responseOk(rows);
+}
+
+function handleMarkAttendanceNotificationRead(notificationId) {
+  var target = (notificationId || '').toString().trim();
+  if (!target) return responseError('notificationId wajib diisi.');
+  var sheet = getSheet('Attendance_Notifications');
+  ensureHeaders('Attendance_Notifications', ATTENDANCE_NOTIFICATION_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var statusCol = headers.indexOf('notificationStatus') + 1;
+  var idx = rows.findIndex(function(r) { return String(r.notificationId || '').trim() === target; });
+  if (idx >= 0 && statusCol > 0) {
+    sheet.getRange(idx + 2, statusCol).setValue('read');
+  }
+  return responseOk({ success: true });
+}
+
+function handleGetAttendanceLogs(eventId) {
+  var sheet = getSheet('Attendance_Logs');
+  ensureHeaders('Attendance_Logs', ATTENDANCE_LOG_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var target = (eventId || '').toString().trim();
+  if (target && target !== 'semua') {
+    rows = rows.filter(function(r) { return String(r.eventId || '').trim() === target; });
+  }
+  return responseOk(rows);
+}
+
+function handleLogQrScanAttempt(data) {
+  var sheet = getSheet('Attendance_Logs');
+  ensureHeaders('Attendance_Logs', ATTENDANCE_LOG_HEADERS);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var row = headers.map(function(h) { return data[h] !== undefined ? data[h] : ''; });
+  sheet.appendRow(row);
+  return responseOk({ success: true });
+}

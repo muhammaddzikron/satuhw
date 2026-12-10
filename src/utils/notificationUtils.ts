@@ -1,4 +1,5 @@
 import { isAdminPortalUser } from './authRoles';
+import { getCachedAttendanceNotifications } from '../services/qrAttendanceService';
 
 export interface NotificationItem {
   id: string;
@@ -281,12 +282,31 @@ export function buildAllNotifications(options: {
         });
       }
     });
+
+    // Personal QR Event Attendance confirmations (strictly scoped to this member only)
+    const attendanceNotifs = getCachedAttendanceNotifications(user);
+    attendanceNotifs.forEach((attNotif) => {
+      const targetMatch =
+        (userId && attNotif.memberId === userId) ||
+        (userEmail && (attNotif.memberEmail || '').toLowerCase().trim() === userEmail);
+      if (!targetMatch) return;
+      const itemId = `user-attendance-${attNotif.notificationId}`;
+      items.push({
+        id: itemId,
+        type: 'general',
+        title: attNotif.title || 'Alhamdulillah, presensi Anda berhasil!',
+        message: attNotif.message,
+        timestamp: 'Presensi QR',
+        read: attNotif.notificationStatus === 'read',
+        link: '/profile#riwayat-presensi'
+      });
+    });
   }
 
   // Attach read status
   return items.map(item => ({
     ...item,
-    read: isNotificationRead(item.id, readIds, user)
+    read: Boolean(item.read) || isNotificationRead(item.id, readIds, user)
   }));
 }
 

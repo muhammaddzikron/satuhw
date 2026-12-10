@@ -26,6 +26,7 @@ import {
   markAllNotificationsAsRead 
 } from '../utils/notificationUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
+import { qrAttendanceService } from '../services/qrAttendanceService';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -75,15 +76,22 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       return;
     }
     refreshItems();
+    if (user) {
+      void qrAttendanceService.getMyAttendanceNotifications(false).then(() => refreshItems());
+    }
 
     const handleReadUpdate = () => refreshItems();
     window.addEventListener('notifications_read_updated', handleReadUpdate);
     window.addEventListener('training_applications_updated', handleReadUpdate);
+    window.addEventListener('qr_attendance_notifications_updated', handleReadUpdate);
+    window.addEventListener('qr_attendance_updated', handleReadUpdate);
     window.addEventListener('member_updated', handleReadUpdate);
     window.addEventListener('storage', handleReadUpdate);
     return () => {
       window.removeEventListener('notifications_read_updated', handleReadUpdate);
       window.removeEventListener('training_applications_updated', handleReadUpdate);
+      window.removeEventListener('qr_attendance_notifications_updated', handleReadUpdate);
+      window.removeEventListener('qr_attendance_updated', handleReadUpdate);
       window.removeEventListener('member_updated', handleReadUpdate);
       window.removeEventListener('storage', handleReadUpdate);
     };
@@ -103,6 +111,10 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
   const handleItemClick = (item: NotificationItem) => {
     markNotificationAsRead(item.id, userKey);
+    if (item.id.startsWith('user-attendance-')) {
+      const rawNotifId = item.id.replace(/^user-attendance-/, '');
+      void qrAttendanceService.markNotificationRead(rawNotifId);
+    }
     if (item.type === 'training' || item.id.includes('training') || item.id.includes('task')) {
       markNotificationAsRead(`user-training-${userKey}`, userKey);
       const cleanBase = item.id.replace(/-approved$|-rejected$|-pending$/, '');

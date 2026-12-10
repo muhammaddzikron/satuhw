@@ -19,6 +19,14 @@
       "destination": "/api/gpt-hw"
     },
     {
+      "source": "/api/qr-attendance/(.*)",
+      "destination": "/api/qr-attendance?__path=$1"
+    },
+    {
+      "source": "/api/qr-attendance",
+      "destination": "/api/qr-attendance"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },

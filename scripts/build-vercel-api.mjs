@@ -37,6 +37,23 @@ async function main() {
   });
 
   console.log('[build-vercel-api] Generated api/gpt-hw.js successfully.');
+
+  await esbuild.build({
+    entryPoints: [path.resolve(rootDir, 'server/qrAttendance/vercelHandler.ts')],
+    outfile: path.resolve(rootDir, 'api/qr-attendance.js'),
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'esm',
+    packages: 'external',
+    minify: false,
+    sourcemap: false,
+    banner: {
+      js: '/* Auto-generated standalone Vercel Serverless bundle for /api/qr-attendance */'
+    }
+  });
+
+  console.log('[build-vercel-api] Generated api/qr-attendance.js successfully.');
 }
 
 main().catch((err) => {

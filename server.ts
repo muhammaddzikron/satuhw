@@ -15,6 +15,7 @@ import {
   resolveSafeOrigin
 } from './server/articleSeo.ts';
 import { createGptHwRouter } from './server/gptHw/router.ts';
+import { createQrAttendanceRouter } from './server/qrAttendance/router.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -136,6 +137,9 @@ async function startServer() {
 
   // GPT HW AI Knowledge Assistant API routes
   app.use('/api/gpt-hw', createGptHwRouter());
+
+  // Digital Member Card & QR Event Attendance API routes
+  app.use('/api/qr-attendance', createQrAttendanceRouter());
 
   // Mount Vite middleware in dev or static built assets in production
   if (!IS_PROD && viteServer) {

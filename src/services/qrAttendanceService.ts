@@ -1,0 +1,280 @@
+import type {
+  AttendanceNotificationRecord,
+  AttendanceRecapRow,
+  AttendanceScanLog,
+  MemberAttendanceHistoryItem,
+  MemberQrRecord,
+  QrCardStatus,
+  User
+} from '../types';
+import { useAuthStore } from '../store/useAuthStore';
+
+export interface MyDigitalCardResponse {
+  status: QrCardStatus;
+  isNewlyGenerated?: boolean;
+  message: string;
+  record: MemberQrRecord | null;
+}
+
+export interface ScanQrAttendanceResponse {
+  ok: boolean;
+  code:
+    | 'SUCCESS'
+    | 'INVALID_INPUT'
+    | 'QR_NOT_FOUND'
+    | 'QR_REVOKED'
+    | 'MEMBER_INACTIVE'
+    | 'INVALID_KTA'
+    | 'EVENT_INACTIVE'
+    | 'ALREADY_CHECKED_IN'
+    | 'RATE_LIMITED'
+    | 'FORBIDDEN';
+  title: string;
+  message: string;
+  previousCheckInTime?: string;
+  attendance?: any;
+  member?: {
+    memberId: string;
+    memberName: string;
+    ktaNumber: string;
+    membershipType: string;
+    kwarda: string;
+    qabilah: string;
+  };
+  event?: {
+    eventId: string;
+    eventName: string;
+    eventDate: string;
+    eventLocation: string;
+  };
+}
+
+export interface AttendanceRecapResponse {
+  eventId: string;
+  stats: {
+    totalRegistered: number;
+    totalParticipants: number;
+    totalPresent: number;
+    totalAbsent: number;
+    attendancePercentage: number;
+  };
+  rows: AttendanceRecapRow[];
+}
+
+const NOTIF_CACHE_KEY_PREFIX = 'hw_qr_attendance_notifications_';
+
+let cachedSessionToken: string | null = null;
+let cachedSessionUserKey: string | null = null;
+
+function getCurrentAuthContext(): { user: User; authToken: string | null } | null {
+  const state = useAuthStore.getState();
+  if (!state.user) return null;
+  return { user: state.user, authToken: state.token || null };
+}
+
+function getUserSessionKey(user: User): string {
+  return `${user.id || ''}::${user.email || ''}::${user.role || ''}::${user.activeRole || ''}`;
+}
+
+export function clearQrAttendanceSession(): void {
+  cachedSessionToken = null;
+  cachedSessionUserKey = null;
+}
+
+async function ensureSessionToken(forceRefresh = false): Promise<string> {
+  const ctx = getCurrentAuthContext();
+  if (!ctx) {
+    throw new Error('Silakan login terlebih dahulu.');
+  }
+  const key = getUserSessionKey(ctx.user);
+  if (!forceRefresh && cachedSessionToken && cachedSessionUserKey === key) {
+    return cachedSessionToken;
+  }
+
+  const res = await fetch('/api/qr-attendance/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      user: ctx.user,
+      authToken: ctx.authToken
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.sessionToken) {
+    throw new Error(data?.error || 'Gagal memverifikasi sesi keanggotaan.');
+  }
+  cachedSessionToken = String(data.sessionToken);
+  cachedSessionUserKey = key;
+  return cachedSessionToken;
+}
+
+async function authorizedFetch(url: string, init: RequestInit = {}, retryAuth = true): Promise<Response> {
+  const token = await ensureSessionToken(false);
+  const headers = new Headers(init.headers || {});
+  headers.set('Authorization', `Bearer ${token}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && retryAuth) {
+    const freshToken = await ensureSessionToken(true);
+    headers.set('Authorization', `Bearer ${freshToken}`);
+    return fetch(url, { ...init, headers });
+  }
+  return res;
+}
+
+export function getCachedAttendanceNotifications(user?: User | null): AttendanceNotificationRecord[] {
+  if (typeof window === 'undefined' || !user) return [];
+  try {
+    const key = `${NOTIF_CACHE_KEY_PREFIX}${String(user.id || user.email || '').replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedAttendanceNotifications(user: User | null | undefined, items: AttendanceNotificationRecord[]): void {
+  if (typeof window === 'undefined' || !user) return;
+  try {
+    const key = `${NOTIF_CACHE_KEY_PREFIX}${String(user.id || user.email || '').replace(/[^a-zA-Z0-9]/g, '_')}`;
+    localStorage.setItem(key, JSON.stringify(items));
+    window.dispatchEvent(new CustomEvent('qr_attendance_notifications_updated', { detail: { count: items.length } }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export const qrAttendanceService = {
+  async getMyDigitalCard(profileOverride?: Partial<User>): Promise<MyDigitalCardResponse> {
+    const ctx = getCurrentAuthContext();
+    if (!ctx) {
+      throw new Error('Silakan login terlebih dahulu.');
+    }
+    const mergedProfile = { ...ctx.user, ...(profileOverride || {}) };
+    const res = await authorizedFetch('/api/qr-attendance/my-card', {
+      method: 'POST',
+      body: JSON.stringify({ profile: mergedProfile })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memuat Kartu Anggota Digital.');
+    }
+    return data as MyDigitalCardResponse;
+  },
+
+  async getMyAttendanceHistory(forceRefresh = false): Promise<MemberAttendanceHistoryItem[]> {
+    const res = await authorizedFetch(`/api/qr-attendance/my-history${forceRefresh ? '?refresh=1' : ''}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memuat riwayat presensi.');
+    }
+    return Array.isArray(data?.items) ? data.items : [];
+  },
+
+  async getMyAttendanceNotifications(forceRefresh = false): Promise<AttendanceNotificationRecord[]> {
+    const ctx = getCurrentAuthContext();
+    if (!ctx) return [];
+    const res = await authorizedFetch(`/api/qr-attendance/my-notifications${forceRefresh ? '?refresh=1' : ''}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return getCachedAttendanceNotifications(ctx.user);
+    }
+    const items = Array.isArray(data?.items) ? (data.items as AttendanceNotificationRecord[]) : [];
+    saveCachedAttendanceNotifications(ctx.user, items);
+    return items;
+  },
+
+  async markNotificationRead(notificationId: string): Promise<void> {
+    const ctx = getCurrentAuthContext();
+    await authorizedFetch(`/api/qr-attendance/my-notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: 'POST'
+    });
+    if (ctx) {
+      const current = getCachedAttendanceNotifications(ctx.user).map((n) =>
+        n.notificationId === notificationId ? { ...n, notificationStatus: 'read' as const } : n
+      );
+      saveCachedAttendanceNotifications(ctx.user, current);
+    }
+  },
+
+  async scanEventQr(payload: {
+    qrToken: string;
+    eventId: string;
+    event?: Record<string, unknown>;
+    scannerDevice?: string;
+  }): Promise<ScanQrAttendanceResponse> {
+    const res = await authorizedFetch('/api/qr-attendance/scan', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = (await res.json().catch(() => ({}))) as ScanQrAttendanceResponse;
+    if (res.status === 403 && !data?.code) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN',
+        title: 'AKSES DITOLAK',
+        message: 'Fitur Scan Presensi QR hanya dapat digunakan oleh Admin / Panitia yang berwenang.'
+      };
+    }
+    if (data?.ok) {
+      window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: payload.eventId } }));
+    }
+    return data;
+  },
+
+  async getAdminAttendanceRecap(eventId: string, forceRefresh = false): Promise<AttendanceRecapResponse> {
+    const qs = new URLSearchParams();
+    if (eventId) qs.set('eventId', eventId);
+    if (forceRefresh) qs.set('refresh', '1');
+    const res = await authorizedFetch(`/api/qr-attendance/admin/recap?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memuat rekap presensi.');
+    }
+    return data as AttendanceRecapResponse;
+  },
+
+  async getAdminMemberQrList(forceRefresh = false): Promise<{ items: MemberQrRecord[]; canManageStatus: boolean }> {
+    const res = await authorizedFetch(`/api/qr-attendance/admin/qr-list${forceRefresh ? '?refresh=1' : ''}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memuat daftar QR anggota.');
+    }
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      canManageStatus: Boolean(data?.canManageStatus)
+    };
+  },
+
+  async setMemberQrStatus(payload: {
+    memberId: string;
+    qrStatus?: 'AKTIF' | 'NONAKTIF';
+    regenerateToken?: boolean;
+  }): Promise<MemberQrRecord> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/qr-status', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.record) {
+      throw new Error(data?.error || 'Gagal memperbarui status QR anggota.');
+    }
+    return data.record as MemberQrRecord;
+  },
+
+  async getAdminScanLogs(eventId?: string, forceRefresh = false): Promise<AttendanceScanLog[]> {
+    const qs = new URLSearchParams();
+    if (eventId && eventId !== 'semua') qs.set('eventId', eventId);
+    if (forceRefresh) qs.set('refresh', '1');
+    const res = await authorizedFetch(`/api/qr-attendance/admin/logs?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error || 'Gagal memuat log presensi.');
+    }
+    return Array.isArray(data?.items) ? data.items : [];
+  }
+};

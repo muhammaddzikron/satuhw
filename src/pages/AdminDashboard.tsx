@@ -246,6 +246,8 @@ import {
   AlignJustify,
   Bot
 } from 'lucide-react';
+import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
+import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
 import { AdminArticleManager } from '../components/articles/AdminArticleManager';
 import { RichTextEditor } from '../components/articles/RichTextEditor';
 import { articleService } from '../services/articleService';
@@ -644,7 +646,8 @@ export default function AdminDashboard() {
   const [editingCategoryName, setEditingCategoryName] = useState<string | null>(null);
   const [editingCategoryValue, setEditingCategoryValue] = useState('');
   const [isSavingCategory, setIsSavingCategory] = useState(false);
-  const [activitySubTab, setActivitySubTab] = useState<'kegiatan' | 'jenis' | 'peserta'>('kegiatan');
+  const [activitySubTab, setActivitySubTab] = useState<'kegiatan' | 'jenis' | 'peserta' | 'presensi'>('kegiatan');
+  const [scannerActivity, setScannerActivity] = useState<any | null>(null);
   const [isKegiatanModalOpen, setIsKegiatanModalOpen] = useState(false);
   const [editingKegiatan, setEditingKegiatan] = useState<any | null>(null);
   const [kegiatanFormData, setKegiatanFormData] = useState({
@@ -7764,6 +7767,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 >
                   Peserta Terdaftar ({validActivityApplications.length})
                 </button>
+                <button
+                  onClick={() => setActivitySubTab('presensi')}
+                  className={`pb-3 transition-colors cursor-pointer border-b-2 inline-flex items-center gap-1.5 ${
+                    activitySubTab === 'presensi' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
+                  }`}
+                >
+                  <QrCode size={14} /> Rekap Presensi
+                </button>
               </div>
 
               {/* SUB TAB: JENIS KEGIATAN */}
@@ -8024,6 +8035,27 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                 </div>
                               )}
                               <div className="flex items-center gap-1.5 flex-wrap">
+                                {String(act.status || 'Buka').trim().toLowerCase() !== 'tutup' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setScannerActivity(act)}
+                                    className="px-3.5 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                                    title="Buka kamera scanner QR Code untuk presensi kegiatan ini"
+                                  >
+                                    <QrCode size={14} /> Scan Presensi
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedActivityForParticipants(act.id);
+                                    setActivitySubTab('presensi');
+                                  }}
+                                  className="px-3 py-2 bg-cyan-50 border border-cyan-200 text-cyan-800 hover:bg-cyan-100 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                                  title="Lihat rekap presensi QR kegiatan ini"
+                                >
+                                  <CheckCircle2 size={14} /> Presensi
+                                </button>
                                 <a
                                   href={buildActivityShareWhatsAppUrl(act)}
                                   target="_blank"
@@ -8474,6 +8506,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* SUB TAB 3: REKAP PRESENSI QR CODE */}
+              {activitySubTab === 'presensi' && (
+                <AdminAttendanceRecapPanel
+                  activities={activitiesList.filter((a) => !isOnlyTrainingActivity(a))}
+                  initialEventId={selectedActivityForParticipants !== 'semua' ? selectedActivityForParticipants : undefined}
+                  onOpenScanner={(act) => setScannerActivity(act)}
+                  showToast={(type, text) => showToast(type, text)}
+                />
               )}
             </div>
           )}
@@ -12603,6 +12645,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           </div>
         </div>
       )}
+
+      {/* Admin QR Attendance Scanner Modal */}
+      <AdminQrScannerModal
+        isOpen={Boolean(scannerActivity)}
+        onClose={() => setScannerActivity(null)}
+        activity={scannerActivity}
+        onAttendanceRecorded={(res) => {
+          if (res.ok && res.member?.memberName) {
+            showToast('success', `Presensi berhasil: ${res.member.memberName} (${res.member.ktaNumber})`);
+          }
+        }}
+      />
 
     </div>
   );

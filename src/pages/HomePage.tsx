@@ -78,6 +78,7 @@ import {
 import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from '../utils/audioUtils';
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 import { HomeArticlesSection } from '../components/articles/HomeArticlesSection';
+import { MemberAttendanceNotificationBanner } from '../components/qr/MemberAttendanceNotificationBanner';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
@@ -1791,6 +1792,8 @@ export default function HomePage() {
                   ))}
                 </div>
               </div>
+
+              <MemberAttendanceNotificationBanner user={user} />
 
               <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
