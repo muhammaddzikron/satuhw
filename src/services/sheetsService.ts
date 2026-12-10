@@ -3,7 +3,7 @@ import { User, Materi, Content, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
 import { getMasterMembersList, invalidateMasterMembersCache } from './masterMembersService';
 import { resolveEffectiveMateriApproval } from './kwardaPtmaService';
-import { toProperName, sanitizeMemberList } from '../utils/nameUtils';
+import { toProperName, sanitizeMemberList, isPlaceholderMemberName, resolveMemberDisplayName } from '../utils/nameUtils';
 import { pickValidImageUrl, normalizeDateForInput, getDriveDirectLink } from '../lib/utils';
 import { isBase64Image, uploadBase64ImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
 import {
@@ -735,11 +735,19 @@ export const sheetsService = {
         ? data.upgraderequestdetails
         : getVal(['upgradeRequestDetails', 'upgraderequestdetails']);
 
-    const properName = toProperName(namaValue);
+    const rawWasPlaceholderName =
+      Boolean((data as any)?._needsEmailNameResolution) ||
+      Boolean((data as any)?._rawWasAnggotaHw) ||
+      isPlaceholderMemberName(namaValue);
+    const resolvedName = resolveMemberDisplayName(
+      ((data as any)?._needsEmailNameResolution || (data as any)?._rawWasAnggotaHw) ? '' : namaValue,
+      emailValue
+    );
     const user: User = {
       id: stableId,
       email: emailValue,
-      namaLengkap: properName || 'Anggota HW',
+      namaLengkap: resolvedName,
+      ...(rawWasPlaceholderName && !isPlaceholderMemberName(resolvedName) ? { _needsEmailNameResolution: true } : {}),
       jenisKelamin: genderValue.toUpperCase().startsWith('P') || genderValue.toLowerCase() === 'perempuan' ? 'P' : 'L',
       golongan: golonganValue || 'Dewasa',
       golonganPelatih: golonganPelatihValue,
@@ -1895,7 +1903,15 @@ export const sheetsService = {
 
       const finalResult = sanitizeMemberList(
         applyMemberListOverrides(Array.from(memberMap.values()).map(m => this.mapUser(m)))
-      );
+      ).map((m: any) => {
+        if (!m || typeof m !== 'object') return m;
+        const copy = { ...m };
+        if (copy._needsEmailNameResolution) {
+          copy._rawWasAnggotaHw = true;
+          delete copy._needsEmailNameResolution;
+        }
+        return copy;
+      });
 
       // Persist full dataset in memory and compact non-truncated dataset in localStorage
       if (syncedFromRemote || !FULL_MEMBERS_MEMORY_CACHE || finalResult.length >= FULL_MEMBERS_MEMORY_CACHE.length) {
@@ -1940,7 +1956,11 @@ export const sheetsService = {
     const canModifyProtectedFields = Boolean(options.allowRoleAndActivationChange && actorIsAdmin);
     const isNewRegistration = Boolean(options.isNewRegistration);
 
-    const properName = toProperName(userData.namaLengkap || userData.nama);
+    const resolvedSaveName = resolveMemberDisplayName(
+      userData.namaLengkap || userData.nama,
+      userData.email
+    );
+    const properName = toProperName(resolvedSaveName);
     const rawId =
       userData.id !== undefined && userData.id !== null && String(userData.id).trim() !== ''
         ? String(userData.id).trim()
@@ -2124,11 +2144,18 @@ export const sheetsService = {
     const cleanGolongan = String(userData.golongan ?? existingMember?.golongan ?? 'Dewasa').trim() || 'Dewasa';
     const cleanGolonganPelatih = String((userData as any).golonganPelatih ?? (existingMember as any)?.golonganPelatih ?? '').trim();
 
+    const cleanMemberPayloadInput = { ...(userData || {}) };
+    delete cleanMemberPayloadInput._needsEmailNameResolution;
+    delete cleanMemberPayloadInput._rawWasAnggotaHw;
+
     const cleanUserData: User = {
       ...(existingMember || {}),
-      ...userData,
+      ...cleanMemberPayloadInput,
       id: rawId,
-      namaLengkap: properName || userData.namaLengkap || existingMember?.namaLengkap || 'Anggota HW',
+      namaLengkap: resolveMemberDisplayName(
+        properName || userData.namaLengkap || existingMember?.namaLengkap,
+        cleanEmailLookup || userData.email || existingMember?.email
+      ),
       tanggalLahir: normalizeDateForInput(userData.tanggalLahir || (userData as any)?.tanggallahir || existingMember?.tanggalLahir || ''),
       photo: finalPhoto,
       golongan: cleanGolongan,
@@ -2331,6 +2358,69 @@ export const sheetsService = {
     }
 
     return { success: true, synced: false, message: 'Tersimpan di cache lokal', member: cleanUserData };
+  },
+
+  async fixAnggotaHwNames(targetMembers?: User[]): Promise<{
+    success: boolean;
+    updatedCount: number;
+    unsupported?: boolean;
+    message?: string;
+  }> {
+    updateApiUrlFromStorage();
+    if (!IS_API_VALID) {
+      return { success: false, updatedCount: 0, message: 'URL Google Spreadsheet belum dikonfigurasi.' };
+    }
+
+    try {
+      const res: any = await postSheetsApi({ action: 'fixAnggotaHwNames' }, 30000);
+      if (res && res.success) {
+        clearSheetsCache('members');
+        return {
+          success: true,
+          updatedCount: Number(res.updatedCount || 0),
+          message: res.message || `Berhasil memperbarui ${res.updatedCount || 0} nama Anggota HW dari email.`
+        };
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('action not found') || msg.includes('belum tersedia')) {
+        if (!targetMembers || targetMembers.length === 0) {
+          return { success: false, updatedCount: 0, unsupported: true };
+        }
+        let updated = 0;
+        const batchSize = 4;
+        for (let i = 0; i < targetMembers.length; i += batchSize) {
+          const chunk = targetMembers.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map(async (m) => {
+              try {
+                const saveRes = await this.saveMember(
+                  {
+                    ...m,
+                    previousEmail: m.email || '',
+                    previousName: 'Anggota HW',
+                    namaLengkap: m.namaLengkap
+                  },
+                  { allowRoleAndActivationChange: false }
+                );
+                if (saveRes && saveRes.synced !== false && !saveRes.error) {
+                  updated += 1;
+                }
+              } catch {}
+            })
+          );
+        }
+        clearSheetsCache('members');
+        return {
+          success: true,
+          updatedCount: updated,
+          message: `${updated} data Anggota HW berhasil diperbarui ke nama pemilik email di Google Spreadsheet.`
+        };
+      }
+      throw err;
+    }
+
+    return { success: false, updatedCount: 0 };
   },
 
   async updateMember(idOrUser: string | Partial<User>, maybeUpdates?: Partial<User>, options?: SaveMemberOptions): Promise<any> {

@@ -15,7 +15,8 @@ import {
   FolderOpen,
   Copy,
   Check,
-  Share2
+  Share2,
+  Wallet
 } from 'lucide-react';
 import { KwardaPtmaEntity, MateriOrgItem } from '../../types';
 import { PengurusListPanel } from './PengurusListPanel';
@@ -23,6 +24,7 @@ import { DewanSugliListPanel } from './DewanSugliListPanel';
 import { QabilahListPanel } from './QabilahListPanel';
 import { KegiatanListPanel } from './KegiatanListPanel';
 import { MateriKwardaListPanel } from './MateriKwardaListPanel';
+import { KwardaFinanceSection } from './keuangan/KwardaFinanceSection';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { getKwardaPtmaByCode } from '../../utils/kwardaPtmaUtils';
 import { formatDate } from '../../lib/utils';
@@ -40,7 +42,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   onBack,
   showBack = false
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi'>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan'>('dashboard');
 
   // Stats state
   const [pengurusCount, setPengurusCount] = useState(0);
@@ -323,12 +325,33 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           <BookOpen size={16} />
           <span>Materi {org.type === 'Kwarda' ? 'Kwarda' : 'PTMA'} ({materiCount})</span>
         </button>
+
+        {/* Tab Keuangan Kwarda / PTMA */}
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('keuangan')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeSubTab === 'keuangan'
+              ? 'bg-emerald-700 text-white shadow-sm'
+              : 'text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          <Wallet size={16} />
+          <span>Keuangan</span>
+        </button>
       </div>
 
       {/* Main Tab Content */}
       <div className="mt-4">
         {activeSubTab === 'dashboard' && (
           <div className="space-y-6">
+            {/* Bagian Baru: INFORMASI IURAN & TAGIHAN + Kontak Bendahara */}
+            <KwardaFinanceSection
+              org={org}
+              compact={true}
+              onOpenFullTab={() => setActiveSubTab('keuangan')}
+            />
+
             {/* Overview Quick Stats & Info */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left 2 Cols: Recent Kegiatan & Materi */}
@@ -600,6 +623,21 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                         {materiCount}
                       </span>
                     </button>
+
+                    {/* Informasi Iuran & Tagihan Link */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubTab('keuangan')}
+                      className="w-full flex items-center justify-between p-3 bg-emerald-50/80 hover:bg-emerald-100/80 text-emerald-950 rounded-2xl border border-emerald-200/80 transition-all text-xs font-bold text-left cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Wallet size={16} className="text-emerald-700" />
+                        <span>Informasi Iuran &amp; Tagihan</span>
+                      </div>
+                      <span className="bg-white text-emerald-700 px-2 py-0.5 rounded-lg text-[10px] font-black shadow-2xs">
+                        Keuangan
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -625,6 +663,10 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
         {activeSubTab === 'materi' && (
           <MateriKwardaListPanel org={org} canManage={canManage} />
+        )}
+
+        {activeSubTab === 'keuangan' && (
+          <KwardaFinanceSection org={org} />
         )}
       </div>
     </div>

@@ -776,6 +776,7 @@ export default function AdminDashboard() {
   const [bulkMemberGolongan, setBulkMemberGolongan] = useState('');
   const [bulkMemberRole, setBulkMemberRole] = useState('');
   const [bulkMemberBusy, setBulkMemberBusy] = useState(false);
+  const [syncingAnggotaHwNames, setSyncingAnggotaHwNames] = useState(false);
 
   const [selectedActivityParticipantIds, setSelectedActivityParticipantIds] = useState<string[]>([]);
   const [bulkTargetActivityId, setBulkTargetActivityId] = useState('');
@@ -4154,6 +4155,44 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     });
   };
 
+  const anggotaHwSyncTargets = useMemo(
+    () => members.filter((m) => Boolean((m as any)?._rawWasAnggotaHw) && Boolean(m.email && m.email.includes('@'))),
+    [members]
+  );
+
+  const handleSyncAnggotaHwNamesToSheet = async () => {
+    if (syncingAnggotaHwNames || anggotaHwSyncTargets.length === 0) return;
+    setSyncingAnggotaHwNames(true);
+    setBackgroundProcessingText(`Menyimpan ${anggotaHwSyncTargets.length} nama pemilik akun ke Spreadsheet...`);
+    try {
+      const res = await sheetsService.fixAnggotaHwNames(anggotaHwSyncTargets);
+      invalidateMasterMembersCache();
+      try {
+        const fresh = await sheetsService.getMembers(true);
+        if (Array.isArray(fresh)) setMembers(fresh);
+      } catch {
+        setMembers((prev) =>
+          prev.map((m: any) => {
+            if (!m?._rawWasAnggotaHw) return m;
+            const copy = { ...m };
+            delete copy._rawWasAnggotaHw;
+            return copy;
+          })
+        );
+      }
+      if (res.success) {
+        showToast('success', res.message || `Berhasil memperbarui ${res.updatedCount} nama Anggota HW ke Spreadsheet.`);
+      } else {
+        showToast('error', res.message || 'Gagal menyinkronkan nama ke Spreadsheet.');
+      }
+    } catch (err: any) {
+      showToast('error', 'Gagal menyimpan nama ke Spreadsheet: ' + (err?.message || 'Cek koneksi'));
+    } finally {
+      setSyncingAnggotaHwNames(false);
+      setBackgroundProcessingText(null);
+    }
+  };
+
   // === DIRECT CHECK-IN (PRESENSI LANGSUNG TANPA SCAN) DARI PESERTA TERDAFTAR ===
   const refreshActivityAttendanceRows = React.useCallback(async (forceRefresh = false) => {
     try {
@@ -5788,6 +5827,28 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   </button>
                 </div>
               </div>
+
+              {anggotaHwSyncTargets.length > 0 && (
+                <div className="px-5 sm:px-6 py-3.5 bg-amber-50/90 border-b border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-black text-amber-950">
+                      {anggotaHwSyncTargets.length} Nama &ldquo;Anggota HW&rdquo; Otomatis Dikonversi dari Email
+                    </h4>
+                    <p className="text-[11px] text-amber-900/80 font-medium mt-0.5">
+                      Nama pemilik akun sudah tampil otomatis di tabel (data nama lain tetap dipertahankan). Klik simpan untuk memperbarui permanen di Google Spreadsheet.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncingAnggotaHwNames}
+                    onClick={handleSyncAnggotaHwNamesToSheet}
+                    className="shrink-0 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                  >
+                    <RefreshCw size={13} className={syncingAnggotaHwNames ? 'animate-spin' : ''} />
+                    {syncingAnggotaHwNames ? 'Menyimpan...' : `Simpan ke Spreadsheet (${anggotaHwSyncTargets.length})`}
+                  </button>
+                </div>
+              )}
 
               {/* Pending Role Upgrade Queue Banner for Super Admin */}
               {memberStats.upgrade > 0 && (

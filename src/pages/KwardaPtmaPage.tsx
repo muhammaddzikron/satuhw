@@ -15,7 +15,8 @@ import {
   ExternalLink,
   Layers,
   TrendingUp,
-  Lock
+  Lock,
+  Wallet
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -27,6 +28,8 @@ import {
 } from '../utils/kwardaPtmaUtils';
 import { kwardaPtmaService } from '../services/kwardaPtmaService';
 import { OrgDetailWorkspace } from '../components/kwarda/OrgDetailWorkspace';
+import { AdminFinanceWorkspace } from '../components/kwarda/keuangan/AdminFinanceWorkspace';
+import { canManageKwardaFinance } from '../utils/authRoles';
 
 export default function KwardaPtmaPage() {
   const { user, isAuthenticated } = useAuthStore();
@@ -34,6 +37,14 @@ export default function KwardaPtmaPage() {
   
   // Resolve RBAC access
   const access = useMemo(() => resolveUserOrgAccess(user), [user]);
+  const canManageFinance = useMemo(() => canManageKwardaFinance(user), [user]);
+
+  // Top-level admin tab for Kwarda / PTMA module (Monitoring vs Keuangan)
+  const [adminMainTab, setAdminMainTab] = useState<'monitoring' | 'keuangan'>(() =>
+    searchParams.get('subtab') === 'keuangan' || searchParams.get('tab') === 'keuangan'
+      ? 'keuangan'
+      : 'monitoring'
+  );
   
   // Selected Org for Super Admin drilldown
   const [selectedOrgCode, setSelectedOrgCode] = useState<string | null>(() => {
@@ -88,14 +99,34 @@ export default function KwardaPtmaPage() {
     });
   }, []);
 
-  // Synchronize URL query param
+  // Synchronize URL query params while preserving parent route params (e.g. AdminDashboard ?tab=kwarda-ptma)
   const handleSelectOrg = (code: string | null) => {
     setSelectedOrgCode(code);
+    const nextParams = new URLSearchParams(searchParams);
     if (code) {
-      setSearchParams({ org: code });
+      nextParams.set('org', code);
+      nextParams.delete('subtab');
     } else {
-      setSearchParams({});
+      nextParams.delete('org');
+      if (adminMainTab === 'keuangan') {
+        nextParams.set('subtab', 'keuangan');
+      } else {
+        nextParams.delete('subtab');
+      }
     }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSwitchAdminMainTab = (nextTab: 'monitoring' | 'keuangan') => {
+    setAdminMainTab(nextTab);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('org');
+    if (nextTab === 'keuangan') {
+      nextParams.set('subtab', 'keuangan');
+    } else {
+      nextParams.delete('subtab');
+    }
+    setSearchParams(nextParams, { replace: true });
   };
 
   // Filtered monitoring table (strictly preserving natural region sequence)
@@ -323,8 +354,43 @@ export default function KwardaPtmaPage() {
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Tab Administrasi Kwarda / PTMA: Monitoring & Keuangan */}
+      {canManageFinance && (
+        <div className="bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSwitchAdminMainTab('monitoring')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+              adminMainTab === 'monitoring'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Building2 size={15} />
+            <span>Monitoring Kwarda / PTMA</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchAdminMainTab('keuangan')}
+            className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+              adminMainTab === 'keuangan'
+                ? 'bg-emerald-700 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Wallet size={15} />
+            <span>KEUANGAN</span>
+          </button>
+        </div>
+      )}
+
+      {canManageFinance && adminMainTab === 'keuangan' ? (
+        <AdminFinanceWorkspace />
+      ) : (
+        <>
+          {/* Filter & Search Bar */}
+          <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Filter Tabs */}
         <div className="flex items-center gap-1.5 p-1 bg-gray-100 rounded-2xl">
           <button
@@ -482,6 +548,8 @@ export default function KwardaPtmaPage() {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

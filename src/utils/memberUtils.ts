@@ -1,7 +1,7 @@
 import { User, UserRole } from '../types';
 import { normalizeTrainingKey, syncRolesAndPelatihan } from './trainingUtils';
 import { isValidMemberRole } from './authRoles';
-import { toProperName } from './nameUtils';
+import { resolveMemberDisplayName } from './nameUtils';
 import { normalizeDateForInput } from '../lib/utils';
 
 export function isActivityDeleted(act: any, deletedIds: string[] = [], deletedTitles: string[] = []): boolean {
@@ -159,7 +159,7 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
   const base = shouldUseOverride ? { ...member, ...ov } : member;
   const rawRoles = parseRolesField(base.roles, base.role);
   const synced = syncRolesAndPelatihan(rawRoles, base.pelatihan || [], base.role, true);
-  const properName = toProperName(base.namaLengkap || base.nama);
+  const resolvedName = resolveMemberDisplayName(base.namaLengkap || base.nama, base.email);
   const resolvedActiveRole =
     base.activeRole && synced.roles.includes(base.activeRole)
       ? base.activeRole
@@ -167,7 +167,7 @@ export function applyMemberOverrides(member: any, customOverridesParam?: Record<
 
   return {
     ...base,
-    namaLengkap: properName || base.namaLengkap || 'Anggota HW',
+    namaLengkap: resolvedName,
     tanggalLahir: normalizeDateForInput(base.tanggalLahir || (base as any)?.tanggallahir || ''),
     roles: synced.roles,
     role: synced.primaryRole,

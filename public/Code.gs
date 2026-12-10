@@ -107,6 +107,10 @@ function doGet(e) {
     return handleGetKwardaPtmaData(e.parameter.type);
   }
 
+  if (action == 'getFinanceBundle') {
+    return handleGetFinanceBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
+  }
+
   if (action == 'getArticles') {
     return handleGetArticles(e.parameter.includeAll, e.parameter.status);
   }
@@ -143,6 +147,10 @@ function doGet(e) {
     return handleGetAttendanceLogs(e.parameter.eventId);
   }
 
+  if (action == 'fixAnggotaHwNames') {
+    return handleFixAnggotaHwNames();
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -172,6 +180,10 @@ function doPost(e) {
     
     if (action == 'saveMember') {
       return handleSaveMember(data);
+    }
+
+    if (action == 'fixAnggotaHwNames') {
+      return handleFixAnggotaHwNames();
     }
     
     if (action == 'deleteMember') {
@@ -318,6 +330,39 @@ function doPost(e) {
       return handleDeleteKwardaPtmaBatch(data.type, data.ids);
     }
 
+    // === MODUL KEUANGAN KWARDA / PTMA (ADDITIVE) ===
+    if (action == 'getFinanceBundle') {
+      return handleGetFinanceBundle(data.orgCode, data.actorEmail, data.actorId, data.actorRole);
+    }
+
+    if (action == 'saveFinanceFeeType') {
+      return handleSaveFinanceFeeType(data);
+    }
+
+    if (action == 'deleteFinanceFeeType') {
+      return handleDeleteFinanceFeeType(data);
+    }
+
+    if (action == 'saveFinanceBill') {
+      return handleSaveFinanceBill(data);
+    }
+
+    if (action == 'recordFinancePayment') {
+      return handleRecordFinancePayment(data);
+    }
+
+    if (action == 'updateFinancePayment') {
+      return handleUpdateFinancePayment(data);
+    }
+
+    if (action == 'reverseFinancePayment') {
+      return handleReverseFinancePayment(data);
+    }
+
+    if (action == 'saveFinanceTreasurer') {
+      return handleSaveFinanceTreasurer(data);
+    }
+
     if (action == 'getArticles') {
       return handleGetArticles(data.includeAll, data.status);
     }
@@ -460,6 +505,16 @@ function getSheet(name) {
     sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'approvalStatus', 'approvedAt', 'approvedBy', 'rejectionNote', 'createdAt', 'updatedAt']);
   } else if (name == 'ARTIKEL_BERITA') {
     sheet.appendRow(['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
+  } else if (name == 'KwardaPtma_Keuangan_Iuran') {
+    sheet.appendRow(['id', 'namaIuran', 'nominalDefault', 'periode', 'tanggalMulai', 'batasAkhir', 'keterangan', 'status', 'targetScope', 'targetOrgCodes', 'createdBy', 'createdAt', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Keuangan_Tagihan') {
+    sheet.appendRow(['id', 'feeTypeId', 'orgCode', 'orgName', 'orgType', 'namaIuran', 'periode', 'nominalTagihan', 'tanggalMulai', 'batasAkhir', 'keterangan', 'statusIuran', 'isCustomNominal', 'adjustmentHistory', 'createdBy', 'createdAt', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Keuangan_Pembayaran') {
+    sheet.appendRow(['id', 'billId', 'feeTypeId', 'orgCode', 'orgName', 'namaIuran', 'periode', 'nominal', 'tanggalBayar', 'metodePembayaran', 'noReferensi', 'buktiUrl', 'keterangan', 'status', 'allowOverpayment', 'cancelReason', 'cancelledBy', 'cancelledAt', 'clientRequestId', 'recordedBy', 'recordedById', 'recordedByEmail', 'createdAt', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Keuangan_Bendahara') {
+    sheet.appendRow(['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt']);
+  } else if (name == 'KwardaPtma_Keuangan_Audit') {
+    sheet.appendRow(['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
   }
   return sheet;
 }
@@ -502,6 +557,11 @@ function handleSyncDatabase() {
   ensureHeaders('Event_Attendance', ['attendanceId', 'eventId', 'eventName', 'eventDate', 'eventLocation', 'memberId', 'memberEmail', 'memberName', 'ktaNumber', 'membershipType', 'kwarda', 'qabilah', 'attendanceStatus', 'checkInTime', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
   ensureHeaders('Attendance_Notifications', ['notificationId', 'memberId', 'memberEmail', 'eventId', 'eventName', 'eventDate', 'checkInTime', 'title', 'message', 'notificationStatus', 'createdAt']);
   ensureHeaders('Attendance_Logs', ['logId', 'eventId', 'eventName', 'memberId', 'memberName', 'ktaNumber', 'qrToken', 'action', 'result', 'reason', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
+  ensureHeaders('KwardaPtma_Keuangan_Iuran', ['id', 'namaIuran', 'nominalDefault', 'periode', 'tanggalMulai', 'batasAkhir', 'keterangan', 'status', 'targetScope', 'targetOrgCodes', 'createdBy', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Keuangan_Tagihan', ['id', 'feeTypeId', 'orgCode', 'orgName', 'orgType', 'namaIuran', 'periode', 'nominalTagihan', 'tanggalMulai', 'batasAkhir', 'keterangan', 'statusIuran', 'isCustomNominal', 'adjustmentHistory', 'createdBy', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Keuangan_Pembayaran', ['id', 'billId', 'feeTypeId', 'orgCode', 'orgName', 'namaIuran', 'periode', 'nominal', 'tanggalBayar', 'metodePembayaran', 'noReferensi', 'buktiUrl', 'keterangan', 'status', 'allowOverpayment', 'cancelReason', 'cancelledBy', 'cancelledAt', 'clientRequestId', 'recordedBy', 'recordedById', 'recordedByEmail', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Keuangan_Bendahara', ['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Keuangan_Audit', ['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -840,7 +900,7 @@ function handleRegister(data) {
       rowData[i] = data.password || '12345hw';
     }
     else if (hLower === 'namalengkap' || hLower === 'nama') {
-      rowData[i] = data.namaLengkap || "";
+      rowData[i] = resolveMemberName_(data.namaLengkap || data.nama || "", cleanEmail, null);
     }
     else if (hLower === 'nokta' || hLower === 'nomorkta' || hLower === 'nbm') {
       rowData[i] = cleanKta;
@@ -948,6 +1008,168 @@ function getRobustValue(obj, keyVariants) {
   return "";
 }
 
+var EMAIL_NAME_LEXICON_ = (function() {
+  var words = [
+    'aan','abdul','abdullah','abu','achmad','adam','ade','adi','adit','aditya','adnan','afif','afifah','agung','agus','agustin','ahmad','aisyah','ajeng','aji','akbar','akhmad','alam','al','aldi','alfi','alfian','alfikri','ali','alif','alya','amalia','amanah','amin','aminah','amir','amira','ananda','andi','andika','andra','andre','andri','anggara','anggi','anggraini','ani','anik','anis','anisa','annisa','anton','antoni','anwar','april','aprilia','ardan','ardhi','ardi','ardiansyah','ardina','ardini','arfin','arga','ari','arie','arief','arif','arifin','arina','aris','arjun','arman','arsyad','arum','asep','asih','asri','astuti','atika','aulia','awal','awan','ayu','azhar','aziz','azizah','azka','azmi',
+    'bagas','bagus','bahar','bahtiar','bambang','bangkit','baskoro','basuki','batuta','bayu','bella','berliana','bima','bintang','budi','budiman','bunga','burhan',
+    'cahaya','cahya','cahyo','candra','chandra','choirul','choirun','cinta','citra',
+    'dafa','daffa','damar','danang','dani','danu','darma','darmawan','darwis','daud','dedi','dedy','defa','deni','deny','desi','desy','devi','devina','dewi','diah','dian','diana','didik','dika','dimas','dina','dinda','dini','dita','doni','dwi','dyah',
+    'edi','edy','eka','eko','el','elfath','elsa','ely','ema','endah','endang','eni','enny','erika','erin','erma','erna','erwin','ervin','eva','evi',
+    'fachri','fadhil','fadhila','fadil','fadilah','fadli','fahmi','fahri','faisal','fajar','fakhrudin','farah','farhan','farid','farida','faris','fariz','fatah','fath','fatimah','fatma','fatmawati','fauzan','fauzi','fauziah','fazlur','febri','febriana','febriani','ferdi','feri','ferry','fika','fikri','firdaus','firman','fitra','fitri','fitria','fitriani','fitriyani','fuad',
+    'galang','galih','ganang','gandi','ghani','ghifari','gibran','gilang','gina','gita','guntur','gunawan','gus','gusti',
+    'habib','habibi','hadi','hafidz','hafiz','haikal','hakim','halim','halimah','hamdan','hamid','hamzah','hana','handayani','hanif','hanifah','hanny','hardi','hari','haris','hariyanto','hartati','hartono','haryadi','haryanto','hasan','hasanah','hasyim','hayati','hayuni','helmi','hendra','hendri','hendro','heni','henny','hera','heri','herlina','herman','hermawan','heru','hidayah','hidayat','hikmah','hilman','hud','huda','husain','husna','husni',
+    'ibnu','ibrahim','ica','ida','idris','ifah','ihsan','ika','ikhsan','ikhwan','ilham','ilyas','imam','iman','imron','ina','indah','indra','indri','indriani','indriyani','ines','intan','iqbal','ira','irfan','irfani','irma','irwan','irwanto','is','isa','iskandar','islami','ismail','isni','isti','istiqomah','iswati','ita','ivan','izza',
+    'jafar','jaka','jalal','jamal','jamil','jamila','jani','jannah','jauhari','jihan','joko','joni','juan','juli','jumadi','junaedi','junaidi',
+    'kamal','kamil','karim','karimah','karina','kartika','kasim','khalid','khansa','khairul','khatimah','kholid','kholifah','kholil','kholis','khoir','khoirul','khoirun','khusnul','komala','komarudin','krisna','kurnia','kurniawan','kusuma','kusumo',
+    'laela','laila','laili','latif','latifah','leni','lenny','lestari','lia','lian','liana','lilis','lina','linda','lintang','lisa','livia','lugas','lukman','luqman','lutfi','lutfiah','luthfi','luvita',
+    'maftuh','maharani','mahmud','makmun','malik','mansur','mardiana','maria','marfuah','marina','marisa','maruf','maryam','masduki','maulana','maulida','maulidia','mawar','maya','mega','mei','melati','melisa','mia','miftah','miftahul','mila','mira','misbah','mochamad','mohamad','mohammad','muamar','muchamad','mufid','muhamad','muhammad','muh','muhsin','muhtar','mujahid','mukhlis','mukhtar','mulia','mulyadi','mulyani','mulyono','munir','murti','muslim','muslimah','mustofa','mutia','mutiara','muzaki',
+    'nabila','nada','nadia','nadifa','nadya','nafis','nafisah','naila','nanda','nani','nanik','nasrudin','nasrullah','naufal','naura','nayla','nazar','nia','niken','nikmah','nila','nina','ningrum','ningsih','nisa','nisrina','nita','nofita','noor','nova','novi','novia','novita','nugraha','nugroho','nur','nuraini','nurhaliza','nurhidayah','nurhidayat','nurlaila','nurma','nurroini','nurul','nurya',
+    'oktavia','oktaviani','oktoriza','olivia','omar','opan',
+    'pamungkas','panji','paramesthi','pasya','patria','permadi','permata','pertiwi','prabawati','prabowo','pramono','pramudya','prasetio','prasetya','prasetyo','pratama','priyanto','priyatno','puji','pujianto','puput','purnama','purnomo','purwanti','purwanto','puryadi','puspa','puspita','putra','putri','putro',
+    'qomar','qori','qurrota',
+    'rachma','rachman','rachmat','radit','raditya','rafi','rafiq','rafli','rahayu','rahma','rahman','rahmansyah','rahmat','rahmawati','raihan','raisa','raja','rakha','rama','ramadhan','ramadhani','ramdan','ramdani','rangga','rani','rasyid','ratih','ratna','ratnasari','rauf','rayhan','refi','regina','rendra','rendy','reni','renny','restu','retiana','retno','reza','ria','rian','riana','rianto','ridha','ridho','ridwan','rifai','rifki','rifqi','rika','riki','riko','rina','rini','rio','risma','riska','riski','risna','rita','riyan','riyadi','riyanto','rizal','rizka','rizki','rizky','robbi','robi','rochim','rofiq','rohmad','rohman','rohmat','rohmah','rohmani','roihan','roland','roni','rosa','rosita','rosyid','roy','rudi','rudianto','rukmana','rumandang','rusdi','ruslan','rustam','ryan',
+    'sabar','sabrina','saddam','sadiq','saeful','safira','safitri','sahara','said','saiful','sakti','salam','saleh','salim','salma','salman','salsa','salsabila','samsul','sandi','sandra','sani','santosa','santoso','saputra','saputri','sarah','sari','sartika','sasmita','satria','satrio','saadah','sekar','selamet','selvi','sendi','septi','septian','septiani','setiadi','setiawan','setiyawan','setyawan','shafa','sholeh','sholehah','sholihah','sholikhah','siddiq','sidiq','sigit','silvi','silvia','sinta','sintia','siska','siti','slamet','sofia','sofyan','soleh','solihin','soni','sri','subagyo','subekti','subhan','suci','sucipto','sudrajat','sugeng','sugiarto','sugiyanto','suherman','sukma','sukron','sulaiman','sulistyo','sulistiyowati','sumarno','sumarni','sumardi','sunardi','sunarto','supriyadi','supriyanto','suradi','surya','suryadi','suryani','suryanto','suryo','susanti','susanto','susila','susilo','sutrisno','suwandi','suwarno','suyanto','syafa','syafi','syafii','syafiq','syahputra','syahrul','syaiful','syaifudin','syamsudin','syamsul','syarif','syarifah','syarifudin','syifa',
+    'tari','tarik','tarisa','taufik','taufiq','tegar','teguh','tiara','tika','tina','tini','tio','tirta','titi','titin','tito','tomi','tommy','toni','tony','totok','tri','trisno','tulus','tuti',
+    'ufa','ulfa','ulfah','ulil','ulya','umar','ummi','umma','usman','utama','utami','utomo',
+    'vera','vina','vivi',
+    'wahid','wahyu','wahyudi','wahyuni','wahyuningsih','waluyo','wanda','wardani','wati','wawan','wening','wibisono','wibowo','widi','widia','widodo','widya','widyastuti','wijaya','wijayanto','wildan','wina','winda','windi','wira','wirawan','wisnu','wulan','wulandari',
+    'yahya','yani','yanti','yaqub','yasin','yasmin','yati','yoga','yogi','yohanes','yuda','yudha','yudi','yuli','yulia','yuliana','yuliani','yulianto','yuni','yuniar','yunita','yunus','yusuf','yusron',
+    'zahra','zahro','zainal','zainuddin','zainul','zainuri','zakaria','zaki','zakiyah','zaky','zidni','zidny','zuhri','zulfa','zulfikar','zulkarnain'
+  ];
+  var map = {};
+  for (var i = 0; i < words.length; i++) map[words[i]] = true;
+  return map;
+})();
+
+var SHORT_FIRST_NAMES_ = {
+  aan: true, ade: true, adi: true, aji: true, ali: true, ani: true, ari: true, ayu: true,
+  dwi: true, eka: true, eko: true, eni: true, ida: true, ika: true, ina: true, ita: true,
+  nur: true, sri: true, tri: true, ufa: true, umi: true
+};
+
+function isPlaceholderMemberName_(name) {
+  if (!name) return true;
+  var norm = name.toString().trim().toLowerCase().replace(/\s+/g, ' ');
+  return !norm || norm === 'anggota hw' || norm === 'tanpa nama' || norm === '-' || norm === 'null' || norm === 'undefined';
+}
+
+function buildMemberNameVocabulary_(rows) {
+  var vocab = {};
+  if (!rows || !rows.length) return vocab;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var raw = (typeof r === 'string')
+      ? r
+      : (getRobustValue(r, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Full Name', 'Nama Lengkap']) || '').toString().trim();
+    if (isPlaceholderMemberName_(raw)) continue;
+    var cleaned = raw.toLowerCase().replace(/[^a-z\s]/g, ' ').trim();
+    if (!cleaned) continue;
+    var parts = cleaned.split(/\s+/);
+    for (var j = 0; j < parts.length; j++) {
+      if (parts[j].length >= 3) vocab[parts[j]] = true;
+    }
+  }
+  return vocab;
+}
+
+function segmentAlphaTokenForEmail_(token, extraVocab) {
+  var lower = (token || '').toLowerCase();
+  if (lower.length <= 3) return [lower];
+  function hasWord(w) {
+    return Boolean(EMAIL_NAME_LEXICON_[w] || (extraVocab && extraVocab[w]));
+  }
+  if (hasWord(lower)) return [lower];
+
+  var n = lower.length;
+  var dp = new Array(n + 1);
+  dp[0] = { score: 0, parts: [] };
+
+  for (var i = 0; i < n; i++) {
+    var cur = dp[i];
+    if (!cur) continue;
+    for (var j = i + 2; j <= n; j++) {
+      var sub = lower.slice(i, j);
+      if (hasWord(sub)) {
+        var bonus = sub.length * sub.length - 1;
+        var candScore = cur.score + bonus;
+        var prevBest = dp[j];
+        if (!prevBest || candScore > prevBest.score) {
+          dp[j] = { score: candScore, parts: cur.parts.concat([sub]) };
+        }
+      }
+    }
+    if (i >= 3 && i === n - 1 && cur.parts.length > 0) {
+      var candScoreInit = cur.score + 0.5;
+      var prevBestInit = dp[n];
+      if (!prevBestInit || candScoreInit > prevBestInit.score) {
+        dp[n] = { score: candScoreInit, parts: cur.parts.concat([lower.slice(i)]) };
+      }
+    }
+  }
+
+  if (dp[n] && dp[n].parts.length >= 2) {
+    return dp[n].parts;
+  }
+
+  for (var len = Math.min(n - 3, 12); len >= 3; len--) {
+    var head = lower.slice(0, len);
+    var tail = lower.slice(len);
+    var strongHead = len >= 4 ? hasWord(head) : (SHORT_FIRST_NAMES_[head] && tail.length >= 5);
+    if (strongHead && /[aeiouy]/.test(tail)) {
+      return [head].concat(segmentAlphaTokenForEmail_(tail, extraVocab));
+    }
+  }
+
+  for (var tlen = Math.min(n - 3, 12); tlen >= 4; tlen--) {
+    var tailPart = lower.slice(n - tlen);
+    var headPart = lower.slice(0, n - tlen);
+    if (hasWord(tailPart) && /[aeiouy]/.test(headPart)) {
+      return [headPart, tailPart];
+    }
+  }
+
+  return [lower];
+}
+
+function deriveNameFromEmail_(email, extraVocab) {
+  if (!email) return '';
+  var str = email.toString().trim();
+  if (str.indexOf('@') === -1) return '';
+  var local = str.split('@')[0].trim();
+  if (!local || /^(member_|user_|participant_)\d*/i.test(local)) return '';
+
+  local = local.split('+')[0];
+  local = local.replace(/([a-z])([A-Z])/g, '$1 $2');
+  local = local.replace(/[._-]+/g, ' ').replace(/\d+/g, ' ').replace(/[^a-zA-Z\s]/g, ' ').trim();
+  if (!local) return '';
+
+  var rawTokens = local.split(/\s+/);
+  var out = [];
+  for (var i = 0; i < rawTokens.length; i++) {
+    var tok = rawTokens[i];
+    if (!tok) continue;
+    var segs = segmentAlphaTokenForEmail_(tok, extraVocab);
+    for (var j = 0; j < segs.length; j++) {
+      var s = segs[j];
+      if (!s) continue;
+      if (s.length === 1) {
+        out.push(s.toUpperCase());
+      } else {
+        out.push(s.charAt(0).toUpperCase() + s.slice(1).toLowerCase());
+      }
+    }
+  }
+  return out.join(' ').trim();
+}
+
+function resolveMemberName_(rawName, email, extraVocab) {
+  if (!isPlaceholderMemberName_(rawName)) {
+    return rawName.toString().trim();
+  }
+  var derived = deriveNameFromEmail_(email, extraVocab);
+  return derived || 'Anggota HW';
+}
+
 function handleGetMembers() {
   var ss;
   if (SPREADSHEET_ID) {
@@ -966,6 +1188,7 @@ function handleGetMembers() {
     'status', 'upgradeRequests', 'upgradeRequestDetails', 'photo', 'token', 'updatedAt'
   ]);
   var users = getRowsAsObjects(userSheet);
+  var extraNameVocab = buildMemberNameVocabulary_(users);
   
   // Track existing members by ID, Email, and Name to prevent duplicate entries
   var existingMap = {};
@@ -1014,7 +1237,9 @@ function handleGetMembers() {
 
   users.forEach(function(u) {
     var email = cleanKey(getRobustValue(u, ['email', 'Email', 'alamatEmail', 'alamat_email', 'E-mail']));
-    var nama = (getRobustValue(u, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Full Name', 'Nama Lengkap']) || '').toString().trim();
+    var rawNama = (getRobustValue(u, ['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Full Name', 'Nama Lengkap']) || '').toString().trim();
+    var rawWasAnggotaHw = isPlaceholderMemberName_(rawNama);
+    var nama = resolveMemberName_(rawNama, email, extraNameVocab);
     var id = (getRobustValue(u, ['id', 'Id', 'userId', 'userid', 'User ID']) || '').toString().trim();
 
     if (id) existingMap['id:' + id] = true;
@@ -1048,7 +1273,8 @@ function handleGetMembers() {
     var cleanUser = {
       id: id || (email ? 'user-' + email.replace(/[^a-zA-Z0-9]/g, '_') : 'user-' + new Date().getTime()),
       email: email,
-      namaLengkap: nama || 'Anggota HW',
+      namaLengkap: nama,
+      _rawWasAnggotaHw: rawWasAnggotaHw && !isPlaceholderMemberName_(nama),
       nbm: (getRobustValue(u, ['nbm', 'NBM', 'noNbm']) || '').toString().trim(),
       noKta: (getRobustValue(u, ['noKta', 'nokta', 'nomorKta', 'nomorkta']) || '').toString().trim(),
       jenisKelamin: getRobustValue(u, ['jenisKelamin', 'jeniskelamin', 'gender', 'jk', 'Sex', 'Jenis Kelamin']) || 'L',
@@ -1164,6 +1390,80 @@ function handleGetMembers() {
   });
 
   return responseOk(memberList);
+}
+
+function handleFixAnggotaHwNames() {
+  var sheet = getSheet('Users');
+  var values = sheet.getDataRange().getValues();
+  if (!values || values.length <= 1) {
+    return responseOk({ success: true, updatedCount: 0, message: 'Tidak ada data anggota di sheet Users.' });
+  }
+
+  var headers = values[0];
+  var nameColIdx = -1;
+  var emailColIdx = -1;
+  var updatedAtColIdx = -1;
+
+  for (var c = 0; c < headers.length; c++) {
+    var hClean = (headers[c] || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (nameColIdx === -1 && (hClean === 'namalengkap' || hClean === 'nama' || hClean === 'fullname')) {
+      nameColIdx = c;
+    }
+    if (emailColIdx === -1 && (hClean === 'email' || hClean === 'alamatemail')) {
+      emailColIdx = c;
+    }
+    if (updatedAtColIdx === -1 && hClean === 'updatedat') {
+      updatedAtColIdx = c;
+    }
+  }
+
+  if (nameColIdx === -1 || emailColIdx === -1) {
+    return responseError('Kolom namaLengkap atau email tidak ditemukan di sheet Users.');
+  }
+
+  var existingRealNames = [];
+  for (var r = 1; r < values.length; r++) {
+    var nm = (values[r][nameColIdx] || '').toString().trim();
+    if (!isPlaceholderMemberName_(nm)) existingRealNames.push(nm);
+  }
+  var extraVocab = buildMemberNameVocabulary_(existingRealNames);
+
+  var nowIso = new Date().toISOString();
+  var updatedCount = 0;
+  var updatedSamples = [];
+
+  for (var r2 = 1; r2 < values.length; r2++) {
+    var currentName = (values[r2][nameColIdx] || '').toString().trim();
+    if (!isPlaceholderMemberName_(currentName)) continue;
+
+    var currentEmail = (values[r2][emailColIdx] || '').toString().trim();
+    if (!currentEmail || currentEmail.indexOf('@') === -1) continue;
+
+    var derivedName = deriveNameFromEmail_(currentEmail, extraVocab);
+    if (!derivedName || isPlaceholderMemberName_(derivedName)) continue;
+
+    sheet.getRange(r2 + 1, nameColIdx + 1).setValue(derivedName);
+    if (updatedAtColIdx !== -1) {
+      sheet.getRange(r2 + 1, updatedAtColIdx + 1).setValue(nowIso);
+    }
+    updatedCount++;
+    if (updatedSamples.length < 10) {
+      updatedSamples.push({ email: currentEmail, namaLengkap: derivedName });
+    }
+  }
+
+  if (updatedCount > 0) {
+    SpreadsheetApp.flush();
+  }
+
+  return responseOk({
+    success: true,
+    updatedCount: updatedCount,
+    samples: updatedSamples,
+    message: updatedCount > 0
+      ? ('Berhasil memperbarui ' + updatedCount + ' nama Anggota HW berdasarkan email di Spreadsheet.')
+      : 'Semua nama anggota di Spreadsheet sudah sesuai (tidak ada yang bernama Anggota HW).'
+  });
 }
 
 function handleSaveMember(data) {
@@ -1338,6 +1638,7 @@ function handleSaveMember(data) {
     ? (existing ? (existing.status || existing.Status || (existingIsVerified ? 'approved' : 'pending')) : 'pending')
     : (pickDefined(['status', 'Status'], finalIsVerified ? 'approved' : 'pending') || (finalIsVerified ? 'approved' : 'pending'));
 
+  var resolvedEmailForName = pickDefined(['email', 'Email', 'alamatEmail', 'alamat_email'], existing ? (existing.email || existing.Email || existing.alamatEmail || "") : "").toString().trim();
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(h, i) {
     var hClean = (h || "").toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1346,8 +1647,7 @@ function handleSaveMember(data) {
       rowData[i] = resolvedId;
     }
     else if (hClean === 'email' || hClean === 'alamatemail') {
-      var ev = pickDefined(['email', 'Email', 'alamatEmail', 'alamat_email'], existing ? (existing.email || existing.Email || existing.alamatEmail || "") : "");
-      rowData[i] = ev.toString().trim();
+      rowData[i] = resolvedEmailForName;
     }
     else if (hClean === 'password') {
       var pv = getRobustValue(data, ['password', 'Password']);
@@ -1355,7 +1655,7 @@ function handleSaveMember(data) {
     }
     else if (hClean === 'namalengkap' || hClean === 'nama' || hClean === 'fullname') {
       var nv = pickDefined(['namaLengkap', 'namalengkap', 'nama', 'Nama', 'nama_lengkap', 'Nama Lengkap'], existing ? (existing.namaLengkap || existing.namalengkap || existing.nama || existing.Nama || "") : "");
-      rowData[i] = nv.toString().trim();
+      rowData[i] = resolveMemberName_(nv.toString().trim(), resolvedEmailForName, null);
     }
     else if (hClean === 'nbm' || hClean === 'nonbm') {
       var nbmVal = pickDefined(['nbm', 'NBM', 'noNbm'], existing ? (existing.nbm || existing.NBM || "") : "");
@@ -4923,3 +5223,944 @@ function handleLogQrScanAttempt(data) {
   sheet.appendRow(row);
   return responseOk({ success: true });
 }
+
+// ============================================================
+// MODUL KEUANGAN KWARDA / QABILAH PTMA (ADDITIVE BACKEND)
+// ============================================================
+
+var FINANCE_IURAN_HEADERS = ['id', 'namaIuran', 'nominalDefault', 'periode', 'tanggalMulai', 'batasAkhir', 'keterangan', 'status', 'targetScope', 'targetOrgCodes', 'createdBy', 'createdAt', 'updatedAt'];
+var FINANCE_TAGIHAN_HEADERS = ['id', 'feeTypeId', 'orgCode', 'orgName', 'orgType', 'namaIuran', 'periode', 'nominalTagihan', 'tanggalMulai', 'batasAkhir', 'keterangan', 'statusIuran', 'isCustomNominal', 'adjustmentHistory', 'createdBy', 'createdAt', 'updatedAt'];
+var FINANCE_PEMBAYARAN_HEADERS = ['id', 'billId', 'feeTypeId', 'orgCode', 'orgName', 'namaIuran', 'periode', 'nominal', 'tanggalBayar', 'metodePembayaran', 'noReferensi', 'buktiUrl', 'keterangan', 'status', 'allowOverpayment', 'cancelReason', 'cancelledBy', 'cancelledAt', 'clientRequestId', 'recordedBy', 'recordedById', 'recordedByEmail', 'createdAt', 'updatedAt'];
+var FINANCE_BENDAHARA_HEADERS = ['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt'];
+var FINANCE_AUDIT_HEADERS = ['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt'];
+
+function normalizeFinanceOrgCode_(code) {
+  var s = String(code || '').replace(/^'/, '').trim();
+  if (!s) return '';
+  if (/^\d+$/.test(s)) return s.length < 2 ? ('0' + s) : s;
+  return s;
+}
+
+function toSafeRupiahInt_(val) {
+  if (typeof val === 'number' && isFinite(val)) return Math.max(0, Math.round(val));
+  var cleaned = String(val || '0').replace(/[^\d-]/g, '');
+  var parsed = parseInt(cleaned, 10);
+  return isNaN(parsed) ? 0 : Math.max(0, parsed);
+}
+
+function normalizeWaDigits_(raw) {
+  var digits = String(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.indexOf('0062') === 0) digits = '62' + digits.slice(4);
+  else if (digits.indexOf('0') === 0) digits = '62' + digits.slice(1);
+  else if (digits.indexOf('8') === 0) digits = '62' + digits;
+  return digits;
+}
+
+function verifyFinanceAdminActor_(actor) {
+  var actorObj = actor || {};
+  var actorId = String(actorObj.actorId || actorObj.id || '').trim();
+  var actorEmail = String(actorObj.actorEmail || actorObj.email || '').trim().toLowerCase();
+  var actorRole = String(actorObj.actorRole || actorObj.role || '').trim().toLowerCase();
+
+  // Verify against Users sheet when present
+  try {
+    var userSheet = getSheet('Users');
+    var users = getRowsAsObjects(userSheet);
+    var matched = null;
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      var uEmail = String(u.email || '').trim().toLowerCase();
+      var uId = String(u.id || '').trim();
+      if ((actorEmail && uEmail === actorEmail) || (actorId && uId === actorId)) {
+        matched = u;
+        break;
+      }
+    }
+    if (matched) {
+      var mRole = String(matched.role || '').trim().toLowerCase();
+      var mRoles = String(matched.roles || '').toLowerCase();
+      var isAllowed = (mRole === 'superadmin' || mRole === 'admin' || mRoles.indexOf('superadmin') !== -1 || mRoles.indexOf('"admin"') !== -1 || mRoles === 'admin');
+      if (isAllowed) {
+        return {
+          ok: true,
+          actorId: String(matched.id || actorId),
+          actorName: String(matched.namalengkap || matched.nama || actorObj.actorName || 'Admin'),
+          actorEmail: String(matched.email || actorEmail),
+          actorRole: mRole || 'admin'
+        };
+      }
+      return { ok: false, message: 'Akses ditolak: hanya Super Admin atau Admin berwenang yang dapat mengubah data keuangan.' };
+    }
+  } catch (e) {}
+
+  // Fallback strictly for built-in default superadmin account (when not yet present in Users sheet)
+  var isBuiltInDefaultAdmin = (
+    actorEmail === 'admin@hw.org' ||
+    actorEmail === 'admin' ||
+    actorEmail === 'superadmin@hw.org'
+  );
+  if (isBuiltInDefaultAdmin && (actorRole === 'superadmin' || actorRole === 'admin')) {
+    return {
+      ok: true,
+      actorId: actorId || 'admin',
+      actorName: String(actorObj.actorName || 'Super Admin HW'),
+      actorEmail: actorEmail,
+      actorRole: actorRole
+    };
+  }
+  return { ok: false, message: 'Akses ditolak: izin administrator keuangan diperlukan.' };
+}
+
+function resolveUserOwnFinanceOrgCode_(actorEmail, actorId) {
+  var emailClean = String(actorEmail || '').trim().toLowerCase();
+  var idClean = String(actorId || '').trim();
+  if (!emailClean && !idClean) return '';
+  try {
+    var userSheet = getSheet('Users');
+    var users = getRowsAsObjects(userSheet);
+    var matched = null;
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      var uEmail = String(u.email || '').trim().toLowerCase();
+      var uId = String(u.id || '').trim();
+      if ((emailClean && uEmail === emailClean) || (idClean && uId === idClean)) {
+        matched = u;
+        break;
+      }
+    }
+    if (!matched) return '';
+    // Check explicit numeric kodeKwarda if present
+    var explicitCode = normalizeFinanceOrgCode_(matched.kodekwarda || matched.orgcode || '');
+    if (explicitCode && /^\d{2}$/.test(explicitCode)) return explicitCode;
+
+    // Derive from asalKwarda / qabilah against existing bills/org names
+    var rawKwarda = String(matched.asalkwarda || matched.asaldaerah || '').trim().toLowerCase();
+    var rawQabilah = String(matched.qabilah || '').trim().toLowerCase();
+    return { rawKwarda: rawKwarda, rawQabilah: rawQabilah };
+  } catch (e) {
+    return '';
+  }
+}
+
+function appendFinanceAudit_(entry) {
+  try {
+    var sheet = getSheet('KwardaPtma_Keuangan_Audit');
+    ensureHeaders('KwardaPtma_Keuangan_Audit', FINANCE_AUDIT_HEADERS);
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    var now = new Date().toISOString();
+    var payload = {
+      id: entry.id || ('AUD-' + new Date().getTime() + '-' + Math.floor(Math.random() * 1000)),
+      entityType: entry.entityType || 'payment',
+      entityId: String(entry.entityId || ''),
+      orgCode: entry.orgCode ? ("'" + normalizeFinanceOrgCode_(entry.orgCode)) : '',
+      action: String(entry.action || 'UPDATE'),
+      summary: String(entry.summary || ''),
+      reason: String(entry.reason || ''),
+      beforeJson: entry.beforeJson ? String(entry.beforeJson).slice(0, 4000) : '',
+      afterJson: entry.afterJson ? String(entry.afterJson).slice(0, 4000) : '',
+      actorId: String(entry.actorId || ''),
+      actorName: String(entry.actorName || 'Administrator'),
+      actorEmail: String(entry.actorEmail || ''),
+      actorRole: String(entry.actorRole || ''),
+      createdAt: entry.createdAt || now
+    };
+    var row = headers.map(function(h) { return payload[h] !== undefined ? payload[h] : ''; });
+    sheet.appendRow(row);
+    return payload;
+  } catch (e) {
+    return null;
+  }
+}
+
+function upsertFinanceRow_(sheetName, requiredHeaders, recordObj, quoteFields) {
+  var sheet = getSheet(sheetName);
+  ensureHeaders(sheetName, requiredHeaders);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var rows = getRowsAsObjects(sheet);
+  var targetId = String(recordObj.id || '').trim();
+  var idx = -1;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].id || '').trim() === targetId) {
+      idx = i;
+      break;
+    }
+  }
+  var qSet = quoteFields || {};
+  var rowValues = headers.map(function(h) {
+    var val = recordObj[h] !== undefined ? recordObj[h] : '';
+    if (qSet[h] && val !== '' && String(val).indexOf("'") !== 0) {
+      return "'" + String(val);
+    }
+    return val;
+  });
+  if (idx >= 0) {
+    sheet.getRange(idx + 2, 1, 1, rowValues.length).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+  }
+  return recordObj;
+}
+
+function mapFinanceFeeTypeRow_(r) {
+  var codes = [];
+  try {
+    if (Array.isArray(r.targetorgcodes)) codes = r.targetorgcodes;
+    else if (r.targetorgcodes) codes = JSON.parse(String(r.targetorgcodes));
+  } catch (e) {
+    codes = String(r.targetorgcodes || '').split(',').map(function(x) { return normalizeFinanceOrgCode_(x); }).filter(Boolean);
+  }
+  return {
+    id: String(r.id || '').trim(),
+    namaIuran: String(r.namaiuran || '').trim(),
+    nominalDefault: toSafeRupiahInt_(r.nominaldefault),
+    periode: String(r.periode || '').trim(),
+    tanggalMulai: String(r.tanggalmulai || '').trim(),
+    batasAkhir: String(r.batasakhir || '').trim(),
+    keterangan: String(r.keterangan || '').trim(),
+    status: String(r.status || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    targetScope: String(r.targetscope || 'all').trim() || 'all',
+    targetOrgCodes: codes.map(function(c) { return normalizeFinanceOrgCode_(c); }).filter(Boolean),
+    createdBy: String(r.createdby || '').trim(),
+    createdAt: String(r.createdat || ''),
+    updatedAt: String(r.updatedat || '')
+  };
+}
+
+function mapFinanceBillRow_(r) {
+  var adj = [];
+  try {
+    if (Array.isArray(r.adjustmenthistory)) adj = r.adjustmenthistory;
+    else if (r.adjustmenthistory) adj = JSON.parse(String(r.adjustmenthistory));
+  } catch (e) { adj = []; }
+  return {
+    id: String(r.id || '').trim(),
+    feeTypeId: String(r.feetypeid || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(r.orgcode),
+    orgName: String(r.orgname || '').trim(),
+    orgType: String(r.orgtype || 'Kwarda').trim() === 'Qabilah PTMA' ? 'Qabilah PTMA' : 'Kwarda',
+    namaIuran: String(r.namaiuran || '').trim(),
+    periode: String(r.periode || '').trim(),
+    nominalTagihan: toSafeRupiahInt_(r.nominaltagihan),
+    tanggalMulai: String(r.tanggalmulai || '').trim(),
+    batasAkhir: String(r.batasakhir || '').trim(),
+    keterangan: String(r.keterangan || '').trim(),
+    statusIuran: String(r.statusiuran || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    isCustomNominal: String(r.iscustomnominal || '').toLowerCase() === 'true',
+    adjustmentHistory: adj,
+    createdBy: String(r.createdby || '').trim(),
+    createdAt: String(r.createdat || ''),
+    updatedAt: String(r.updatedat || '')
+  };
+}
+
+function mapFinancePaymentRow_(r) {
+  return {
+    id: String(r.id || '').trim(),
+    billId: String(r.billid || '').trim(),
+    feeTypeId: String(r.feetypeid || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(r.orgcode),
+    orgName: String(r.orgname || '').trim(),
+    namaIuran: String(r.namaiuran || '').trim(),
+    periode: String(r.periode || '').trim(),
+    nominal: toSafeRupiahInt_(r.nominal),
+    tanggalBayar: String(r.tanggalbayar || '').trim(),
+    metodePembayaran: String(r.metodepembayaran || 'Transfer Bank').trim(),
+    noReferensi: String(r.noreferensi || '').trim(),
+    buktiUrl: String(r.buktiurl || '').trim(),
+    keterangan: String(r.keterangan || '').trim(),
+    status: String(r.status || 'aktif').trim().toLowerCase() === 'dibatalkan' ? 'dibatalkan' : 'aktif',
+    allowOverpayment: String(r.allowoverpayment || '').toLowerCase() === 'true',
+    cancelReason: String(r.cancelreason || '').trim(),
+    cancelledBy: String(r.cancelledby || '').trim(),
+    cancelledAt: String(r.cancelledat || '').trim(),
+    clientRequestId: String(r.clientrequestid || '').trim(),
+    recordedBy: String(r.recordedby || '').trim(),
+    recordedById: String(r.recordedbyid || '').trim(),
+    recordedByEmail: String(r.recordedbyemail || '').trim(),
+    createdAt: String(r.createdat || ''),
+    updatedAt: String(r.updatedat || '')
+  };
+}
+
+function mapFinanceTreasurerRow_(r) {
+  if (!r || (!r.namabendahara && !r.nowhatsapp)) return null;
+  return {
+    id: String(r.id || 'treasurer-main').trim(),
+    namaBendahara: String(r.namabendahara || '').trim(),
+    jabatan: String(r.jabatan || 'Bendahara Kwartir Wilayah').trim(),
+    noWhatsapp: normalizeWaDigits_(r.nowhatsapp),
+    email: String(r.email || '').trim(),
+    fotoUrl: String(r.fotourl || '').trim(),
+    keterangan: String(r.keterangan || '').trim(),
+    status: String(r.status || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    updatedBy: String(r.updatedby || '').trim(),
+    updatedAt: String(r.updatedat || '')
+  };
+}
+
+function mapFinanceAuditRow_(r) {
+  return {
+    id: String(r.id || '').trim(),
+    entityType: String(r.entitytype || 'payment').trim(),
+    entityId: String(r.entityid || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(r.orgcode),
+    action: String(r.action || '').trim(),
+    summary: String(r.summary || '').trim(),
+    reason: String(r.reason || '').trim(),
+    beforeJson: String(r.beforejson || ''),
+    afterJson: String(r.afterjson || ''),
+    actorId: String(r.actorid || ''),
+    actorName: String(r.actorname || ''),
+    actorEmail: String(r.actoremail || ''),
+    actorRole: String(r.actorrole || ''),
+    createdAt: String(r.createdat || '')
+  };
+}
+
+function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole) {
+  var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  var trSheet = getSheet('KwardaPtma_Keuangan_Bendahara');
+  var audSheet = getSheet('KwardaPtma_Keuangan_Audit');
+
+  ensureHeaders('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS);
+  ensureHeaders('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS);
+  ensureHeaders('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS);
+  ensureHeaders('KwardaPtma_Keuangan_Bendahara', FINANCE_BENDAHARA_HEADERS);
+  ensureHeaders('KwardaPtma_Keuangan_Audit', FINANCE_AUDIT_HEADERS);
+
+  var feeTypes = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_).filter(function(x) { return !!x.id; });
+  var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_).filter(function(x) { return !!x.id; });
+  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_).filter(function(x) { return !!x.id; });
+  var trRows = getRowsAsObjects(trSheet).map(mapFinanceTreasurerRow_).filter(Boolean);
+  var treasurer = trRows.length > 0 ? trRows[trRows.length - 1] : null;
+  var auditLogs = getRowsAsObjects(audSheet).map(mapFinanceAuditRow_).filter(function(x) { return !!x.id; });
+
+  var roleCheck = verifyFinanceAdminActor_({ actorEmail: actorEmail, actorId: actorId, actorRole: actorRole });
+  var normOrg = normalizeFinanceOrgCode_(orgCode);
+
+  if (roleCheck.ok) {
+    // Finance Admin / Super Admin may view all orgs or filter by specific orgCode
+    if (normOrg) {
+      bills = bills.filter(function(b) { return b.orgCode === normOrg; });
+      payments = payments.filter(function(p) { return p.orgCode === normOrg; });
+    }
+  } else {
+    // Non-admin callers NEVER receive audit logs or other organizations' financial records
+    auditLogs = [];
+    if (treasurer && treasurer.status !== 'aktif') {
+      treasurer = {
+        id: treasurer.id,
+        namaBendahara: '',
+        jabatan: '',
+        noWhatsapp: '',
+        email: '',
+        fotoUrl: '',
+        keterangan: '',
+        status: 'tidak_aktif',
+        updatedAt: treasurer.updatedAt
+      };
+    }
+
+    var ownResolved = resolveUserOwnFinanceOrgCode_(actorEmail, actorId);
+    if (!normOrg) {
+      // Non-admin requesting unfiltered list gets empty org records (cannot view other Kwardas)
+      bills = [];
+      payments = [];
+    } else if (typeof ownResolved === 'string' && ownResolved) {
+      if (ownResolved !== normOrg) {
+        bills = [];
+        payments = [];
+      } else {
+        bills = bills.filter(function(b) { return b.orgCode === normOrg; });
+        payments = payments.filter(function(p) { return p.orgCode === normOrg; });
+      }
+    } else if (ownResolved && typeof ownResolved === 'object') {
+      var rk = ownResolved.rawKwarda || '';
+      var rq = ownResolved.rawQabilah || '';
+      var matchesOwn = function(name) {
+        var n = String(name || '').toLowerCase();
+        if (!n) return false;
+        return (rk && (n.indexOf(rk) !== -1 || rk.indexOf(n) !== -1)) ||
+               (rq && (n.indexOf(rq) !== -1 || rq.indexOf(n) !== -1));
+      };
+      bills = bills.filter(function(b) { return b.orgCode === normOrg && (!rk && !rq ? true : matchesOwn(b.orgName)); });
+      payments = payments.filter(function(p) { return p.orgCode === normOrg && (!rk && !rq ? true : matchesOwn(p.orgName)); });
+    } else {
+      bills = [];
+      payments = [];
+    }
+  }
+
+  return responseOk({
+    feeTypes: feeTypes,
+    bills: bills,
+    payments: payments,
+    treasurer: treasurer,
+    auditLogs: auditLogs
+  });
+}
+
+function handleSaveFinanceFeeType(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ft = data.feeType || data;
+    var now = new Date().toISOString();
+    var namaIuran = String(ft.namaIuran || '').trim();
+    var periode = String(ft.periode || '').trim();
+    var nominalDefault = toSafeRupiahInt_(ft.nominalDefault);
+    if (!namaIuran || !periode) return responseError('Nama jenis iuran dan tahun/periode wajib diisi.');
+    if (nominalDefault <= 0) return responseError('Nominal iuran harus lebih dari Rp0.');
+
+    var id = String(ft.id || ('IURAN-' + new Date().getTime())).trim();
+    var status = String(ft.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif';
+    var targetScope = String(ft.targetScope || 'all').trim();
+    var targetOrgCodes = Array.isArray(ft.targetOrgCodes)
+      ? ft.targetOrgCodes.map(normalizeFinanceOrgCode_).filter(Boolean)
+      : [];
+
+    var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
+    ensureHeaders('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS);
+    var existingFees = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_);
+    var prevFee = existingFees.filter(function(f) { return f.id === id; })[0] || null;
+
+    var feeRecord = {
+      id: id,
+      namaIuran: namaIuran,
+      nominalDefault: nominalDefault,
+      periode: periode,
+      tanggalMulai: String(ft.tanggalMulai || '').trim(),
+      batasAkhir: String(ft.batasAkhir || '').trim(),
+      keterangan: String(ft.keterangan || '').trim(),
+      status: status,
+      targetScope: targetScope,
+      targetOrgCodes: JSON.stringify(targetOrgCodes),
+      createdBy: prevFee ? prevFee.createdBy : auth.actorName,
+      createdAt: prevFee ? prevFee.createdAt : now,
+      updatedAt: now
+    };
+    upsertFinanceRow_('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS, feeRecord, { periode: true });
+
+    // Sync / generate individual entity bills (deduplicated by orgCode + feeTypeId + periode)
+    var generatedBills = Array.isArray(data.targetEntities) ? data.targetEntities : [];
+    var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+    ensureHeaders('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS);
+    var existingBills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
+    var billByComposite = {};
+    existingBills.forEach(function(b) {
+      var key = b.orgCode + '|' + b.feeTypeId + '|' + b.periode;
+      billByComposite[key] = b;
+    });
+
+    var createdCount = 0;
+    var updatedCount = 0;
+    var updateDefaultBills = Boolean(data.syncDefaultNominalToBills);
+
+    generatedBills.forEach(function(ent) {
+      var oCode = normalizeFinanceOrgCode_(ent.code || ent.orgCode);
+      if (!oCode) return;
+      var compKey = oCode + '|' + id + '|' + periode;
+      var existing = billByComposite[compKey];
+      if (!existing) {
+        var newBill = {
+          id: 'TAG-' + oCode + '-' + id + '-' + periode.replace(/[^a-zA-Z0-9]/g, ''),
+          feeTypeId: id,
+          orgCode: oCode,
+          orgName: String(ent.name || ent.orgName || '').trim(),
+          orgType: String(ent.type || ent.orgType || 'Kwarda').trim(),
+          namaIuran: namaIuran,
+          periode: periode,
+          nominalTagihan: nominalDefault,
+          tanggalMulai: feeRecord.tanggalMulai,
+          batasAkhir: feeRecord.batasAkhir,
+          keterangan: feeRecord.keterangan,
+          statusIuran: status,
+          isCustomNominal: 'false',
+          adjustmentHistory: '[]',
+          createdBy: auth.actorName,
+          createdAt: now,
+          updatedAt: now
+        };
+        upsertFinanceRow_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, newBill, { orgCode: true, periode: true });
+        createdCount++;
+      } else {
+        // Update metadata & statusIuran without clobbering custom nominal overrides or historical payments
+        var nextNominal = (!existing.isCustomNominal && updateDefaultBills) ? nominalDefault : existing.nominalTagihan;
+        var updBill = {
+          id: existing.id,
+          feeTypeId: existing.feeTypeId,
+          orgCode: existing.orgCode,
+          orgName: existing.orgName || String(ent.name || ''),
+          orgType: existing.orgType,
+          namaIuran: namaIuran,
+          periode: existing.periode,
+          nominalTagihan: nextNominal,
+          tanggalMulai: feeRecord.tanggalMulai,
+          batasAkhir: feeRecord.batasAkhir,
+          keterangan: feeRecord.keterangan,
+          statusIuran: status,
+          isCustomNominal: existing.isCustomNominal ? 'true' : 'false',
+          adjustmentHistory: JSON.stringify(existing.adjustmentHistory || []),
+          createdBy: existing.createdBy || auth.actorName,
+          createdAt: existing.createdAt || now,
+          updatedAt: now
+        };
+        upsertFinanceRow_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, updBill, { orgCode: true, periode: true });
+        updatedCount++;
+      }
+    });
+
+    appendFinanceAudit_({
+      entityType: 'fee_type',
+      entityId: id,
+      action: prevFee ? 'UPDATE_FEE_TYPE' : 'CREATE_FEE_TYPE',
+      summary: (prevFee ? 'Perbarui' : 'Tambah') + ' jenis iuran "' + namaIuran + '" (' + periode + ') Rp' + nominalDefault,
+      reason: String(data.reason || ''),
+      beforeJson: prevFee ? JSON.stringify(prevFee) : '',
+      afterJson: JSON.stringify(feeRecord),
+      actorId: auth.actorId,
+      actorName: auth.actorName,
+      actorEmail: auth.actorEmail,
+      actorRole: auth.actorRole
+    });
+
+    return responseOk({
+      success: true,
+      feeType: mapFinanceFeeTypeRow_({
+        id: feeRecord.id,
+        namaiuran: feeRecord.namaIuran,
+        nominaldefault: feeRecord.nominalDefault,
+        periode: feeRecord.periode,
+        tanggalmulai: feeRecord.tanggalMulai,
+        batasakhir: feeRecord.batasAkhir,
+        keterangan: feeRecord.keterangan,
+        status: feeRecord.status,
+        targetscope: feeRecord.targetScope,
+        targetorgcodes: feeRecord.targetOrgCodes,
+        createdby: feeRecord.createdBy,
+        createdat: feeRecord.createdAt,
+        updatedat: feeRecord.updatedAt
+      }),
+      createdBills: createdCount,
+      updatedBills: updatedCount
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleDeleteFinanceFeeType(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var feeTypeId = String(data.feeTypeId || data.id || '').trim();
+  if (!feeTypeId) return responseError('ID jenis iuran wajib diisi.');
+
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
+  var hasTx = payments.some(function(p) { return p.feeTypeId === feeTypeId; });
+  if (hasTx) {
+    return responseError('Jenis iuran sudah memiliki riwayat transaksi pembayaran sehingga tidak dapat dihapus. Nonaktifkan jenis iuran sebagai gantinya.');
+  }
+
+  var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
+  var feeRows = getRowsAsObjects(feeSheet);
+  var deletedFee = null;
+  for (var i = feeRows.length - 1; i >= 0; i--) {
+    if (String(feeRows[i].id || '').trim() === feeTypeId) {
+      deletedFee = mapFinanceFeeTypeRow_(feeRows[i]);
+      feeSheet.deleteRow(i + 2);
+    }
+  }
+
+  // Delete unpaid bills tied to this feeTypeId (no transactions exist)
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  var billRows = getRowsAsObjects(billSheet);
+  for (var j = billRows.length - 1; j >= 0; j--) {
+    if (String(billRows[j].feetypeid || '').trim() === feeTypeId) {
+      billSheet.deleteRow(j + 2);
+    }
+  }
+
+  appendFinanceAudit_({
+    entityType: 'fee_type',
+    entityId: feeTypeId,
+    action: 'DELETE_FEE_TYPE',
+    summary: 'Hapus jenis iuran "' + (deletedFee ? deletedFee.namaIuran : feeTypeId) + '" (belum ada transaksi)',
+    beforeJson: deletedFee ? JSON.stringify(deletedFee) : '',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, deletedId: feeTypeId });
+}
+
+function handleSaveFinanceBill(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var bill = data.bill || data;
+  var billId = String(bill.id || '').trim();
+  if (!billId) return responseError('ID tagihan wajib diisi.');
+
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  ensureHeaders('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS);
+  var existingBills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
+  var prev = existingBills.filter(function(b) { return b.id === billId; })[0] || null;
+  var now = new Date().toISOString();
+  var newNominal = toSafeRupiahInt_(bill.nominalTagihan);
+  if (newNominal <= 0) return responseError('Nominal tagihan harus lebih dari Rp0.');
+
+  var reason = String(data.reason || bill.reason || '').trim();
+  var history = prev && Array.isArray(prev.adjustmentHistory) ? prev.adjustmentHistory.slice() : [];
+  if (prev && prev.nominalTagihan !== newNominal) {
+    history.push({
+      oldNominal: prev.nominalTagihan,
+      newNominal: newNominal,
+      reason: reason || 'Penyesuaian nominal oleh admin',
+      adjustedBy: auth.actorName,
+      adjustedAt: now
+    });
+  }
+
+  var nextRecord = {
+    id: billId,
+    feeTypeId: String(bill.feeTypeId || (prev ? prev.feeTypeId : '')).trim(),
+    orgCode: normalizeFinanceOrgCode_(bill.orgCode || (prev ? prev.orgCode : '')),
+    orgName: String(bill.orgName || (prev ? prev.orgName : '')).trim(),
+    orgType: String(bill.orgType || (prev ? prev.orgType : 'Kwarda')).trim(),
+    namaIuran: String(bill.namaIuran || (prev ? prev.namaIuran : '')).trim(),
+    periode: String(bill.periode || (prev ? prev.periode : '')).trim(),
+    nominalTagihan: newNominal,
+    tanggalMulai: String(bill.tanggalMulai || (prev ? prev.tanggalMulai : '')).trim(),
+    batasAkhir: String(bill.batasAkhir || (prev ? prev.batasAkhir : '')).trim(),
+    keterangan: String(bill.keterangan !== undefined ? bill.keterangan : (prev ? prev.keterangan : '')).trim(),
+    statusIuran: String(bill.statusIuran || (prev ? prev.statusIuran : 'aktif')).toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    isCustomNominal: (prev && prev.nominalTagihan !== newNominal) || bill.isCustomNominal ? 'true' : 'false',
+    adjustmentHistory: JSON.stringify(history),
+    createdBy: prev ? prev.createdBy : auth.actorName,
+    createdAt: prev ? prev.createdAt : now,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, nextRecord, { orgCode: true, periode: true });
+
+  appendFinanceAudit_({
+    entityType: 'bill',
+    entityId: billId,
+    orgCode: nextRecord.orgCode,
+    action: 'ADJUST_BILL',
+    summary: 'Penyesuaian tagihan ' + nextRecord.namaIuran + ' (' + nextRecord.orgName + '): Rp' + (prev ? prev.nominalTagihan : 0) + ' -> Rp' + newNominal,
+    reason: reason,
+    beforeJson: prev ? JSON.stringify(prev) : '',
+    afterJson: JSON.stringify(nextRecord),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, bill: mapFinanceBillRow_({
+    id: nextRecord.id, feetypeid: nextRecord.feeTypeId, orgcode: nextRecord.orgCode, orgname: nextRecord.orgName,
+    orgtype: nextRecord.orgType, namaiuran: nextRecord.namaIuran, periode: nextRecord.periode,
+    nominaltagihan: nextRecord.nominalTagihan, tanggalmulai: nextRecord.tanggalMulai, batasakhir: nextRecord.batasAkhir,
+    keterangan: nextRecord.keterangan, statusiuran: nextRecord.statusIuran, iscustomnominal: nextRecord.isCustomNominal,
+    adjustmenthistory: nextRecord.adjustmentHistory, createdby: nextRecord.createdBy, createdat: nextRecord.createdAt, updatedat: nextRecord.updatedAt
+  }) });
+}
+
+function handleRecordFinancePayment(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var p = data.payment || data;
+    var billId = String(p.billId || '').trim();
+    var nominal = toSafeRupiahInt_(p.nominal);
+    var clientRequestId = String(p.clientRequestId || '').trim();
+    var allowOverpayment = Boolean(p.allowOverpayment);
+
+    if (!billId) return responseError('Tagihan wajib dipilih.');
+    if (nominal <= 0) return responseError('Nominal pembayaran harus lebih dari Rp0.');
+
+    var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+    var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
+    var bill = bills.filter(function(b) { return b.id === billId; })[0];
+    if (!bill) return responseError('Tagihan tidak ditemukan.');
+
+    var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+    ensureHeaders('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS);
+    var existingPayments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
+
+    // Prevent duplicate rapid submit via clientRequestId
+    if (clientRequestId) {
+      var dup = existingPayments.filter(function(ep) { return ep.clientRequestId === clientRequestId; })[0];
+      if (dup) {
+        return responseOk({ success: true, payment: dup, deduplicated: true });
+      }
+    }
+
+    // Calculate current paid amount (active payments only)
+    var totalPaid = existingPayments
+      .filter(function(ep) { return ep.billId === billId && ep.status === 'aktif'; })
+      .reduce(function(sum, ep) { return sum + ep.nominal; }, 0);
+    var sisa = Math.max(0, bill.nominalTagihan - totalPaid);
+
+    if (!allowOverpayment && nominal > sisa) {
+      return responseError('Nominal pembayaran (Rp' + nominal + ') melebihi sisa tagihan (Rp' + sisa + '). Aktifkan izin pembayaran lebih jika memang disengaja.');
+    }
+
+    var now = new Date().toISOString();
+    var txId = String(p.id || ('PAY-' + new Date().getTime() + '-' + Math.floor(100 + Math.random() * 900))).trim();
+    var payRecord = {
+      id: txId,
+      billId: bill.id,
+      feeTypeId: bill.feeTypeId,
+      orgCode: bill.orgCode,
+      orgName: bill.orgName,
+      namaIuran: bill.namaIuran,
+      periode: bill.periode,
+      nominal: nominal,
+      tanggalBayar: String(p.tanggalBayar || now.slice(0, 10)).trim(),
+      metodePembayaran: String(p.metodePembayaran || 'Transfer Bank').trim(),
+      noReferensi: String(p.noReferensi || '').trim(),
+      buktiUrl: String(p.buktiUrl || '').trim(),
+      keterangan: String(p.keterangan || '').trim(),
+      status: 'aktif',
+      allowOverpayment: allowOverpayment ? 'true' : 'false',
+      cancelReason: '',
+      cancelledBy: '',
+      cancelledAt: '',
+      clientRequestId: clientRequestId,
+      recordedBy: auth.actorName,
+      recordedById: auth.actorId,
+      recordedByEmail: auth.actorEmail,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    upsertFinanceRow_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, payRecord, { orgCode: true, periode: true, noReferensi: true });
+
+    appendFinanceAudit_({
+      entityType: 'payment',
+      entityId: txId,
+      orgCode: bill.orgCode,
+      action: 'CREATE_PAYMENT',
+      summary: 'Catat pembayaran Rp' + nominal + ' untuk ' + bill.orgName + ' (' + bill.namaIuran + ' ' + bill.periode + ')',
+      afterJson: JSON.stringify(payRecord),
+      actorId: auth.actorId,
+      actorName: auth.actorName,
+      actorEmail: auth.actorEmail,
+      actorRole: auth.actorRole
+    });
+
+    return responseOk({ success: true, payment: mapFinancePaymentRow_({
+      id: payRecord.id, billid: payRecord.billId, feetypeid: payRecord.feeTypeId, orgcode: payRecord.orgCode,
+      orgname: payRecord.orgName, namaiuran: payRecord.namaIuran, periode: payRecord.periode,
+      nominal: payRecord.nominal, tanggalbayar: payRecord.tanggalBayar, metodepembayaran: payRecord.metodePembayaran,
+      noreferensi: payRecord.noReferensi, buktiurl: payRecord.buktiUrl, keterangan: payRecord.keterangan,
+      status: payRecord.status, allowoverpayment: payRecord.allowOverpayment, cancelreason: '', cancelledby: '',
+      cancelledat: '', clientrequestid: payRecord.clientRequestId, recordedby: payRecord.recordedBy,
+      recordedbyid: payRecord.recordedById, recordedbyemail: payRecord.recordedByEmail,
+      createdat: payRecord.createdAt, updatedat: payRecord.updatedAt
+    }) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleUpdateFinancePayment(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var p = data.payment || data;
+  var txId = String(p.id || '').trim();
+  if (!txId) return responseError('ID transaksi wajib diisi.');
+
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
+  var prev = payments.filter(function(x) { return x.id === txId; })[0];
+  if (!prev) return responseError('Transaksi tidak ditemukan.');
+  if (prev.status === 'dibatalkan') return responseError('Transaksi yang sudah dibatalkan tidak dapat diubah.');
+
+  var newNominal = toSafeRupiahInt_(p.nominal !== undefined ? p.nominal : prev.nominal);
+  if (newNominal <= 0) return responseError('Nominal pembayaran harus lebih dari Rp0.');
+
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  var bill = getRowsAsObjects(billSheet).map(mapFinanceBillRow_).filter(function(b) { return b.id === prev.billId; })[0];
+  var otherPaid = payments
+    .filter(function(ep) { return ep.billId === prev.billId && ep.status === 'aktif' && ep.id !== txId; })
+    .reduce(function(sum, ep) { return sum + ep.nominal; }, 0);
+  var allowOver = Boolean(p.allowOverpayment || prev.allowOverpayment);
+  if (bill && !allowOver && (otherPaid + newNominal) > bill.nominalTagihan) {
+    return responseError('Total pembayaran melebihi nominal tagihan. Aktifkan izin pembayaran lebih jika memang disengaja.');
+  }
+
+  var now = new Date().toISOString();
+  var updated = {
+    id: prev.id,
+    billId: prev.billId,
+    feeTypeId: prev.feeTypeId,
+    orgCode: prev.orgCode,
+    orgName: prev.orgName,
+    namaIuran: prev.namaIuran,
+    periode: prev.periode,
+    nominal: newNominal,
+    tanggalBayar: String(p.tanggalBayar || prev.tanggalBayar).trim(),
+    metodePembayaran: String(p.metodePembayaran || prev.metodePembayaran).trim(),
+    noReferensi: String(p.noReferensi !== undefined ? p.noReferensi : prev.noReferensi).trim(),
+    buktiUrl: String(p.buktiUrl !== undefined ? p.buktiUrl : prev.buktiUrl).trim(),
+    keterangan: String(p.keterangan !== undefined ? p.keterangan : prev.keterangan).trim(),
+    status: prev.status,
+    allowOverpayment: allowOver ? 'true' : 'false',
+    cancelReason: prev.cancelReason || '',
+    cancelledBy: prev.cancelledBy || '',
+    cancelledAt: prev.cancelledAt || '',
+    clientRequestId: prev.clientRequestId || '',
+    recordedBy: prev.recordedBy,
+    recordedById: prev.recordedById || '',
+    recordedByEmail: prev.recordedByEmail || '',
+    createdAt: prev.createdAt,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, updated, { orgCode: true, periode: true, noReferensi: true });
+
+  appendFinanceAudit_({
+    entityType: 'payment',
+    entityId: txId,
+    orgCode: prev.orgCode,
+    action: 'UPDATE_PAYMENT',
+    summary: 'Ubah transaksi ' + txId + ' (' + prev.orgName + '): Rp' + prev.nominal + ' -> Rp' + newNominal,
+    reason: String(data.reason || ''),
+    beforeJson: JSON.stringify(prev),
+    afterJson: JSON.stringify(updated),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true });
+}
+
+function handleReverseFinancePayment(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var txId = String(data.paymentId || data.id || '').trim();
+  var reason = String(data.reason || data.cancelReason || '').trim();
+  if (!txId) return responseError('ID transaksi wajib diisi.');
+  if (!reason) return responseError('Alasan pembatalan transaksi wajib diisi.');
+
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
+  var prev = payments.filter(function(x) { return x.id === txId; })[0];
+  if (!prev) return responseError('Transaksi tidak ditemukan.');
+  if (prev.status === 'dibatalkan') return responseOk({ success: true, alreadyCancelled: true });
+
+  var now = new Date().toISOString();
+  var reversed = {
+    id: prev.id,
+    billId: prev.billId,
+    feeTypeId: prev.feeTypeId,
+    orgCode: prev.orgCode,
+    orgName: prev.orgName,
+    namaIuran: prev.namaIuran,
+    periode: prev.periode,
+    nominal: prev.nominal,
+    tanggalBayar: prev.tanggalBayar,
+    metodePembayaran: prev.metodePembayaran,
+    noReferensi: prev.noReferensi || '',
+    buktiUrl: prev.buktiUrl || '',
+    keterangan: prev.keterangan || '',
+    status: 'dibatalkan',
+    allowOverpayment: prev.allowOverpayment ? 'true' : 'false',
+    cancelReason: reason,
+    cancelledBy: auth.actorName,
+    cancelledAt: now,
+    clientRequestId: prev.clientRequestId || '',
+    recordedBy: prev.recordedBy,
+    recordedById: prev.recordedById || '',
+    recordedByEmail: prev.recordedByEmail || '',
+    createdAt: prev.createdAt,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, reversed, { orgCode: true, periode: true, noReferensi: true });
+
+  appendFinanceAudit_({
+    entityType: 'payment',
+    entityId: txId,
+    orgCode: prev.orgCode,
+    action: 'REVERSE_PAYMENT',
+    summary: 'Batalkan transaksi Rp' + prev.nominal + ' (' + prev.orgName + ' - ' + prev.namaIuran + ')',
+    reason: reason,
+    beforeJson: JSON.stringify(prev),
+    afterJson: JSON.stringify(reversed),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true });
+}
+
+function handleSaveFinanceTreasurer(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var t = data.treasurer || data;
+  var namaBendahara = String(t.namaBendahara || '').trim();
+  var noWhatsapp = normalizeWaDigits_(t.noWhatsapp);
+  if (!namaBendahara) return responseError('Nama Bendahara wajib diisi.');
+  if (!noWhatsapp || noWhatsapp.length < 9) return responseError('Nomor WhatsApp Bendahara tidak valid.');
+
+  var trSheet = getSheet('KwardaPtma_Keuangan_Bendahara');
+  ensureHeaders('KwardaPtma_Keuangan_Bendahara', FINANCE_BENDAHARA_HEADERS);
+  var prevRows = getRowsAsObjects(trSheet).map(mapFinanceTreasurerRow_).filter(Boolean);
+  var prev = prevRows.length > 0 ? prevRows[prevRows.length - 1] : null;
+
+  var now = new Date().toISOString();
+  var record = {
+    id: String(t.id || (prev ? prev.id : 'treasurer-main')).trim(),
+    namaBendahara: namaBendahara,
+    jabatan: String(t.jabatan || 'Bendahara Kwartir Wilayah').trim(),
+    noWhatsapp: noWhatsapp,
+    email: String(t.email || '').trim(),
+    fotoUrl: String(t.fotoUrl || '').trim(),
+    keterangan: String(t.keterangan || '').trim(),
+    status: String(t.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    updatedBy: auth.actorName,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('KwardaPtma_Keuangan_Bendahara', FINANCE_BENDAHARA_HEADERS, record, { noWhatsapp: true });
+
+  appendFinanceAudit_({
+    entityType: 'treasurer',
+    entityId: record.id,
+    action: prev ? 'UPDATE_TREASURER' : 'CREATE_TREASURER',
+    summary: 'Simpan kontak Bendahara: ' + record.namaBendahara + ' (' + record.status + ')',
+    beforeJson: prev ? JSON.stringify(prev) : '',
+    afterJson: JSON.stringify(record),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, treasurer: record });
+}
+

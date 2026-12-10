@@ -205,3 +205,35 @@ export const getMemberRoleLabel = (role?: string | null): string => {
   const key = normalizeRoleStr(role);
   return ROLE_DISPLAY_LABELS[key] || role;
 };
+
+/**
+ * Checks whether the user is allowed to manage Kwarda / PTMA finance
+ * (Jenis Iuran, Input Pembayaran, Rekapitulasi Keuangan).
+ * Restricted strictly to Super Admin and Admin Petugas (excludes Admin Pandu, Kwarda/PTMA, regular members).
+ */
+export const canManageKwardaFinance = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return true;
+  if (isPanduAdminUser(user)) return false;
+
+  const role = normalizeRoleStr(user.role);
+  if (role === 'admin') return true;
+
+  if (Array.isArray(user.roles) && user.roles.some((r) => {
+    const nr = normalizeRoleStr(r);
+    return nr === 'admin' || nr === 'superadmin';
+  })) {
+    return true;
+  }
+
+  return false;
+};
+
+/**
+ * Checks whether the user is allowed to configure the Bendahara Wilayah contact.
+ * Restricted strictly to Super Admin or authorized Admin Petugas.
+ */
+export const canManageBendaharaContact = (user?: User | null): boolean => {
+  return canManageKwardaFinance(user);
+};
+

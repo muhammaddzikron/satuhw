@@ -1,6 +1,6 @@
 import { User, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
-import { toProperName } from '../utils/nameUtils';
+import { toProperName, resolveMemberDisplayName } from '../utils/nameUtils';
 import { parseRolesField } from '../utils/memberUtils';
 import { syncRolesAndPelatihan } from '../utils/trainingUtils';
 import trainingData from './initialData/training.json';
@@ -73,7 +73,7 @@ export const getMasterMembersList = (): User[] => {
     rawCandidates.push({
       ...u,
       id: String(u.id || `user-init-${idx}`),
-      namaLengkap: toProperName(u.namaLengkap || u.nama) || 'Anggota HW',
+      namaLengkap: resolveMemberDisplayName(u.namaLengkap || u.nama, emailNorm),
       role: (synced.primaryRole || 'umum') as UserRole,
       roles: (synced.roles && synced.roles.length > 0 ? synced.roles : ['umum']) as UserRole[],
       pelatihan: synced.pelatihan,

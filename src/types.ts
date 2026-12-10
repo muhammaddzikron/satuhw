@@ -444,3 +444,153 @@ export interface AttendanceRecapRow {
   accountMatched?: boolean;
   matchedVia?: 'USER_ID' | 'EMAIL' | 'KTA' | 'NONE';
 }
+
+// ============================================================
+// MODUL KEUANGAN KWARDA / QABILAH PTMA (ADDITIVE)
+// ============================================================
+
+export type FinanceEntityStatus = 'aktif' | 'tidak_aktif';
+export type FinancePaymentStatus = 'lunas' | 'kurang' | 'belum_bayar';
+export type FinanceTargetScope = 'all' | 'kwarda' | 'ptma' | 'custom';
+export type FinancePaymentMethod = 'Transfer Bank' | 'Tunai' | 'Metode Lainnya';
+export type FinanceTransactionStatus = 'aktif' | 'dibatalkan';
+export type FinanceAuditEntityType = 'fee_type' | 'bill' | 'payment' | 'treasurer';
+
+export interface FinanceFeeType {
+  id: string;
+  namaIuran: string;
+  nominalDefault: number; // Integer Rupiah
+  periode: string; // e.g. '2026', '2026/2027', 'Triwulan I 2026'
+  tanggalMulai: string; // YYYY-MM-DD
+  batasAkhir: string; // YYYY-MM-DD
+  keterangan: string;
+  status: FinanceEntityStatus;
+  targetScope: FinanceTargetScope;
+  targetOrgCodes: string[]; // ['01', '02', ...]
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceBillAdjustment {
+  oldNominal: number;
+  newNominal: number;
+  reason: string;
+  adjustedBy: string;
+  adjustedAt: string;
+}
+
+export interface FinanceBill {
+  id: string;
+  feeTypeId: string;
+  orgCode: string; // '01'..'58'
+  orgName: string;
+  orgType: OrganizationEntityType;
+  namaIuran: string;
+  periode: string;
+  nominalTagihan: number; // Integer Rupiah
+  tanggalMulai: string;
+  batasAkhir: string;
+  keterangan: string;
+  statusIuran: FinanceEntityStatus;
+  isCustomNominal?: boolean;
+  adjustmentHistory?: FinanceBillAdjustment[];
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinancePayment {
+  id: string;
+  billId: string;
+  feeTypeId: string;
+  orgCode: string; // '01'..'58'
+  orgName: string;
+  namaIuran: string;
+  periode: string;
+  nominal: number; // Positive integer Rupiah
+  tanggalBayar: string; // YYYY-MM-DD
+  metodePembayaran: FinancePaymentMethod | string;
+  noReferensi?: string;
+  buktiUrl?: string;
+  keterangan?: string;
+  status: FinanceTransactionStatus;
+  allowOverpayment?: boolean;
+  cancelReason?: string;
+  cancelledBy?: string;
+  cancelledAt?: string;
+  clientRequestId?: string;
+  recordedBy: string;
+  recordedById?: string;
+  recordedByEmail?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FinanceTreasurerContact {
+  id: string;
+  namaBendahara: string;
+  jabatan: string;
+  noWhatsapp: string; // Normalized digits starting with 62...
+  email?: string;
+  fotoUrl?: string;
+  keterangan?: string;
+  status: FinanceEntityStatus;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface FinanceAuditLog {
+  id: string;
+  entityType: FinanceAuditEntityType;
+  entityId: string;
+  orgCode?: string;
+  action: string;
+  summary: string;
+  reason?: string;
+  beforeJson?: string;
+  afterJson?: string;
+  actorId?: string;
+  actorName: string;
+  actorEmail?: string;
+  actorRole?: string;
+  createdAt: string;
+}
+
+export interface ComputedBillSummary {
+  bill: FinanceBill;
+  feeType?: FinanceFeeType;
+  totalTagihan: number;
+  totalDibayar: number;
+  kekurangan: number;
+  kelebihanBayar: number;
+  status: FinancePaymentStatus;
+  payments: FinancePayment[]; // Chronological (all, including cancelled for history)
+  activePayments: FinancePayment[];
+}
+
+export interface OrgFinanceRecap {
+  orgCode: string;
+  orgName: string;
+  orgType: OrganizationEntityType;
+  kodeWilayah: string;
+  order: number;
+  totalTagihan: number;
+  totalDibayar: number;
+  totalKekurangan: number;
+  jumlahTagihan: number;
+  jumlahLunas: number;
+  jumlahKurang: number;
+  jumlahBelumBayar: number;
+  status: FinancePaymentStatus;
+  bills: ComputedBillSummary[];
+}
+
+export interface FinanceBundleData {
+  feeTypes: FinanceFeeType[];
+  bills: FinanceBill[];
+  payments: FinancePayment[];
+  treasurer: FinanceTreasurerContact | null;
+  auditLogs: FinanceAuditLog[];
+}
+
