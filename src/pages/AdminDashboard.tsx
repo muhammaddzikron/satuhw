@@ -50,7 +50,7 @@ import {
   markAllNotificationsAsRead, 
   buildAllNotifications 
 } from '../utils/notificationUtils';
-import { isAdminPortalUser, isSuperAdminUser, canManageMemberRoles, matchesAssignedTrainer } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, isPanduAdminUser, canManageMemberRoles, matchesAssignedTrainer } from '../utils/authRoles';
 import {
   ACTIVITY_UNSUR_OPTIONS,
   ACTIVITY_JABATAN_OPTIONS,
@@ -321,6 +321,7 @@ export const safeLower = (val: any): string => {
 const ROLE_LABELS: Record<string, string> = {
   superadmin: 'Super Admin',
   admin: 'Admin Petugas',
+  admin_pandu: 'Admin Pandu',
   diklat: 'Admin Pelatih',
   admin_diklat: 'Admin Pelatih',
   kwarda: 'Kwarda HW',
@@ -345,6 +346,7 @@ const ROLE_LABELS: Record<string, string> = {
 const ROLE_OPTIONS: { key: string; value: string; label: string }[] = [
   { key: 'superadmin', value: 'superadmin', label: 'Super Admin' },
   { key: 'admin', value: 'admin', label: 'Admin Petugas' },
+  { key: 'admin_pandu', value: 'admin_pandu', label: 'Admin Pandu' },
   { key: 'diklat', value: 'diklat', label: 'Admin Pelatih' },
   { key: 'kwarda', value: 'kwarda', label: 'Kwarda HW' },
   { key: 'umum', value: 'umum', label: 'Umum' },
@@ -424,6 +426,7 @@ export default function AdminDashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const isDiklatAdmin = (user as any)?.adminType === 'diklat' || user?.email === 'diklat' || user?.email === 'diklat@hwjateng.com' || user?.role === 'admin_diklat';
+  const isPanduAdmin = !isDiklatAdmin && isPanduAdminUser(user);
 
   const [settings, setSettings] = useState({
     appName: '',
@@ -511,6 +514,13 @@ export default function AdminDashboard() {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'akun') return 'akun';
     if (isDiklatAdmin || isPelatihOnly) return 'pelatihan';
+    if (isPanduAdmin) {
+      if (tabParam === 'tugas') return 'pelatihan';
+      if (['kegiatan', 'pelatihan', 'konten', 'akun'].includes(tabParam || '')) {
+        return tabParam!;
+      }
+      return 'kegiatan';
+    }
     if (tabParam === 'tugas') return 'pelatihan';
     if ((tabParam === 'admin' || tabParam === 'pengaturan') && user?.role !== 'superadmin') {
       return 'anggota';
@@ -522,6 +532,11 @@ export default function AdminDashboard() {
   });
 
   const setActiveTab = (tab: string) => {
+    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'akun'].includes(tab)) {
+      setActiveTabState('kegiatan');
+      setSearchParams({ tab: 'kegiatan' });
+      return;
+    }
     if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
       setActiveTabState('anggota');
       setSearchParams({ tab: 'anggota' });
@@ -543,6 +558,11 @@ export default function AdminDashboard() {
       setActiveTabState('pelatihan');
       return;
     }
+    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'akun'].includes(activeTab)) {
+      setActiveTabState('kegiatan');
+      setSearchParams({ tab: 'kegiatan' }, { replace: true });
+      return;
+    }
     if (!isSuperAdminAccount && (activeTab === 'admin' || activeTab === 'pengaturan')) {
       setActiveTabState('anggota');
       setSearchParams({ tab: 'anggota' }, { replace: true });
@@ -550,6 +570,20 @@ export default function AdminDashboard() {
     }
 
     if (!tab) return;
+
+    if (isPanduAdmin) {
+      if (tab === 'pelatihan' || tab === 'tugas') {
+        setActiveTabState('pelatihan');
+        if (tab === 'tugas') setTrainingSubTab('ujian');
+        if (search) setTrainingSearchQuery(search);
+      } else if (['kegiatan', 'konten', 'akun'].includes(tab)) {
+        if (activeTab !== tab) setActiveTabState(tab);
+      } else {
+        setActiveTabState('kegiatan');
+        setSearchParams({ tab: 'kegiatan' }, { replace: true });
+      }
+      return;
+    }
 
     if (tab === 'anggota') {
       setActiveTabState('anggota');
@@ -567,7 +601,7 @@ export default function AdminDashboard() {
     } else {
       setActiveTabState('anggota');
     }
-  }, [searchParams, isDiklatAdmin, isPelatihOnly, isSuperAdminAccount, activeTab]);
+  }, [searchParams, isDiklatAdmin, isPanduAdmin, isPelatihOnly, isSuperAdminAccount, activeTab]);
   const [loading, setLoading] = useState(false);
   const [backgroundProcessingText, setBackgroundProcessingText] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
@@ -619,7 +653,7 @@ export default function AdminDashboard() {
   const [isAppointAdminModalOpen, setIsAppointAdminModalOpen] = useState(false);
   const [appointAdminSearch, setAppointAdminSearch] = useState('');
   const [selectedMemberToAppoint, setSelectedMemberToAppoint] = useState<any>(null);
-  const [appointAdminRole, setAppointAdminRole] = useState<'admin' | 'superadmin'>('admin');
+  const [appointAdminRole, setAppointAdminRole] = useState<'admin_pandu' | 'admin' | 'superadmin'>('admin_pandu');
   const [isAppointingAdmin, setIsAppointingAdmin] = useState(false);
 
   const [materiList, setMateriList] = useState<Materi[]>([]);
@@ -3822,15 +3856,17 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         return;
       }
 
-      // Prevent non-superadmin (Admin Petugas) from granting superadmin or admin staff roles
+      // Prevent non-superadmin (Admin Petugas) from granting superadmin, admin, or admin_pandu staff roles
       const isSuperAdmin = isSuperAdminAccount;
       const existingMemberRoles = editingMember ? parseRolesField(editingMember.roles, editingMember.role) : [];
       const hadSuperAdmin = existingMemberRoles.includes('superadmin');
       const hadAdmin = existingMemberRoles.includes('admin');
+      const hadAdminPandu = existingMemberRoles.includes('admin_pandu');
       const nextHasSuperAdmin = payload.role === 'superadmin' || (Array.isArray(payload.roles) && payload.roles.includes('superadmin'));
       const nextHasAdmin = payload.role === 'admin' || (Array.isArray(payload.roles) && payload.roles.includes('admin'));
+      const nextHasAdminPandu = payload.role === 'admin_pandu' || (Array.isArray(payload.roles) && payload.roles.includes('admin_pandu'));
 
-      if (!isSuperAdmin && ((nextHasSuperAdmin && !hadSuperAdmin) || (nextHasAdmin && !hadAdmin))) {
+      if (!isSuperAdmin && ((nextHasSuperAdmin && !hadSuperAdmin) || (nextHasAdmin && !hadAdmin) || (nextHasAdminPandu && !hadAdminPandu))) {
         showToast('error', 'Hanya Super Admin yang memiliki izin untuk menambahkan atau mengangkat Staff Admin.');
         return;
       }
@@ -3992,8 +4028,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       showToast('error', 'Hanya Admin atau Super Admin yang berwenang mengubah role anggota.');
       return;
     }
-    if (!isSuperAdminAccount && (bulkMemberRole === 'admin' || bulkMemberRole === 'superadmin')) {
-      showToast('error', 'Hanya Super Admin yang berwenang memberikan role Admin atau Super Admin.');
+    if (!isSuperAdminAccount && (bulkMemberRole === 'admin' || bulkMemberRole === 'admin_pandu' || bulkMemberRole === 'superadmin')) {
+      showToast('error', 'Hanya Super Admin yang berwenang memberikan role Staff Admin atau Super Admin.');
       return;
     }
     const selectedSet = new Set(selectedMemberIds);
@@ -4331,7 +4367,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     });
   };
 
-  // Super Admin: Appoint an existing member as Super Admin or Admin Petugas
+  const getStaffAdminRoleLabel = (roleKey: string) => {
+    if (roleKey === 'superadmin') return 'Super Admin';
+    if (roleKey === 'admin_pandu') return 'Admin Pandu';
+    return 'Admin Petugas';
+  };
+
+  // Super Admin: Appoint an existing member as Super Admin, Admin Petugas, or Admin Pandu
   const handleAppointStaffAdmin = async () => {
     if (!isSuperAdminAccount) {
       showToast('error', 'Hanya Super Admin yang dapat mengangkat Staff Admin.');
@@ -4345,7 +4387,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     setBackgroundProcessingText('Mengangkat Staff Admin & menyinkronkan ke Google Spreadsheet...');
     try {
       const existingRoles = parseRolesField(selectedMemberToAppoint.roles, selectedMemberToAppoint.role)
-        .filter((r: string) => r !== 'admin' && r !== 'superadmin');
+        .filter((r: string) => r !== 'admin' && r !== 'admin_pandu' && r !== 'superadmin');
       const nextRoles = Array.from(new Set([appointAdminRole, ...existingRoles]));
       const payload = {
         ...selectedMemberToAppoint,
@@ -4364,12 +4406,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       } catch {}
       showToast(
         'success',
-        `${selectedMemberToAppoint.namaLengkap} berhasil diangkat sebagai ${appointAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}!`
+        `${selectedMemberToAppoint.namaLengkap} berhasil diangkat sebagai ${getStaffAdminRoleLabel(appointAdminRole)}!`
       );
       setIsAppointAdminModalOpen(false);
       setSelectedMemberToAppoint(null);
       setAppointAdminSearch('');
-      setAppointAdminRole('admin');
+      setAppointAdminRole('admin_pandu');
     } catch (error: any) {
       showToast('error', 'Gagal mengangkat Staff Admin: ' + (error?.message || 'Error'));
     } finally {
@@ -4378,8 +4420,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
   };
 
-  // Super Admin: Change appointed staff admin level between Admin Petugas and Super Admin
-  const handleChangeStaffAdminLevel = async (adm: any, nextAdminRole: 'admin' | 'superadmin') => {
+  // Super Admin: Change appointed staff admin level between Admin Pandu, Admin Petugas, and Super Admin
+  const handleChangeStaffAdminLevel = async (adm: any, nextAdminRole: 'admin_pandu' | 'admin' | 'superadmin') => {
     if (!isSuperAdminAccount || !adm) return;
     if (adm.id === user?.id || adm.email === 'admin@hw.org') {
       showToast('error', 'Role akun Super Admin utama yang sedang aktif tidak dapat diturunkan di sini.');
@@ -4387,7 +4429,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
     setBackgroundProcessingText('Memperbarui level Staff Admin ke Google Spreadsheet...');
     try {
-      const baseRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'superadmin');
+      const baseRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'admin_pandu' && r !== 'superadmin');
       const nextRoles = Array.from(new Set([nextAdminRole, ...baseRoles]));
       const payload = {
         ...adm,
@@ -4405,7 +4447,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       } catch {}
       showToast(
         'success',
-        `${adm.namaLengkap} kini ditetapkan sebagai ${nextAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}.`
+        `${adm.namaLengkap} kini ditetapkan sebagai ${getStaffAdminRoleLabel(nextAdminRole)}.`
       );
     } catch (error: any) {
       showToast('error', 'Gagal mengubah level admin: ' + (error?.message || 'Error'));
@@ -4424,7 +4466,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     if (!confirm(`Cabut akses Staff Admin dari ${adm.namaLengkap}? (Data keanggotaan tidak dihapus)`)) return;
     setBackgroundProcessingText('Mencabut akses Staff Admin & menyinkronkan ke Spreadsheet...');
     try {
-      const remainingRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'superadmin');
+      const remainingRoles = parseRolesField(adm.roles, adm.role).filter((r: string) => r !== 'admin' && r !== 'admin_pandu' && r !== 'superadmin');
       const finalRoles = remainingRoles.length > 0 ? remainingRoles : ['umum'];
       const payload = {
         ...adm,
@@ -4484,8 +4526,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       showToast('error', 'Hanya Admin atau Super Admin yang berwenang menyetujui pengajuan role anggota.');
       return;
     }
-    if (!isSuperAdminAccount && (roleKey === 'admin' || roleKey === 'superadmin')) {
-      showToast('error', 'Hanya Super Admin yang berwenang menyetujui role Admin atau Super Admin.');
+    if (!isSuperAdminAccount && (roleKey === 'admin' || roleKey === 'admin_pandu' || roleKey === 'superadmin')) {
+      showToast('error', 'Hanya Super Admin yang berwenang menyetujui role Staff Admin atau Super Admin.');
       return;
     }
 
@@ -5564,11 +5606,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           </div>
           <div>
             <h2 className="text-xl font-display font-black text-gray-800 tracking-tight">
-              {isPelatihOnly ? 'Dashboard Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin'))}
+              {isPelatihOnly ? 'Dashboard Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isPanduAdmin ? 'Dashboard Admin Pandu' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin')))}
             </h2>
             <div className="flex items-center gap-2 mt-1">
               <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[9px] font-black uppercase rounded-lg tracking-wider">
-                {isPelatihOnly ? 'Mode Pelatih • Tim Pelatih HW Jateng' : (isDiklatAdmin ? 'Admin Diklat' : (isSuperAdminAccount ? 'Super Admin' : user?.role))}
+                {isPelatihOnly ? 'Mode Pelatih • Tim Pelatih HW Jateng' : (isDiklatAdmin ? 'Admin Diklat' : (isPanduAdmin ? 'Admin Pandu' : (isSuperAdminAccount ? 'Super Admin' : user?.role)))}
               </span>
               <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
               <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
@@ -5617,16 +5659,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         <div className="w-full bg-white p-3 sm:p-4 rounded-[2rem] sm:rounded-[2.5rem] border border-gray-100 shadow-sm">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
             {[
-              (!isDiklatAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400 border-transparent', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
+              (!isDiklatAdmin && !isPanduAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400 border-transparent', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
               (!isDiklatAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400 border-transparent', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
               { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400 border-transparent', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
-              { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
-              (!isDiklatAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isPanduAdmin) && { id: 'kwarda-ptma', label: 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isDiklatAdmin && !isPanduAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
+              (!isDiklatAdmin && !isPanduAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
               (!isDiklatAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400 border-transparent', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
-              (!isDiklatAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400 border-transparent', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
-              (!isDiklatAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600 border-transparent', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
+              (!isDiklatAdmin && !isPanduAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isDiklatAdmin && !isPanduAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400 border-transparent', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
+              (!isDiklatAdmin && !isPanduAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600 border-transparent', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
               { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400 border-transparent', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
             ].filter(Boolean).map((tab: any) => (
               <button
@@ -5664,7 +5706,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           className="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm overflow-hidden min-h-[400px]"
         >
           {/* ANGGOTA TAB (Pendaftar Aplikasi - Tanpa KTA) */}
-          {activeTab === 'anggota' && !isDiklatAdmin && !isPelatihOnly && (
+          {activeTab === 'anggota' && !isDiklatAdmin && !isPanduAdmin && !isPelatihOnly && (
             <div className="flex flex-col h-full">
               <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gray-50/40">
                 <div>
@@ -6332,7 +6374,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           )}
 
           {/* MATERI TAB */}
-          {activeTab === 'materi' && (
+          {activeTab === 'materi' && !isDiklatAdmin && !isPanduAdmin && !isPelatihOnly && (
             <div className="flex flex-col h-full">
               <div className="p-6 border-b border-gray-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-gray-50/30">
                 <div>
@@ -7200,7 +7242,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           )}
 
           {/* ARTIKEL / BERITA TAB */}
-          {activeTab === 'artikel' && !isDiklatAdmin && !isPelatihOnly && (
+          {activeTab === 'artikel' && !isDiklatAdmin && !isPanduAdmin && !isPelatihOnly && (
             <div className="p-4 sm:p-8">
               <AdminArticleManager
                 currentUserName={user?.namaLengkap || user?.email || 'Admin SATU HW'}
@@ -7210,7 +7252,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           )}
 
           {/* GPT HW TAB */}
-          {activeTab === 'gpt-hw' && !isDiklatAdmin && !isPelatihOnly && (
+          {activeTab === 'gpt-hw' && !isDiklatAdmin && !isPanduAdmin && !isPelatihOnly && (
             <GPTCustomMateriManager
               isSuperAdmin={isSuperAdminAccount}
               materiList={materiList}
@@ -7222,7 +7264,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           {activeTab === 'admin' && isSuperAdminAccount && (() => {
             const staffAdmins = members.filter(m => {
               const rArr = parseRolesField(m.roles, m.role);
-              return rArr.includes('superadmin') || rArr.includes('admin') || m.role === 'superadmin' || m.role === 'admin';
+              return (
+                rArr.includes('superadmin') ||
+                rArr.includes('admin') ||
+                rArr.includes('admin_pandu') ||
+                m.role === 'superadmin' ||
+                m.role === 'admin' ||
+                m.role === 'admin_pandu'
+              );
             });
             return (
               <div className="p-4 sm:p-8">
@@ -7238,7 +7287,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     onClick={() => {
                       setAppointAdminSearch('');
                       setSelectedMemberToAppoint(null);
-                      setAppointAdminRole('admin');
+                      setAppointAdminRole('admin_pandu');
                       setIsAppointAdminModalOpen(true);
                     }}
                     className="w-full sm:w-auto justify-center px-5 py-3 bg-red-600 text-white rounded-2xl shadow-lg shadow-red-600/20 flex items-center gap-2 text-xs font-bold hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
@@ -7248,7 +7297,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 </div>
 
                 {/* Role Scope Info */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
                   <div className="p-3.5 rounded-2xl bg-red-50/70 border border-red-200/70">
                     <div className="text-[11px] font-black text-red-700 uppercase tracking-wider mb-1">Super Admin</div>
                     <p className="text-[11px] text-red-900/80 leading-relaxed">
@@ -7261,18 +7310,31 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       Hanya dapat mengelola Anggota, Pelatihan, Kegiatan, Kwarda/PTMA, Materi, Konten, dan Artikel/Berita. Tidak dapat menambahkan admin atau membuka Pengaturan Aplikasi.
                     </p>
                   </div>
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/80">
+                    <div className="text-[11px] font-black text-emerald-800 uppercase tracking-wider mb-1">Admin Pandu</div>
+                    <p className="text-[11px] text-emerald-900/80 leading-relaxed">
+                      Membantu proses input data dan presensi. Hanya dapat membuka &amp; mengelola fitur Kegiatan, Pelatihan, Konten, dan Akun Saya.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="space-y-3 sm:space-y-4">
                   {staffAdmins.map((adm, idx) => {
                     const rArr = parseRolesField(adm.roles, adm.role);
                     const isStaffSuperAdmin = rArr.includes('superadmin') || adm.role === 'superadmin';
+                    const isStaffAdminPetugas = !isStaffSuperAdmin && (rArr.includes('admin') || adm.role === 'admin');
+                    const isStaffAdminPandu = !isStaffSuperAdmin && !isStaffAdminPetugas && (rArr.includes('admin_pandu') || adm.role === 'admin_pandu');
+                    const currentAdminLevel: 'admin_pandu' | 'admin' | 'superadmin' = isStaffSuperAdmin
+                      ? 'superadmin'
+                      : isStaffAdminPandu
+                      ? 'admin_pandu'
+                      : 'admin';
                     const isSelfOrMaster = adm.id === user?.id || adm.email === 'admin@hw.org';
                     return (
                       <div key={`admin-row-${adm.id || idx}`} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 sm:p-5 bg-gray-50 rounded-3xl border border-gray-100 group hover:bg-white hover:shadow-xl transition-all gap-3 sm:gap-4 w-full overflow-hidden">
                         <div className="flex items-center gap-3 sm:gap-4 min-w-0 w-full sm:w-auto">
                           <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-2xl shadow-sm flex items-center justify-center font-black shrink-0 ${
-                            isStaffSuperAdmin ? 'bg-red-600 text-white' : 'bg-white text-hw-dark'
+                            isStaffSuperAdmin ? 'bg-red-600 text-white' : isStaffAdminPandu ? 'bg-emerald-600 text-white' : 'bg-white text-hw-dark'
                           }`}>
                             {adm.namaLengkap?.charAt(0) || 'A'}
                           </div>
@@ -7285,17 +7347,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         </div>
                         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto pt-2.5 sm:pt-0 border-t border-gray-200/60 sm:border-t-0">
                           <span className={`px-3 py-1 text-[10px] font-black uppercase rounded-lg tracking-widest ${
-                            isStaffSuperAdmin ? 'bg-red-600 text-white' : 'bg-hw-dark text-white'
+                            isStaffSuperAdmin ? 'bg-red-600 text-white' : isStaffAdminPandu ? 'bg-emerald-700 text-white' : 'bg-hw-dark text-white'
                           }`}>
-                            {isStaffSuperAdmin ? 'SUPER ADMIN' : 'ADMIN PETUGAS'}
+                            {isStaffSuperAdmin ? 'SUPER ADMIN' : isStaffAdminPandu ? 'ADMIN PANDU' : 'ADMIN PETUGAS'}
                           </span>
                           {!isSelfOrMaster && (
                             <select
-                              value={isStaffSuperAdmin ? 'superadmin' : 'admin'}
-                              onChange={(e) => handleChangeStaffAdminLevel(adm, e.target.value as 'admin' | 'superadmin')}
+                              value={currentAdminLevel}
+                              onChange={(e) => handleChangeStaffAdminLevel(adm, e.target.value as 'admin_pandu' | 'admin' | 'superadmin')}
                               className="px-2.5 py-1.5 bg-white border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 cursor-pointer outline-none focus:border-indigo-400"
                               title="Ubah Level Staff Admin"
                             >
+                              <option value="admin_pandu">Admin Pandu</option>
                               <option value="admin">Admin Petugas</option>
                               <option value="superadmin">Super Admin</option>
                             </select>
@@ -8827,7 +8890,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           )}
 
           {/* KWARDA & QABILAH PTMA TAB */}
-          {activeTab === 'kwarda-ptma' && (
+          {activeTab === 'kwarda-ptma' && !isPanduAdmin && !isPelatihOnly && (
             <div className="p-4 sm:p-6">
               <KwardaPtmaPage />
             </div>
@@ -10231,7 +10294,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       }}
                       className="w-full p-2 bg-white border border-emerald-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
                     >
-                      {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin')).map((opt) => (
+                      {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin' && opt.value !== 'admin_pandu')).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -10261,7 +10324,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     Pilihan Hak Akses &amp; Kualifikasi (Multi-Role):
                   </label>
                   <div className="flex flex-wrap gap-1.5">
-                    {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin')).map((opt) => {
+                    {ROLE_OPTIONS.filter(opt => isSuperAdminAccount || (opt.value !== 'superadmin' && opt.value !== 'admin' && opt.value !== 'admin_pandu')).map((opt) => {
                       const isChecked = Array.isArray(formData.roles)
                         ? formData.roles.includes(opt.value)
                         : formData.role === opt.value;
@@ -10336,7 +10399,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       {isAppointAdminModalOpen && isSuperAdminAccount && (() => {
         const candidateMembers = members.filter(m => {
           const rArr = parseRolesField(m.roles, m.role);
-          const alreadyAdmin = rArr.includes('superadmin') || rArr.includes('admin') || m.role === 'superadmin' || m.role === 'admin';
+          const alreadyAdmin =
+            rArr.includes('superadmin') ||
+            rArr.includes('admin') ||
+            rArr.includes('admin_pandu') ||
+            m.role === 'superadmin' ||
+            m.role === 'admin' ||
+            m.role === 'admin_pandu';
           if (alreadyAdmin) return false;
           if (!appointAdminSearch.trim()) return true;
           const q = appointAdminSearch.trim().toLowerCase();
@@ -10349,7 +10418,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         });
         return (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 my-8 max-h-[90vh] flex flex-col">
+            <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-gray-100 space-y-4 my-8 max-h-[90vh] flex flex-col">
               <div className="flex items-center justify-between border-b border-gray-100 pb-3 shrink-0">
                 <div>
                   <h3 className="text-base sm:text-lg font-black text-gray-900 font-display flex items-center gap-2">
@@ -10357,7 +10426,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     Tambah Staff Admin dari Anggota
                   </h3>
                   <p className="text-[11px] text-gray-500 mt-0.5">
-                    Pilih nama anggota terdaftar untuk diangkat menjadi Super Admin atau Admin Petugas.
+                    Pilih nama anggota terdaftar untuk diangkat menjadi Admin Pandu, Admin Petugas, atau Super Admin.
                   </p>
                 </div>
                 <button
@@ -10428,7 +10497,21 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 <label className="text-[11px] font-black text-gray-600 uppercase tracking-wider block">
                   2. Pilih Peran Staff Admin
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAppointAdminRole('admin_pandu')}
+                    className={`p-3 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                      appointAdminRole === 'admin_pandu'
+                        ? 'border-emerald-700 bg-emerald-700 text-white shadow-md'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-emerald-300'
+                    }`}
+                  >
+                    <div className="text-xs font-black">Admin Pandu</div>
+                    <div className={`text-[10px] mt-0.5 leading-snug ${appointAdminRole === 'admin_pandu' ? 'text-emerald-100' : 'text-gray-500'}`}>
+                      Bantu input data &amp; presensi. Hanya kelola Kegiatan, Pelatihan, Konten &amp; Akun Saya.
+                    </div>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setAppointAdminRole('admin')}
@@ -10464,7 +10547,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {selectedMemberToAppoint && (
                 <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 shrink-0">
                   Anggota dipilih: <strong>{selectedMemberToAppoint.namaLengkap}</strong> akan ditambahkan sebagai{' '}
-                  <strong>{appointAdminRole === 'superadmin' ? 'Super Admin' : 'Admin Petugas'}</strong>.
+                  <strong>{getStaffAdminRoleLabel(appointAdminRole)}</strong>.
                 </div>
               )}
 

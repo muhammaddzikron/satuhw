@@ -16,7 +16,8 @@ import {
   GraduationCap, 
   Calendar,
   Building2,
-  Shield
+  Shield,
+  Layers
 } from 'lucide-react';
 import { useAuthStore } from './store/useAuthStore';
 import { cn } from './lib/utils';
@@ -25,7 +26,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { NotificationBell } from './components/NotificationBell';
 import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import LoadingPage from './pages/LoadingPage';
-import { isAdminPortalUser, isDiklatAdminUser, matchesAssignedTrainer } from './utils/authRoles';
+import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, matchesAssignedTrainer } from './utils/authRoles';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
@@ -282,6 +283,7 @@ const Navigation = () => {
   }, [user?.role, (user as any)?.roles, (user as any)?.adminType, user?.email, user?.namaLengkap]);
 
   const isDiklatAdmin = isDiklatAdminUser(user);
+  const isPanduAdmin = isPanduAdminUser(user);
 
   const isPelatihOnly = React.useMemo(() => {
     if (!user) return false;
@@ -319,6 +321,47 @@ const Navigation = () => {
                 icon={UserIcon}
                 label="Akun"
                 active={location.pathname === '/profile'}
+              />
+              <button
+                type="button"
+                onClick={logout}
+                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+              >
+                <LogOut size={19} strokeWidth={1.85} />
+                <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
+              </button>
+            </>
+          ) : isPanduAdmin ? (
+            <>
+              <NavigationLink
+                to="/"
+                icon={HomeIcon}
+                label="Beranda"
+                active={location.pathname === '/'}
+              />
+              <NavigationLink
+                to="/admin?tab=kegiatan"
+                icon={Calendar}
+                label="Kegiatan"
+                active={location.pathname === '/admin' && (!new URLSearchParams(location.search).get('tab') || new URLSearchParams(location.search).get('tab') === 'kegiatan')}
+              />
+              <NavigationLink
+                to="/admin?tab=pelatihan"
+                icon={GraduationCap}
+                label="Pelatihan"
+                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'pelatihan'}
+              />
+              <NavigationLink
+                to="/admin?tab=konten"
+                icon={Layers}
+                label="Konten"
+                active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'konten'}
+              />
+              <NavigationLink
+                to="/profile"
+                icon={UserIcon}
+                label="Akun"
+                active={location.pathname === '/profile' || (location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'akun')}
               />
               <button
                 type="button"

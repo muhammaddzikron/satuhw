@@ -99,7 +99,7 @@ const hasValidKtaNumber = (u?: any): boolean => {
 const getUserRoleCategories = (user: any, apps: any[] = []): string[] => {
   if (!user) return ['umum'];
 
-  const isPrivileged = user.role === 'admin' || user.role === 'superadmin' || user.role === 'admin_diklat' || user.role === 'diklat' || user.activeRole === 'admin' || user.activeRole === 'superadmin' || (user as any).adminType === 'diklat';
+  const isPrivileged = user.role === 'admin' || user.role === 'admin_pandu' || user.role === 'superadmin' || user.role === 'admin_diklat' || user.role === 'diklat' || user.activeRole === 'admin' || user.activeRole === 'admin_pandu' || user.activeRole === 'superadmin' || (user as any).adminType === 'diklat';
   if (isPrivileged) {
     return ['umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jari2', 'jawi', 'sugli', 'kwarda', 'ptma'];
   }
@@ -173,7 +173,7 @@ export default function MateriPage() {
   const location = useLocation();
   const { user, isAuthenticated, activeRole, updateUser } = useAuthStore();
   const isSuperAdmin = activeRole === 'superadmin' || user?.role === 'superadmin';
-  const isPrivileged = isSuperAdmin || activeRole === 'admin' || user?.role === 'admin' || user?.role === 'admin_diklat' || user?.role === 'diklat';
+  const isPrivileged = isSuperAdmin || activeRole === 'admin' || activeRole === 'admin_pandu' || user?.role === 'admin' || user?.role === 'admin_pandu' || user?.role === 'admin_diklat' || user?.role === 'diklat';
   const hasKtaNumber = useMemo(() => hasValidKtaNumber(user), [user]);
 
   const [materi, setMateri] = useState<Materi[]>([]);
@@ -301,6 +301,7 @@ export default function MateriPage() {
   const isAccountActive = Boolean(
     user && (
       user.role === 'admin' || 
+      user.role === 'admin_pandu' || 
       user.role === 'superadmin' || 
       user.role === 'admin_diklat' || 
       user.role === 'diklat' || 

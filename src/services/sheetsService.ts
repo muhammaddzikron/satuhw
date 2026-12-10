@@ -50,6 +50,7 @@ import {
 } from '../utils/memberUtils';
 import {
   canManageMemberRoles,
+  isAdminPortalUser,
   isSuperAdminUser,
   isValidMemberRole,
   REQUESTABLE_MEMBER_ROLES
@@ -496,7 +497,7 @@ export const sheetsService = {
         if (res && res.user) {
           // Trust live Spreadsheet response directly on login (do not let stale local overrides revert roles/status)
           let finalUser = this.mapUser(res.user);
-          const isRemoteAdmin = canManageMemberRoles(finalUser);
+          const isRemoteAdmin = isAdminPortalUser(finalUser);
           if (!isRemoteAdmin && !finalUser.isVerified) {
             throw new Error('Akun Anda belum diaktifkan oleh Admin / Super Admin. Silakan tunggu aktivasi.');
           }
@@ -511,7 +512,7 @@ export const sheetsService = {
             );
             if (idx >= 0) {
               const cachedMember = { ...parsed[idx] };
-              if (finalUser.role !== 'admin' && finalUser.role !== 'superadmin' && finalUser.role !== 'diklat' && finalUser.role !== 'admin_diklat') {
+              if (finalUser.role !== 'admin' && finalUser.role !== 'admin_pandu' && finalUser.role !== 'superadmin' && finalUser.role !== 'diklat' && finalUser.role !== 'admin_diklat') {
                 delete (cachedMember as any).adminType;
               }
               finalUser = { ...cachedMember, ...finalUser };
@@ -661,7 +662,10 @@ export const sheetsService = {
     user.pelatihan = synced.pelatihan;
     const rawActiveRole = (data.activeRole || '').toString().trim().toLowerCase();
     const safeActiveRole =
-      rawActiveRole && (rawActiveRole !== 'superadmin' || user.role === 'superadmin') && (rawActiveRole !== 'admin' || user.role === 'admin' || user.role === 'superadmin')
+      rawActiveRole &&
+      (rawActiveRole !== 'superadmin' || user.role === 'superadmin') &&
+      (rawActiveRole !== 'admin' || user.role === 'admin' || user.role === 'superadmin') &&
+      (rawActiveRole !== 'admin_pandu' || user.role === 'admin_pandu' || user.role === 'admin' || user.role === 'superadmin')
         ? (data.activeRole as UserRole)
         : ((synced.primaryRole || 'umum') as UserRole);
     user.activeRole = safeActiveRole;
@@ -778,8 +782,10 @@ export const sheetsService = {
       const isAdmin =
         found.role === 'superadmin' ||
         found.role === 'admin' ||
+        found.role === 'admin_pandu' ||
         roles.includes('superadmin') ||
         roles.includes('admin') ||
+        roles.includes('admin_pandu') ||
         cleanInput === 'admin@hw.org' ||
         cleanInput === 'admin@hw.or.id';
       const isMedkom = (found.email && found.email.toLowerCase() === 'medkom@hwjateng.com') || found.id === '1777209184010';
@@ -1041,7 +1047,7 @@ export const sheetsService = {
       const roles = Array.isArray(m.roles) ? m.roles : m.role ? [m.role] : [];
       return roles.some((r: any) => {
         const s = String(r || '').trim().toLowerCase();
-        return s === 'admin' || s === 'superadmin' || s === 'admin_diklat' || s === 'diklat';
+        return s === 'admin' || s === 'admin_pandu' || s === 'superadmin' || s === 'admin_diklat' || s === 'diklat';
       });
     };
 
@@ -1254,7 +1260,7 @@ export const sheetsService = {
       cleanEmail === 'admin@hw.org' ||
       cleanEmail === 'medkom@hwjateng.com' ||
       cleanEmail === 'diklat@hwjateng.com' ||
-      roles.some((r: any) => ['admin', 'superadmin', 'admin_diklat', 'diklat'].includes(String(r || '').toLowerCase()));
+      roles.some((r: any) => ['admin', 'admin_pandu', 'superadmin', 'admin_diklat', 'diklat'].includes(String(r || '').toLowerCase()));
     if (isPriv) {
       throw new Error('Password akun Admin/Super Admin tidak dapat diubah lewat formulir publik.');
     }
@@ -1838,12 +1844,13 @@ export const sheetsService = {
       // Authorized Admin / Super Admin role & activation edit
       const requestedRoles = parseRolesField(userData.roles, userData.role);
       const existingRoles = existingMember ? parseRolesField(existingMember.roles, existingMember.role) : [];
-      // Defense-in-depth: only Super Admin may grant or escalate admin / superadmin roles
+      // Defense-in-depth: only Super Admin may grant or escalate admin / admin_pandu / superadmin roles
       const safeRequestedRoles = actorIsSuperAdmin
         ? requestedRoles
         : requestedRoles.filter(r => {
             if (r === 'superadmin') return existingRoles.includes('superadmin');
             if (r === 'admin') return existingRoles.includes('admin');
+            if (r === 'admin_pandu') return existingRoles.includes('admin_pandu');
             return true;
           });
       effectiveRolesInput = safeRequestedRoles.length > 0 ? safeRequestedRoles : ['umum'];

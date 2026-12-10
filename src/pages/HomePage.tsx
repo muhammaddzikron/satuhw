@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { isAdminPortalUser, isSuperAdminUser, getMemberRoleLabel } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, isPanduAdminUser, getMemberRoleLabel } from '../utils/authRoles';
 import { 
   User as UserIcon, 
   Image as ImageIcon, 
@@ -829,10 +829,12 @@ export default function HomePage() {
     if (!isAuthenticated || !user) return false;
     const isPriv =
       user.role === 'admin' ||
+      user.role === 'admin_pandu' ||
       user.role === 'superadmin' ||
       user.role === 'admin_diklat' ||
       user.role === 'diklat' ||
       (user as any).activeRole === 'admin' ||
+      (user as any).activeRole === 'admin_pandu' ||
       (user as any).activeRole === 'superadmin' ||
       (user as any).adminType === 'diklat';
     if (isPriv) return true;
@@ -1694,13 +1696,14 @@ export default function HomePage() {
         const isAdminAccount = isAdminPortalUser(user);
         if (isAdminAccount) {
           const isSuperAdmin = isSuperAdminUser(user);
+          const isPanduAdmin = isPanduAdminUser(user);
           return (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
                   <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
-                    {isSuperAdmin ? 'Dasbor Super Admin' : 'Dasbor Admin'}
+                    {isSuperAdmin ? 'Dasbor Super Admin' : isPanduAdmin ? 'Dasbor Admin Pandu' : 'Dasbor Admin'}
                   </h3>
                 </div>
                 <Link
@@ -1708,7 +1711,7 @@ export default function HomePage() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:opacity-95 text-white text-xs font-bold shadow-xs transition-all whitespace-nowrap"
                 >
                   <Shield size={14} />
-                  <span>{isSuperAdmin ? 'Buka Dasbor Super Admin' : 'Buka Dasbor Admin'}</span>
+                  <span>{isSuperAdmin ? 'Buka Dasbor Super Admin' : isPanduAdmin ? 'Buka Dasbor Admin Pandu' : 'Buka Dasbor Admin'}</span>
                   <ChevronRight size={14} />
                 </Link>
               </div>
@@ -1716,8 +1719,12 @@ export default function HomePage() {
                 <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
                 <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
                 <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
-                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
-                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
+                {!isPanduAdmin && (
+                  <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                )}
+                {!isPanduAdmin && (
+                  <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
+                )}
                 <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
                 {isSuperAdmin && (
                   <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-500 to-blue-600" />
@@ -1738,7 +1745,7 @@ export default function HomePage() {
               user.role,
             ]
               .map((r) => String(r || '').trim())
-              .filter((r) => Boolean(r) && !['admin', 'superadmin', 'diklat', 'admin_diklat'].includes(r.toLowerCase()))
+              .filter((r) => Boolean(r) && !['admin', 'admin_pandu', 'superadmin', 'diklat', 'admin_diklat'].includes(r.toLowerCase()))
           )
         );
         const displayRoles = memberRoles.length > 0 ? memberRoles : ['umum'];

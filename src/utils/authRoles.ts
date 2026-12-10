@@ -35,6 +35,25 @@ export const isDiklatAdminUser = (user?: User | null): boolean => {
 };
 
 /**
+ * Strictly checks whether the user is an Admin Pandu (Kegiatan, Pelatihan, Konten, Akun Saya).
+ * Users holding higher staff roles (superadmin or admin) do not downgrade to Admin Pandu.
+ */
+export const isPanduAdminUser = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return false;
+  const role = normalizeRoleStr(user.role);
+  const rolesArr = Array.isArray(user.roles) ? user.roles.map(normalizeRoleStr) : [];
+  if (role === 'admin' || rolesArr.includes('admin')) return false;
+  const adminType = normalizeRoleStr((user as any).adminType);
+  return (
+    role === 'admin_pandu' ||
+    rolesArr.includes('admin_pandu') ||
+    adminType === 'pandu' ||
+    adminType === 'admin_pandu'
+  );
+};
+
+/**
  * Strictly checks whether the user has access to the Admin Dashboard (/admin).
  * Regular member roles (umum, umum_pandu, jati1, jati2, jawi, jari1, jari2,
  * sugli, sugli_daerah, sugli_wilayah, kwarda, pelatih) MUST return false so
@@ -42,17 +61,20 @@ export const isDiklatAdminUser = (user?: User | null): boolean => {
  */
 export const isAdminPortalUser = (user?: User | null): boolean => {
   if (!user) return false;
-  if (isSuperAdminUser(user) || isDiklatAdminUser(user)) return true;
+  if (isSuperAdminUser(user) || isDiklatAdminUser(user) || isPanduAdminUser(user)) return true;
 
   const role = normalizeRoleStr(user.role);
-  if (role === 'admin') return true;
+  if (role === 'admin' || role === 'admin_pandu') return true;
 
-  if (Array.isArray(user.roles) && user.roles.some((r) => normalizeRoleStr(r) === 'admin')) {
+  if (Array.isArray(user.roles) && user.roles.some((r) => {
+    const nr = normalizeRoleStr(r);
+    return nr === 'admin' || nr === 'admin_pandu';
+  })) {
     return true;
   }
 
   const adminType = normalizeRoleStr((user as any).adminType);
-  if (adminType && ['admin', 'diklat', 'materi', 'medkom'].includes(adminType)) {
+  if (adminType && ['admin', 'diklat', 'materi', 'medkom', 'pandu', 'admin_pandu'].includes(adminType)) {
     return true;
   }
 
@@ -76,6 +98,7 @@ export const VALID_MEMBER_ROLES = new Set<string>([
   'ptma',
   'pelatih',
   'diklat',
+  'admin_pandu',
   'admin',
   'superadmin',
 ]);
@@ -172,6 +195,7 @@ export const ROLE_DISPLAY_LABELS: Record<string, string> = {
   pelatih: 'Pelatih',
   diklat: 'Admin Diklat',
   admin_diklat: 'Admin Diklat',
+  admin_pandu: 'Admin Pandu',
   admin: 'Admin',
   superadmin: 'Super Admin',
 };
