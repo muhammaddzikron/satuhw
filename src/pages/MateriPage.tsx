@@ -358,6 +358,10 @@ export default function MateriPage() {
   const filteredMateri = useMemo(() => {
     return (materi || []).filter(m => {
       if (!m || !m.judul) return false;
+      // Materi dari Kwarda/PTMA hanya tampil jika sudah di-approve oleh Admin
+      if ((m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus && m.approvalStatus !== 'approved') {
+        return false;
+      }
       const searchStr = String(search || '').toLowerCase().trim();
       const kat = normalizeTrainingKey(m.kategori) || String(m.kategori || 'umum').toLowerCase().trim();
       const currentFilter = normalizeTrainingKey(filter) || String(filter || 'semua').toLowerCase().trim();

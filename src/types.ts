@@ -53,6 +53,8 @@ export interface User {
   updatedAt?: string;
 }
 
+export type MateriApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface Materi {
   id: string;
   judul: string;
@@ -66,6 +68,10 @@ export interface Materi {
   orgCode?: string;
   kategoriMateri?: string;
   source?: string;
+  approvalStatus?: MateriApprovalStatus;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionNote?: string;
 }
 
 export interface PrayerTimes {
@@ -290,6 +296,10 @@ export interface MateriOrgItem {
   linkDrive: string; // Link Google Drive (Folder / Dokumen / Slide / PDF)
   keterangan?: string; // Deskripsi singkat
   pemateri?: string; // Nama Pemateri / Narasumber (opsional)
+  approvalStatus?: MateriApprovalStatus; // 'pending' | 'approved' | 'rejected'
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionNote?: string;
   createdAt?: string;
   updatedAt?: string;
 }

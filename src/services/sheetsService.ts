@@ -2,6 +2,7 @@ import { safeStorageSet } from '../utils/safeStorage';
 import { User, Materi, Content, UserRole } from '../types';
 import { INITIAL_SPREADSHEET_DATA } from './initialSpreadsheetData';
 import { getMasterMembersList, invalidateMasterMembersCache } from './masterMembersService';
+import { resolveEffectiveMateriApproval } from './kwardaPtmaService';
 import { toProperName, sanitizeMemberList } from '../utils/nameUtils';
 import { pickValidImageUrl, normalizeDateForInput } from '../lib/utils';
 import { isBase64Image, uploadBase64ImageToDrive } from '../utils/imageUploadUtils';
@@ -1073,6 +1074,7 @@ export const sheetsService = {
           if (!om || !om.namaMateri) return;
           const id = String(om.id);
           if (deletedIds.includes(id)) return;
+          const approval = resolveEffectiveMateriApproval(om);
           map.set(id, {
             id,
             judul: om.namaMateri,
@@ -1084,7 +1086,11 @@ export const sheetsService = {
             pemateri: om.pemateri,
             orgCode: om.orgCode,
             kategoriMateri: om.kategoriMateri,
-            source: 'kwarda_ptma'
+            source: 'kwarda_ptma',
+            approvalStatus: approval.approvalStatus,
+            approvedAt: approval.approvedAt,
+            approvedBy: approval.approvedBy,
+            rejectionNote: approval.rejectionNote
           });
         });
       };
@@ -1126,7 +1132,13 @@ export const sheetsService = {
       const fullList = Array.from(map.values());
       safeStorageSet('materi', fullList);
 
+      const isAdminRoleQuery = role === 'admin' || role === 'superadmin';
       return fullList.filter(m => {
+        // Materi dari Kwarda/PTMA hanya tayang ke anggota/publik setelah disetujui (approved) oleh Admin
+        if (!isAdminRoleQuery && (m.source === 'kwarda_ptma' || m.orgCode)) {
+          const st = m.approvalStatus || 'approved';
+          if (st !== 'approved') return false;
+        }
         if (!role || role === 'semua' || role === 'admin' || role === 'superadmin' || role === 'all') return true;
         const k = String(m.kategori || '').toLowerCase().trim().replace(/[\s_-]+/g, '');
         const r = String(role).toLowerCase().trim().replace(/[\s_-]+/g, '');
@@ -1202,10 +1214,18 @@ export const sheetsService = {
   subscribeToMateri(callback: (materi: Materi[]) => void): () => void {
     this.getMateri('semua').then(callback).catch(() => callback([]));
     const handler = () => {
-      try {
-        const stored = localStorage.getItem('materi');
-        if (stored) callback(JSON.parse(stored).map((m: any) => this.mapMateri(m)));
-      } catch {}
+      clearSheetsCache('materi');
+      this.getMateri('semua').then(callback).catch(() => {
+        try {
+          const stored = localStorage.getItem('materi');
+          if (stored) {
+            const parsed = JSON.parse(stored)
+              .map((m: any) => this.mapMateri(m))
+              .filter((m: Materi) => !(m.source === 'kwarda_ptma' || m.orgCode) || (m.approvalStatus || 'approved') === 'approved');
+            callback(parsed);
+          }
+        } catch {}
+      });
     };
     if (typeof window !== 'undefined') window.addEventListener('materi_updated', handler);
     return () => {

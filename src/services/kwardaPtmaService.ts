@@ -5,6 +5,7 @@ import {
   QabilahOrgItem,
   KegiatanOrgItem,
   MateriOrgItem,
+  MateriApprovalStatus,
   KwardaPtmaSummaryItem
 } from '../types';
 import { getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
@@ -22,7 +23,105 @@ const STORAGE_KEYS: Record<KwardaPtmaCollectionType, string> = {
 
 const DELETED_STORAGE_KEY = 'hw_kwarda_ptma_deleted_v1';
 const SYNCED_TYPES_STORAGE_KEY = 'hw_kwarda_ptma_synced_types_v1';
+const MATERI_APPROVAL_OVERLAY_KEY = 'hw_kwarda_materi_approval_overlay_v1';
 const BROADCAST_CHANNEL_NAME = 'satuhw_realtime_kwarda_ptma';
+
+interface MateriApprovalMeta {
+  approvalStatus: MateriApprovalStatus;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionNote?: string;
+  updatedAt: string;
+}
+
+export const normalizeMateriApprovalStatus = (
+  val?: unknown,
+  fallback: MateriApprovalStatus = 'approved'
+): MateriApprovalStatus => {
+  const s = String(val ?? '').trim().toLowerCase();
+  if (s === 'pending' || s === 'approved' || s === 'rejected') return s;
+  return fallback;
+};
+
+const getMateriApprovalOverlay = (): Record<string, MateriApprovalMeta> => {
+  try {
+    const raw = safeStorageGet<Record<string, MateriApprovalMeta>>(MATERI_APPROVAL_OVERLAY_KEY, {});
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch {
+    return {};
+  }
+};
+
+const setMateriApprovalOverlay = (id: string, meta: MateriApprovalMeta) => {
+  if (!id) return;
+  try {
+    const map = getMateriApprovalOverlay();
+    map[String(id)] = meta;
+    safeStorageSet(MATERI_APPROVAL_OVERLAY_KEY, map);
+  } catch {}
+};
+
+const clearMateriApprovalOverlay = (id: string) => {
+  if (!id) return;
+  try {
+    const map = getMateriApprovalOverlay();
+    if (map[String(id)]) {
+      delete map[String(id)];
+      safeStorageSet(MATERI_APPROVAL_OVERLAY_KEY, map);
+    }
+  } catch {}
+};
+
+export const resolveEffectiveMateriApproval = (raw: any): {
+  approvalStatus: MateriApprovalStatus;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectionNote?: string;
+} => {
+  const id = String(raw?.id || '').trim();
+  const explicitRaw = String(raw?.approvalStatus ?? raw?.approvalstatus ?? '').trim().toLowerCase();
+  const hasExplicit = explicitRaw === 'pending' || explicitRaw === 'approved' || explicitRaw === 'rejected';
+  const overlay = id ? getMateriApprovalOverlay()[id] : undefined;
+
+  if (hasExplicit) {
+    // If local overlay was written within the last 15s (optimistic window) and is newer than remote, keep overlay briefly
+    if (overlay) {
+      const overlayTs = Date.parse(overlay.updatedAt || '') || 0;
+      const remoteTs = Date.parse(String(raw?.updatedAt || raw?.updatedat || '')) || 0;
+      if (Date.now() - overlayTs <= 15000 && overlayTs > remoteTs) {
+        return {
+          approvalStatus: overlay.approvalStatus,
+          approvedAt: overlay.approvedAt || undefined,
+          approvedBy: overlay.approvedBy || undefined,
+          rejectionNote: overlay.rejectionNote || undefined
+        };
+      }
+    }
+    return {
+      approvalStatus: explicitRaw as MateriApprovalStatus,
+      approvedAt: raw?.approvedAt || raw?.approvedat ? String(raw.approvedAt || raw.approvedat).trim() : undefined,
+      approvedBy: raw?.approvedBy || raw?.approvedby ? String(raw.approvedBy || raw.approvedby).trim() : undefined,
+      rejectionNote: raw?.rejectionNote || raw?.rejectionnote ? String(raw.rejectionNote || raw.rejectionnote).trim() : undefined
+    };
+  }
+
+  if (overlay) {
+    return {
+      approvalStatus: overlay.approvalStatus,
+      approvedAt: overlay.approvedAt || undefined,
+      approvedBy: overlay.approvedBy || undefined,
+      rejectionNote: overlay.rejectionNote || undefined
+    };
+  }
+
+  // Legacy rows without approvalStatus column default to 'approved' so previously published items remain visible
+  return {
+    approvalStatus: 'approved',
+    approvedAt: raw?.approvedAt || raw?.approvedat ? String(raw.approvedAt || raw.approvedat).trim() : undefined,
+    approvedBy: raw?.approvedBy || raw?.approvedby ? String(raw.approvedBy || raw.approvedby).trim() : undefined,
+    rejectionNote: raw?.rejectionNote || raw?.rejectionnote ? String(raw.rejectionNote || raw.rejectionnote).trim() : undefined
+  };
+};
 
 const INITIAL_SEED_PENGURUS: PengurusOrgItem[] = [
   { id: 'peng-01-1', orgCode: '01', jabatan: 'Ketua Kwarda', nama: 'Sugeng Riyadi, M.Pd.', sortOrder: 1, createdAt: '2025-01-10T08:00:00.000Z' },
@@ -109,6 +208,7 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     linkDrive: 'https://drive.google.com/drive/folders/sample-materi-kwarda-banjarnegara',
     keterangan: 'Format baku surat-menyurat, pengarsipan, dan tata laksana administrasi Kwarda.',
     pemateri: 'Kwarda HW Banjarnegara',
+    approvalStatus: 'approved',
     createdAt: '2025-01-10T08:00:00.000Z'
   },
   {
@@ -119,6 +219,7 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     linkDrive: 'https://drive.google.com/drive/folders/sample-skt-klaten',
     keterangan: 'Panduan ujian syarat kenaikan tingkat pengenal purwa, madya, dan utama.',
     pemateri: 'Bidang Diklat Kwarda Klaten',
+    approvalStatus: 'approved',
     createdAt: '2025-01-12T08:00:00.000Z'
   },
   {
@@ -129,6 +230,7 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     linkDrive: 'https://drive.google.com/file/d/sample-jm1-sejarah/view',
     keterangan: 'Slide presentasi sejarah kepanduan Hizbul Wathan dan AD/ART HW terkini.',
     pemateri: 'Kwarda Klaten / Kwarwil Jateng',
+    approvalStatus: 'approved',
     createdAt: '2025-01-12T08:00:00.000Z'
   },
   {
@@ -139,6 +241,7 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
     linkDrive: 'https://drive.google.com/drive/folders/sample-diktat-ums',
     keterangan: 'Bahan kajian kepanduan dan Al-Islam Kemuhammadiyahan untuk kader mahasiswa PTMA.',
     pemateri: 'Kafilah HW UMS',
+    approvalStatus: 'approved',
     createdAt: '2025-01-15T08:00:00.000Z'
   }
 ];
@@ -216,6 +319,7 @@ const normalizeItem = <T extends { id: string }>(type: KwardaPtmaCollectionType,
     } as T;
   }
 
+  const approval = resolveEffectiveMateriApproval(raw);
   return {
     ...raw,
     id,
@@ -225,6 +329,10 @@ const normalizeItem = <T extends { id: string }>(type: KwardaPtmaCollectionType,
     linkDrive: String(raw?.linkDrive || raw?.linkdrive || '').trim(),
     keterangan: raw?.keterangan ? String(raw.keterangan).trim() : undefined,
     pemateri: raw?.pemateri ? String(raw.pemateri).trim() : undefined,
+    approvalStatus: approval.approvalStatus,
+    approvedAt: approval.approvedAt,
+    approvedBy: approval.approvedBy,
+    rejectionNote: approval.rejectionNote,
     createdAt,
     updatedAt
   } as T;
@@ -995,6 +1103,83 @@ export const kwardaPtmaService = {
     return true;
   },
 
+  async deleteQabilahBatch(
+    ids: string[],
+    orgCode: string,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ deletedCount: number }> {
+    const cleanIds = Array.from(new Set(ids.map((id) => String(id || '').trim()).filter(Boolean)));
+    if (cleanIds.length === 0) return { deletedCount: 0 };
+
+    const normCode = normalizeOrgCode(orgCode);
+    const idSet = new Set(cleanIds);
+
+    const removeIdsFromLocalCache = (targetIds: string[]) => {
+      const targetSet = new Set(targetIds);
+      let list: QabilahOrgItem[] = [];
+      try {
+        list = safeStorageGet<QabilahOrgItem[]>(STORAGE_KEYS.qabilah, []);
+        if (!Array.isArray(list)) list = [];
+      } catch {
+        list = [];
+      }
+      list = list.filter((item) => !targetSet.has(item.id));
+      safeStorageSet(STORAGE_KEYS.qabilah, list);
+      targetIds.forEach((id) => markItemDeletedLocally(id));
+    };
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      await ensureInitialSeedSyncedIfRemoteEmpty('qabilah');
+      try {
+        // Fast single-request batch deletion (requires updated Code.gs with deleteKwardaPtmaBatch)
+        await postSheetsApi(
+          { action: 'deleteKwardaPtmaBatch', type: 'qabilah', ids: cleanIds },
+          25000
+        );
+        markTypeHasRemoteRows('qabilah');
+        removeIdsFromLocalCache(cleanIds);
+        onProgress?.(cleanIds.length, cleanIds.length);
+      } catch (batchErr: any) {
+        const msg = String(batchErr?.message || '');
+        const isMissingBatchAction =
+          msg.includes('belum tersedia') ||
+          msg.includes('Action not found') ||
+          msg.includes('deleteKwardaPtmaBatch');
+        if (!isMissingBatchAction) {
+          throw batchErr;
+        }
+        // Seamless realtime fallback for existing deployed Apps Script using deleteKwardaPtmaItem
+        for (let i = 0; i < cleanIds.length; i++) {
+          const targetId = cleanIds[i];
+          await postSheetsApi({ action: 'deleteKwardaPtmaItem', type: 'qabilah', id: targetId });
+          markTypeHasRemoteRows('qabilah');
+          removeIdsFromLocalCache([targetId]);
+          onProgress?.(i + 1, cleanIds.length);
+        }
+      }
+    } else {
+      removeIdsFromLocalCache(cleanIds);
+      onProgress?.(cleanIds.length, cleanIds.length);
+    }
+
+    // Ensure any deleted IDs are cleared from local state even if partial
+    let remaining: QabilahOrgItem[] = [];
+    try {
+      remaining = safeStorageGet<QabilahOrgItem[]>(STORAGE_KEYS.qabilah, []);
+      if (Array.isArray(remaining)) {
+        safeStorageSet(
+          STORAGE_KEYS.qabilah,
+          remaining.filter((item) => !idSet.has(item.id))
+        );
+      }
+    } catch {}
+
+    invalidateKwardaCache('qabilah');
+    broadcastKwardaUpdate('qabilah', normCode);
+    return { deletedCount: cleanIds.length };
+  },
+
   // ---------------------------------------------------------------------------
   // KEGIATAN ORGANISASI (Kwarda & Qabilah PTMA)
   // ---------------------------------------------------------------------------
@@ -1070,12 +1255,38 @@ export const kwardaPtmaService = {
   async addOrUpdateMateri(item: MateriOrgItem): Promise<MateriOrgItem> {
     const nowIso = new Date().toISOString();
     const normOrgCode = normalizeOrgCode(item.orgCode);
+    const resolvedId = item.id || `mat-${normOrgCode}-${Date.now()}`;
+    const resolvedStatus: MateriApprovalStatus = normalizeMateriApprovalStatus(
+      item.approvalStatus,
+      item.id ? 'pending' : 'pending'
+    );
     const cleanItem: MateriOrgItem = normalizeItem<MateriOrgItem>('materi', {
       ...item,
-      id: item.id || `mat-${normOrgCode}-${Date.now()}`,
+      id: resolvedId,
       orgCode: normOrgCode,
+      approvalStatus: resolvedStatus,
+      approvedAt: resolvedStatus === 'approved' ? (item.approvedAt || nowIso) : '',
+      approvedBy: resolvedStatus === 'approved' ? (item.approvedBy || '') : '',
+      rejectionNote: resolvedStatus === 'rejected' ? (item.rejectionNote || '') : '',
       updatedAt: nowIso,
       createdAt: item.createdAt || nowIso
+    });
+
+    // Save overlay so status is preserved immediately and even prior to Apps Script redeployment
+    setMateriApprovalOverlay(cleanItem.id, {
+      approvalStatus: cleanItem.approvalStatus || 'pending',
+      approvedAt: cleanItem.approvedAt,
+      approvedBy: cleanItem.approvedBy,
+      rejectionNote: cleanItem.rejectionNote,
+      updatedAt: nowIso
+    });
+
+    const payloadForSheets = cleanData({
+      ...cleanItem,
+      approvalStatus: cleanItem.approvalStatus || 'pending',
+      approvedAt: cleanItem.approvedAt || '',
+      approvedBy: cleanItem.approvedBy || '',
+      rejectionNote: cleanItem.rejectionNote || ''
     });
 
     updateApiUrlFromStorage();
@@ -1084,10 +1295,23 @@ export const kwardaPtmaService = {
       const res = await postSheetsApi({
         action: 'saveKwardaPtmaItem',
         type: 'materi',
-        item: cleanData(cleanItem)
+        item: payloadForSheets
       });
       markTypeHasRemoteRows('materi');
-      const saved = res?.item ? normalizeItem<MateriOrgItem>('materi', res.item) : cleanItem;
+      const remoteItem = res?.item || {};
+      const hasRemoteApproval =
+        remoteItem.approvalStatus === 'pending' ||
+        remoteItem.approvalStatus === 'approved' ||
+        remoteItem.approvalStatus === 'rejected';
+      const saved = res?.item
+        ? normalizeItem<MateriOrgItem>('materi', {
+            ...remoteItem,
+            approvalStatus: hasRemoteApproval ? remoteItem.approvalStatus : cleanItem.approvalStatus,
+            approvedAt: hasRemoteApproval ? remoteItem.approvedAt : cleanItem.approvedAt,
+            approvedBy: hasRemoteApproval ? remoteItem.approvedBy : cleanItem.approvedBy,
+            rejectionNote: hasRemoteApproval ? remoteItem.rejectionNote : cleanItem.rejectionNote
+          })
+        : cleanItem;
       updateLocalCacheItem('materi', saved);
       invalidateKwardaCache('materi');
       broadcastKwardaUpdate('materi', saved.orgCode);
@@ -1100,6 +1324,30 @@ export const kwardaPtmaService = {
     return cleanItem;
   },
 
+  async updateMateriApprovalStatus(
+    id: string,
+    orgCode: string,
+    status: MateriApprovalStatus,
+    options?: { approvedBy?: string; rejectionNote?: string }
+  ): Promise<MateriOrgItem | null> {
+    const all = await this.getAllMateri(false);
+    const existing = all.find((item) => item.id === id);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updated: MateriOrgItem = {
+      ...existing,
+      orgCode: normalizeOrgCode(existing.orgCode || orgCode),
+      approvalStatus: status,
+      approvedAt: status === 'approved' ? nowIso : '',
+      approvedBy: status === 'approved' ? (options?.approvedBy || 'Admin SATU HW') : '',
+      rejectionNote: status === 'rejected' ? String(options?.rejectionNote || '').trim() : '',
+      updatedAt: nowIso
+    };
+
+    return this.addOrUpdateMateri(updated);
+  },
+
   async deleteMateri(id: string, orgCode: string): Promise<boolean> {
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -1108,6 +1356,7 @@ export const kwardaPtmaService = {
       markTypeHasRemoteRows('materi');
     }
 
+    clearMateriApprovalOverlay(id);
     removeLocalCacheItem('materi', id);
     invalidateKwardaCache('materi');
     broadcastKwardaUpdate('materi', normalizeOrgCode(orgCode));

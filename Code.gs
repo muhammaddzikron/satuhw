@@ -282,6 +282,10 @@ function doPost(e) {
       return handleDeleteKwardaPtmaItem(data.type, data.id);
     }
 
+    if (action == 'deleteKwardaPtmaBatch') {
+      return handleDeleteKwardaPtmaBatch(data.type, data.ids);
+    }
+
     if (action == 'getArticles') {
       return handleGetArticles(data.includeAll, data.status);
     }
@@ -401,7 +405,7 @@ function getSheet(name) {
   } else if (name == 'KwardaPtma_Kegiatan') {
     sheet.appendRow(['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt']);
   } else if (name == 'KwardaPtma_Materi') {
-    sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt']);
+    sheet.appendRow(['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'approvalStatus', 'approvedAt', 'approvedBy', 'rejectionNote', 'createdAt', 'updatedAt']);
   } else if (name == 'ARTIKEL_BERITA') {
     sheet.appendRow(['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
   }
@@ -440,7 +444,7 @@ function handleSyncDatabase() {
   ensureHeaders('KwardaPtma_Sugli', ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'asalQabilah', 'noHp', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Qabilah', ['id', 'orgCode', 'namaQabilah', 'jumlahAnggota', 'tingkat', 'namaPembina', 'alamat', 'noHp', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Kegiatan', ['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt']);
-  ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt']);
+  ensureHeaders('KwardaPtma_Materi', ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'approvalStatus', 'approvedAt', 'approvedBy', 'rejectionNote', 'createdAt', 'updatedAt']);
   ensureHeaders('ARTIKEL_BERITA', ['id', 'judul', 'slug', 'cuplikan', 'isi_artikel', 'thumbnail_url', 'thumbnail_drive_id', 'status', 'tanggal_dibuat', 'tanggal_diperbarui', 'tanggal_publikasi', 'total_views', 'meta_title', 'meta_description', 'meta_image', 'created_by']);
 
   try {
@@ -3602,7 +3606,7 @@ function getKwardaPtmaHeaders(type) {
   if (t === 'sugli') return ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'asalQabilah', 'noHp', 'createdAt', 'updatedAt'];
   if (t === 'qabilah') return ['id', 'orgCode', 'namaQabilah', 'jumlahAnggota', 'tingkat', 'namaPembina', 'alamat', 'noHp', 'createdAt', 'updatedAt'];
   if (t === 'kegiatan') return ['id', 'orgCode', 'jenisKegiatan', 'namaKegiatan', 'jadwal', 'tanggal', 'keterangan', 'linkProposal', 'tempat', 'peserta', 'createdAt', 'updatedAt'];
-  if (t === 'materi') return ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'createdAt', 'updatedAt'];
+  if (t === 'materi') return ['id', 'orgCode', 'namaMateri', 'kategoriMateri', 'linkDrive', 'keterangan', 'pemateri', 'approvalStatus', 'approvedAt', 'approvedBy', 'rejectionNote', 'createdAt', 'updatedAt'];
   return [];
 }
 
@@ -3689,6 +3693,11 @@ function mapKwardaRow(type, row) {
     base.linkDrive = (row.linkdrive || row.linkDrive || '').toString().trim();
     base.keterangan = (row.keterangan || '').toString();
     base.pemateri = (row.pemateri || '').toString().trim();
+    var rawApproval = (row.approvalstatus || row.approvalStatus || '').toString().trim().toLowerCase();
+    base.approvalStatus = (rawApproval === 'pending' || rawApproval === 'approved' || rawApproval === 'rejected') ? rawApproval : 'approved';
+    base.approvedAt = formatKwardaIso_(row.approvedat || row.approvedAt || '');
+    base.approvedBy = (row.approvedby || row.approvedBy || '').toString().trim();
+    base.rejectionNote = (row.rejectionnote || row.rejectionNote || '').toString().trim();
   }
   return base;
 }
@@ -3716,6 +3725,22 @@ function buildKwardaRowValues_(type, headers, item, existingRow) {
     else if (t === 'qabilah' && h === 'jumlahanggota') rowData[i] = Math.max(0, Number(item.jumlahAnggota !== undefined ? item.jumlahAnggota : (existingRow ? (existingRow.jumlahAnggota || existingRow.jumlahanggota || 0) : 0)) || 0);
     else if (t === 'kegiatan' && (h === 'jeniskegiatan' || h === 'namakegiatan')) rowData[i] = resolvedJenis;
     else if (t === 'kegiatan' && (h === 'jadwal' || h === 'tanggal')) rowData[i] = resolvedJadwal ? ("'" + resolvedJadwal) : "";
+    else if (t === 'materi' && h === 'approvalstatus') {
+      var stVal = (item.approvalStatus !== undefined ? item.approvalStatus : (item.approvalstatus !== undefined ? item.approvalstatus : (existingRow ? (existingRow.approvalStatus || existingRow.approvalstatus || 'approved') : 'pending'))).toString().trim().toLowerCase();
+      rowData[i] = (stVal === 'pending' || stVal === 'approved' || stVal === 'rejected') ? stVal : 'pending';
+    }
+    else if (t === 'materi' && h === 'approvedat') {
+      var apAt = item.approvedAt !== undefined ? item.approvedAt : (item.approvedat !== undefined ? item.approvedat : (existingRow ? (existingRow.approvedAt || existingRow.approvedat || '') : ''));
+      rowData[i] = formatKwardaIso_(apAt);
+    }
+    else if (t === 'materi' && h === 'approvedby') {
+      var apBy = item.approvedBy !== undefined ? item.approvedBy : (item.approvedby !== undefined ? item.approvedby : (existingRow ? (existingRow.approvedBy || existingRow.approvedby || '') : ''));
+      rowData[i] = apBy !== null && apBy !== undefined ? apBy.toString().trim() : '';
+    }
+    else if (t === 'materi' && h === 'rejectionnote') {
+      var rejNote = item.rejectionNote !== undefined ? item.rejectionNote : (item.rejectionnote !== undefined ? item.rejectionnote : (existingRow ? (existingRow.rejectionNote || existingRow.rejectionnote || '') : ''));
+      rowData[i] = rejNote !== null && rejNote !== undefined ? rejNote.toString().trim() : '';
+    }
     else {
       var matchKey = Object.keys(item).find(function(k) { return k.toLowerCase() === h; });
       if (matchKey && item[matchKey] !== undefined && item[matchKey] !== null) {
@@ -3858,6 +3883,74 @@ function handleDeleteKwardaPtmaItem(type, id) {
     }
   }
   return responseOk({ success: true, deletedId: targetId, deletedCount: deletedCount });
+}
+
+function handleDeleteKwardaPtmaBatch(type, ids) {
+  var sheetName = getKwardaPtmaSheetName(type);
+  if (!sheetName) return responseError("Tipe data Kwarda/PTMA tidak valid");
+  if (!Array.isArray(ids)) return responseError("IDs harus berupa array");
+  if (ids.length === 0) return responseOk({ success: true, deletedCount: 0, deletedIds: [] });
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getSheet(sheetName);
+    ensureHeaders(sheetName, getKwardaPtmaHeaders(type));
+    var lastRow = sheet.getLastRow();
+    var lastCol = Math.max(1, sheet.getLastColumn());
+    if (lastRow <= 1) {
+      return responseOk({ success: true, deletedCount: 0, deletedIds: [] });
+    }
+
+    var idSet = {};
+    ids.forEach(function(rawId) {
+      var s = (rawId || '').toString().trim();
+      if (s) idSet[s] = true;
+    });
+
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) {
+      return h ? h.toString().trim().toLowerCase() : "";
+    });
+    var idColIdx = headers.indexOf('id');
+    if (idColIdx < 0) idColIdx = 0;
+
+    var allValues = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    var remainingRows = [];
+    var deletedIds = [];
+
+    for (var i = 0; i < allValues.length; i++) {
+      var row = allValues[i];
+      var cellId = (row[idColIdx] || '').toString().trim().replace(/^'+/, '');
+      if (cellId && idSet[cellId]) {
+        deletedIds.push(cellId);
+      } else {
+        remainingRows.push(row);
+      }
+    }
+
+    if (deletedIds.length > 0) {
+      sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+      if (remainingRows.length > 0) {
+        sheet.getRange(2, 1, remainingRows.length, lastCol).setValues(remainingRows);
+      }
+      var rowsToTrim = (lastRow - 1) - remainingRows.length;
+      if (rowsToTrim > 0 && sheet.getLastRow() > remainingRows.length + 1) {
+        try {
+          sheet.deleteRows(remainingRows.length + 2, rowsToTrim);
+        } catch (trimErr) {
+          // Safe fallback if sheet minimum rows constraint applies
+        }
+      }
+    }
+
+    return responseOk({
+      success: true,
+      deletedCount: deletedIds.length,
+      deletedIds: deletedIds
+    });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // =========================================================================

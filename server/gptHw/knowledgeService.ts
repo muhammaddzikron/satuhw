@@ -781,7 +781,10 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       remoteMateriCount = materiRows.length;
       materiRows.forEach((row) => upsertDoc(normalizeRawMateriToDoc(row, 'materi')));
 
-      const kwardaRows = extractList(remoteKwardaMateri, ['data', 'materi']);
+      const kwardaRows = extractList(remoteKwardaMateri, ['data', 'materi']).filter((row) => {
+        const st = String(row.approvalStatus ?? row.approvalstatus ?? 'approved').trim().toLowerCase();
+        return !st || st === 'approved';
+      });
       kwardaRows.forEach((row) => upsertDoc(normalizeRawMateriToDoc(row, 'kwarda_ptma')));
 
       // Source 3: Published Articles from ARTIKEL_BERITA sheet

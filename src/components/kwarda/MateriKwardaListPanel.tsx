@@ -18,7 +18,9 @@ import {
   Sparkles,
   Globe2,
   Building2,
-  Filter
+  Filter,
+  Clock,
+  XCircle
 } from 'lucide-react';
 import { MateriOrgItem, KwardaPtmaEntity } from '../../types';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
@@ -63,6 +65,7 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
   const [itemToDelete, setItemToDelete] = useState<MateriOrgItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [submitNotice, setSubmitNotice] = useState('');
 
   // Copy feedback state
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -155,11 +158,20 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
         linkDrive: linkDrive.trim(),
         pemateri: pemateri.trim() || undefined,
         keterangan: keterangan.trim() || undefined,
+        approvalStatus: 'pending',
+        approvedAt: '',
+        approvedBy: '',
+        rejectionNote: '',
         createdAt: editingItem?.createdAt
       };
 
       await kwardaPtmaService.addOrUpdateMateri(payload);
       setActionError('');
+      setSubmitNotice(
+        editingItem
+          ? 'Perubahan materi tersimpan di Spreadsheet dan masuk antrean verifikasi Admin sebelum ditayangkan kembali.'
+          : 'Materi berhasil dikirim ke Spreadsheet dan berstatus Menunggu Approval Admin. Materi akan otomatis tayang setelah disetujui melalui Dasbor Admin.'
+      );
       setIsModalOpen(false);
       await loadData(false, true);
     } catch (err: any) {
@@ -194,11 +206,22 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
     }
   };
 
+  // Only show approved materials globally; owning Kwarda/PTMA can also see its own pending/rejected submissions
+  const visibleItems = useMemo(() => {
+    const normOrgCode = (org.code || '').padStart(2, '0');
+    return allItems.filter((item) => {
+      const status = item.approvalStatus || 'approved';
+      if (status === 'approved') return true;
+      const itemOrgNorm = (item.orgCode || '').padStart(2, '0');
+      return canManage && itemOrgNorm === normOrgCode;
+    });
+  }, [allItems, canManage, org.code]);
+
   // Filtered items based on scope, org dropdown, category, and search query
   const filteredItems = useMemo(() => {
     const normOrgCode = (org.code || '').padStart(2, '0');
 
-    return allItems.filter(item => {
+    return visibleItems.filter(item => {
       const itemOrgNorm = (item.orgCode || '').padStart(2, '0');
 
       // 1. Scope filter
@@ -228,22 +251,30 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
 
       return true;
     });
-  }, [allItems, scopeFilter, selectedOrgFilter, selectedKategoriFilter, searchQuery, org.code]);
+  }, [visibleItems, scopeFilter, selectedOrgFilter, selectedKategoriFilter, searchQuery, org.code]);
 
   // Unique categories for filter pills
   const availableCategories = useMemo(() => {
     const set = new Set<string>();
-    allItems.forEach(i => {
+    visibleItems.forEach(i => {
       if (i.kategoriMateri) set.add(i.kategoriMateri);
     });
-    return Array.from(set);
-  }, [allItems]);
+    return Array.from<string>(set);
+  }, [visibleItems]);
 
   // Counts
   const ownOrgCount = useMemo(() => {
     const normCode = (org.code || '').padStart(2, '0');
-    return allItems.filter(i => (i.orgCode || '').padStart(2, '0') === normCode).length;
-  }, [allItems, org.code]);
+    return visibleItems.filter(i => (i.orgCode || '').padStart(2, '0') === normCode).length;
+  }, [visibleItems, org.code]);
+
+  const ownPendingCount = useMemo(() => {
+    if (!canManage) return 0;
+    const normCode = (org.code || '').padStart(2, '0');
+    return visibleItems.filter(
+      (i) => (i.orgCode || '').padStart(2, '0') === normCode && i.approvalStatus === 'pending'
+    ).length;
+  }, [visibleItems, canManage, org.code]);
 
   return (
     <div className="space-y-6">
@@ -274,6 +305,22 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
           </button>
         )}
       </div>
+
+      {submitNotice && (
+        <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Clock size={16} className="shrink-0 mt-0.5 text-amber-600" />
+            <span className="leading-relaxed">{submitNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubmitNotice('')}
+            className="p-1 hover:bg-amber-100 rounded-lg cursor-pointer shrink-0"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {actionError && (
         <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center justify-between gap-2">
@@ -306,7 +353,7 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
             scopeFilter === 'all' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-700'
           }`}>
-            {allItems.length}
+            {visibleItems.length}
           </span>
         </button>
 
@@ -328,6 +375,11 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
           }`}>
             {ownOrgCount}
           </span>
+          {ownPendingCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200">
+              {ownPendingCount} Pending
+            </span>
+          )}
         </button>
       </div>
 
@@ -477,16 +529,38 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
                       <td className="py-4 px-4">
                         <div className="font-bold text-gray-900 group-hover:text-emerald-950 flex items-start gap-2">
                           <FileText size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                          <div>
-                            <span>{item.namaMateri}</span>
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{item.namaMateri}</span>
+                              {item.approvalStatus === 'pending' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                  <Clock size={11} /> Menunggu Approval Admin
+                                </span>
+                              )}
+                              {item.approvalStatus === 'rejected' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                  <XCircle size={11} /> Ditolak Admin
+                                </span>
+                              )}
+                              {isOwnOrg && canManage && (item.approvalStatus || 'approved') === 'approved' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                  <CheckCircle2 size={11} /> Tayang
+                                </span>
+                              )}
+                            </div>
                             {item.pemateri && (
-                              <p className="text-[11px] text-gray-500 font-normal mt-0.5">
+                              <p className="text-[11px] text-gray-500 font-normal">
                                 Narasumber: <span className="font-semibold text-gray-700">{item.pemateri}</span>
                               </p>
                             )}
                             {item.keterangan && (
-                              <p className="text-[11px] text-gray-400 font-normal mt-0.5 line-clamp-2">
+                              <p className="text-[11px] text-gray-400 font-normal line-clamp-2">
                                 {item.keterangan}
+                              </p>
+                            )}
+                            {item.approvalStatus === 'rejected' && item.rejectionNote && (
+                              <p className="text-[11px] text-rose-600 bg-rose-50/80 border border-rose-100 rounded-lg px-2 py-1 font-medium">
+                                Catatan Admin: {item.rejectionNote}
                               </p>
                             )}
                           </div>
@@ -599,10 +673,30 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
                           <span className="px-2 py-0.5 bg-gray-100 text-gray-700 text-[10px] font-bold rounded-md">
                             {item.kategoriMateri || 'Kepanduan HW'}
                           </span>
+                          {item.approvalStatus === 'pending' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold rounded-md">
+                              <Clock size={10} /> Menunggu Approval
+                            </span>
+                          )}
+                          {item.approvalStatus === 'rejected' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold rounded-md">
+                              <XCircle size={10} /> Ditolak
+                            </span>
+                          )}
+                          {isOwnOrg && canManage && (item.approvalStatus || 'approved') === 'approved' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold rounded-md">
+                              <CheckCircle2 size={10} /> Tayang
+                            </span>
+                          )}
                         </div>
                         <h4 className="text-xs font-bold text-gray-900 leading-snug">
                           {item.namaMateri}
                         </h4>
+                        {item.approvalStatus === 'rejected' && item.rejectionNote && (
+                          <p className="text-[10px] text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-2 py-1 mt-1">
+                            Catatan Admin: {item.rejectionNote}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -706,8 +800,8 @@ export const MateriKwardaListPanel: React.FC<MateriKwardaListPanelProps> = ({ or
 
             {/* Modal Form */}
             <form onSubmit={handleSave} className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div className="p-3 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-2xl text-[11px] leading-relaxed">
-                ℹ️ Materi yang disimpan akan otomatis terpublikasi di <strong>Bank Materi Kwarda se-Jawa Tengah</strong> dan dapat dipelajari oleh seluruh akun Role Kwarda / Qabilah PTMA.
+              <div className="p-3 bg-amber-50 text-amber-900 border border-amber-200 rounded-2xl text-[11px] leading-relaxed">
+                ℹ️ Materi yang dikirim <strong>tidak langsung tayang</strong>. Materi akan masuk ke antrean verifikasi <strong>Bank Materi &amp; Arsip Kwarda/ PTMA</strong> di Dasbor Admin dan akan ditayangkan ke seluruh akun Kwarda / Qabilah PTMA setelah disetujui (Approve) oleh Admin.
               </div>
 
               {formError && (

@@ -264,9 +264,11 @@ import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { sheetsService } from '../services/sheetsService';
+import { kwardaPtmaService } from '../services/kwardaPtmaService';
+import { AdminBankMateriKwardaSection } from '../components/kwarda/AdminBankMateriKwardaSection';
 import { parseRolesField } from '../utils/memberUtils';
 import { invalidateMasterMembersCache } from '../services/masterMembersService';
-import { User, Materi, Content } from '../types';
+import { User, Materi, Content, MateriOrgItem } from '../types';
 import LoadingPage from './LoadingPage';
 import { cn, safeJsonParse, getDriveDirectLink, getCorsSafeUrl, safeHtml2Canvas, safeCanvasToDataURL } from '../lib/utils';
 import { formatAudioUrl, handleAudioFileUpload } from '../utils/audioUtils';
@@ -617,6 +619,8 @@ export default function AdminDashboard() {
   const [isAppointingAdmin, setIsAppointingAdmin] = useState(false);
 
   const [materiList, setMateriList] = useState<Materi[]>([]);
+  const [kwardaMateriBank, setKwardaMateriBank] = useState<MateriOrgItem[]>([]);
+  const [loadingKwardaMateriBank, setLoadingKwardaMateriBank] = useState(false);
   const [materiFilter, setMateriFilter] = useState('semua');
   const [materiSearch, setMateriSearch] = useState('');
   const [isMateriModalOpen, setIsMateriModalOpen] = useState(false);
@@ -2749,6 +2753,12 @@ export default function AdminDashboard() {
         if (materi) setMateriList(materi);
       }).catch(e => console.warn('getMateri error:', e));
 
+      setLoadingKwardaMateriBank(true);
+      kwardaPtmaService.getAllMateri(false).then(kMateri => {
+        if (Array.isArray(kMateri)) setKwardaMateriBank(kMateri);
+      }).catch(e => console.warn('getAllMateri Kwarda/PTMA error:', e))
+        .finally(() => setLoadingKwardaMateriBank(false));
+
       sheetsService.getContents().then(contents => {
         if (contents) setContents(contents);
       }).catch(e => console.warn('getContents error:', e));
@@ -2865,6 +2875,14 @@ export default function AdminDashboard() {
       }
     });
 
+    const unsubKwardaMateri = kwardaPtmaService.subscribeToKwardaPtma((info) => {
+      if (!info?.type || info.type === 'materi') {
+        kwardaPtmaService.getAllMateri(Boolean(info?.forceRefresh)).then((kMateri) => {
+          if (Array.isArray(kMateri)) setKwardaMateriBank(kMateri);
+        }).catch(() => {});
+      }
+    });
+
     return () => {
       window.removeEventListener('training_applications_updated', handleTrainingUpdated);
       unsubMembers();
@@ -2873,6 +2891,7 @@ export default function AdminDashboard() {
       unsubApps();
       unsubTrainingApps();
       unsubContents();
+      unsubKwardaMateri();
     };
   }, []);
 
@@ -3427,11 +3446,33 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
   };
 
+  const handleRefreshKwardaMateriBank = async (forceRefresh = true) => {
+    setLoadingKwardaMateriBank(true);
+    try {
+      const [kMateri, allMateri] = await Promise.all([
+        kwardaPtmaService.getAllMateri(forceRefresh),
+        sheetsService.getMateri('admin')
+      ]);
+      if (Array.isArray(kMateri)) setKwardaMateriBank(kMateri);
+      if (Array.isArray(allMateri)) setMateriList(allMateri);
+    } catch (err) {
+      console.warn('Refresh kwarda materi bank warning:', err);
+    } finally {
+      setLoadingKwardaMateriBank(false);
+    }
+  };
+
   const handleDeepScanMateri = async () => {
     setIsScanningMateri(true);
     setBackgroundProcessingText('Super Admin: Mendeteksi seluruh materi yang tersimpan...');
     try {
-      const scanRes = await sheetsService.detectAllStoredMateri();
+      const [scanRes, kMateri] = await Promise.all([
+        sheetsService.detectAllStoredMateri(),
+        kwardaPtmaService.getAllMateri(true).catch(() => null)
+      ]);
+      if (Array.isArray(kMateri)) {
+        setKwardaMateriBank(kMateri);
+      }
       if (scanRes && Array.isArray(scanRes.allMateri)) {
         setMateriList(scanRes.allMateri);
         showToast('success', `Super Admin: Terdeteksi ${scanRes.total} materi dari semua sumber (Spreadsheet, Kwarda, PTMA, dan Kurikulum)!`);
@@ -3514,15 +3555,25 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const handleDeleteMateri = async (id: string) => {
     if (confirm('Yakin ingin menghapus materi ini?')) {
       try {
+        const targetMateri = materiList.find(m => m.id === id);
         // Optimistic update
         setMateriList(prev => prev.filter(m => m.id !== id));
+        if (targetMateri && (targetMateri.source === 'kwarda_ptma' || targetMateri.orgCode)) {
+          setKwardaMateriBank(prev => prev.filter(item => item.id !== id));
+        }
         showToast('success', 'Materi berhasil dihapus!');
 
         // Background delete
         (async () => {
           setBackgroundProcessingText('Menghapus materi...');
           try {
-            await sheetsService.deleteMateri(id);
+            if (targetMateri && (targetMateri.source === 'kwarda_ptma' || targetMateri.orgCode)) {
+              await kwardaPtmaService.deleteMateri(id, targetMateri.orgCode || '');
+              const freshBank = await kwardaPtmaService.getAllMateri(false);
+              if (Array.isArray(freshBank)) setKwardaMateriBank(freshBank);
+            } else {
+              await sheetsService.deleteMateri(id);
+            }
             const data = await sheetsService.getMateri('admin');
             if (data) setMateriList(data);
             GPTKnowledgeService.syncKnowledgeIndex(user, useAuthStore.getState().token).catch(() => {});
@@ -6092,20 +6143,34 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     { key: 'jawi', label: 'Jawi' },
                     { key: 'sugli', label: 'Dewan Sugli' },
                     { key: 'kwarda', label: 'Kwarda/ PTMA' }
-                  ].map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setMateriFilter(tab.key)}
-                      className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                        materiFilter === tab.key 
-                        ? 'bg-hw-green text-white shadow-lg shadow-hw-green/20' 
-                        : 'bg-white text-gray-500 border border-gray-200/80 hover:border-emerald-300 hover:text-emerald-700'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
+                  ].map((tab) => {
+                    const pendingKwardaCount = tab.key === 'kwarda'
+                      ? kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length
+                      : 0;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setMateriFilter(tab.key)}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                          materiFilter === tab.key 
+                          ? 'bg-hw-green text-white shadow-lg shadow-hw-green/20' 
+                          : 'bg-white text-gray-500 border border-gray-200/80 hover:border-emerald-300 hover:text-emerald-700'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        {pendingKwardaCount > 0 && (
+                          <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
+                            materiFilter === tab.key
+                              ? 'bg-amber-300 text-amber-950'
+                              : 'bg-amber-100 text-amber-800 border border-amber-300'
+                          }`}>
+                            {pendingKwardaCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="relative">
@@ -6129,104 +6194,152 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 </div>
               </div>
 
-          <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {materiList
-              .filter(m => {
-                const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
-                const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
-                const matchFilter =
-                  f === 'semua' ||
-                  (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
-                const q = safeLower(materiSearch).trim();
-                const matchSearch = !q || 
-                  safeLower(m.judul).includes(q) || 
-                  safeLower(m.konten).includes(q) ||
-                  safeLower(m.pemateri || '').includes(q) ||
-                  safeLower(m.orgCode || '').includes(q) ||
-                  safeLower(m.kategoriMateri || '').includes(q);
-                return matchFilter && matchSearch;
-              })
-              .map((m, i) => (
-              <div key={`materi-card-${m.id}-${m.kategori}-${i}`} className="bg-gray-50/60 p-3.5 sm:p-4 rounded-3xl border border-gray-100 flex items-center gap-3.5 group hover:bg-white hover:border-emerald-200/70 hover:shadow-xl hover:shadow-hw-dark/5 transition-all">
-                <div className="w-14 h-14 rounded-2xl bg-gray-200 overflow-hidden shrink-0">
-                  <img src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)} alt={m.judul} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-                </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[8px] font-black uppercase rounded-lg">
-                          {(() => {
-                            const nk = normalizeTrainingKey(m.kategori) || safeLower(m.kategori);
-                            if (nk === 'umum') return 'Umum';
-                            if (nk === 'umum_pandu') return 'Umum Pandu';
-                            if (nk === 'jati1') return 'Jati 1';
-                            if (nk === 'jati2') return 'Jati 2';
-                            if (nk === 'jari1') return 'Jari 1';
-                            if (nk === 'jari2') return 'Jari 2';
-                            if (nk === 'jawi') return 'Jawi';
-                            if (nk === 'sugli') return 'Dewan Sugli';
-                            if (nk === 'kwarda' || nk === 'ptma') return 'Kwarda/ PTMA';
-                            return m.kategori;
-                          })()}
+              {(() => {
+                const isKwardaTab = materiFilter === 'kwarda';
+                const filteredAdminMateri = materiList.filter(m => {
+                  const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
+                  const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
+                  // Pada tab Kwarda/ PTMA, grid atas khusus menampilkan materi yang diinput oleh Admin;
+                  // materi buatan Kwarda/ PTMA ditampilkan di seksi "Bank Materi & Arsip Kwarda/ PTMA" di bawahnya.
+                  if (isKwardaTab && (m.source === 'kwarda_ptma' || m.orgCode)) {
+                    return false;
+                  }
+                  const matchFilter =
+                    f === 'semua' ||
+                    (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
+                  const q = safeLower(materiSearch).trim();
+                  const matchSearch = !q || 
+                    safeLower(m.judul).includes(q) || 
+                    safeLower(m.konten).includes(q) ||
+                    safeLower(m.pemateri || '').includes(q) ||
+                    safeLower(m.orgCode || '').includes(q) ||
+                    safeLower(m.kategoriMateri || '').includes(q);
+                  return matchFilter && matchSearch;
+                });
+
+                return (
+                  <>
+                    {isKwardaTab && (
+                      <div className="px-4 sm:px-6 pt-5 pb-1 flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <h4 className="text-sm font-display font-black text-gray-800">
+                            Materi Role Kwarda/ PTMA (Input Admin)
+                          </h4>
+                          <p className="text-[11px] text-gray-500">
+                            Materi resmi yang diinput langsung oleh Admin dan otomatis tayang untuk pemegang role Kwarda/ PTMA.
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                          {filteredAdminMateri.length} Materi Admin
                         </span>
-                        {m.orgCode && (
-                          <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 text-[8px] font-bold rounded-lg border border-indigo-200">
-                            Org: {m.orgCode}
-                          </span>
-                        )}
-                        {m.driveUrl && (
-                          <a href={m.driveUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline text-[9px] font-bold flex items-center gap-0.5">
-                            <ExternalLink size={10} /> Berkas Drive
-                          </a>
-                        )}
                       </div>
-                      <h4 className="text-xs font-bold text-gray-800 truncate">{m.judul}</h4>
-                      {m.konten && <p className="text-[10px] text-gray-500 line-clamp-1 mt-0.5">{m.konten}</p>}
-                      <div className="flex items-center gap-2 text-[9px] text-gray-400 mt-1 flex-wrap">
-                        <span>Dibuat: {m.tanggal ? new Date(m.tanggal).toLocaleDateString('id-ID') : '-'}</span>
-                        {m.pemateri && (
-                          <>
-                            <span>•</span>
-                            <span className="text-gray-600 font-semibold truncate max-w-[130px]">Pemateri: {m.pemateri}</span>
-                          </>
-                        )}
-                      </div>
+                    )}
+
+                    <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredAdminMateri.map((m, i) => (
+                        <div key={`materi-card-${m.id}-${m.kategori}-${i}`} className="bg-gray-50/60 p-3.5 sm:p-4 rounded-3xl border border-gray-100 flex items-center gap-3.5 group hover:bg-white hover:border-emerald-200/70 hover:shadow-xl hover:shadow-hw-dark/5 transition-all">
+                          <div className="w-14 h-14 rounded-2xl bg-gray-200 overflow-hidden shrink-0">
+                            <img src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)} alt={m.judul} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
+                              <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[8px] font-black uppercase rounded-lg">
+                                {(() => {
+                                  const nk = normalizeTrainingKey(m.kategori) || safeLower(m.kategori);
+                                  if (nk === 'umum') return 'Umum';
+                                  if (nk === 'umum_pandu') return 'Umum Pandu';
+                                  if (nk === 'jati1') return 'Jati 1';
+                                  if (nk === 'jati2') return 'Jati 2';
+                                  if (nk === 'jari1') return 'Jari 1';
+                                  if (nk === 'jari2') return 'Jari 2';
+                                  if (nk === 'jawi') return 'Jawi';
+                                  if (nk === 'sugli') return 'Dewan Sugli';
+                                  if (nk === 'kwarda' || nk === 'ptma') return 'Kwarda/ PTMA';
+                                  return m.kategori;
+                                })()}
+                              </span>
+                              {m.orgCode && (
+                                <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 text-[8px] font-bold rounded-lg border border-indigo-200">
+                                  Org: {m.orgCode}
+                                </span>
+                              )}
+                              {(m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus === 'pending' && (
+                                <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[8px] font-black uppercase rounded-lg">
+                                  Pending
+                                </span>
+                              )}
+                              {(m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus === 'rejected' && (
+                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[8px] font-black uppercase rounded-lg">
+                                  Ditolak
+                                </span>
+                              )}
+                              {m.driveUrl && (
+                                <a href={m.driveUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline text-[9px] font-bold flex items-center gap-0.5">
+                                  <ExternalLink size={10} /> Berkas Drive
+                                </a>
+                              )}
+                            </div>
+                            <h4 className="text-xs font-bold text-gray-800 truncate">{m.judul}</h4>
+                            {m.konten && <p className="text-[10px] text-gray-500 line-clamp-1 mt-0.5">{m.konten}</p>}
+                            <div className="flex items-center gap-2 text-[9px] text-gray-400 mt-1 flex-wrap">
+                              <span>Dibuat: {m.tanggal ? new Date(m.tanggal).toLocaleDateString('id-ID') : '-'}</span>
+                              {m.pemateri && (
+                                <>
+                                  <span>•</span>
+                                  <span className="text-gray-600 font-semibold truncate max-w-[130px]">Pemateri: {m.pemateri}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <button 
+                              type="button"
+                              onClick={() => handleOpenMateriModal(m)}
+                              className="p-2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
+                              title="Edit Materi"
+                            ><Edit2 size={14} /></button>
+                            <button 
+                              type="button"
+                              onClick={() => handleDeleteMateri(m.id)}
+                              className="p-2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
+                              title="Hapus Materi"
+                            ><Trash2 size={14} /></button>
+                          </div>
+                        </div>
+                      ))}
+                      {filteredAdminMateri.length === 0 && (
+                        <div className="col-span-full py-10 text-center space-y-3">
+                          <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto text-gray-300">
+                            <BookOpen size={24} />
+                          </div>
+                          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
+                            {isKwardaTab
+                              ? 'Belum ada materi Kwarda/ PTMA yang diinput Admin'
+                              : materiList.length === 0
+                              ? 'Data Materi Belum Tersedia / Kosong'
+                              : 'Tidak ada materi yang sesuai filter'}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex flex-col gap-1">
-                      <button 
-                        type="button"
-                        onClick={() => handleOpenMateriModal(m)}
-                        className="p-2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                        title="Edit Materi"
-                      ><Edit2 size={14} /></button>
-                      <button 
-                        type="button"
-                        onClick={() => handleDeleteMateri(m.id)}
-                        className="p-2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
-                        title="Hapus Materi"
-                      ><Trash2 size={14} /></button>
-                    </div>
-                  </div>
-                ))}
-                {materiList.filter(m => {
-                    const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
-                    const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
-                    const matchFilter =
-                      f === 'semua' ||
-                      (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
-                    const q = safeLower(materiSearch).trim();
-                    const matchSearch = !q || safeLower(m.judul).includes(q) || safeLower(m.konten).includes(q);
-                    return matchFilter && matchSearch;
-                  }).length === 0 && (
-                  <div className="col-span-full py-12 text-center space-y-3">
-                    <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto text-gray-300">
-                      <BookOpen size={24} />
-                    </div>
-                    <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-                      {materiList.length === 0 ? 'Data Materi Belum Tersedia / Kosong' : 'Tidak ada materi yang sesuai filter'}
-                    </p>
-                  </div>
-                )}
-              </div>
+
+                    {isKwardaTab && (
+                      <AdminBankMateriKwardaSection
+                        items={kwardaMateriBank}
+                        loading={loadingKwardaMateriBank}
+                        searchQuery={materiSearch}
+                        adminName={user?.namaLengkap || user?.nama || 'Admin SATU HW'}
+                        onRefresh={() => handleRefreshKwardaMateriBank(true)}
+                        onSynced={async () => {
+                          await handleRefreshKwardaMateriBank(false);
+                          GPTKnowledgeService.syncKnowledgeIndex(user, useAuthStore.getState().token).catch(() => {});
+                        }}
+                        showToast={showToast}
+                      />
+                    )}
+                  </>
+                );
+              })()}
             </div>
           )}
 
