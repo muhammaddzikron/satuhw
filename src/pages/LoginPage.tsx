@@ -246,8 +246,8 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Branding & Benefits Panel */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-600 text-white p-7 sm:p-9 rounded-3xl shadow-xl shadow-teal-600/15 space-y-6 relative overflow-hidden">
+        {/* Right Branding & Benefits Panel */}
+        <div className="order-2 lg:order-2 lg:col-span-5 bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-600 text-white p-7 sm:p-9 rounded-3xl shadow-xl shadow-teal-600/15 space-y-6 relative overflow-hidden">
           <div className="relative z-10 space-y-5">
             <div className="flex items-center gap-3.5">
               <div className="w-12 h-12 rounded-2xl bg-white/95 p-2 flex items-center justify-center shadow-md shrink-0">
@@ -289,8 +289,8 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-sky-900/20 rounded-full blur-2xl pointer-events-none" />
         </div>
 
-        {/* Right Login / Forgot Card */}
-        <div className="lg:col-span-7 flex flex-col items-center">
+        {/* Left Login / Forgot Card */}
+        <div className="order-1 lg:order-1 lg:col-span-7 flex flex-col items-center">
           <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 flex flex-col items-center">
             <motion.div 
               initial={{ scale: 0.9, opacity: 0 }}
