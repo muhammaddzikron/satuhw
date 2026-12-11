@@ -6,14 +6,16 @@ import {
   KegiatanOrgItem,
   MateriOrgItem,
   MateriApprovalStatus,
+  ProfilOrgItem,
   KwardaPtmaSummaryItem
 } from '../types';
 import { getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
 import { IS_API_VALID, fetchSheetsApi, postSheetsApi, updateApiUrlFromStorage } from '../utils/sheetsClient';
 
-export type KwardaPtmaCollectionType = 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi';
+export type KwardaPtmaCollectionType = 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi';
 
 const STORAGE_KEYS: Record<KwardaPtmaCollectionType, string> = {
+  profil: 'hw_kwarda_ptma_profil',
   pengurus: 'hw_kwarda_ptma_pengurus',
   sugli: 'hw_kwarda_ptma_sugli',
   qabilah: 'hw_kwarda_ptma_qabilah',
@@ -247,6 +249,7 @@ const INITIAL_SEED_MATERI: MateriOrgItem[] = [
 ];
 
 const SEED_BY_TYPE: Record<KwardaPtmaCollectionType, any[]> = {
+  profil: [],
   pengurus: INITIAL_SEED_PENGURUS,
   sugli: INITIAL_SEED_SUGLI,
   qabilah: INITIAL_SEED_QABILAH,
@@ -314,6 +317,25 @@ const normalizeItem = <T extends { id: string }>(type: KwardaPtmaCollectionType,
       jadwal: normalizeDateOnly(raw?.jadwal || raw?.tanggal),
       keterangan: String(raw?.keterangan || '').trim(),
       linkProposal: String(raw?.linkProposal || raw?.linkproposal || '').trim(),
+      createdAt,
+      updatedAt
+    } as T;
+  }
+
+  if (type === 'profil') {
+    return {
+      ...raw,
+      id: id || (orgCode ? `profil-${orgCode}` : ''),
+      orgCode,
+      tahunBerdiri: String(raw?.tahunBerdiri ?? raw?.tahunberdiri ?? '').trim().replace(/^'+/, ''),
+      tanggalBerdiri: String(raw?.tanggalBerdiri ?? raw?.tanggalberdiri ?? '').trim().replace(/^'+/, ''),
+      tokohPendiri: String(raw?.tokohPendiri ?? raw?.tokohpendiri ?? '').trim(),
+      lokasiAwal: String(raw?.lokasiAwal ?? raw?.lokasiawal ?? '').trim(),
+      nomorSk: String(raw?.nomorSk ?? raw?.nomorsk ?? '').trim(),
+      sejarahSingkat: String(raw?.sejarahSingkat ?? raw?.sejarahsingkat ?? '').trim(),
+      sejarahLengkap: String(raw?.sejarahLengkap ?? raw?.sejarahlengkap ?? ''),
+      tonggakSejarah: String(raw?.tonggakSejarah ?? raw?.tonggaksejarah ?? ''),
+      updatedBy: String(raw?.updatedBy ?? raw?.updatedby ?? '').trim(),
       createdAt,
       updatedAt
     } as T;
@@ -458,6 +480,7 @@ async function fetchRemoteAllTypes(forceRefresh = false): Promise<Record<KwardaP
       const res = await fetchSheetsApi('getKwardaPtmaData', {}, 10000);
       if (res && typeof res === 'object' && !Array.isArray(res)) {
         const normalized: Record<KwardaPtmaCollectionType, any[]> = {
+          profil: Array.isArray(res.profil) ? res.profil : [],
           pengurus: Array.isArray(res.pengurus) ? res.pengurus : [],
           sugli: Array.isArray(res.sugli) ? res.sugli : [],
           qabilah: Array.isArray(res.qabilah) ? res.qabilah : [],
@@ -466,7 +489,7 @@ async function fetchRemoteAllTypes(forceRefresh = false): Promise<Record<KwardaP
         };
         batchCacheData = normalized;
         batchCacheTs = Date.now();
-        (['pengurus', 'sugli', 'qabilah', 'kegiatan', 'materi'] as KwardaPtmaCollectionType[]).forEach((t) => {
+        (['profil', 'pengurus', 'sugli', 'qabilah', 'kegiatan', 'materi'] as KwardaPtmaCollectionType[]).forEach((t) => {
           typeCache.set(t, { ts: batchCacheTs, data: normalized[t] });
         });
         return normalized;
@@ -738,6 +761,7 @@ export const kwardaPtmaService = {
     isKwarda: boolean,
     forceRefresh = false
   ): Promise<{
+    profil: ProfilOrgItem | null;
     pengurus: PengurusOrgItem[];
     sugli: DewanSugliOrgItem[];
     qabilah: QabilahOrgItem[];
@@ -748,6 +772,9 @@ export const kwardaPtmaService = {
     const normCode = normalizeOrgCode(orgCode);
     const batch = await fetchRemoteAllTypes(forceRefresh);
 
+    const allProfil = batch
+      ? resolveAuthoritativeList<ProfilOrgItem>('profil', batch.profil)
+      : await loadKwardaCollection<ProfilOrgItem>('profil', forceRefresh);
     const allPengurus = batch
       ? resolveAuthoritativeList<PengurusOrgItem>('pengurus', batch.pengurus)
       : await loadKwardaCollection<PengurusOrgItem>('pengurus', forceRefresh);
@@ -766,6 +793,7 @@ export const kwardaPtmaService = {
       ? resolveAuthoritativeList<MateriOrgItem>('materi', batch.materi)
       : await loadKwardaCollection<MateriOrgItem>('materi', forceRefresh);
 
+    const profil = allProfil.find((item) => normalizeOrgCode(item.orgCode) === normCode) || null;
     const pengurus = allPengurus
       .filter((item) => normalizeOrgCode(item.orgCode) === normCode)
       .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
@@ -779,7 +807,120 @@ export const kwardaPtmaService = {
     const allMateri = [...allMateriRaw].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     const materi = allMateri.filter((item) => normalizeOrgCode(item.orgCode) === normCode);
 
-    return { pengurus, sugli, qabilah, kegiatan, materi, allMateri };
+    return { profil, pengurus, sugli, qabilah, kegiatan, materi, allMateri };
+  },
+
+  // ---------------------------------------------------------------------------
+  // PROFIL & SEJARAH BERDIRINYA HW (Kwarda & Qabilah PTMA)
+  // ---------------------------------------------------------------------------
+  async getProfilByOrg(orgCode: string, forceRefresh = false): Promise<ProfilOrgItem | null> {
+    const normCode = normalizeOrgCode(orgCode);
+    const list = await loadKwardaCollection<ProfilOrgItem>('profil', forceRefresh);
+    let found = list.find((item) => normalizeOrgCode(item.orgCode) === normCode) || null;
+
+    // Fallback check against Contents sheet ('kwarda-profil') if dedicated KwardaPtma_Profil is empty/un-deployed
+    if (!found && IS_API_VALID) {
+      try {
+        const contentRows = await fetchSheetsApi('getContents', { section: 'kwarda-profil' }, 9000);
+        if (Array.isArray(contentRows)) {
+          const targetId = `kwarda-profil-${normCode}`;
+          const matched = contentRows.find(
+            (r: any) =>
+              String(r?.id || '').trim() === targetId ||
+              normalizeOrgCode(r?.field1 || '') === normCode
+          );
+          if (matched) {
+            let parsedPayload: any = {};
+            const rawJson = String(matched.field5 || matched.lirik || '').trim();
+            if (rawJson.startsWith('{')) {
+              try {
+                parsedPayload = JSON.parse(rawJson);
+              } catch {}
+            }
+            found = normalizeItem<ProfilOrgItem>('profil', {
+              id: `profil-${normCode}`,
+              orgCode: normCode,
+              tahunBerdiri: parsedPayload.tahunBerdiri || matched.field2 || '',
+              tanggalBerdiri: parsedPayload.tanggalBerdiri || '',
+              tokohPendiri: parsedPayload.tokohPendiri || matched.field3 || '',
+              lokasiAwal: parsedPayload.lokasiAwal || matched.field4 || '',
+              nomorSk: parsedPayload.nomorSk || '',
+              sejarahSingkat: parsedPayload.sejarahSingkat || '',
+              sejarahLengkap: parsedPayload.sejarahLengkap || (!rawJson.startsWith('{') ? rawJson : ''),
+              tonggakSejarah: parsedPayload.tonggakSejarah || '',
+              updatedBy: parsedPayload.updatedBy || matched.field6 || '',
+              createdAt: parsedPayload.createdAt || matched.updatedAt || new Date().toISOString(),
+              updatedAt: parsedPayload.updatedAt || matched.updatedAt || new Date().toISOString()
+            });
+            updateLocalCacheItem('profil', found);
+          }
+        }
+      } catch (err) {
+        console.warn('[Sheets] Fallback getContents kwarda-profil dilewati:', err);
+      }
+    }
+
+    return found;
+  },
+
+  async saveProfil(item: ProfilOrgItem): Promise<ProfilOrgItem> {
+    const nowIso = new Date().toISOString();
+    const normCode = normalizeOrgCode(item.orgCode);
+    const cleanItem: ProfilOrgItem = normalizeItem<ProfilOrgItem>('profil', {
+      ...item,
+      id: item.id || `profil-${normCode}`,
+      orgCode: normCode,
+      updatedAt: nowIso,
+      createdAt: item.createdAt || nowIso
+    });
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      let saved: ProfilOrgItem = cleanItem;
+      try {
+        const res = await postSheetsApi({
+          action: 'saveKwardaPtmaItem',
+          type: 'profil',
+          item: cleanData(cleanItem)
+        });
+        markTypeHasRemoteRows('profil');
+        saved = res?.item ? normalizeItem<ProfilOrgItem>('profil', res.item) : cleanItem;
+      } catch (err: any) {
+        const msg = String(err?.message || '').toLowerCase();
+        const isUnsupportedProfilType =
+          msg.includes('tidak valid') ||
+          msg.includes('invalid') ||
+          msg.includes('belum tersedia') ||
+          msg.includes('action not found');
+        if (!isUnsupportedProfilType) {
+          throw err;
+        }
+        // Fallback realtime save via Contents sheet ('kwarda-profil') for older deployed Apps Script
+        await postSheetsApi({
+          action: 'saveContent',
+          id: `kwarda-profil-${normCode}`,
+          section: 'kwarda-profil',
+          type: 'list',
+          judul: `Profil Sejarah HW ${normCode}`,
+          field1: normCode,
+          field2: cleanItem.tahunBerdiri || '',
+          field3: cleanItem.tokohPendiri || '',
+          field4: cleanItem.lokasiAwal || '',
+          field5: JSON.stringify(cleanData(cleanItem)),
+          field6: cleanItem.updatedBy || ''
+        });
+      }
+
+      updateLocalCacheItem('profil', saved);
+      invalidateKwardaCache('profil');
+      broadcastKwardaUpdate('profil', saved.orgCode);
+      return saved;
+    }
+
+    updateLocalCacheItem('profil', cleanItem);
+    invalidateKwardaCache('profil');
+    broadcastKwardaUpdate('profil', cleanItem.orgCode);
+    return cleanItem;
   },
 
   // ---------------------------------------------------------------------------

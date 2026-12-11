@@ -17,9 +17,11 @@ import {
   Check,
   Share2,
   Wallet,
-  Award
+  Award,
+  Landmark
 } from 'lucide-react';
-import { KwardaPtmaEntity, MateriOrgItem } from '../../types';
+import { KwardaPtmaEntity, MateriOrgItem, ProfilOrgItem } from '../../types';
+import { ProfilSejarahPanel } from './ProfilSejarahPanel';
 import { PengurusListPanel } from './PengurusListPanel';
 import { DewanSugliListPanel } from './DewanSugliListPanel';
 import { QabilahListPanel } from './QabilahListPanel';
@@ -44,9 +46,10 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   onBack,
   showBack = false
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah'>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah'>('dashboard');
 
   // Stats state
+  const [profilData, setProfilData] = useState<ProfilOrgItem | null>(null);
   const [pengurusCount, setPengurusCount] = useState(0);
   const [sugliCount, setSugliCount] = useState(0);
   const [qabilahCount, setQabilahCount] = useState(0);
@@ -60,9 +63,11 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
   const loadStats = async (forceRefresh = false) => {
     try {
-      const { pengurus, sugli, qabilah, kegiatan, materi, allMateri } =
+      const { profil, pengurus, sugli, qabilah, kegiatan, materi, allMateri } =
         await kwardaPtmaService.getOrgWorkspaceData(org.code, org.type === 'Kwarda', forceRefresh);
 
+      const resolvedProfil = profil || (await kwardaPtmaService.getProfilByOrg(org.code, false));
+      setProfilData(resolvedProfil);
       setPengurusCount(pengurus.length);
       setSugliCount(sugli.length);
       setQabilahCount(qabilah.length);
@@ -262,6 +267,19 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveSubTab('profil')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeSubTab === 'profil'
+              ? 'bg-teal-600 text-white shadow-sm'
+              : 'text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          <Landmark size={16} />
+          <span>Profil</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubTab('pengurus')}
           className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             activeSubTab === 'pengurus'
@@ -370,8 +388,59 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
             {/* Overview Quick Stats & Info */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Left 2 Cols: Recent Kegiatan & Materi */}
+              {/* Left 2 Cols: Profil Sejarah Preview, Recent Kegiatan & Materi */}
               <div className="lg:col-span-2 space-y-6">
+                {/* Profil & Sejarah Ringkas Card */}
+                <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                      <Landmark className="text-teal-600" size={20} />
+                      <span>Sejarah Berdirinya Hizbul Wathan</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubTab('profil')}
+                      className="text-xs font-bold text-teal-700 hover:text-teal-800 whitespace-nowrap cursor-pointer"
+                    >
+                      {profilData?.sejarahLengkap ? 'Baca Profil →' : 'Buka Profil →'}
+                    </button>
+                  </div>
+                  {profilData && (profilData.sejarahSingkat || profilData.sejarahLengkap || profilData.tahunBerdiri) ? (
+                    <div className="p-4 rounded-2xl bg-teal-50/50 border border-teal-100/80 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-teal-800">
+                        {(profilData.tanggalBerdiri || profilData.tahunBerdiri) && (
+                          <span className="px-2 py-0.5 rounded-md bg-white border border-teal-200/80">
+                            Berdiri: {profilData.tanggalBerdiri || profilData.tahunBerdiri}
+                          </span>
+                        )}
+                        {profilData.tokohPendiri && (
+                          <span className="text-teal-900/80 truncate max-w-full">
+                            Perintis: {profilData.tokohPendiri}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-700 leading-relaxed line-clamp-3">
+                        {profilData.sejarahSingkat || profilData.sejarahLengkap}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="text-center py-6 text-gray-400 bg-gray-50/70 rounded-2xl border border-dashed border-gray-200">
+                      <p className="text-xs font-medium">
+                        Profil sejarah berdirinya Hizbul Wathan di {org.type === 'Kwarda' ? `Kwarda ${org.name}` : `Qabilah ${org.name}`} belum diisi.
+                      </p>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubTab('profil')}
+                          className="mt-2 text-xs font-bold text-teal-700 hover:underline cursor-pointer"
+                        >
+                          + Tulis Profil Sejarah
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 {/* Recent Kegiatan */}
                 <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-xs space-y-4">
                   <div className="flex items-center justify-between">
@@ -569,6 +638,20 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                   <div className="space-y-2">
                     <button
                       type="button"
+                      onClick={() => setActiveSubTab('profil')}
+                      className="w-full flex items-center justify-between p-3 bg-teal-50/60 hover:bg-teal-100/70 text-teal-900 rounded-2xl border border-teal-100 transition-all text-xs font-bold text-left cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Landmark size={16} className="text-teal-600" />
+                        <span>Profil &amp; Sejarah HW</span>
+                      </div>
+                      <span className="bg-white text-teal-700 px-2 py-0.5 rounded-lg text-[10px] font-black shadow-2xs">
+                        {profilData?.sejarahLengkap ? 'Terisi' : 'Profil'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setActiveSubTab('pengurus')}
                       className="w-full flex items-center justify-between p-3 bg-emerald-50/60 hover:bg-emerald-100/70 text-emerald-900 rounded-2xl border border-emerald-100 transition-all text-xs font-bold text-left cursor-pointer group"
                     >
@@ -659,6 +742,10 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {activeSubTab === 'profil' && (
+          <ProfilSejarahPanel org={org} canManage={canManage} />
         )}
 
         {activeSubTab === 'pengurus' && (

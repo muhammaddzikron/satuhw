@@ -304,6 +304,22 @@ export interface MateriOrgItem {
   updatedAt?: string;
 }
 
+export interface ProfilOrgItem {
+  id: string;
+  orgCode: string; // '01'..'58'
+  tahunBerdiri?: string;
+  tanggalBerdiri?: string;
+  tokohPendiri?: string;
+  lokasiAwal?: string;
+  nomorSk?: string;
+  sejarahSingkat?: string;
+  sejarahLengkap: string;
+  tonggakSejarah?: string;
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface KwardaPtmaSummaryItem {
   code: string;
   name: string;
