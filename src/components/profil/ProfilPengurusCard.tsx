@@ -12,7 +12,6 @@ import { ProfilPengurus } from '../../types';
 import { SmartAvatarImg } from '../common/SmartAvatarImg';
 import {
   buildWhatsappUrl,
-  formatWhatsappDisplay,
   getProfileInitials,
   isSafeDisplayUrl,
 } from '../../utils/profilPengurusUtils';
@@ -48,7 +47,6 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
   onViewDetail,
 }) => {
   const waUrl = buildWhatsappUrl(profile.whatsapp);
-  const waDisplay = formatWhatsappDisplay(profile.whatsapp);
   const jenjangList = Array.isArray(profile.jenjang_pelatihan)
     ? profile.jenjang_pelatihan.filter(Boolean)
     : [];
@@ -105,7 +103,7 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
   return (
     <article
       className={`group bg-white rounded-2xl border border-slate-200/85 shadow-xs hover:shadow-md hover:border-emerald-300/80 transition-all duration-200 flex flex-col justify-between text-center w-full h-full ${
-        compact ? 'p-3.5 sm:p-4 min-h-[336px]' : 'p-6'
+        compact ? 'p-3.5 sm:p-4 min-h-[312px]' : 'p-6'
       }`}
     >
       <div className="flex flex-col items-center w-full">
@@ -135,8 +133,8 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
           <SmartAvatarImg
             src={profile.foto}
             alt={`Foto ${profile.nama}`}
-            size={compact ? 180 : 280}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            size={compact ? 220 : 320}
+            className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
             fallback={
               <span
                 className={`font-display font-bold text-white tracking-tight select-none ${
@@ -214,26 +212,13 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
         )}
       </div>
 
-      {/* Contact, View Detail & Social Actions Footer */}
+      {/* Contact, View Detail & Social Actions Footer (Direct buttons & links, no phone number text) */}
       {(compact || waUrl || socialItems.length > 0 || onViewDetail) && (
         <div
           className={`border-t border-slate-100 w-full ${
             compact ? 'mt-auto pt-3 space-y-2' : 'mt-5 pt-4 space-y-3'
           }`}
         >
-          {/* Phone number line */}
-          {compact ? (
-            <p className="text-[10px] font-mono tabular-nums text-slate-500 truncate min-h-[15px]">
-              {waDisplay || '\u00A0'}
-            </p>
-          ) : (
-            waUrl && (
-              <p className="text-xs font-mono tabular-nums text-slate-500">
-                {waDisplay}
-              </p>
-            )
-          )}
-
           {/* Action Buttons Row: Hubungi WA + View Detail on the right */}
           {(waUrl || onViewDetail) && (
             <div className="flex items-center gap-1.5 w-full">
