@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { isAdminPortalUser, isSuperAdminUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, getMemberRoleLabel } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, isPelatihQabilahUser, getMemberRoleLabel } from '../utils/authRoles';
+import { sktService } from '../services/sktService';
 import { 
   User as UserIcon, 
   Image as ImageIcon, 
@@ -272,6 +273,23 @@ export default function HomePage() {
   const [showSosmedModal, setShowSosmedModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const [sktPelatihList, setSktPelatihList] = useState(() => sktService.getLocalSnapshot().pelatihList);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    let active = true;
+    setSktPelatihList(sktService.getLocalSnapshot().pelatihList);
+    const unsub = sktService.subscribe(() => {
+      if (active) setSktPelatihList(sktService.getLocalSnapshot().pelatihList);
+    });
+    sktService.getBundle({ forceRefresh: false, actor: user }).then((bundle) => {
+      if (active) setSktPelatihList(bundle.pelatihList);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isAuthenticated, user?.id]);
   const [runningText, setRunningText] = useState<string>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('contents') || '[]');
@@ -1725,11 +1743,12 @@ export default function HomePage() {
                   <ChevronRight size={14} />
                 </Link>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
                 <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
                 <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
                 <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
                 <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-600 to-emerald-700" />
                 <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
                 <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
                 {isSuperAdmin && (
@@ -1755,6 +1774,7 @@ export default function HomePage() {
         const hasKwardaPtmaRole = allUserRoles.some((r) =>
           ['kwarda', 'ptma', 'admin_kwarda', 'qabilah', 'qabilah_ptma'].includes(r)
         );
+        const hasPelatihQabilahRole = isPelatihQabilahUser(user, sktPelatihList);
 
         const isStaffMemberAdmin = isAdminAccount;
         const staffAdminLabel = isBendaharaAdmin
@@ -1778,6 +1798,7 @@ export default function HomePage() {
             [
               ...(Array.isArray(user.roles) ? user.roles : []),
               user.role,
+              ...(hasPelatihQabilahRole ? ['pelatih_qabilah'] : []),
             ]
               .map((r) => String(r || '').trim())
               .filter((r) => Boolean(r) && !['admin', 'admin_pandu', 'admin_bendahara', 'superadmin', 'diklat', 'admin_diklat'].includes(r.toLowerCase()))
@@ -1791,9 +1812,15 @@ export default function HomePage() {
             ? 'Admin Petugas'
             : getMemberRoleLabel(user.activeRole || user.role);
 
-        const memberMenuCount = 5 + (hasKwardaPtmaRole ? 1 : 0) + (isStaffMemberAdmin ? 1 : 0);
+        const memberMenuCount =
+          5 +
+          (hasKwardaPtmaRole ? 1 : 0) +
+          (hasPelatihQabilahRole ? 1 : 0) +
+          (isStaffMemberAdmin ? 1 : 0);
         const memberGridCols =
-          memberMenuCount >= 7
+          memberMenuCount >= 8
+            ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-4'
+            : memberMenuCount === 7
             ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'
             : memberMenuCount === 6
             ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
@@ -1863,6 +1890,9 @@ export default function HomePage() {
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
                 <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
                 <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+                {hasPelatihQabilahRole && (
+                  <MenuCard surface="onDark" to="/pelatih-qabilah" icon={Award} label="Pelatih Qabilah" gradient="from-teal-500 to-emerald-700" />
+                )}
                 {hasKwardaPtmaRole && (
                   <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-cyan-500 to-teal-600" />
                 )}

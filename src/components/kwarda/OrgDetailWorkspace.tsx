@@ -16,7 +16,8 @@ import {
   Copy,
   Check,
   Share2,
-  Wallet
+  Wallet,
+  Award
 } from 'lucide-react';
 import { KwardaPtmaEntity, MateriOrgItem } from '../../types';
 import { PengurusListPanel } from './PengurusListPanel';
@@ -25,6 +26,7 @@ import { QabilahListPanel } from './QabilahListPanel';
 import { KegiatanListPanel } from './KegiatanListPanel';
 import { MateriKwardaListPanel } from './MateriKwardaListPanel';
 import { KwardaFinanceSection } from './keuangan/KwardaFinanceSection';
+import { KwardaUktQabilahPanel } from '../skt/KwardaUktQabilahPanel';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { getKwardaPtmaByCode } from '../../utils/kwardaPtmaUtils';
 import { formatDate } from '../../lib/utils';
@@ -42,7 +44,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   onBack,
   showBack = false
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan'>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah'>('dashboard');
 
   // Stats state
   const [pengurusCount, setPengurusCount] = useState(0);
@@ -338,6 +340,20 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
         >
           <Wallet size={16} />
           <span>Keuangan</span>
+        </button>
+
+        {/* Tab UKT Qabilah (Monitoring SKT HW Read-Only) */}
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('ukt_qabilah')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            activeSubTab === 'ukt_qabilah'
+              ? 'bg-teal-700 text-white shadow-sm'
+              : 'text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          <Award size={16} />
+          <span>UKT Qabilah</span>
         </button>
       </div>
 
@@ -667,6 +683,10 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
         {activeSubTab === 'keuangan' && (
           <KwardaFinanceSection org={org} />
+        )}
+
+        {activeSubTab === 'ukt_qabilah' && (
+          <KwardaUktQabilahPanel org={org} />
         )}
       </div>
     </div>

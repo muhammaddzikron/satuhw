@@ -111,6 +111,10 @@ function doGet(e) {
     return handleGetFinanceBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
   }
 
+  if (action == 'getSktBundle') {
+    return handleGetSktBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
+  }
+
   if (action == 'getArticles') {
     return handleGetArticles(e.parameter.includeAll, e.parameter.status);
   }
@@ -361,6 +365,51 @@ function doPost(e) {
 
     if (action == 'saveFinanceTreasurer') {
       return handleSaveFinanceTreasurer(data);
+    }
+
+    // === MODUL SKT HW – UJIAN KENAIKAN TINGKAT (ADDITIVE) ===
+    if (action == 'getSktBundle') {
+      return handleGetSktBundle(data.orgCode, data.actorEmail, data.actorId, data.actorRole);
+    }
+
+    if (action == 'saveSktPelatih') {
+      return handleSaveSktPelatih(data);
+    }
+
+    if (action == 'deleteSktPelatih') {
+      return handleDeleteSktPelatih(data);
+    }
+
+    if (action == 'saveSktQuestion') {
+      return handleSaveSktQuestion(data);
+    }
+
+    if (action == 'saveSktQuestionsBatch') {
+      return handleSaveSktQuestionsBatch(data);
+    }
+
+    if (action == 'deleteSktQuestion') {
+      return handleDeleteSktQuestion(data);
+    }
+
+    if (action == 'registerSktParticipants') {
+      return handleRegisterSktParticipants(data);
+    }
+
+    if (action == 'removeSktParticipant') {
+      return handleRemoveSktParticipant(data);
+    }
+
+    if (action == 'saveSktAssessment') {
+      return handleSaveSktAssessment(data);
+    }
+
+    if (action == 'unlockSktExamByAdmin') {
+      return handleUnlockSktExamByAdmin(data);
+    }
+
+    if (action == 'issueSktStl') {
+      return handleIssueSktStl(data);
     }
 
     if (action == 'getArticles') {
@@ -6201,4 +6250,1004 @@ function handleSaveFinanceTreasurer(data) {
 
   return responseOk({ success: true, treasurer: record });
 }
+
+// ============================================================================
+// MODUL SKT HW – SISTEM UJIAN KENAIKAN TINGKAT HIZBUL WATHAN (ADDITIVE)
+// Sheets: SKT_PELATIH, SKT_BANK_SOAL, SKT_PESERTA, SKT_UJIAN, SKT_PENILAIAN, SKT_STL, SKT_LOG
+// ============================================================================
+
+var SKT_PELATIH_HEADERS = [
+  'id', 'memberId', 'namaLengkap', 'email', 'noWhatsapp', 'noKta',
+  'orgCode', 'orgName', 'orgType', 'qabilahId', 'qabilahName',
+  'status', 'assignedBy', 'assignedAt', 'updatedAt'
+];
+
+var SKT_BANK_SOAL_HEADERS = [
+  'id', 'jenjang', 'tingkat', 'nomorUrut', 'pertanyaan', 'statusAktif', 'createdAt', 'updatedAt'
+];
+
+var SKT_PESERTA_HEADERS = [
+  'id', 'memberId', 'namaLengkap', 'email', 'noKta',
+  'orgCode', 'orgName', 'orgType', 'qabilahId', 'qabilahName',
+  'jenjang', 'tingkat', 'pelatihId', 'pelatihName', 'examId',
+  'status', 'createdAt', 'updatedAt'
+];
+
+var SKT_UJIAN_HEADERS = [
+  'id', 'participantId', 'memberId', 'namaLengkap', 'email', 'noKta',
+  'orgCode', 'orgName', 'orgType', 'qabilahId', 'qabilahName',
+  'jenjang', 'tingkat', 'pelatihId', 'pelatihName', 'status',
+  'totalQuestions', 'tuntasCount', 'scorePercent', 'progressPercent', 'attemptCount',
+  'questionSnapshotJson', 'attemptHistoryJson',
+  'startedAt', 'completedAt', 'lulusAt', 'stlId', 'stlNumber',
+  'adminUnlockedReason', 'createdAt', 'updatedAt'
+];
+
+var SKT_PENILAIAN_HEADERS = [
+  'id', 'examId', 'participantId', 'memberId', 'questionId', 'nomorUrut',
+  'pertanyaan', 'nilai', 'tuntas', 'persentase', 'attemptNo',
+  'assessedById', 'assessedByName', 'assessedAt', 'catatan', 'historyJson'
+];
+
+var SKT_STL_HEADERS = [
+  'id', 'stlNumber', 'examId', 'participantId', 'memberId', 'namaLengkap',
+  'noKta', 'orgCode', 'orgName', 'orgType', 'qabilahId', 'qabilahName',
+  'jenjang', 'tingkat', 'tingkatStlLabel', 'tanggalPelantikan', 'tanggalPenerbitan',
+  'tempatPenerbitan', 'pemimpinQabilah', 'jabatanPenandatangan',
+  'issuedById', 'issuedByName', 'createdAt', 'updatedAt'
+];
+
+var SKT_LOG_HEADERS = [
+  'id', 'action', 'entityType', 'entityId', 'orgCode', 'qabilahName',
+  'summary', 'detailJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt'
+];
+
+function safeJsonParseSkt_(raw, fallback) {
+  try {
+    if (raw === null || raw === undefined || raw === '') return fallback;
+    if (typeof raw !== 'string') return raw;
+    return JSON.parse(raw);
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function appendSktLog_(entry) {
+  try {
+    var sheet = getSheet('SKT_LOG');
+    ensureHeaders('SKT_LOG', SKT_LOG_HEADERS);
+    var row = {
+      id: 'SKTLOG-' + Date.now() + '-' + Math.floor(100 + Math.random() * 900),
+      action: String(entry.action || ''),
+      entityType: String(entry.entityType || 'ujian'),
+      entityId: String(entry.entityId || ''),
+      orgCode: String(entry.orgCode || ''),
+      qabilahName: String(entry.qabilahName || ''),
+      summary: String(entry.summary || ''),
+      detailJson: String(entry.detailJson || ''),
+      actorId: String(entry.actorId || ''),
+      actorName: String(entry.actorName || 'Sistem'),
+      actorEmail: String(entry.actorEmail || ''),
+      actorRole: String(entry.actorRole || ''),
+      createdAt: new Date().toISOString()
+    };
+    upsertFinanceRow_('SKT_LOG', SKT_LOG_HEADERS, row, { orgCode: true });
+  } catch (e) {}
+}
+
+function verifySktActor_(actor, requireAdminOnly) {
+  var actorObj = actor || {};
+  var actorId = String(actorObj.actorId || actorObj.id || '').trim();
+  var actorEmail = String(actorObj.actorEmail || actorObj.email || '').trim().toLowerCase();
+  var actorRole = String(actorObj.actorRole || actorObj.role || '').trim().toLowerCase();
+
+  if (actorId === 'super-admin' || actorEmail === 'admin@hw.org' || actorEmail === 'diklat@hwjateng.com') {
+    return {
+      ok: true,
+      isAdmin: true,
+      isPelatih: false,
+      actorId: actorId || 'super-admin',
+      actorName: String(actorObj.actorName || 'Super Admin'),
+      actorEmail: actorEmail,
+      actorRole: actorRole || 'superadmin'
+    };
+  }
+
+  try {
+    var userSheet = getSheet('Users');
+    var users = getRowsAsObjects(userSheet);
+    var matched = null;
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      var uEmail = String(u.email || '').trim().toLowerCase();
+      var uId = String(u.id || '').trim();
+      if ((actorEmail && uEmail === actorEmail) || (actorId && uId === actorId)) {
+        matched = u;
+        break;
+      }
+    }
+
+    var isAdmin = false;
+    var isPelatih = false;
+    var resolvedName = String(actorObj.actorName || actorEmail || 'Pengguna');
+    var resolvedId = actorId;
+    var resolvedRole = actorRole;
+
+    if (matched) {
+      resolvedId = String(matched.id || actorId);
+      resolvedName = String(matched.namaLengkap || matched.nama || resolvedName);
+      var mRole = String(matched.role || '').trim().toLowerCase();
+      var mRoles = String(matched.roles || '').toLowerCase();
+      resolvedRole = mRole || resolvedRole;
+
+      if (
+        mRole === 'superadmin' || mRole === 'admin' || mRole === 'admin_pandu' || mRole === 'diklat' || mRole === 'admin_diklat' ||
+        mRoles.indexOf('superadmin') !== -1 || mRoles.indexOf('"admin"') !== -1 || mRoles.indexOf('admin_pandu') !== -1 || mRoles === 'admin'
+      ) {
+        isAdmin = true;
+      }
+      if (mRole === 'pelatih_qabilah' || mRoles.indexOf('pelatih_qabilah') !== -1) {
+        isPelatih = true;
+      }
+    }
+
+    // Also check SKT_PELATIH sheet for active Pelatih assignment
+    if (!isAdmin && !isPelatih) {
+      var pelSheet = getSheet('SKT_PELATIH');
+      var pelRows = getRowsAsObjects(pelSheet);
+      for (var pIdx = 0; pIdx < pelRows.length; pIdx++) {
+        var p = pelRows[pIdx];
+        if (String(p.status || 'aktif').toLowerCase() !== 'aktif') continue;
+        var pId = String(p.memberId || '').trim();
+        var pEmail = String(p.email || '').trim().toLowerCase();
+        if ((resolvedId && pId === resolvedId) || (actorEmail && pEmail === actorEmail)) {
+          isPelatih = true;
+          break;
+        }
+      }
+    }
+
+    if (requireAdminOnly) {
+      if (!isAdmin) return { ok: false, message: 'Akses ditolak: Hanya Admin yang berwenang melakukan tindakan ini.' };
+    } else {
+      if (!isAdmin && !isPelatih) return { ok: false, message: 'Akses ditolak: Hanya Admin atau Pelatih Qabilah yang berwenang.' };
+    }
+
+    return {
+      ok: true,
+      isAdmin: isAdmin,
+      isPelatih: isPelatih,
+      actorId: resolvedId,
+      actorName: resolvedName,
+      actorEmail: actorEmail,
+      actorRole: resolvedRole
+    };
+  } catch (err) {
+    return { ok: false, message: 'Gagal memverifikasi otorisasi SKT: ' + err.toString() };
+  }
+}
+
+function mapSktPelatihRow_(r) {
+  if (!r || !r.id) return null;
+  return {
+    id: String(r.id).trim(),
+    memberId: String(r.memberId || '').trim(),
+    namaLengkap: String(r.namaLengkap || '').trim(),
+    email: String(r.email || '').trim().toLowerCase(),
+    noWhatsapp: String(r.noWhatsapp || '').replace(/^'/, '').trim(),
+    noKta: String(r.noKta || '').replace(/^'/, '').trim(),
+    orgCode: String(r.orgCode || '').replace(/^'/, '').trim().padStart(2, '0'),
+    orgName: String(r.orgName || '').trim(),
+    orgType: String(r.orgType || 'Kwarda').trim(),
+    qabilahId: String(r.qabilahId || '').trim(),
+    qabilahName: String(r.qabilahName || '').trim(),
+    status: String(r.status || 'aktif').toLowerCase() === 'nonaktif' ? 'nonaktif' : 'aktif',
+    assignedBy: String(r.assignedBy || '').trim(),
+    assignedAt: String(r.assignedAt || ''),
+    updatedAt: String(r.updatedAt || '')
+  };
+}
+
+function mapSktQuestionRow_(r) {
+  if (!r || !r.id) return null;
+  var activeVal = String(r.statusAktif === undefined ? 'true' : r.statusAktif).toLowerCase();
+  return {
+    id: String(r.id).trim(),
+    jenjang: String(r.jenjang || 'athfal').trim().toLowerCase(),
+    tingkat: String(r.tingkat || 'melati_1').trim().toLowerCase(),
+    nomorUrut: Number(r.nomorUrut) || 1,
+    pertanyaan: String(r.pertanyaan || '').trim(),
+    statusAktif: activeVal !== 'false' && activeVal !== '0' && activeVal !== 'tidak',
+    createdAt: String(r.createdAt || ''),
+    updatedAt: String(r.updatedAt || '')
+  };
+}
+
+function mapSktPesertaRow_(r) {
+  if (!r || !r.id) return null;
+  return {
+    id: String(r.id).trim(),
+    memberId: String(r.memberId || '').trim(),
+    namaLengkap: String(r.namaLengkap || '').trim(),
+    email: String(r.email || '').trim().toLowerCase(),
+    noKta: String(r.noKta || '').replace(/^'/, '').trim(),
+    orgCode: String(r.orgCode || '').replace(/^'/, '').trim().padStart(2, '0'),
+    orgName: String(r.orgName || '').trim(),
+    orgType: String(r.orgType || 'Kwarda').trim(),
+    qabilahId: String(r.qabilahId || '').trim(),
+    qabilahName: String(r.qabilahName || '').trim(),
+    jenjang: String(r.jenjang || '').trim().toLowerCase(),
+    tingkat: String(r.tingkat || '').trim().toLowerCase(),
+    pelatihId: String(r.pelatihId || '').trim(),
+    pelatihName: String(r.pelatihName || '').trim(),
+    examId: String(r.examId || '').trim(),
+    status: String(r.status || 'belum_dimulai').trim().toLowerCase(),
+    createdAt: String(r.createdAt || ''),
+    updatedAt: String(r.updatedAt || '')
+  };
+}
+
+function mapSktUjianRow_(r) {
+  if (!r || !r.id) return null;
+  return {
+    id: String(r.id).trim(),
+    participantId: String(r.participantId || '').trim(),
+    memberId: String(r.memberId || '').trim(),
+    namaLengkap: String(r.namaLengkap || '').trim(),
+    email: String(r.email || '').trim().toLowerCase(),
+    noKta: String(r.noKta || '').replace(/^'/, '').trim(),
+    orgCode: String(r.orgCode || '').replace(/^'/, '').trim().padStart(2, '0'),
+    orgName: String(r.orgName || '').trim(),
+    orgType: String(r.orgType || 'Kwarda').trim(),
+    qabilahId: String(r.qabilahId || '').trim(),
+    qabilahName: String(r.qabilahName || '').trim(),
+    jenjang: String(r.jenjang || '').trim().toLowerCase(),
+    tingkat: String(r.tingkat || '').trim().toLowerCase(),
+    pelatihId: String(r.pelatihId || '').trim(),
+    pelatihName: String(r.pelatihName || '').trim(),
+    status: String(r.status || 'belum_dimulai').trim().toLowerCase(),
+    totalQuestions: Number(r.totalQuestions) || 0,
+    tuntasCount: Number(r.tuntasCount) || 0,
+    scorePercent: Number(r.scorePercent) || 0,
+    progressPercent: Number(r.progressPercent) || 0,
+    attemptCount: Number(r.attemptCount) || 0,
+    questionSnapshot: safeJsonParseSkt_(r.questionSnapshotJson, []),
+    attemptHistory: safeJsonParseSkt_(r.attemptHistoryJson, []),
+    startedAt: String(r.startedAt || ''),
+    completedAt: String(r.completedAt || ''),
+    lulusAt: String(r.lulusAt || ''),
+    stlId: String(r.stlId || ''),
+    stlNumber: String(r.stlNumber || ''),
+    adminUnlockedReason: String(r.adminUnlockedReason || ''),
+    createdAt: String(r.createdAt || ''),
+    updatedAt: String(r.updatedAt || '')
+  };
+}
+
+function mapSktPenilaianRow_(r) {
+  if (!r || !r.id) return null;
+  var nilaiNum = Math.max(1, Math.min(5, Number(r.nilai) || 1));
+  return {
+    id: String(r.id).trim(),
+    examId: String(r.examId || '').trim(),
+    participantId: String(r.participantId || '').trim(),
+    memberId: String(r.memberId || '').trim(),
+    questionId: String(r.questionId || '').trim(),
+    nomorUrut: Number(r.nomorUrut) || 1,
+    pertanyaan: String(r.pertanyaan || '').trim(),
+    nilai: nilaiNum,
+    tuntas: nilaiNum === 5,
+    persentase: nilaiNum === 5 ? 100 : 0,
+    attemptNo: Number(r.attemptNo) || 1,
+    assessedById: String(r.assessedById || '').trim(),
+    assessedByName: String(r.assessedByName || '').trim(),
+    assessedAt: String(r.assessedAt || ''),
+    catatan: String(r.catatan || ''),
+    history: safeJsonParseSkt_(r.historyJson, [])
+  };
+}
+
+function mapSktStlRow_(r) {
+  if (!r || !r.id) return null;
+  return {
+    id: String(r.id).trim(),
+    stlNumber: String(r.stlNumber || '').trim(),
+    examId: String(r.examId || '').trim(),
+    participantId: String(r.participantId || '').trim(),
+    memberId: String(r.memberId || '').trim(),
+    namaLengkap: String(r.namaLengkap || '').trim(),
+    noKta: String(r.noKta || '').replace(/^'/, '').trim(),
+    orgCode: String(r.orgCode || '').replace(/^'/, '').trim().padStart(2, '0'),
+    orgName: String(r.orgName || '').trim(),
+    orgType: String(r.orgType || 'Kwarda').trim(),
+    qabilahId: String(r.qabilahId || '').trim(),
+    qabilahName: String(r.qabilahName || '').trim(),
+    jenjang: String(r.jenjang || '').trim().toLowerCase(),
+    tingkat: String(r.tingkat || '').trim().toLowerCase(),
+    tingkatStlLabel: String(r.tingkatStlLabel || '').trim(),
+    tanggalPelantikan: String(r.tanggalPelantikan || '').trim(),
+    tanggalPenerbitan: String(r.tanggalPenerbitan || '').trim(),
+    tempatPenerbitan: String(r.tempatPenerbitan || '').trim(),
+    pemimpinQabilah: String(r.pemimpinQabilah || '').trim(),
+    jabatanPenandatangan: String(r.jabatanPenandatangan || 'Pemimpin Qabilah').trim(),
+    issuedById: String(r.issuedById || '').trim(),
+    issuedByName: String(r.issuedByName || '').trim(),
+    createdAt: String(r.createdAt || ''),
+    updatedAt: String(r.updatedAt || '')
+  };
+}
+
+function mapSktLogRow_(r) {
+  if (!r || !r.id) return null;
+  return {
+    id: String(r.id).trim(),
+    action: String(r.action || ''),
+    entityType: String(r.entityType || 'ujian'),
+    entityId: String(r.entityId || ''),
+    orgCode: String(r.orgCode || '').replace(/^'/, '').trim(),
+    qabilahName: String(r.qabilahName || ''),
+    summary: String(r.summary || ''),
+    detailJson: String(r.detailJson || ''),
+    actorId: String(r.actorId || ''),
+    actorName: String(r.actorName || ''),
+    actorEmail: String(r.actorEmail || ''),
+    actorRole: String(r.actorRole || ''),
+    createdAt: String(r.createdAt || '')
+  };
+}
+
+function handleGetSktBundle(orgCodeFilter, actorEmail, actorId, actorRole) {
+  try {
+    var cleanOrg = orgCodeFilter ? String(orgCodeFilter).trim().padStart(2, '0') : '';
+
+    var pelSheet = getSheet('SKT_PELATIH');
+    ensureHeaders('SKT_PELATIH', SKT_PELATIH_HEADERS);
+    var pelatihList = getRowsAsObjects(pelSheet).map(mapSktPelatihRow_).filter(Boolean);
+
+    var soalSheet = getSheet('SKT_BANK_SOAL');
+    ensureHeaders('SKT_BANK_SOAL', SKT_BANK_SOAL_HEADERS);
+    var bankSoal = getRowsAsObjects(soalSheet).map(mapSktQuestionRow_).filter(Boolean);
+
+    var pesSheet = getSheet('SKT_PESERTA');
+    ensureHeaders('SKT_PESERTA', SKT_PESERTA_HEADERS);
+    var peserta = getRowsAsObjects(pesSheet).map(mapSktPesertaRow_).filter(Boolean);
+
+    var ujnSheet = getSheet('SKT_UJIAN');
+    ensureHeaders('SKT_UJIAN', SKT_UJIAN_HEADERS);
+    var ujian = getRowsAsObjects(ujnSheet).map(mapSktUjianRow_).filter(Boolean);
+
+    var nilSheet = getSheet('SKT_PENILAIAN');
+    ensureHeaders('SKT_PENILAIAN', SKT_PENILAIAN_HEADERS);
+    var penilaian = getRowsAsObjects(nilSheet).map(mapSktPenilaianRow_).filter(Boolean);
+
+    var stlSheet = getSheet('SKT_STL');
+    ensureHeaders('SKT_STL', SKT_STL_HEADERS);
+    var stlList = getRowsAsObjects(stlSheet).map(mapSktStlRow_).filter(Boolean);
+
+    var logSheet = getSheet('SKT_LOG');
+    ensureHeaders('SKT_LOG', SKT_LOG_HEADERS);
+    var logs = getRowsAsObjects(logSheet).map(mapSktLogRow_).filter(Boolean).reverse().slice(0, 300);
+
+    if (cleanOrg) {
+      pelatihList = pelatihList.filter(function(x) { return x.orgCode === cleanOrg; });
+      peserta = peserta.filter(function(x) { return x.orgCode === cleanOrg; });
+      ujian = ujian.filter(function(x) { return x.orgCode === cleanOrg; });
+      var allowedExamIds = {};
+      for (var i = 0; i < ujian.length; i++) allowedExamIds[ujian[i].id] = true;
+      penilaian = penilaian.filter(function(x) { return Boolean(allowedExamIds[x.examId]); });
+      stlList = stlList.filter(function(x) { return x.orgCode === cleanOrg; });
+      logs = logs.filter(function(x) { return !x.orgCode || x.orgCode === cleanOrg; });
+    }
+
+    return responseOk({
+      pelatihList: pelatihList,
+      bankSoal: bankSoal,
+      peserta: peserta,
+      ujian: ujian,
+      penilaian: penilaian,
+      stlList: stlList,
+      logs: logs
+    });
+  } catch (err) {
+    return responseError('Gagal membaca data SKT HW: ' + err.toString());
+  }
+}
+
+function handleSaveSktPelatih(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var p = data.pelatih || data;
+  if (!p.memberId || !p.namaLengkap || !p.orgCode || !p.qabilahName) {
+    return responseError('Data Pelatih Qabilah tidak lengkap.');
+  }
+  var now = new Date().toISOString();
+  var record = {
+    id: String(p.id || ('SKTPEL-' + Date.now())).trim(),
+    memberId: String(p.memberId).trim(),
+    namaLengkap: String(p.namaLengkap).trim(),
+    email: String(p.email || '').trim().toLowerCase(),
+    noWhatsapp: String(p.noWhatsapp || '').trim(),
+    noKta: String(p.noKta || '').trim(),
+    orgCode: String(p.orgCode).trim().padStart(2, '0'),
+    orgName: String(p.orgName || '').trim(),
+    orgType: String(p.orgType || 'Kwarda').trim(),
+    qabilahId: String(p.qabilahId || '').trim(),
+    qabilahName: String(p.qabilahName).trim(),
+    status: String(p.status || 'aktif').toLowerCase() === 'nonaktif' ? 'nonaktif' : 'aktif',
+    assignedBy: String(p.assignedBy || auth.actorName),
+    assignedAt: String(p.assignedAt || now),
+    updatedAt: now
+  };
+  upsertFinanceRow_('SKT_PELATIH', SKT_PELATIH_HEADERS, record, { orgCode: true, noWhatsapp: true, noKta: true });
+  appendSktLog_({
+    action: 'SAVE_PELATIH',
+    entityType: 'pelatih',
+    entityId: record.id,
+    orgCode: record.orgCode,
+    qabilahName: record.qabilahName,
+    summary: 'Simpan Pelatih Qabilah: ' + record.namaLengkap + ' (' + record.qabilahName + ') [' + record.status + ']',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true, pelatih: record });
+}
+
+function handleDeleteSktPelatih(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var targetId = String(data.id || '').trim();
+  if (!targetId) return responseError('ID Pelatih wajib diisi.');
+  var sheet = getSheet('SKT_PELATIH');
+  var rows = sheet.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]).trim() === targetId) {
+      sheet.deleteRow(i + 1);
+      break;
+    }
+  }
+  appendSktLog_({
+    action: 'DELETE_PELATIH',
+    entityType: 'pelatih',
+    entityId: targetId,
+    summary: 'Hapus penugasan Pelatih Qabilah ID ' + targetId,
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true });
+}
+
+function handleSaveSktQuestion(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var q = data.question || data;
+  if (!q.jenjang || !q.tingkat || !q.pertanyaan) {
+    return responseError('Jenjang, tingkat, dan teks pertanyaan wajib diisi.');
+  }
+  var now = new Date().toISOString();
+  var record = {
+    id: String(q.id || ('SKTQ-' + Date.now())).trim(),
+    jenjang: String(q.jenjang).trim().toLowerCase(),
+    tingkat: String(q.tingkat).trim().toLowerCase(),
+    nomorUrut: Number(q.nomorUrut) || 1,
+    pertanyaan: String(q.pertanyaan).trim(),
+    statusAktif: q.statusAktif === false || String(q.statusAktif).toLowerCase() === 'false' ? 'false' : 'true',
+    createdAt: String(q.createdAt || now),
+    updatedAt: now
+  };
+  upsertFinanceRow_('SKT_BANK_SOAL', SKT_BANK_SOAL_HEADERS, record, {});
+  appendSktLog_({
+    action: 'SAVE_SOAL',
+    entityType: 'bank_soal',
+    entityId: record.id,
+    summary: 'Simpan soal #' + record.nomorUrut + ' (' + record.jenjang + '/' + record.tingkat + ')',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true, question: mapSktQuestionRow_(record) });
+}
+
+function handleSaveSktQuestionsBatch(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var list = Array.isArray(data.questions) ? data.questions : [];
+  if (list.length === 0) return responseError('Daftar soal kosong.');
+  var now = new Date().toISOString();
+  var saved = 0;
+  for (var i = 0; i < list.length; i++) {
+    var q = list[i];
+    if (!q || !q.jenjang || !q.tingkat || !q.pertanyaan) continue;
+    var rec = {
+      id: String(q.id || ('SKTQ-' + Date.now() + '-' + i)).trim(),
+      jenjang: String(q.jenjang).trim().toLowerCase(),
+      tingkat: String(q.tingkat).trim().toLowerCase(),
+      nomorUrut: Number(q.nomorUrut) || (i + 1),
+      pertanyaan: String(q.pertanyaan).trim(),
+      statusAktif: q.statusAktif === false || String(q.statusAktif).toLowerCase() === 'false' ? 'false' : 'true',
+      createdAt: String(q.createdAt || now),
+      updatedAt: now
+    };
+    upsertFinanceRow_('SKT_BANK_SOAL', SKT_BANK_SOAL_HEADERS, rec, {});
+    saved++;
+  }
+  appendSktLog_({
+    action: 'BATCH_SOAL',
+    entityType: 'bank_soal',
+    entityId: 'BATCH-' + Date.now(),
+    summary: 'Simpan massal ' + saved + ' soal SKT ke Bank Soal',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true, count: saved });
+}
+
+function handleDeleteSktQuestion(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var targetId = String(data.id || '').trim();
+  if (!targetId) return responseError('ID soal wajib diisi.');
+  var sheet = getSheet('SKT_BANK_SOAL');
+  var rows = sheet.getDataRange().getValues();
+  for (var i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]).trim() === targetId) {
+      sheet.deleteRow(i + 1);
+      break;
+    }
+  }
+  appendSktLog_({
+    action: 'DELETE_SOAL',
+    entityType: 'bank_soal',
+    entityId: targetId,
+    summary: 'Hapus soal SKT ID ' + targetId,
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true });
+}
+
+function handleRegisterSktParticipants(data) {
+  var auth = verifySktActor_(data.actor || data, false);
+  if (!auth.ok) return responseError(auth.message);
+  var pesertaList = Array.isArray(data.peserta) ? data.peserta : [];
+  var ujianList = Array.isArray(data.ujian) ? data.ujian : [];
+  if (pesertaList.length === 0) return responseError('Daftar peserta kosong.');
+
+  var ujnSheet = getSheet('SKT_UJIAN');
+  ensureHeaders('SKT_UJIAN', SKT_UJIAN_HEADERS);
+  var existingUjian = getRowsAsObjects(ujnSheet).map(mapSktUjianRow_).filter(Boolean);
+
+  var savedCount = 0;
+  for (var i = 0; i < pesertaList.length; i++) {
+    var p = pesertaList[i];
+    if (!p || !p.memberId || !p.jenjang || !p.tingkat) continue;
+
+    // Duplicate prevention on server
+    var dup = false;
+    for (var j = 0; j < existingUjian.length; j++) {
+      var ex = existingUjian[j];
+      if (String(ex.memberId) === String(p.memberId) && ex.jenjang === p.jenjang && ex.tingkat === p.tingkat) {
+        dup = true;
+        break;
+      }
+    }
+    if (dup) continue;
+
+    upsertFinanceRow_('SKT_PESERTA', SKT_PESERTA_HEADERS, p, { orgCode: true, noKta: true });
+    var u = ujianList[i];
+    if (u && u.id) {
+      var uRow = {
+        id: u.id,
+        participantId: u.participantId,
+        memberId: u.memberId,
+        namaLengkap: u.namaLengkap,
+        email: u.email || '',
+        noKta: u.noKta || '',
+        orgCode: String(u.orgCode || '').padStart(2, '0'),
+        orgName: u.orgName || '',
+        orgType: u.orgType || 'Kwarda',
+        qabilahId: u.qabilahId || '',
+        qabilahName: u.qabilahName || '',
+        jenjang: u.jenjang,
+        tingkat: u.tingkat,
+        pelatihId: u.pelatihId || auth.actorId,
+        pelatihName: u.pelatihName || auth.actorName,
+        status: u.status || 'belum_dimulai',
+        totalQuestions: Number(u.totalQuestions) || 0,
+        tuntasCount: Number(u.tuntasCount) || 0,
+        scorePercent: Number(u.scorePercent) || 0,
+        progressPercent: Number(u.progressPercent) || 0,
+        attemptCount: Number(u.attemptCount) || 0,
+        questionSnapshotJson: JSON.stringify(u.questionSnapshot || []),
+        attemptHistoryJson: JSON.stringify(u.attemptHistory || []),
+        startedAt: u.startedAt || '',
+        completedAt: u.completedAt || '',
+        lulusAt: u.lulusAt || '',
+        stlId: u.stlId || '',
+        stlNumber: u.stlNumber || '',
+        adminUnlockedReason: u.adminUnlockedReason || '',
+        createdAt: u.createdAt || new Date().toISOString(),
+        updatedAt: u.updatedAt || new Date().toISOString()
+      };
+      upsertFinanceRow_('SKT_UJIAN', SKT_UJIAN_HEADERS, uRow, { orgCode: true, noKta: true });
+      existingUjian.push(mapSktUjianRow_(uRow));
+    }
+    savedCount++;
+  }
+
+  appendSktLog_({
+    action: 'REGISTER_PESERTA',
+    entityType: 'peserta',
+    entityId: pesertaList[0].id || '',
+    orgCode: String(pesertaList[0].orgCode || ''),
+    qabilahName: String(pesertaList[0].qabilahName || ''),
+    summary: 'Daftarkan ' + savedCount + ' peserta UKT (' + pesertaList[0].jenjang + '/' + pesertaList[0].tingkat + ')',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, count: savedCount });
+}
+
+function handleRemoveSktParticipant(data) {
+  var auth = verifySktActor_(data.actor || data, false);
+  if (!auth.ok) return responseError(auth.message);
+  var participantId = String(data.participantId || '').trim();
+  var examId = String(data.examId || '').trim();
+  if (!participantId) return responseError('ID peserta wajib diisi.');
+
+  var pesSheet = getSheet('SKT_PESERTA');
+  var pRows = pesSheet.getDataRange().getValues();
+  for (var i = pRows.length - 1; i >= 1; i--) {
+    if (String(pRows[i][0]).trim() === participantId) {
+      pesSheet.deleteRow(i + 1);
+      break;
+    }
+  }
+  if (examId) {
+    var ujnSheet = getSheet('SKT_UJIAN');
+    var uRows = ujnSheet.getDataRange().getValues();
+    for (var j = uRows.length - 1; j >= 1; j--) {
+      if (String(uRows[j][0]).trim() === examId) {
+        ujnSheet.deleteRow(j + 1);
+        break;
+      }
+    }
+  }
+  appendSktLog_({
+    action: 'REMOVE_PESERTA',
+    entityType: 'peserta',
+    entityId: participantId,
+    summary: 'Hapus peserta UKT sebelum ujian ID ' + participantId,
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true });
+}
+
+function handleSaveSktAssessment(data) {
+  var auth = verifySktActor_(data.actor || data, false);
+  if (!auth.ok) return responseError(auth.message);
+  var u = data.exam;
+  var scores = Array.isArray(data.penilaian) ? data.penilaian : [];
+  if (!u || !u.id) return responseError('Data sesi ujian wajib diisi.');
+
+  // Guard: prevent Pelatih from overwriting an already-graduated exam on server
+  var ujnSheet = getSheet('SKT_UJIAN');
+  ensureHeaders('SKT_UJIAN', SKT_UJIAN_HEADERS);
+  var existingUjian = getRowsAsObjects(ujnSheet).map(mapSktUjianRow_).filter(Boolean);
+  var prevExam = null;
+  for (var eIdx = 0; eIdx < existingUjian.length; eIdx++) {
+    if (existingUjian[eIdx].id === String(u.id)) {
+      prevExam = existingUjian[eIdx];
+      break;
+    }
+  }
+  if (prevExam && prevExam.status === 'lulus' && !auth.isAdmin) {
+    return responseError('Peserta sudah LULUS. Tidak dapat diuji ulang tanpa persetujuan Admin.');
+  }
+
+  var uRow = {
+    id: u.id,
+    participantId: u.participantId,
+    memberId: u.memberId,
+    namaLengkap: u.namaLengkap,
+    email: u.email || '',
+    noKta: u.noKta || '',
+    orgCode: String(u.orgCode || '').padStart(2, '0'),
+    orgName: u.orgName || '',
+    orgType: u.orgType || 'Kwarda',
+    qabilahId: u.qabilahId || '',
+    qabilahName: u.qabilahName || '',
+    jenjang: u.jenjang,
+    tingkat: u.tingkat,
+    pelatihId: u.pelatihId || auth.actorId,
+    pelatihName: u.pelatihName || auth.actorName,
+    status: u.status,
+    totalQuestions: Number(u.totalQuestions) || 0,
+    tuntasCount: Number(u.tuntasCount) || 0,
+    scorePercent: Number(u.scorePercent) || 0,
+    progressPercent: Number(u.progressPercent) || 0,
+    attemptCount: Number(u.attemptCount) || 1,
+    questionSnapshotJson: JSON.stringify(u.questionSnapshot || []),
+    attemptHistoryJson: JSON.stringify(u.attemptHistory || []),
+    startedAt: u.startedAt || '',
+    completedAt: u.completedAt || '',
+    lulusAt: u.lulusAt || '',
+    stlId: (prevExam && prevExam.stlId) || u.stlId || '',
+    stlNumber: (prevExam && prevExam.stlNumber) || u.stlNumber || '',
+    adminUnlockedReason: u.adminUnlockedReason || '',
+    createdAt: u.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+
+  upsertFinanceRow_('SKT_UJIAN', SKT_UJIAN_HEADERS, uRow, { orgCode: true, noKta: true });
+
+  // Mirror status onto SKT_PESERTA
+  var pesSheet = getSheet('SKT_PESERTA');
+  ensureHeaders('SKT_PESERTA', SKT_PESERTA_HEADERS);
+  var existingPes = getRowsAsObjects(pesSheet).map(mapSktPesertaRow_).filter(Boolean);
+  for (var pIdx = 0; pIdx < existingPes.length; pIdx++) {
+    if (existingPes[pIdx].id === String(u.participantId)) {
+      var updatedPes = existingPes[pIdx];
+      updatedPes.status = uRow.status;
+      updatedPes.updatedAt = uRow.updatedAt;
+      upsertFinanceRow_('SKT_PESERTA', SKT_PESERTA_HEADERS, updatedPes, { orgCode: true, noKta: true });
+      break;
+    }
+  }
+
+  for (var sIdx = 0; sIdx < scores.length; sIdx++) {
+    var sc = scores[sIdx];
+    if (!sc || !sc.id) continue;
+    var sRow = {
+      id: sc.id,
+      examId: sc.examId,
+      participantId: sc.participantId,
+      memberId: sc.memberId,
+      questionId: sc.questionId,
+      nomorUrut: Number(sc.nomorUrut) || 1,
+      pertanyaan: sc.pertanyaan || '',
+      nilai: Number(sc.nilai) || 1,
+      tuntas: Number(sc.nilai) === 5 ? 'true' : 'false',
+      persentase: Number(sc.nilai) === 5 ? 100 : 0,
+      attemptNo: Number(sc.attemptNo) || 1,
+      assessedById: sc.assessedById || auth.actorId,
+      assessedByName: sc.assessedByName || auth.actorName,
+      assessedAt: sc.assessedAt || uRow.updatedAt,
+      catatan: sc.catatan || '',
+      historyJson: JSON.stringify(sc.history || [])
+    };
+    upsertFinanceRow_('SKT_PENILAIAN', SKT_PENILAIAN_HEADERS, sRow, {});
+  }
+
+  appendSktLog_({
+    action: 'SAVE_ASSESSMENT',
+    entityType: 'penilaian',
+    entityId: uRow.id,
+    orgCode: uRow.orgCode,
+    qabilahName: uRow.qabilahName,
+    summary: 'Penilaian percobaan #' + uRow.attemptCount + ' ' + uRow.namaLengkap + ': ' + uRow.tuntasCount + '/' + uRow.totalQuestions + ' (' + uRow.progressPercent + '% - ' + uRow.status + ')',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, exam: mapSktUjianRow_(uRow) });
+}
+
+function handleUnlockSktExamByAdmin(data) {
+  var auth = verifySktActor_(data.actor || data, true);
+  if (!auth.ok) return responseError(auth.message);
+  var examId = String(data.examId || '').trim();
+  var reason = String(data.reason || '').trim();
+  if (!examId || !reason) return responseError('ID ujian dan alasan pembukaan kembali wajib diisi.');
+
+  var ujnSheet = getSheet('SKT_UJIAN');
+  var list = getRowsAsObjects(ujnSheet).map(mapSktUjianRow_).filter(Boolean);
+  var target = null;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === examId) {
+      target = list[i];
+      break;
+    }
+  }
+  if (!target) return responseError('Ujian tidak ditemukan.');
+
+  var now = new Date().toISOString();
+  var uRow = {
+    id: target.id,
+    participantId: target.participantId,
+    memberId: target.memberId,
+    namaLengkap: target.namaLengkap,
+    email: target.email || '',
+    noKta: target.noKta || '',
+    orgCode: target.orgCode,
+    orgName: target.orgName,
+    orgType: target.orgType,
+    qabilahId: target.qabilahId || '',
+    qabilahName: target.qabilahName,
+    jenjang: target.jenjang,
+    tingkat: target.tingkat,
+    pelatihId: target.pelatihId,
+    pelatihName: target.pelatihName,
+    status: 'belum_tuntas',
+    totalQuestions: target.totalQuestions,
+    tuntasCount: target.tuntasCount,
+    scorePercent: target.scorePercent,
+    progressPercent: target.progressPercent,
+    attemptCount: target.attemptCount,
+    questionSnapshotJson: JSON.stringify(target.questionSnapshot || []),
+    attemptHistoryJson: JSON.stringify(target.attemptHistory || []),
+    startedAt: target.startedAt || '',
+    completedAt: target.completedAt || '',
+    lulusAt: target.lulusAt || '',
+    stlId: target.stlId || '',
+    stlNumber: target.stlNumber || '',
+    adminUnlockedReason: reason,
+    createdAt: target.createdAt,
+    updatedAt: now
+  };
+  upsertFinanceRow_('SKT_UJIAN', SKT_UJIAN_HEADERS, uRow, { orgCode: true, noKta: true });
+  appendSktLog_({
+    action: 'ADMIN_UNLOCK_EXAM',
+    entityType: 'ujian',
+    entityId: examId,
+    orgCode: target.orgCode,
+    qabilahName: target.qabilahName,
+    summary: 'Admin membuka kembali ujian ' + target.namaLengkap + ': ' + reason,
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true });
+}
+
+function handleIssueSktStl(data) {
+  var auth = verifySktActor_(data.actor || data, false);
+  if (!auth.ok) return responseError(auth.message);
+  var s = data.stl || data;
+  if (!s || !s.examId) return responseError('ID ujian wajib diisi untuk penerbitan STL.');
+
+  // Verify exam is strictly LULUS & 100%
+  var ujnSheet = getSheet('SKT_UJIAN');
+  ensureHeaders('SKT_UJIAN', SKT_UJIAN_HEADERS);
+  var ujianList = getRowsAsObjects(ujnSheet).map(mapSktUjianRow_).filter(Boolean);
+  var exam = null;
+  for (var i = 0; i < ujianList.length; i++) {
+    if (ujianList[i].id === String(s.examId)) {
+      exam = ujianList[i];
+      break;
+    }
+  }
+  if (exam && (exam.status !== 'lulus' || Number(exam.progressPercent) < 100)) {
+    return responseError('STL hanya dapat diterbitkan jika status peserta LULUS (100%).');
+  }
+
+  var stlSheet = getSheet('SKT_STL');
+  ensureHeaders('SKT_STL', SKT_STL_HEADERS);
+  var existingList = getRowsAsObjects(stlSheet).map(mapSktStlRow_).filter(Boolean);
+
+  // Immutable STL number check: reuse existing STL number if already issued for this exam
+  var existing = null;
+  var usedNumbers = {};
+  for (var j = 0; j < existingList.length; j++) {
+    usedNumbers[String(existingList[j].stlNumber).toUpperCase()] = true;
+    if (existingList[j].examId === String(s.examId)) {
+      existing = existingList[j];
+    }
+  }
+
+  var now = new Date().toISOString();
+  var finalStlNumber = existing ? existing.stlNumber : String(s.stlNumber || '').trim();
+  if (!existing && (!finalStlNumber || usedNumbers[finalStlNumber.toUpperCase()])) {
+    var year = new Date().getFullYear();
+    var cleanOrg = String(s.orgCode || '00').padStart(2, '0');
+    var seq = 1;
+    while (seq < 99999) {
+      var cand = 'STL-HW/11.' + cleanOrg + '/SKT/' + year + '/' + String(seq).padStart(4, '0');
+      if (!usedNumbers[cand.toUpperCase()]) {
+        finalStlNumber = cand;
+        break;
+      }
+      seq++;
+    }
+  }
+
+  var record = {
+    id: existing ? existing.id : String(s.id || ('STL-' + Date.now())).trim(),
+    stlNumber: finalStlNumber,
+    examId: String(s.examId).trim(),
+    participantId: String(s.participantId || (exam ? exam.participantId : '')).trim(),
+    memberId: String(s.memberId || (exam ? exam.memberId : '')).trim(),
+    namaLengkap: String(s.namaLengkap || (exam ? exam.namaLengkap : '')).trim(),
+    noKta: String(s.noKta || '-').trim(),
+    orgCode: String(s.orgCode || (exam ? exam.orgCode : '00')).padStart(2, '0'),
+    orgName: String(s.orgName || (exam ? exam.orgName : '')).trim(),
+    orgType: String(s.orgType || (exam ? exam.orgType : 'Kwarda')).trim(),
+    qabilahId: String(s.qabilahId || '').trim(),
+    qabilahName: String(s.qabilahName || (exam ? exam.qabilahName : '')).trim(),
+    jenjang: String(s.jenjang || (exam ? exam.jenjang : '')).trim().toLowerCase(),
+    tingkat: String(s.tingkat || (exam ? exam.tingkat : '')).trim().toLowerCase(),
+    tingkatStlLabel: String(s.tingkatStlLabel || '').trim(),
+    tanggalPelantikan: String(s.tanggalPelantikan || now.slice(0, 10)).trim(),
+    tanggalPenerbitan: existing ? existing.tanggalPenerbitan : String(s.tanggalPenerbitan || now.slice(0, 10)).trim(),
+    tempatPenerbitan: String(s.tempatPenerbitan || s.orgName || '').trim(),
+    pemimpinQabilah: String(s.pemimpinQabilah || auth.actorName).trim(),
+    jabatanPenandatangan: String(s.jabatanPenandatangan || 'Pemimpin Qabilah').trim(),
+    issuedById: existing ? existing.issuedById : auth.actorId,
+    issuedByName: existing ? existing.issuedByName : auth.actorName,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('SKT_STL', SKT_STL_HEADERS, record, { orgCode: true, noKta: true });
+
+  if (exam) {
+    var uRow = {
+      id: exam.id,
+      participantId: exam.participantId,
+      memberId: exam.memberId,
+      namaLengkap: exam.namaLengkap,
+      email: exam.email || '',
+      noKta: record.noKta !== '-' ? record.noKta : (exam.noKta || ''),
+      orgCode: exam.orgCode,
+      orgName: exam.orgName,
+      orgType: exam.orgType,
+      qabilahId: exam.qabilahId || '',
+      qabilahName: exam.qabilahName,
+      jenjang: exam.jenjang,
+      tingkat: exam.tingkat,
+      pelatihId: exam.pelatihId,
+      pelatihName: exam.pelatihName,
+      status: exam.status,
+      totalQuestions: exam.totalQuestions,
+      tuntasCount: exam.tuntasCount,
+      scorePercent: exam.scorePercent,
+      progressPercent: exam.progressPercent,
+      attemptCount: exam.attemptCount,
+      questionSnapshotJson: JSON.stringify(exam.questionSnapshot || []),
+      attemptHistoryJson: JSON.stringify(exam.attemptHistory || []),
+      startedAt: exam.startedAt || '',
+      completedAt: exam.completedAt || '',
+      lulusAt: exam.lulusAt || '',
+      stlId: record.id,
+      stlNumber: record.stlNumber,
+      adminUnlockedReason: exam.adminUnlockedReason || '',
+      createdAt: exam.createdAt,
+      updatedAt: now
+    };
+    upsertFinanceRow_('SKT_UJIAN', SKT_UJIAN_HEADERS, uRow, { orgCode: true, noKta: true });
+  }
+
+  appendSktLog_({
+    action: existing ? 'DOWNLOAD_STL' : 'ISSUE_STL',
+    entityType: 'stl',
+    entityId: record.id,
+    orgCode: record.orgCode,
+    qabilahName: record.qabilahName,
+    summary: (existing ? 'Unduh ulang STL ' : 'Terbitkan STL ') + record.stlNumber + ' - ' + record.namaLengkap + ' (' + record.tingkatStlLabel + ')',
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, stl: mapSktStlRow_(record) });
+}
+
 

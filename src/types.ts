@@ -1,4 +1,4 @@
-export type UserRole = 'umum' | 'umum_pandu' | 'kwarda' | 'sugli' | 'sugli_daerah' | 'sugli_wilayah' | 'admin_kwarda' | 'jati1' | 'jayamelati1' | 'jati2' | 'jayamelati2' | 'jari1' | 'jayamatahari1' | 'jari2' | 'jayamatahari2' | 'jawi' | 'jayapertiwi' | 'admin' | 'admin_pandu' | 'admin_bendahara' | 'superadmin' | 'admin_diklat' | 'diklat' | 'pelatih';
+export type UserRole = 'umum' | 'umum_pandu' | 'kwarda' | 'sugli' | 'sugli_daerah' | 'sugli_wilayah' | 'admin_kwarda' | 'jati1' | 'jayamelati1' | 'jati2' | 'jayamelati2' | 'jari1' | 'jayamatahari1' | 'jari2' | 'jayamatahari2' | 'jawi' | 'jayapertiwi' | 'admin' | 'admin_pandu' | 'admin_bendahara' | 'superadmin' | 'admin_diklat' | 'diklat' | 'pelatih' | 'pelatih_qabilah';
 
 export interface RoleUpgradeRequestDetail {
   role: string;
@@ -593,4 +593,211 @@ export interface FinanceBundleData {
   treasurer: FinanceTreasurerContact | null;
   auditLogs: FinanceAuditLog[];
 }
+
+// ============================================================================
+// MODUL SKT HW – SISTEM UJIAN KENAIKAN TINGKAT HIZBUL WATHAN (ADDITIVE MODULE)
+// ============================================================================
+
+export type SktJenjangId = 'athfal' | 'pengenal' | 'penghela' | 'penuntun';
+
+export type SktTingkatId =
+  | 'melati_1'
+  | 'melati_2'
+  | 'melati_3'
+  | 'purwa'
+  | 'madya'
+  | 'utama'
+  | 'taruna_melati_1'
+  | 'taruna_melati_2'
+  | 'penuntun';
+
+export type SktExamStatus = 'belum_dimulai' | 'sedang_diuji' | 'belum_tuntas' | 'lulus';
+
+export type SktPelatihStatus = 'aktif' | 'nonaktif';
+
+export interface SktPelatihAssignment {
+  id: string;
+  memberId: string;
+  namaLengkap: string;
+  email: string;
+  noWhatsapp: string;
+  noKta?: string;
+  orgCode: string;
+  orgName: string;
+  orgType: OrganizationEntityType;
+  qabilahId?: string;
+  qabilahName: string;
+  status: SktPelatihStatus;
+  assignedBy?: string;
+  assignedAt: string;
+  updatedAt: string;
+}
+
+export interface SktQuestion {
+  id: string;
+  jenjang: SktJenjangId;
+  tingkat: SktTingkatId;
+  nomorUrut: number;
+  pertanyaan: string;
+  statusAktif: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SktQuestionSnapshotItem {
+  questionId: string;
+  nomorUrut: number;
+  pertanyaan: string;
+}
+
+export interface SktParticipant {
+  id: string;
+  memberId: string;
+  namaLengkap: string;
+  email?: string;
+  noKta?: string;
+  orgCode: string;
+  orgName: string;
+  orgType: OrganizationEntityType;
+  qabilahId?: string;
+  qabilahName: string;
+  jenjang: SktJenjangId;
+  tingkat: SktTingkatId;
+  pelatihId: string;
+  pelatihName: string;
+  examId: string;
+  status: SktExamStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SktScoreHistoryEntry {
+  attemptNo: number;
+  nilai: 1 | 2 | 3 | 4 | 5;
+  tuntas: boolean;
+  persentase: number;
+  assessedById: string;
+  assessedByName: string;
+  assessedAt: string;
+  catatan?: string;
+}
+
+export interface SktScoreItem {
+  id: string;
+  examId: string;
+  participantId: string;
+  memberId: string;
+  questionId: string;
+  nomorUrut: number;
+  pertanyaan: string;
+  nilai: 1 | 2 | 3 | 4 | 5;
+  tuntas: boolean;
+  persentase: number;
+  attemptNo: number;
+  assessedById: string;
+  assessedByName: string;
+  assessedAt: string;
+  catatan?: string;
+  history: SktScoreHistoryEntry[];
+}
+
+export interface SktExamAttemptLog {
+  attemptNo: number;
+  date: string;
+  pelatihId: string;
+  pelatihName: string;
+  totalQuestions: number;
+  tuntasCount: number;
+  progressPercent: number;
+  status: SktExamStatus;
+  catatan?: string;
+}
+
+export interface SktExamSession {
+  id: string;
+  participantId: string;
+  memberId: string;
+  namaLengkap: string;
+  email?: string;
+  noKta?: string;
+  orgCode: string;
+  orgName: string;
+  orgType: OrganizationEntityType;
+  qabilahId?: string;
+  qabilahName: string;
+  jenjang: SktJenjangId;
+  tingkat: SktTingkatId;
+  pelatihId: string;
+  pelatihName: string;
+  status: SktExamStatus;
+  totalQuestions: number;
+  tuntasCount: number;
+  scorePercent: number;
+  progressPercent: number;
+  attemptCount: number;
+  questionSnapshot: SktQuestionSnapshotItem[];
+  attemptHistory: SktExamAttemptLog[];
+  startedAt?: string;
+  completedAt?: string;
+  lulusAt?: string;
+  stlId?: string;
+  stlNumber?: string;
+  adminUnlockedReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SktStlRecord {
+  id: string;
+  stlNumber: string;
+  examId: string;
+  participantId: string;
+  memberId: string;
+  namaLengkap: string;
+  noKta: string;
+  orgCode: string;
+  orgName: string;
+  orgType: OrganizationEntityType;
+  qabilahId?: string;
+  qabilahName: string;
+  jenjang: SktJenjangId;
+  tingkat: SktTingkatId;
+  tingkatStlLabel: string;
+  tanggalPelantikan: string;
+  tanggalPenerbitan: string;
+  tempatPenerbitan: string;
+  pemimpinQabilah: string;
+  jabatanPenandatangan: string;
+  issuedById: string;
+  issuedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SktAuditLog {
+  id: string;
+  action: string;
+  entityType: 'pelatih' | 'bank_soal' | 'peserta' | 'ujian' | 'penilaian' | 'stl';
+  entityId: string;
+  orgCode?: string;
+  qabilahName?: string;
+  summary: string;
+  detailJson?: string;
+  actorId?: string;
+  actorName: string;
+  actorEmail?: string;
+  actorRole?: string;
+  createdAt: string;
+}
+
+export interface SktBundleData {
+  pelatihList: SktPelatihAssignment[];
+  bankSoal: SktQuestion[];
+  peserta: SktParticipant[];
+  ujian: SktExamSession[];
+  penilaian: SktScoreItem[];
+  stlList: SktStlRecord[];
+  logs: SktAuditLog[];
+}
+
 

@@ -264,6 +264,7 @@ import { GPTAdminSettings } from '../components/gptHw/GPTAdminSettings';
 import { GPTCustomMateriManager } from '../components/gptHw/GPTCustomMateriManager';
 import { GPTKnowledgeService } from '../services/gptHw/gptKnowledgeService';
 import KwardaPtmaPage from './KwardaPtmaPage';
+import { AdminSktWorkspace } from '../components/skt/AdminSktWorkspace';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -342,6 +343,7 @@ const ROLE_LABELS: Record<string, string> = {
   jaya_matahari_2: 'Jaya Matahari 2',
   jawi: 'Jaya Pertiwi',
   jaya_pertiwi: 'Jaya Pertiwi',
+  pelatih_qabilah: 'Pelatih Qabilah',
   umum: 'Umum'
 };
 
@@ -352,6 +354,7 @@ const ROLE_OPTIONS: { key: string; value: string; label: string }[] = [
   { key: 'admin_bendahara', value: 'admin_bendahara', label: 'Admin Bendahara' },
   { key: 'diklat', value: 'diklat', label: 'Admin Pelatih' },
   { key: 'kwarda', value: 'kwarda', label: 'Kwarda HW' },
+  { key: 'pelatih_qabilah', value: 'pelatih_qabilah', label: 'Pelatih Qabilah' },
   { key: 'umum', value: 'umum', label: 'Umum' },
   { key: 'sugli', value: 'sugli', label: 'Dewan Sugli' },
   { key: 'jati1', value: 'jati1', label: 'Jaya Melati 1' },
@@ -528,7 +531,11 @@ export default function AdminDashboard() {
   const [activeTab, setActiveTabState] = useState(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'akun') return 'akun';
-    if (isDiklatAdmin || isPelatihOnly) return 'pelatihan';
+    if (isPelatihOnly) return 'pelatihan';
+    if (isDiklatAdmin) {
+      if (['pelatihan', 'skt-hw', 'akun'].includes(tabParam || '')) return tabParam!;
+      return 'pelatihan';
+    }
     if (isBendaharaAdmin) {
       if (['kwarda-ptma', 'akun'].includes(tabParam || '')) {
         return tabParam!;
@@ -537,7 +544,7 @@ export default function AdminDashboard() {
     }
     if (isPanduAdmin) {
       if (tabParam === 'tugas') return 'pelatihan';
-      if (['kegiatan', 'pelatihan', 'konten', 'akun'].includes(tabParam || '')) {
+      if (['kegiatan', 'pelatihan', 'konten', 'skt-hw', 'akun'].includes(tabParam || '')) {
         return tabParam!;
       }
       return 'kegiatan';
@@ -546,7 +553,7 @@ export default function AdminDashboard() {
     if ((tabParam === 'admin' || tabParam === 'pengaturan') && user?.role !== 'superadmin') {
       return 'anggota';
     }
-    if (['anggota', 'materi', 'konten', 'artikel', 'gpt-hw', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma'].includes(tabParam || '')) {
+    if (['anggota', 'materi', 'konten', 'artikel', 'gpt-hw', 'admin', 'pengaturan', 'pelatihan', 'kegiatan', 'kwarda-ptma', 'skt-hw'].includes(tabParam || '')) {
       return tabParam!;
     }
     return 'anggota';
@@ -558,7 +565,12 @@ export default function AdminDashboard() {
       setSearchParams({ tab: 'kwarda-ptma', subtab: 'keuangan' });
       return;
     }
-    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'akun'].includes(tab)) {
+    if (isDiklatAdmin && !['pelatihan', 'skt-hw', 'akun'].includes(tab)) {
+      setActiveTabState('pelatihan');
+      setSearchParams({ tab: 'pelatihan' });
+      return;
+    }
+    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'skt-hw', 'akun'].includes(tab)) {
       setActiveTabState('kegiatan');
       setSearchParams({ tab: 'kegiatan' });
       return;
@@ -584,7 +596,7 @@ export default function AdminDashboard() {
       setActiveTabState('pelatihan');
       return;
     }
-    if (isDiklatAdmin && activeTab !== 'pelatihan' && activeTab !== 'akun') {
+    if (isDiklatAdmin && !['pelatihan', 'skt-hw', 'akun'].includes(activeTab)) {
       setActiveTabState('pelatihan');
       return;
     }
@@ -593,7 +605,7 @@ export default function AdminDashboard() {
       setSearchParams({ tab: 'kwarda-ptma', subtab: 'keuangan' }, { replace: true });
       return;
     }
-    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'akun'].includes(activeTab)) {
+    if (isPanduAdmin && !['kegiatan', 'pelatihan', 'konten', 'skt-hw', 'akun'].includes(activeTab)) {
       setActiveTabState('kegiatan');
       setSearchParams({ tab: 'kegiatan' }, { replace: true });
       return;
@@ -605,6 +617,15 @@ export default function AdminDashboard() {
     }
 
     if (!tab) return;
+
+    if (isDiklatAdmin) {
+      if (['pelatihan', 'skt-hw', 'akun'].includes(tab)) {
+        if (activeTab !== tab) setActiveTabState(tab);
+      } else {
+        setActiveTabState('pelatihan');
+      }
+      return;
+    }
 
     if (isBendaharaAdmin) {
       if (['kwarda-ptma', 'akun'].includes(tab)) {
@@ -621,7 +642,7 @@ export default function AdminDashboard() {
         setActiveTabState('pelatihan');
         if (tab === 'tugas') setTrainingSubTab('ujian');
         if (search) setTrainingSearchQuery(search);
-      } else if (['kegiatan', 'konten', 'akun'].includes(tab)) {
+      } else if (['kegiatan', 'konten', 'skt-hw', 'akun'].includes(tab)) {
         if (activeTab !== tab) setActiveTabState(tab);
       } else {
         setActiveTabState('kegiatan');
@@ -639,7 +660,7 @@ export default function AdminDashboard() {
       if (search) setTrainingSearchQuery(search);
     } else if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
       setActiveTabState('anggota');
-    } else if (['materi', 'konten', 'artikel', 'gpt-hw', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'akun'].includes(tab)) {
+    } else if (['materi', 'konten', 'artikel', 'gpt-hw', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'skt-hw', 'akun'].includes(tab)) {
       if (activeTab !== tab) {
         setActiveTabState(tab);
       }
@@ -5804,6 +5825,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400 border-transparent', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
               (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400 border-transparent', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
               (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
+              (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
               (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
               (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
               (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400 border-transparent', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
@@ -9155,6 +9177,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           {activeTab === 'kwarda-ptma' && !isPanduAdmin && !isPelatihOnly && (
             <div className="p-4 sm:p-6">
               <KwardaPtmaPage />
+            </div>
+          )}
+
+          {/* SKT HW – SISTEM UJIAN KENAIKAN TINGKAT TAB */}
+          {activeTab === 'skt-hw' && !isBendaharaAdmin && !isPelatihOnly && (
+            <div className="p-4 sm:p-6">
+              <AdminSktWorkspace />
             </div>
           )}
 

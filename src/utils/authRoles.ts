@@ -116,6 +116,7 @@ export const VALID_MEMBER_ROLES = new Set<string>([
   'kwarda',
   'ptma',
   'pelatih',
+  'pelatih_qabilah',
   'diklat',
   'admin_pandu',
   'admin_bendahara',
@@ -213,6 +214,7 @@ export const ROLE_DISPLAY_LABELS: Record<string, string> = {
   kwarda: 'Kwarda / PTMA',
   admin_kwarda: 'Kwarda / PTMA',
   pelatih: 'Pelatih',
+  pelatih_qabilah: 'Pelatih Qabilah',
   diklat: 'Admin Diklat',
   admin_diklat: 'Admin Diklat',
   admin_pandu: 'Admin Pandu',
@@ -258,4 +260,54 @@ export const canManageKwardaFinance = (user?: User | null): boolean => {
 export const canManageBendaharaContact = (user?: User | null): boolean => {
   return canManageKwardaFinance(user);
 };
+
+/**
+ * Checks whether the user holds the Pelatih Qabilah role (via user.role/roles/activeRole
+ * or active assignment in SKT_PELATIH list).
+ */
+export const isPelatihQabilahUser = (
+  user?: User | null,
+  pelatihList?: Array<{ memberId?: string; email?: string; status?: string }>
+): boolean => {
+  if (!user) return false;
+  const allRoles = [
+    ...(Array.isArray(user.roles) ? user.roles : []),
+    user.role,
+    user.activeRole,
+  ].map(normalizeRoleStr);
+
+  if (allRoles.includes('pelatih_qabilah')) return true;
+
+  if (Array.isArray(pelatihList) && pelatihList.length > 0) {
+    const uid = String(user.id || user.uid || '').trim().toLowerCase();
+    const email = normalizeRoleStr(user.email);
+    return pelatihList.some((p) => {
+      if (String(p.status || 'aktif').toLowerCase() !== 'aktif') return false;
+      const pId = String(p.memberId || '').trim().toLowerCase();
+      const pEmail = normalizeRoleStr(p.email);
+      return Boolean((uid && pId && uid === pId) || (email && pEmail && email === pEmail));
+    });
+  }
+  return false;
+};
+
+/**
+ * Checks whether the user is an Admin allowed to manage SKT HW (Bank Soal, Pelatih Qabilah, Monitoring).
+ * Granted to Super Admin, Admin Petugas, Admin Pandu, and Admin Diklat.
+ * Explicitly denied to Admin Bendahara (finance-only) and regular members.
+ */
+export const canManageSktAdmin = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return true;
+  if (isBendaharaAdminUser(user)) return false;
+  if (isPanduAdminUser(user) || isDiklatAdminUser(user)) return true;
+
+  const role = normalizeRoleStr(user.role);
+  if (role === 'admin') return true;
+  if (Array.isArray(user.roles) && user.roles.some((r) => normalizeRoleStr(r) === 'admin')) {
+    return true;
+  }
+  return false;
+};
+
 
