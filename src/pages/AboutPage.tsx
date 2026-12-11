@@ -6,6 +6,7 @@ import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
 import { sanitizeArticleHtml } from '../utils/articleUtils';
 import { pickLatestSingletonContent } from '../utils/contentUtils';
+import { ProfilPengurusDirectory } from '../components/profil/ProfilPengurusDirectory';
 import LoadingPage from './LoadingPage';
 
 const DEFAULT_PROFIL = `Gerakan Kepanduan Hizbul Wathan (HW) merupakan organisasi otonom Muhammadiyah yang bergerak di bidang pendidikan kepanduan. Hizbul Wathan didirikan untuk membina anak, remaja, dan pemuda agar memiliki akidah yang kuat, berakhlak mulia, berjiwa kepemimpinan, mandiri, disiplin, serta siap menjadi kader persyarikatan, umat, dan bangsa.
@@ -224,6 +225,9 @@ export default function AboutPage() {
           )}
         </motion.div>
       </div>
+
+      {/* Bagian Direktori Pengurus & Pelatih HW Jawa Tengah */}
+      <ProfilPengurusDirectory />
     </div>
   );
 }

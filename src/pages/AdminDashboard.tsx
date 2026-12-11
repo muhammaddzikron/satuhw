@@ -265,6 +265,7 @@ import { GPTCustomMateriManager } from '../components/gptHw/GPTCustomMateriManag
 import { GPTKnowledgeService } from '../services/gptHw/gptKnowledgeService';
 import KwardaPtmaPage from './KwardaPtmaPage';
 import { AdminSktWorkspace } from '../components/skt/AdminSktWorkspace';
+import { AdminProfilPengurusManager } from '../components/profil/AdminProfilPengurusManager';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -6943,7 +6944,95 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           )}
                         </div>
 
-                        {contentList.length === 0 ? (
+                        {selectedContentSection === 'profil' ? (
+                          <div className="space-y-6">
+                            {/* BAGIAN A: PROFIL ARTIKEL (EXISTING - PRESERVED) */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className="text-xs sm:text-sm font-display font-bold text-slate-800">
+                                  A. Profil Artikel Organisasi
+                                </h4>
+                              </div>
+                              {(() => {
+                                const singleProfil = pickLatestSingletonContent(contentList, 'profil') || (Array.isArray(contentList) && contentList.length > 0 ? contentList[0] : null);
+                                if (!singleProfil) {
+                                  return (
+                                    <div className="p-8 text-center bg-gray-50 rounded-2xl border border-dashed border-gray-200">
+                                      <p className="text-xs text-gray-500 font-medium">Belum ada artikel profil organisasi yang disimpan.</p>
+                                      <button
+                                        key="init-content-profil-btn"
+                                        type="button"
+                                        onClick={() => {
+                                          const emptyItem = { id: `init-profil-${Date.now()}`, section: 'profil', type: 'single' } as any;
+                                          handleOpenContentModal(emptyItem);
+                                        }}
+                                        className="mt-4 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                                      >
+                                        Inisialisasi Artikel Profil
+                                      </button>
+                                    </div>
+                                  );
+                                }
+                                const coverPreview = isSafeHttpUrl(singleProfil.field1) ? singleProfil.field1 : '';
+                                const headingTitle = (singleProfil.field3 || '').trim() || 'Profil Gerakan Kepanduan Hizbul Wathan';
+                                const excerptText = generateArticleExcerpt(String(singleProfil.field2 || ''), 280) || 'Artikel profil belum memiliki teks.';
+                                const imgCount = (String(singleProfil.field2 || '').match(/<img\b/gi) || []).length;
+
+                                return (
+                                  <div key={`section-content-profil-${singleProfil.id || 'main'}`} className="bg-gray-50 p-5 rounded-3xl border border-gray-200/80 space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                      <div>
+                                        <h4 className="text-sm font-black text-gray-900">{headingTitle}</h4>
+                                        <p className="text-[11px] text-gray-500">
+                                          Artikel Halaman Profil &bull; {imgCount} gambar sisipan dalam artikel
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <Link
+                                          to="/about"
+                                          className="px-3.5 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-xl text-xs font-bold flex items-center gap-1.5"
+                                        >
+                                          <ExternalLink size={13} /> Lihat Profil
+                                        </Link>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenContentModal(singleProfil)}
+                                          className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <Edit2 size={14} /> Edit Artikel Profil
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    <div className="bg-white p-4 rounded-2xl border border-gray-200/80 flex flex-col sm:flex-row gap-4 items-start">
+                                      {coverPreview && (
+                                        <img
+                                          src={coverPreview}
+                                          alt={headingTitle}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full sm:w-40 h-24 rounded-xl object-cover border border-gray-100 shrink-0"
+                                        />
+                                      )}
+                                      <div className="flex-1 min-w-0 space-y-1.5">
+                                        <p className="text-xs text-gray-700 leading-relaxed text-justify">
+                                          {excerptText}
+                                        </p>
+                                        {coverPreview && (
+                                          <p className="text-[10px] font-mono text-gray-400 truncate">
+                                            Sampul Banner: {coverPreview}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </div>
+
+                            {/* BAGIAN B: DIREKTORI PENGURUS & PELATIH HW (ADDITIVE) */}
+                            <AdminProfilPengurusManager actor={user} showToast={showToast} />
+                          </div>
+                        ) : contentList.length === 0 ? (
                            <div className="p-10 text-center bg-gray-50 rounded-[2rem] border-2 border-dashed border-gray-100">
                              <p className="text-xs text-gray-400 font-medium">Belum ada konten untuk bagian ini.</p>
                              {['profil', 'sosmed', 'kontak', 'running-text'].includes(selectedContentSection) && (

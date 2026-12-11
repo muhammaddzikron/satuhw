@@ -800,4 +800,28 @@ export interface SktBundleData {
   logs: SktAuditLog[];
 }
 
+// === DIREKTORI PROFIL PENGURUS & PELATIH HW (ADDITIVE) ===
+
+export type ProfilPengurusStatus = 'aktif' | 'nonaktif';
+
+export interface ProfilPengurus {
+  id: string;
+  nama: string;
+  foto: string;
+  jabatan: string;
+  whatsapp: string;
+  instagram?: string;
+  facebook?: string;
+  tiktok?: string;
+  youtube?: string;
+  website?: string;
+  sosial_media_lain?: string;
+  jenjang_pelatihan: string[];
+  status: ProfilPengurusStatus;
+  urutan: number;
+  created_at: string;
+  updated_at: string;
+}
+
+
 

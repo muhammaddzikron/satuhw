@@ -115,6 +115,10 @@ function doGet(e) {
     return handleGetSktBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
   }
 
+  if (action == 'getProfilPengurus') {
+    return handleGetProfilPengurus(e.parameter.includeAll, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
+  }
+
   if (action == 'getArticles') {
     return handleGetArticles(e.parameter.includeAll, e.parameter.status);
   }
@@ -412,6 +416,27 @@ function doPost(e) {
       return handleIssueSktStl(data);
     }
 
+    // === DIREKTORI PROFIL PENGURUS & PELATIH HW (ADDITIVE) ===
+    if (action == 'getProfilPengurus') {
+      return handleGetProfilPengurus(data.includeAll, data.actorEmail, data.actorId, data.actorRole);
+    }
+
+    if (action == 'saveProfilPengurus') {
+      return handleSaveProfilPengurus(data);
+    }
+
+    if (action == 'deleteProfilPengurus') {
+      return handleDeleteProfilPengurus(data);
+    }
+
+    if (action == 'reorderProfilPengurus') {
+      return handleReorderProfilPengurus(data);
+    }
+
+    if (action == 'saveProfilJenjangOptions') {
+      return handleSaveProfilJenjangOptions(data);
+    }
+
     if (action == 'getArticles') {
       return handleGetArticles(data.includeAll, data.status);
     }
@@ -564,6 +589,8 @@ function getSheet(name) {
     sheet.appendRow(['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt']);
   } else if (name == 'KwardaPtma_Keuangan_Audit') {
     sheet.appendRow(['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
+  } else if (name == 'Profil_Pengurus') {
+    sheet.appendRow(['id', 'nama', 'foto', 'jabatan', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain', 'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at']);
   }
   return sheet;
 }
@@ -611,6 +638,7 @@ function handleSyncDatabase() {
   ensureHeaders('KwardaPtma_Keuangan_Pembayaran', ['id', 'billId', 'feeTypeId', 'orgCode', 'orgName', 'namaIuran', 'periode', 'nominal', 'tanggalBayar', 'metodePembayaran', 'noReferensi', 'buktiUrl', 'keterangan', 'status', 'allowOverpayment', 'cancelReason', 'cancelledBy', 'cancelledAt', 'clientRequestId', 'recordedBy', 'recordedById', 'recordedByEmail', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Keuangan_Bendahara', ['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt']);
   ensureHeaders('KwardaPtma_Keuangan_Audit', ['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
+  ensureHeaders('Profil_Pengurus', ['id', 'nama', 'foto', 'jabatan', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain', 'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at']);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -7249,5 +7277,377 @@ function handleIssueSktStl(data) {
 
   return responseOk({ success: true, stl: mapSktStlRow_(record) });
 }
+
+// =========================================================================
+// DIREKTORI PROFIL PENGURUS & PELATIH HW (ADDITIVE MODULE)
+// =========================================================================
+
+var PROFIL_PENGURUS_HEADERS = [
+  'id', 'nama', 'foto', 'jabatan', 'whatsapp',
+  'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain',
+  'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at'
+];
+
+var DEFAULT_PROFIL_JENJANG_OPTIONS = [
+  'Jaya Matahari 1 (Jati 1)',
+  'Jaya Matahari 2 (Jati 2)',
+  'Jaya Pertiwi (Jawi)',
+  'Pelatih HW',
+  'Belum Memiliki Jenjang Pelatihan'
+];
+
+function verifyProfilAdmin_(actorEmail, actorId, actorRole) {
+  var emailClean = String(actorEmail || '').trim().toLowerCase();
+  var idClean = String(actorId || '').trim().toLowerCase();
+  var roleClean = String(actorRole || '').trim().toLowerCase();
+
+  var builtInAdminEmails = [
+    'admin@hw.org',
+    'admin@admin.com',
+    'medkom@hwjateng.com',
+    'diklat@hwjateng.com',
+    'superadmin@hwjateng.com'
+  ];
+  if (builtInAdminEmails.indexOf(emailClean) !== -1 || idClean === 'super-admin' || idClean === 'admin-1' || idClean === '1777209184010') {
+    return { allowed: true, actorName: emailClean || 'Admin', actorRole: roleClean || 'superadmin' };
+  }
+
+  try {
+    var users = getRowsAsObjects(getSheet('Users'));
+    for (var i = 0; i < users.length; i++) {
+      var u = users[i];
+      var uEmail = String(u.email || u.Email || '').trim().toLowerCase();
+      var uId = String(u.id || u.Id || '').trim().toLowerCase();
+      var matched = (emailClean && uEmail === emailClean) || (idClean && uId === idClean);
+      if (!matched) continue;
+
+      var combinedRoles = [
+        String(u.role || u.Role || '').toLowerCase(),
+        String(u.roles || u.Roles || '').toLowerCase(),
+        String(u.activeRole || '').toLowerCase()
+      ].join(' ');
+
+      var isAllowedAdmin =
+        combinedRoles.indexOf('superadmin') !== -1 ||
+        combinedRoles.indexOf('admin_pandu') !== -1 ||
+        combinedRoles.indexOf('admin_diklat') !== -1 ||
+        combinedRoles.indexOf('diklat') !== -1 ||
+        /\badmin\b/.test(combinedRoles);
+
+      if (isAllowedAdmin) {
+        return {
+          allowed: true,
+          actorName: String(u.namaLengkap || u.nama || uEmail || 'Admin').trim(),
+          actorRole: String(u.role || roleClean || 'admin').trim()
+        };
+      }
+      return { allowed: false, error: 'Akses ditolak. Hanya Admin yang berwenang mengelola Direktori Profil.' };
+    }
+  } catch (e) {}
+
+  if (roleClean === 'superadmin' && (emailClean || idClean)) {
+    return { allowed: true, actorName: emailClean || 'Super Admin', actorRole: 'superadmin' };
+  }
+
+  return { allowed: false, error: 'Akses ditolak. Verifikasi Admin gagal.' };
+}
+
+function sanitizeProfilUrl_(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\s*(javascript|data|vbscript|file|blob):/i.test(s)) return '';
+  if (!/^https?:\/\//i.test(s)) {
+    if (s.indexOf('.') !== -1 && s.indexOf(' ') === -1) {
+      s = 'https://' + s;
+    } else {
+      return '';
+    }
+  }
+  return s.slice(0, 600);
+}
+
+function normalizeProfilWa_(raw) {
+  var digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.indexOf('0062') === 0) digits = '62' + digits.slice(4);
+  else if (digits.indexOf('0') === 0) digits = '62' + digits.slice(1);
+  else if (digits.indexOf('8') === 0) digits = '62' + digits;
+  if (!/^[1-9][0-9]{8,14}$/.test(digits)) return '';
+  return digits;
+}
+
+function parseProfilJenjangField_(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map(function(v) { return String(v || '').trim(); }).filter(Boolean);
+  }
+  var s = String(raw || '').trim();
+  if (!s) return [];
+  if (s.charAt(0) === '[') {
+    try {
+      var arr = JSON.parse(s);
+      if (Array.isArray(arr)) {
+        return arr.map(function(v) { return String(v || '').trim(); }).filter(Boolean);
+      }
+    } catch (e) {}
+  }
+  return s.split(/[,;|]/).map(function(v) { return v.trim(); }).filter(Boolean);
+}
+
+function readProfilJenjangOptions_() {
+  var options = DEFAULT_PROFIL_JENJANG_OPTIONS.slice();
+  try {
+    var rows = getRowsAsObjects(getSheet('Settings'));
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].key || '').trim() === 'profilPengurusJenjangOptions') {
+        var parsed = JSON.parse(String(rows[i].value || '[]'));
+        if (Array.isArray(parsed)) {
+          parsed.forEach(function(opt) {
+            var clean = String(opt || '').trim();
+            if (clean && options.indexOf(clean) === -1) options.push(clean);
+          });
+        }
+        break;
+      }
+    }
+  } catch (e) {}
+  return options;
+}
+
+function mapProfilPengurusRow_(row, idx) {
+  var rawStatus = String(row.status || 'aktif').trim().toLowerCase();
+  var urutanVal = Number(row.urutan);
+  return {
+    id: String(row.id || '').trim(),
+    nama: String(row.nama || '').trim(),
+    foto: String(row.foto || '').trim(),
+    jabatan: String(row.jabatan || '').trim(),
+    whatsapp: String(row.whatsapp || '').replace(/^'/, '').trim(),
+    instagram: String(row.instagram || '').trim(),
+    facebook: String(row.facebook || '').trim(),
+    tiktok: String(row.tiktok || '').trim(),
+    youtube: String(row.youtube || '').trim(),
+    website: String(row.website || '').trim(),
+    sosial_media_lain: String(row.sosial_media_lain || '').trim(),
+    jenjang_pelatihan: parseProfilJenjangField_(row.jenjang_pelatihan),
+    status: rawStatus === 'nonaktif' ? 'nonaktif' : 'aktif',
+    urutan: isFinite(urutanVal) && urutanVal >= 1 ? Math.floor(urutanVal) : (idx + 1),
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || '')
+  };
+}
+
+function handleGetProfilPengurus(includeAll, actorEmail, actorId, actorRole) {
+  ensureHeaders('Profil_Pengurus', PROFIL_PENGURUS_HEADERS);
+  var wantAll = String(includeAll || '').toLowerCase() === 'true' || includeAll === true;
+  var canSeeAll = false;
+  if (wantAll) {
+    var auth = verifyProfilAdmin_(actorEmail, actorId, actorRole);
+    canSeeAll = auth.allowed;
+  }
+
+  var rows = getRowsAsObjects(getSheet('Profil_Pengurus'));
+  var profiles = [];
+  for (var i = 0; i < rows.length; i++) {
+    var mapped = mapProfilPengurusRow_(rows[i], i);
+    if (!mapped.id || !mapped.nama) continue;
+    if (!canSeeAll && mapped.status !== 'aktif') continue;
+    profiles.push(mapped);
+  }
+
+  profiles.sort(function(a, b) {
+    if (a.urutan !== b.urutan) return a.urutan - b.urutan;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+
+  return responseOk({
+    success: true,
+    profiles: profiles,
+    jenjangOptions: readProfilJenjangOptions_()
+  });
+}
+
+function handleSaveProfilPengurus(data) {
+  var auth = verifyProfilAdmin_(data.actorEmail, data.actorId, data.actorRole);
+  if (!auth.allowed) {
+    return responseError(auth.error || 'Akses ditolak.');
+  }
+
+  var p = data.profile || data || {};
+  var nama = String(p.nama || '').trim();
+  var jabatan = String(p.jabatan || '').trim();
+  if (!nama) return responseError('Nama lengkap wajib diisi.');
+  if (!jabatan) return responseError('Jabatan wajib diisi.');
+
+  var rawWa = String(p.whatsapp || '').trim();
+  var normalizedWa = '';
+  if (rawWa) {
+    normalizedWa = normalizeProfilWa_(rawWa);
+    if (!normalizedWa) {
+      return responseError('Format nomor WhatsApp tidak valid (gunakan format internasional 9-15 digit).');
+    }
+  }
+
+  var foto = String(p.foto || '').trim();
+  if (foto && isBase64DataUrl(foto)) {
+    foto = ensureDriveUrlIfBase64(foto, 'Pengurus', nama, 'Profil', PROFILE_DRIVE_FOLDER_ID);
+    if (isBase64DataUrl(foto) && foto.length > 45000) {
+      return responseError('Gagal menyimpan foto ke Google Drive. Silakan unggah ulang foto.');
+    }
+  }
+
+  ensureHeaders('Profil_Pengurus', PROFIL_PENGURUS_HEADERS);
+  var existingRows = getRowsAsObjects(getSheet('Profil_Pengurus'));
+  var existing = null;
+  var targetId = String(p.id || '').trim();
+  if (targetId) {
+    for (var i = 0; i < existingRows.length; i++) {
+      if (String(existingRows[i].id || '').trim() === targetId) {
+        existing = existingRows[i];
+        break;
+      }
+    }
+  }
+
+  var now = new Date().toISOString();
+  var urutanVal = Number(p.urutan);
+  var urutan = isFinite(urutanVal) && urutanVal >= 1 ? Math.floor(urutanVal) : (existingRows.length + 1);
+  var statusVal = String(p.status || 'aktif').trim().toLowerCase() === 'nonaktif' ? 'nonaktif' : 'aktif';
+  var jenjangArr = parseProfilJenjangField_(p.jenjang_pelatihan);
+
+  var record = {
+    id: targetId || ('PP-' + Date.now()),
+    nama: nama.slice(0, 160),
+    foto: foto,
+    jabatan: jabatan.slice(0, 160),
+    whatsapp: normalizedWa,
+    instagram: sanitizeProfilUrl_(p.instagram),
+    facebook: sanitizeProfilUrl_(p.facebook),
+    tiktok: sanitizeProfilUrl_(p.tiktok),
+    youtube: sanitizeProfilUrl_(p.youtube),
+    website: sanitizeProfilUrl_(p.website),
+    sosial_media_lain: sanitizeProfilUrl_(p.sosial_media_lain),
+    jenjang_pelatihan: JSON.stringify(jenjangArr),
+    status: statusVal,
+    urutan: urutan,
+    created_at: existing && existing.created_at ? String(existing.created_at) : String(p.created_at || now),
+    updated_at: now
+  };
+
+  upsertFinanceRow_('Profil_Pengurus', PROFIL_PENGURUS_HEADERS, record, { whatsapp: true });
+
+  return responseOk({
+    success: true,
+    profile: mapProfilPengurusRow_(record, urutan - 1)
+  });
+}
+
+function handleDeleteProfilPengurus(data) {
+  var auth = verifyProfilAdmin_(data.actorEmail, data.actorId, data.actorRole);
+  if (!auth.allowed) {
+    return responseError(auth.error || 'Akses ditolak.');
+  }
+
+  var id = String(data.id || '').trim();
+  if (!id) return responseError('ID profil tidak valid.');
+
+  ensureHeaders('Profil_Pengurus', PROFIL_PENGURUS_HEADERS);
+  var sheet = getSheet('Profil_Pengurus');
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return responseOk({ success: true, deleted: false });
+
+  var headers = values[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var idCol = headers.indexOf('id');
+  if (idCol === -1) return responseError('Struktur kolom Profil_Pengurus tidak valid.');
+
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idCol] || '').trim() === id) {
+      sheet.deleteRow(r + 1);
+      SpreadsheetApp.flush();
+      return responseOk({ success: true, deleted: true, id: id });
+    }
+  }
+
+  return responseOk({ success: true, deleted: false, id: id });
+}
+
+function handleReorderProfilPengurus(data) {
+  var auth = verifyProfilAdmin_(data.actorEmail, data.actorId, data.actorRole);
+  if (!auth.allowed) {
+    return responseError(auth.error || 'Akses ditolak.');
+  }
+
+  var orders = Array.isArray(data.orders) ? data.orders : [];
+  if (orders.length === 0) return responseOk({ success: true, updated: 0 });
+
+  ensureHeaders('Profil_Pengurus', PROFIL_PENGURUS_HEADERS);
+  var sheet = getSheet('Profil_Pengurus');
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return responseOk({ success: true, updated: 0 });
+
+  var headers = values[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+  var idCol = headers.indexOf('id');
+  var orderCol = headers.indexOf('urutan');
+  var updatedAtCol = headers.indexOf('updated_at');
+  if (idCol === -1 || orderCol === -1) return responseError('Kolom urutan tidak ditemukan.');
+
+  var orderMap = {};
+  for (var i = 0; i < orders.length; i++) {
+    var oId = String(orders[i].id || '').trim();
+    var oNum = Number(orders[i].urutan);
+    if (oId && isFinite(oNum) && oNum >= 1) {
+      orderMap[oId] = Math.floor(oNum);
+    }
+  }
+
+  var now = new Date().toISOString();
+  var updated = 0;
+  for (var r = 1; r < values.length; r++) {
+    var rowId = String(values[r][idCol] || '').trim();
+    if (orderMap[rowId] !== undefined) {
+      sheet.getRange(r + 1, orderCol + 1).setValue(orderMap[rowId]);
+      if (updatedAtCol !== -1) {
+        sheet.getRange(r + 1, updatedAtCol + 1).setValue(now);
+      }
+      updated += 1;
+    }
+  }
+  SpreadsheetApp.flush();
+
+  return responseOk({ success: true, updated: updated });
+}
+
+function handleSaveProfilJenjangOptions(data) {
+  var auth = verifyProfilAdmin_(data.actorEmail, data.actorId, data.actorRole);
+  if (!auth.allowed) {
+    return responseError(auth.error || 'Akses ditolak.');
+  }
+
+  var opts = Array.isArray(data.options) ? data.options : [];
+  var merged = DEFAULT_PROFIL_JENJANG_OPTIONS.slice();
+  opts.forEach(function(item) {
+    var clean = String(item || '').trim();
+    if (clean && merged.indexOf(clean) === -1) merged.push(clean);
+  });
+
+  var sheet = getSheet('Settings');
+  ensureHeaders('Settings', ['key', 'value']);
+  var values = sheet.getDataRange().getValues();
+  var foundRow = -1;
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][0] || '').trim() === 'profilPengurusJenjangOptions') {
+      foundRow = r + 1;
+      break;
+    }
+  }
+  if (foundRow !== -1) {
+    sheet.getRange(foundRow, 2).setValue(JSON.stringify(merged));
+  } else {
+    sheet.appendRow(['profilPengurusJenjangOptions', JSON.stringify(merged)]);
+  }
+  SpreadsheetApp.flush();
+
+  return responseOk({ success: true, options: merged });
+}
+
 
 
