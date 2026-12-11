@@ -1,8 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Search, Users, X } from 'lucide-react';
+import {
+  Award,
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Facebook,
+  Globe,
+  Instagram,
+  Link2,
+  MessageCircle,
+  Search,
+  Users,
+  X,
+  Youtube,
+} from 'lucide-react';
 import { ProfilPengurus } from '../../types';
 import { profilPengurusService } from '../../services/profilPengurusService';
 import { ProfilPengurusCard } from './ProfilPengurusCard';
+import { SmartAvatarImg } from '../common/SmartAvatarImg';
+import {
+  buildWhatsappUrl,
+  formatWhatsappDisplay,
+  getProfileInitials,
+  isSafeDisplayUrl,
+} from '../../utils/profilPengurusUtils';
 
 export const ProfilPengurusDirectory: React.FC = () => {
   const [profiles, setProfiles] = useState<ProfilPengurus[]>(() =>
@@ -11,6 +33,7 @@ export const ProfilPengurusDirectory: React.FC = () => {
   const [loading, setLoading] = useState(() => profiles.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenjang, setSelectedJenjang] = useState<string>('semua');
+  const [selectedProfile, setSelectedProfile] = useState<ProfilPengurus | null>(null);
 
   const sliderRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -153,6 +176,39 @@ export const ProfilPengurusDirectory: React.FC = () => {
   };
 
   const showSliderControls = canScrollLeft || canScrollRight || totalPages > 1;
+
+  useEffect(() => {
+    if (!selectedProfile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedProfile(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedProfile]);
+
+  const detailSocialItems = useMemo(() => {
+    if (!selectedProfile) return [];
+    return [
+      { key: 'instagram', label: 'Instagram', url: selectedProfile.instagram, icon: Instagram },
+      { key: 'facebook', label: 'Facebook', url: selectedProfile.facebook, icon: Facebook },
+      { key: 'tiktok', label: 'TikTok', url: selectedProfile.tiktok, icon: Link2 },
+      { key: 'youtube', label: 'YouTube', url: selectedProfile.youtube, icon: Youtube },
+      { key: 'website', label: 'Website', url: selectedProfile.website, icon: Globe },
+      {
+        key: 'sosial_media_lain',
+        label: 'Media Sosial Lainnya',
+        url: selectedProfile.sosial_media_lain,
+        icon: Link2,
+      },
+    ].filter((item) => isSafeDisplayUrl(item.url));
+  }, [selectedProfile]);
+
+  const detailWaUrl = selectedProfile ? buildWhatsappUrl(selectedProfile.whatsapp) : '';
+  const detailWaDisplay = selectedProfile ? formatWhatsappDisplay(selectedProfile.whatsapp) : '';
+  const detailJenjangList = useMemo(() => {
+    if (!selectedProfile || !Array.isArray(selectedProfile.jenjang_pelatihan)) return [];
+    return selectedProfile.jenjang_pelatihan.filter(Boolean);
+  }, [selectedProfile]);
 
   return (
     <section
@@ -350,9 +406,13 @@ export const ProfilPengurusDirectory: React.FC = () => {
               {filteredProfiles.map((profile) => (
                 <div
                   key={profile.id}
-                  className="shrink-0 snap-start w-[72%] sm:w-[calc((100%-24px)/3)] md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-60px)/6)]"
+                  className="shrink-0 snap-start flex w-[72%] sm:w-[calc((100%-24px)/3)] md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-60px)/6)]"
                 >
-                  <ProfilPengurusCard profile={profile} compact />
+                  <ProfilPengurusCard
+                    profile={profile}
+                    compact
+                    onViewDetail={setSelectedProfile}
+                  />
                 </div>
               ))}
             </div>
@@ -411,6 +471,147 @@ export const ProfilPengurusDirectory: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Full Profile Detail Modal */}
+      {selectedProfile && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="detail-pengurus-title"
+          onClick={() => setSelectedProfile(null)}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-3xl border border-slate-200/90 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Banner & Close Button */}
+            <div className="relative bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-700 px-6 pt-5 pb-14 text-white">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
+                  Detail Profil Pengurus
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProfile(null)}
+                  aria-label="Tutup detail profil"
+                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="px-6 pb-6 -mt-12 overflow-y-auto space-y-5">
+              {/* Avatar + Name + Role */}
+              <div className="flex flex-col items-center text-center">
+                <div className="w-28 h-28 rounded-full overflow-hidden ring-4 ring-white border border-emerald-200 bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center shadow-md mb-3.5">
+                  <SmartAvatarImg
+                    src={selectedProfile.foto}
+                    alt={`Foto ${selectedProfile.nama}`}
+                    size={280}
+                    className="w-full h-full object-cover"
+                    fallback={
+                      <span className="text-3xl font-display font-bold text-white tracking-tight select-none">
+                        {getProfileInitials(selectedProfile.nama)}
+                      </span>
+                    }
+                  />
+                </div>
+
+                <h3
+                  id="detail-pengurus-title"
+                  className="text-lg sm:text-xl font-display font-bold text-slate-900 leading-snug"
+                >
+                  {selectedProfile.nama}
+                </h3>
+
+                <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-700">
+                  <Briefcase size={14} className="shrink-0" />
+                  <span>{selectedProfile.jabatan}</span>
+                </div>
+              </div>
+
+              {/* Jenjang Pelatihan */}
+              {detailJenjangList.length > 0 && (
+                <div className="bg-slate-50/80 rounded-2xl border border-slate-200/70 p-4 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <Award size={14} className="text-emerald-600 shrink-0" />
+                    <span>Jenjang Pelatihan</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {detailJenjangList.map((jenjang) => (
+                      <span
+                        key={jenjang}
+                        className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-xs font-semibold"
+                      >
+                        {jenjang}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* WhatsApp Contact */}
+              {detailWaUrl && (
+                <div className="bg-emerald-50/50 rounded-2xl border border-emerald-200/70 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700">Nomor WhatsApp</span>
+                    <span className="text-xs font-mono tabular-nums font-semibold text-slate-700">
+                      {detailWaDisplay}
+                    </span>
+                  </div>
+                  <a
+                    href={detailWaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold transition-colors shadow-2xs"
+                  >
+                    <MessageCircle size={16} className="shrink-0" />
+                    <span>Hubungi WhatsApp</span>
+                  </a>
+                </div>
+              )}
+
+              {/* Social Media & Website Links */}
+              {detailSocialItems.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700">Media Sosial &amp; Tautan</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {detailSocialItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <a
+                          key={item.key}
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-xs font-semibold transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-2 truncate">
+                            <Icon size={15} className="shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          <ExternalLink size={13} className="shrink-0 opacity-60" />
+                        </a>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedProfile(null)}
+                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

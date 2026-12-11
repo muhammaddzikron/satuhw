@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Eye,
   Facebook,
   Globe,
   Instagram,
@@ -20,6 +21,7 @@ interface ProfilPengurusCardProps {
   profile: ProfilPengurus;
   showStatusBadge?: boolean;
   compact?: boolean;
+  onViewDetail?: (profile: ProfilPengurus) => void;
 }
 
 const TikTokIcon: React.FC<{ size?: number; className?: string }> = ({ size = 16, className = '' }) => (
@@ -43,6 +45,7 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
   profile,
   showStatusBadge = false,
   compact = false,
+  onViewDetail,
 }) => {
   const waUrl = buildWhatsappUrl(profile.whatsapp);
   const waDisplay = formatWhatsappDisplay(profile.whatsapp);
@@ -96,14 +99,16 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
   ].filter((item) => isSafeDisplayUrl(item.url));
 
   const initials = getProfileInitials(profile.nama);
+  const displayedJenjang = compact ? jenjangList.slice(0, 2) : jenjangList;
+  const remainingJenjangCount = compact ? Math.max(0, jenjangList.length - 2) : 0;
 
   return (
     <article
-      className={`group bg-white rounded-2xl border border-slate-200/85 shadow-xs hover:shadow-md hover:border-emerald-300/80 transition-all duration-200 flex flex-col justify-between text-center h-full ${
-        compact ? 'p-3.5 sm:p-4' : 'p-6'
+      className={`group bg-white rounded-2xl border border-slate-200/85 shadow-xs hover:shadow-md hover:border-emerald-300/80 transition-all duration-200 flex flex-col justify-between text-center w-full h-full ${
+        compact ? 'p-3.5 sm:p-4 min-h-[336px]' : 'p-6'
       }`}
     >
-      <div className="flex flex-col items-center">
+      <div className="flex flex-col items-center w-full">
         {/* Optional Status Indicator (used in Admin preview) */}
         {showStatusBadge && (
           <div className="w-full flex justify-end mb-2">
@@ -123,7 +128,7 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
         <div
           className={`relative rounded-full overflow-hidden border border-emerald-200/80 bg-gradient-to-br from-emerald-600 to-teal-700 flex items-center justify-center shrink-0 shadow-xs ${
             compact
-              ? 'w-16 h-16 sm:w-[74px] sm:h-[74px] ring-2 ring-emerald-50 mb-3'
+              ? 'w-16 h-16 sm:w-[74px] sm:h-[74px] ring-2 ring-emerald-50 mb-2.5'
               : 'w-24 h-24 sm:w-28 sm:h-28 ring-4 ring-emerald-50 mb-4'
           }`}
         >
@@ -145,82 +150,135 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
         </div>
 
         {/* Full Name */}
-        <h3
-          className={`font-display font-bold text-slate-900 leading-snug break-words w-full ${
-            compact ? 'text-[13px] sm:text-sm' : 'text-base sm:text-[17px]'
-          }`}
-        >
-          {profile.nama}
-        </h3>
+        {compact ? (
+          <div className="min-h-[2.45rem] flex items-center justify-center w-full">
+            <h3
+              title={profile.nama}
+              className="font-display font-bold text-slate-900 leading-snug break-words w-full text-[13px] sm:text-sm line-clamp-2"
+            >
+              {profile.nama}
+            </h3>
+          </div>
+        ) : (
+          <h3
+            title={profile.nama}
+            className="font-display font-bold text-slate-900 leading-snug break-words w-full text-base sm:text-[17px]"
+          >
+            {profile.nama}
+          </h3>
+        )}
 
         {/* Organizational Role */}
         <p
+          title={profile.jabatan}
           className={`font-medium text-emerald-700 leading-snug break-words w-full ${
-            compact ? 'mt-0.5 text-[11px] sm:text-xs' : 'mt-1 text-xs sm:text-sm'
+            compact
+              ? 'mt-0.5 text-[11px] sm:text-xs line-clamp-2 min-h-[2rem]'
+              : 'mt-1 text-xs sm:text-sm'
           }`}
         >
           {profile.jabatan}
         </p>
 
         {/* Training Level Badges */}
-        {jenjangList.length > 0 && (
-          <div
-            className={`flex flex-wrap items-center justify-center ${
-              compact ? 'mt-2.5 gap-1' : 'mt-3.5 gap-1.5'
-            }`}
-          >
-            {jenjangList.map((jenjang) => (
+        {compact ? (
+          <div className="mt-2 min-h-[46px] flex flex-wrap items-start content-start justify-center gap-1 w-full">
+            {displayedJenjang.map((jenjang) => (
               <span
                 key={jenjang}
-                className={`inline-flex items-center rounded-lg bg-emerald-50/90 text-emerald-800 border border-emerald-200/70 font-semibold leading-tight ${
-                  compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
-                }`}
+                title={jenjang}
+                className="inline-flex items-center max-w-full truncate px-2 py-0.5 rounded-lg bg-emerald-50/90 text-emerald-800 border border-emerald-200/70 text-[10px] font-semibold leading-tight"
               >
                 {jenjang}
               </span>
             ))}
+            {remainingJenjangCount > 0 && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-semibold leading-tight">
+                +{remainingJenjangCount}
+              </span>
+            )}
           </div>
+        ) : (
+          jenjangList.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5">
+              {jenjangList.map((jenjang) => (
+                <span
+                  key={jenjang}
+                  className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50/90 text-emerald-800 border border-emerald-200/70 text-[11px] font-semibold leading-tight"
+                >
+                  {jenjang}
+                </span>
+              ))}
+            </div>
+          )
         )}
       </div>
 
-      {/* Contact & Social Actions Footer (only rendered when filled) */}
-      {(waUrl || socialItems.length > 0) && (
+      {/* Contact, View Detail & Social Actions Footer */}
+      {(compact || waUrl || socialItems.length > 0 || onViewDetail) && (
         <div
-          className={`border-t border-slate-100 ${
-            compact ? 'mt-3.5 pt-3 space-y-2' : 'mt-5 pt-4 space-y-3'
+          className={`border-t border-slate-100 w-full ${
+            compact ? 'mt-auto pt-3 space-y-2' : 'mt-5 pt-4 space-y-3'
           }`}
         >
-          {waUrl && (
-            <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
-              <p
-                className={`font-mono tabular-nums text-slate-500 truncate ${
-                  compact ? 'text-[10px]' : 'text-xs'
-                }`}
-              >
+          {/* Phone number line */}
+          {compact ? (
+            <p className="text-[10px] font-mono tabular-nums text-slate-500 truncate min-h-[15px]">
+              {waDisplay || '\u00A0'}
+            </p>
+          ) : (
+            waUrl && (
+              <p className="text-xs font-mono tabular-nums text-slate-500">
                 {waDisplay}
               </p>
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`w-full inline-flex items-center justify-center rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition-colors shadow-2xs whitespace-nowrap ${
-                  compact
-                    ? 'gap-1.5 px-2.5 py-2 text-[11px]'
-                    : 'gap-2 px-4 py-2.5 text-xs'
-                }`}
-              >
-                <MessageCircle size={compact ? 13 : 15} className="shrink-0" />
-                <span>{compact ? 'Hubungi WA' : 'Hubungi WhatsApp'}</span>
-              </a>
+            )
+          )}
+
+          {/* Action Buttons Row: Hubungi WA + View Detail on the right */}
+          {(waUrl || onViewDetail) && (
+            <div className="flex items-center gap-1.5 w-full">
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`flex-1 min-w-0 inline-flex items-center justify-center rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition-colors shadow-2xs whitespace-nowrap ${
+                    compact
+                      ? 'gap-1 px-2 h-8 text-[11px]'
+                      : 'gap-2 px-4 py-2.5 text-xs'
+                  }`}
+                >
+                  <MessageCircle size={compact ? 13 : 15} className="shrink-0" />
+                  <span className="truncate">{compact ? 'Hubungi WA' : 'Hubungi WhatsApp'}</span>
+                </a>
+              )}
+
+              {onViewDetail && (
+                <button
+                  type="button"
+                  onClick={() => onViewDetail(profile)}
+                  title="Lihat profil lengkap"
+                  aria-label={`Lihat profil lengkap ${profile.nama}`}
+                  className={`inline-flex items-center justify-center rounded-xl bg-emerald-50/80 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/90 font-semibold transition-colors cursor-pointer shrink-0 ${
+                    waUrl
+                      ? compact
+                        ? 'w-8 h-8'
+                        : 'px-3 py-2.5 gap-1.5 text-xs'
+                      : compact
+                        ? 'flex-1 h-8 gap-1.5 px-2.5 text-[11px]'
+                        : 'flex-1 py-2.5 gap-1.5 px-4 text-xs'
+                  }`}
+                >
+                  <Eye size={compact ? 14 : 15} className="shrink-0" />
+                  {(!waUrl || !compact) && <span>{waUrl ? 'View' : 'Lihat Detail'}</span>}
+                </button>
+              )}
             </div>
           )}
 
-          {socialItems.length > 0 && (
-            <div
-              className={`flex flex-wrap items-center justify-center pt-0.5 ${
-                compact ? 'gap-1.5' : 'gap-2'
-              }`}
-            >
+          {/* Social Icons Row (fixed min-height in compact mode for uniform card height) */}
+          {compact ? (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 min-h-[28px] pt-0.5">
               {socialItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -231,15 +289,34 @@ export const ProfilPengurusCard: React.FC<ProfilPengurusCardProps> = ({
                     rel="noopener noreferrer"
                     title={item.label}
                     aria-label={`${item.label} ${profile.nama}`}
-                    className={`bg-slate-50 border border-slate-200/90 text-slate-600 inline-flex items-center justify-center transition-all ${
-                      compact ? 'w-7 h-7 sm:w-8 sm:h-8 rounded-lg' : 'w-9 h-9 rounded-xl'
-                    } ${item.hoverClass}`}
+                    className={`w-7 h-7 rounded-lg bg-slate-50 border border-slate-200/90 text-slate-600 inline-flex items-center justify-center transition-all ${item.hoverClass}`}
                   >
-                    <Icon size={compact ? 14 : 16} />
+                    <Icon size={13} />
                   </a>
                 );
               })}
             </div>
+          ) : (
+            socialItems.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+                {socialItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <a
+                      key={item.key}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={item.label}
+                      aria-label={`${item.label} ${profile.nama}`}
+                      className={`w-9 h-9 rounded-xl bg-slate-50 border border-slate-200/90 text-slate-600 inline-flex items-center justify-center transition-all ${item.hoverClass}`}
+                    >
+                      <Icon size={16} />
+                    </a>
+                  );
+                })}
+              </div>
+            )
           )}
         </div>
       )}
