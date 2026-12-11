@@ -75,6 +75,36 @@ const EMPTY_FORM = (nextOrder: number): ProfileFormState => ({
   urutan: nextOrder,
 });
 
+const DEFAULT_JABATAN_OPTIONS: string[] = [
+  'Ketua Kwarwil',
+  'Wakil Ketua Kwarwil',
+  'Sekretaris Kwarwil',
+  'Bendahara Kwarwil',
+  'Ketua Bidang',
+  'Ketua Kwarda',
+  'Sekretaris Kwarda',
+  'Bendahara Kwarda',
+  'Pelatih HW',
+  'Dewan Sugli Wilayah',
+];
+
+const CUSTOM_JABATAN_VALUE = '__CUSTOM_JABATAN__';
+const STORAGE_CUSTOM_JABATAN_KEY = 'hw_profil_pengurus_custom_jabatan_v1';
+
+const loadSavedCustomJabatan = (): string[] => {
+  try {
+    const raw = localStorage.getItem(STORAGE_CUSTOM_JABATAN_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => String(item || '').trim())
+      .filter((item) => item.length > 0);
+  } catch {
+    return [];
+  }
+};
+
 export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProps> = ({
   actor,
   showToast,
@@ -99,6 +129,10 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
   const [formState, setFormState] = useState<ProfileFormState>(() => EMPTY_FORM(1));
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [customJabatanOptions, setCustomJabatanOptions] = useState<string[]>(() =>
+    loadSavedCustomJabatan()
+  );
+  const [isCustomJabatan, setIsCustomJabatan] = useState(false);
 
   const [cropSourceUrl, setCropSourceUrl] = useState<string | null>(null);
   const [previewProfile, setPreviewProfile] = useState<ProfilPengurus | null>(null);
@@ -148,6 +182,23 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [profiles]);
 
+  const jabatanDropdownOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const pushUnique = (val: string) => {
+      const clean = val.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(clean);
+    };
+    DEFAULT_JABATAN_OPTIONS.forEach(pushUnique);
+    customJabatanOptions.forEach(pushUnique);
+    profiles.forEach((p) => pushUnique(p.jabatan || ''));
+    return list;
+  }, [customJabatanOptions, profiles]);
+
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return profiles.filter((p) => {
@@ -180,16 +231,21 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
   const openCreateModal = () => {
     const maxOrder = profiles.reduce((acc, p) => Math.max(acc, Number(p.urutan) || 0), 0);
     setFormState(EMPTY_FORM(maxOrder + 1));
+    setIsCustomJabatan(false);
     setFormError('');
     setShowFormModal(true);
   };
 
   const openEditModal = (p: ProfilPengurus) => {
+    const trimmedJabatan = (p.jabatan || '').trim();
+    const matchedPreset = jabatanDropdownOptions.find(
+      (opt) => opt.toLowerCase() === trimmedJabatan.toLowerCase()
+    );
     setFormState({
       id: p.id,
       nama: p.nama,
       foto: p.foto || '',
-      jabatan: p.jabatan,
+      jabatan: matchedPreset || trimmedJabatan,
       whatsapp: p.whatsapp || '',
       instagram: p.instagram || '',
       facebook: p.facebook || '',
@@ -201,6 +257,7 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
       status: p.status,
       urutan: Number(p.urutan) || 1,
     });
+    setIsCustomJabatan(Boolean(trimmedJabatan) && !matchedPreset);
     setFormError('');
     setShowFormModal(true);
   };
@@ -311,6 +368,21 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
       if (!res.ok || !res.profile) {
         setFormError(res.error || 'Gagal menyimpan data profil.');
         return;
+      }
+
+      const savedJabatan = formState.jabatan.trim();
+      if (
+        savedJabatan &&
+        !DEFAULT_JABATAN_OPTIONS.some((opt) => opt.toLowerCase() === savedJabatan.toLowerCase()) &&
+        !customJabatanOptions.some((opt) => opt.toLowerCase() === savedJabatan.toLowerCase())
+      ) {
+        const nextCustom = [...customJabatanOptions, savedJabatan];
+        setCustomJabatanOptions(nextCustom);
+        try {
+          localStorage.setItem(STORAGE_CUSTOM_JABATAN_KEY, JSON.stringify(nextCustom));
+        } catch {
+          // Ignore storage quota errors
+        }
       }
 
       const fresh = profilPengurusService.getLocalSnapshot();
@@ -1083,27 +1155,58 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
                   <label className="block text-xs font-bold text-slate-700">
                     Jabatan Organisasi <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    required
-                    list="jabatan-hw-suggestions"
-                    value={formState.jabatan}
-                    onChange={(e) => setFormState((c) => ({ ...c, jabatan: e.target.value }))}
-                    placeholder="Contoh: Ketua Kwarwil / Pelatih HW"
+                  <select
+                    required={!isCustomJabatan}
+                    value={
+                      isCustomJabatan
+                        ? CUSTOM_JABATAN_VALUE
+                        : jabatanDropdownOptions.find(
+                            (opt) => opt.toLowerCase() === formState.jabatan.trim().toLowerCase()
+                          ) || ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === CUSTOM_JABATAN_VALUE) {
+                        setIsCustomJabatan(true);
+                        setFormState((c) => {
+                          const isExisting = jabatanDropdownOptions.some(
+                            (opt) => opt.toLowerCase() === c.jabatan.trim().toLowerCase()
+                          );
+                          return { ...c, jabatan: isExisting ? '' : c.jabatan };
+                        });
+                      } else {
+                        setIsCustomJabatan(false);
+                        setFormState((c) => ({ ...c, jabatan: val }));
+                      }
+                    }}
                     className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
-                  />
-                  <datalist id="jabatan-hw-suggestions">
-                    <option value="Ketua Kwarwil" />
-                    <option value="Wakil Ketua Kwarwil" />
-                    <option value="Sekretaris Kwarwil" />
-                    <option value="Bendahara Kwarwil" />
-                    <option value="Ketua Bidang" />
-                    <option value="Ketua Kwarda" />
-                    <option value="Sekretaris Kwarda" />
-                    <option value="Bendahara Kwarda" />
-                    <option value="Pelatih HW" />
-                    <option value="Dewan Sugli Wilayah" />
-                  </datalist>
+                  >
+                    <option value="">-- Pilih Jabatan Organisasi --</option>
+                    {jabatanDropdownOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    <option value={CUSTOM_JABATAN_VALUE}>
+                      + Custom Jabatan (Tulis Sendiri)
+                    </option>
+                  </select>
+                  {isCustomJabatan && (
+                    <div className="pt-1 space-y-1">
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        value={formState.jabatan}
+                        onChange={(e) => setFormState((c) => ({ ...c, jabatan: e.target.value }))}
+                        placeholder="Ketik jabatan custom (contoh: Wakil Sekretaris / Bidang Diklat)"
+                        className="w-full px-3.5 py-2.5 bg-emerald-50/40 border border-emerald-300 rounded-xl text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        Jabatan custom akan otomatis tersimpan ke daftar pilihan setelah profil disimpan.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 

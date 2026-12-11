@@ -1,11 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, Users, X } from 'lucide-react';
 import { ProfilPengurus } from '../../types';
 import { profilPengurusService } from '../../services/profilPengurusService';
 import { ProfilPengurusCard } from './ProfilPengurusCard';
-
-const PROFILES_PER_SLIDE = 6;
 
 export const ProfilPengurusDirectory: React.FC = () => {
   const [profiles, setProfiles] = useState<ProfilPengurus[]>(() =>
@@ -14,9 +11,12 @@ export const ProfilPengurusDirectory: React.FC = () => {
   const [loading, setLoading] = useState(() => profiles.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenjang, setSelectedJenjang] = useState<string>('semua');
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
-  const touchStartXRef = useRef<number | null>(null);
+
+  const sliderRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [activePage, setActivePage] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -80,54 +80,79 @@ export const ProfilPengurusDirectory: React.FC = () => {
     });
   }, [profiles, searchQuery, selectedJenjang]);
 
-  const totalSlides = Math.max(1, Math.ceil(filteredProfiles.length / PROFILES_PER_SLIDE));
-
-  // Reset to first slide whenever filter or profile count shrinks below current slide
-  useEffect(() => {
-    setCurrentSlide(0);
-  }, [searchQuery, selectedJenjang]);
-
-  useEffect(() => {
-    if (currentSlide >= totalSlides) {
-      setCurrentSlide(Math.max(0, totalSlides - 1));
-    }
-  }, [currentSlide, totalSlides]);
-
-  const safeSlideIndex = Math.min(currentSlide, totalSlides - 1);
-  const startIdx = safeSlideIndex * PROFILES_PER_SLIDE;
-  const visibleProfiles = filteredProfiles.slice(startIdx, startIdx + PROFILES_PER_SLIDE);
-
-  const goToSlide = (targetIdx: number) => {
-    const bounded = Math.max(0, Math.min(totalSlides - 1, targetIdx));
-    if (bounded === safeSlideIndex) return;
-    setSlideDirection(bounded > safeSlideIndex ? 1 : -1);
-    setCurrentSlide(bounded);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (totalSlides <= 1) return;
-    touchStartXRef.current = e.touches[0]?.clientX ?? null;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (totalSlides <= 1 || touchStartXRef.current === null) return;
-    const endX = e.changedTouches[0]?.clientX;
-    if (typeof endX !== 'number') {
-      touchStartXRef.current = null;
+  const syncScrollMetrics = useCallback(() => {
+    const el = sliderRef.current;
+    if (!el) {
+      setCanScrollLeft(false);
+      setCanScrollRight(false);
+      setActivePage(0);
+      setTotalPages(1);
       return;
     }
-    const delta = endX - touchStartXRef.current;
-    touchStartXRef.current = null;
-    if (Math.abs(delta) < 48) return;
-    if (delta < 0 && safeSlideIndex < totalSlides - 1) {
-      goToSlide(safeSlideIndex + 1);
-    } else if (delta > 0 && safeSlideIndex > 0) {
-      goToSlide(safeSlideIndex - 1);
+
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const hasOverflow = maxScroll > 8;
+    setCanScrollLeft(hasOverflow && el.scrollLeft > 8);
+    setCanScrollRight(hasOverflow && el.scrollLeft < maxScroll - 8);
+
+    if (!hasOverflow || el.clientWidth <= 0) {
+      setTotalPages(1);
+      setActivePage(0);
+      return;
     }
+
+    const pages = Math.max(1, Math.ceil(el.scrollWidth / el.clientWidth - 0.05));
+    const current = Math.min(
+      pages - 1,
+      Math.max(0, Math.round((el.scrollLeft / maxScroll) * (pages - 1)))
+    );
+    setTotalPages(pages);
+    setActivePage(current);
+  }, []);
+
+  // Reset horizontal position when search/filter changes
+  useEffect(() => {
+    const el = sliderRef.current;
+    if (el) {
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    }
+    const timer = window.setTimeout(syncScrollMetrics, 60);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, selectedJenjang, filteredProfiles.length, syncScrollMetrics]);
+
+  // Observe container resize to keep left/right controls accurate across breakpoints
+  useEffect(() => {
+    const el = sliderRef.current;
+    if (!el) return;
+    syncScrollMetrics();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => syncScrollMetrics());
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+
+    window.addEventListener('resize', syncScrollMetrics);
+    return () => window.removeEventListener('resize', syncScrollMetrics);
+  }, [filteredProfiles.length, loading, syncScrollMetrics]);
+
+  const slideByViewport = (direction: -1 | 1) => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const step = Math.max(el.clientWidth, 240);
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
   };
 
-  const showingFrom = filteredProfiles.length === 0 ? 0 : startIdx + 1;
-  const showingTo = Math.min(startIdx + visibleProfiles.length, filteredProfiles.length);
+  const scrollToPage = (pageIdx: number) => {
+    const el = sliderRef.current;
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (totalPages <= 1 || maxScroll <= 0) return;
+    const targetLeft = (pageIdx / (totalPages - 1)) * maxScroll;
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  };
+
+  const showSliderControls = canScrollLeft || canScrollRight || totalPages > 1;
 
   return (
     <section
@@ -157,30 +182,28 @@ export const ProfilPengurusDirectory: React.FC = () => {
         {profiles.length > 0 && (
           <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
             <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
-              {totalSlides > 1
-                ? `Menampilkan ${showingFrom}–${showingTo} dari ${filteredProfiles.length} profil`
-                : `Menampilkan ${filteredProfiles.length} dari ${profiles.length} profil`}
+              Menampilkan {filteredProfiles.length} dari {profiles.length} profil
             </span>
 
-            {totalSlides > 1 && (
+            {showSliderControls && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => goToSlide(safeSlideIndex - 1)}
-                  disabled={safeSlideIndex === 0}
-                  aria-label="Slide sebelumnya"
+                  onClick={() => slideByViewport(-1)}
+                  disabled={!canScrollLeft}
+                  aria-label="Geser ke kiri"
                   className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
                 >
                   <ChevronLeft size={17} />
                 </button>
                 <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 px-1.5 whitespace-nowrap">
-                  {safeSlideIndex + 1} / {totalSlides}
+                  {activePage + 1} / {totalPages}
                 </span>
                 <button
                   type="button"
-                  onClick={() => goToSlide(safeSlideIndex + 1)}
-                  disabled={safeSlideIndex >= totalSlides - 1}
-                  aria-label="Slide berikutnya"
+                  onClick={() => slideByViewport(1)}
+                  disabled={!canScrollRight}
+                  aria-label="Geser ke kanan"
                   className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
                 >
                   <ChevronRight size={17} />
@@ -250,19 +273,19 @@ export const ProfilPengurusDirectory: React.FC = () => {
         </div>
       )}
 
-      {/* Loading Skeleton */}
+      {/* Loading Skeleton (1 row, 6 cards on desktop) */}
       {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <div
               key={i}
-              className="bg-white rounded-2xl border border-slate-200/80 p-6 flex flex-col items-center space-y-3"
+              className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-col items-center space-y-2.5"
             >
-              <div className="w-24 h-24 rounded-full bg-slate-100 animate-pulse" />
-              <div className="h-4 w-36 rounded bg-slate-200/70 animate-pulse" />
-              <div className="h-3.5 w-28 rounded bg-slate-100 animate-pulse" />
-              <div className="h-6 w-24 rounded-lg bg-slate-100 animate-pulse" />
-              <div className="h-9 w-full rounded-xl bg-slate-100 animate-pulse mt-3" />
+              <div className="w-16 h-16 rounded-full bg-slate-100 animate-pulse" />
+              <div className="h-3.5 w-24 rounded bg-slate-200/70 animate-pulse" />
+              <div className="h-3 w-20 rounded bg-slate-100 animate-pulse" />
+              <div className="h-5 w-16 rounded-lg bg-slate-100 animate-pulse" />
+              <div className="h-8 w-full rounded-xl bg-slate-100 animate-pulse mt-2" />
             </div>
           ))}
         </div>
@@ -302,68 +325,89 @@ export const ProfilPengurusDirectory: React.FC = () => {
         </div>
       )}
 
-      {/* Slider Viewport (6 profiles per slide + smooth horizontal transition & swipe) */}
-      {!loading && visibleProfiles.length > 0 && (
-        <div
-          className="space-y-4 overflow-hidden"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`slide-${safeSlideIndex}-${selectedJenjang}-${searchQuery}`}
-              initial={{ opacity: 0, x: slideDirection * 32 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: slideDirection * -32 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
-            >
-              {visibleProfiles.map((profile) => (
-                <ProfilPengurusCard key={profile.id} profile={profile} />
-              ))}
-            </motion.div>
-          </AnimatePresence>
-
-          {/* Bottom Slide Pagination Controls (shown when > 6 profiles) */}
-          {totalSlides > 1 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+      {/* Single-Row 6-Card Horizontal Slider (Slide Left / Right for additional profiles) */}
+      {!loading && filteredProfiles.length > 0 && (
+        <div className="space-y-3">
+          <div className="relative">
+            {/* Floating Left Arrow (desktop/tablet when scrollable left) */}
+            {canScrollLeft && (
               <button
                 type="button"
-                onClick={() => goToSlide(safeSlideIndex - 1)}
-                disabled={safeSlideIndex === 0}
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() => slideByViewport(-1)}
+                aria-label="Geser ke kiri"
+                className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-emerald-500 hover:text-emerald-700 shadow-md absolute -left-3 top-1/2 -translate-y-1/2 z-10 transition-all cursor-pointer"
               >
-                <ChevronLeft size={15} />
-                <span>Sebelumnya</span>
+                <ChevronLeft size={19} />
+              </button>
+            )}
+
+            {/* Single-Row Horizontal Track */}
+            <div
+              ref={sliderRef}
+              onScroll={syncScrollMetrics}
+              className="flex flex-nowrap items-stretch gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {filteredProfiles.map((profile) => (
+                <div
+                  key={profile.id}
+                  className="shrink-0 snap-start w-[72%] sm:w-[calc((100%-24px)/3)] md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-60px)/6)]"
+                >
+                  <ProfilPengurusCard profile={profile} compact />
+                </div>
+              ))}
+            </div>
+
+            {/* Floating Right Arrow (desktop/tablet when scrollable right) */}
+            {canScrollRight && (
+              <button
+                type="button"
+                onClick={() => slideByViewport(1)}
+                aria-label="Geser ke kanan"
+                className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-white/95 border border-slate-200 text-slate-700 hover:border-emerald-500 hover:text-emerald-700 shadow-md absolute -right-3 top-1/2 -translate-y-1/2 z-10 transition-all cursor-pointer"
+              >
+                <ChevronRight size={19} />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom Slide Pagination Controls (shown when more profiles overflow 1 row) */}
+          {showSliderControls && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => slideByViewport(-1)}
+                disabled={!canScrollLeft}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ChevronLeft size={14} />
+                <span>Kiri</span>
               </button>
 
               <div className="flex items-center gap-1.5 px-1">
-                {Array.from({ length: totalSlides }).map((_, idx) => (
+                {Array.from({ length: totalPages }).map((_, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => goToSlide(idx)}
-                    aria-label={`Ke slide ${idx + 1}`}
-                    aria-current={idx === safeSlideIndex ? 'page' : undefined}
-                    className={`min-w-[34px] h-9 px-2.5 rounded-xl text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
-                      idx === safeSlideIndex
-                        ? 'bg-emerald-700 text-white shadow-2xs'
-                        : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700'
+                    onClick={() => scrollToPage(idx)}
+                    aria-label={`Slide ${idx + 1}`}
+                    aria-current={idx === activePage ? 'page' : undefined}
+                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                      idx === activePage
+                        ? 'w-7 bg-emerald-700'
+                        : 'w-2.5 bg-slate-300 hover:bg-emerald-400'
                     }`}
-                  >
-                    {idx + 1}
-                  </button>
+                  />
                 ))}
               </div>
 
               <button
                 type="button"
-                onClick={() => goToSlide(safeSlideIndex + 1)}
-                disabled={safeSlideIndex >= totalSlides - 1}
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() => slideByViewport(1)}
+                disabled={!canScrollRight}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Berikutnya</span>
-                <ChevronRight size={15} />
+                <span>Kanan</span>
+                <ChevronRight size={14} />
               </button>
             </div>
           )}
