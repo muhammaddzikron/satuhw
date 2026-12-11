@@ -1638,7 +1638,7 @@ function handleSaveMember(data) {
   var VALID_ROLES_MAP = {
     umum: true, umum_pandu: true, jati1: true, jati2: true,
     jari1: true, jari2: true, jawi: true, sugli: true,
-    kwarda: true, ptma: true, pelatih: true, diklat: true,
+    kwarda: true, ptma: true, pelatih: true, pelatih_qabilah: true, diklat: true,
     admin_pandu: true, admin_bendahara: true, admin: true, superadmin: true
   };
 
@@ -1669,6 +1669,7 @@ function handleSaveMember(data) {
         else if (clean === 'umumpandu') clean = 'umum_pandu';
         else if (clean === 'adminpandu' || clean === 'panduadmin') clean = 'admin_pandu';
         else if (clean === 'adminbendahara' || clean === 'bendaharaadmin') clean = 'admin_bendahara';
+        else if (clean === 'pelatihqabilah' || clean === 'pelatih_qabilah') clean = 'pelatih_qabilah';
         if (VALID_ROLES_MAP[clean] && list.indexOf(clean) === -1) {
           list.push(clean);
         }
@@ -6509,6 +6510,32 @@ function verifySktActor_(actor, requireAdminOnly) {
       if (mRole === 'pelatih_qabilah' || mRoles.indexOf('pelatih_qabilah') !== -1) {
         isPelatih = true;
       }
+    }
+
+    // Also check Settings.pelatihQabilahAccounts fallback registry
+    if (!isAdmin && !isPelatih) {
+      try {
+        var settingsRows = getRowsAsObjects(getSheet('Settings'));
+        for (var sIdx = 0; sIdx < settingsRows.length; sIdx++) {
+          var sRow = settingsRows[sIdx];
+          var sKey = String(sRow.key || sRow.Key || '').trim();
+          if (sKey === 'pelatihQabilahAccounts') {
+            var pqList = JSON.parse(String(sRow.value || sRow.Value || '[]'));
+            if (Array.isArray(pqList)) {
+              for (var qIdx = 0; qIdx < pqList.length; qIdx++) {
+                var pq = pqList[qIdx] || {};
+                var pqId = String(pq.id || '').trim();
+                var pqEmail = String(pq.email || '').trim().toLowerCase();
+                if ((resolvedId && pqId && (pqId === resolvedId || pqId.replace(/^user-/, '') === resolvedId.replace(/^user-/, ''))) || (actorEmail && pqEmail && pqEmail === actorEmail)) {
+                  isPelatih = true;
+                  break;
+                }
+              }
+            }
+            break;
+          }
+        }
+      } catch (ePq) {}
     }
 
     // Also check SKT_PELATIH sheet for active Pelatih assignment

@@ -146,14 +146,40 @@ export default function PelatihQabilahPage() {
     return null;
   }, [myAssignments, selectedAssignmentId]);
 
-  // Resolve active org & qabilah scope (strictly locked to Pelatih assignment unless Admin)
-  const resolvedOrgCode = activeAssignment?.orgCode || (isAdmin ? adminFallbackOrgCode : '');
+  // Pre-fill fallback org & qabilah from Pelatih's member profile when no explicit SKT_PELATIH assignment exists
+  useEffect(() => {
+    if (myAssignments.length > 0 || (!isAdmin && !hasPelatihAccess)) return;
+    const rawKwarda = String(user?.asalKwarda || '').trim().toLowerCase();
+    const rawQabilah = String(user?.qabilah || (user as any)?.asalQabilah || '').trim();
+    if (rawKwarda) {
+      const cleanKwarda = rawKwarda.replace(/^(kabupaten|kota|kwarda|kab\.?)\s+/i, '').trim();
+      const matchedOrg = getKwardaPtmaMasterList().find((o) => {
+        const oName = o.name.toLowerCase();
+        const oClean = oName.replace(/^(kabupaten|kota|kwarda|kab\.?)\s+/i, '').trim();
+        return (
+          o.code === rawKwarda ||
+          o.kodeWilayah.toLowerCase() === rawKwarda ||
+          oName === rawKwarda ||
+          (cleanKwarda && (oClean.includes(cleanKwarda) || cleanKwarda.includes(oClean)))
+        );
+      });
+      if (matchedOrg) {
+        setAdminFallbackOrgCode(matchedOrg.code);
+      }
+    }
+    if (rawQabilah && !adminFallbackQabilah) {
+      setAdminFallbackQabilah(rawQabilah);
+    }
+  }, [myAssignments.length, isAdmin, hasPelatihAccess, user?.asalKwarda, user?.qabilah]);
+
+  // Resolve active org & qabilah scope (locked to explicit SKT_PELATIH assignment if present; role-based Pelatih Qabilah or Admin can pick org/Qabilah)
+  const resolvedOrgCode = activeAssignment?.orgCode || (isAdmin || hasPelatihAccess ? adminFallbackOrgCode : '');
   const resolvedOrg = useMemo(() => getKwardaPtmaByCode(resolvedOrgCode), [resolvedOrgCode]);
   const resolvedQabilahName =
     activeAssignment?.qabilahName ||
-    (isAdmin ? adminFallbackQabilah || resolvedOrg?.name || '' : user?.qabilah || '');
+    (isAdmin || hasPelatihAccess ? adminFallbackQabilah || user?.qabilah || resolvedOrg?.name || '' : user?.qabilah || '');
 
-  // Load Qabilah dropdown options when Admin is previewing or Pelatih has role without explicit SKT_PELATIH row yet
+  // Load Qabilah dropdown options when Admin or role-based Pelatih Qabilah selects an Org without explicit SKT_PELATIH row
   useEffect(() => {
     if (!resolvedOrgCode) return;
     let cancelled = false;
@@ -164,7 +190,7 @@ export default function PelatihQabilahPage() {
           setOrgQabilahOptions(
             ws.qabilah.map((q) => ({ id: q.id, namaQabilah: q.namaQabilah }))
           );
-          if (isAdmin && !adminFallbackQabilah && ws.qabilah.length > 0) {
+          if ((isAdmin || hasPelatihAccess) && !adminFallbackQabilah && !user?.qabilah && ws.qabilah.length > 0) {
             setAdminFallbackQabilah(ws.qabilah[0].namaQabilah);
           }
         }
@@ -173,7 +199,7 @@ export default function PelatihQabilahPage() {
     return () => {
       cancelled = true;
     };
-  }, [resolvedOrgCode, resolvedOrg?.type]);
+  }, [resolvedOrgCode, resolvedOrg?.type, isAdmin, hasPelatihAccess]);
 
   // Keep Tingkat synced with Jenjang
   const tingkatOptions = useMemo(
@@ -186,7 +212,7 @@ export default function PelatihQabilahPage() {
     }
   }, [tingkatOptions, selectedTingkat]);
 
-  // Scope exams strictly to this Pelatih's assigned Qabilah(s) (Admin sees all or selected)
+  // Scope exams to this Pelatih's assigned Qabilah(s) (or selected Kwarda/Qabilah when holding pelatih_qabilah role directly)
   const scopedExams = useMemo(() => {
     if (isAdmin && myAssignments.length === 0) return bundle.ujian;
     if (myAssignments.length > 0) {
@@ -198,14 +224,18 @@ export default function PelatihQabilahPage() {
         )
       );
     }
-    // Fallback if user has pelatih_qabilah role directly on Users sheet
+    // Fallback when user holds pelatih_qabilah role directly on Users sheet
     const myQ = normalizeQabilahCompare(user?.qabilah);
+    const activeQ = normalizeQabilahCompare(resolvedQabilahName);
     return bundle.ujian.filter(
       (u) =>
         String(u.pelatihId) === String(user?.id) ||
-        (myQ && normalizeQabilahCompare(u.qabilahName) === myQ)
+        (myQ && normalizeQabilahCompare(u.qabilahName) === myQ) ||
+        (resolvedOrgCode &&
+          u.orgCode === resolvedOrgCode &&
+          (!activeQ || normalizeQabilahCompare(u.qabilahName) === activeQ))
     );
-  }, [bundle.ujian, myAssignments, isAdmin, user?.id, user?.qabilah]);
+  }, [bundle.ujian, myAssignments, isAdmin, user?.id, user?.qabilah, resolvedOrgCode, resolvedQabilahName]);
 
   const scopedStlList = useMemo(() => {
     const examIds = new Set(scopedExams.map((e) => e.id));
@@ -674,7 +704,7 @@ export default function PelatihQabilahPage() {
                       </option>
                     ))}
                   </select>
-                ) : isAdmin ? (
+                ) : isAdmin || hasPelatihAccess ? (
                   <div className="space-y-2">
                     <select
                       value={adminFallbackOrgCode}
@@ -696,6 +726,7 @@ export default function PelatihQabilahPage() {
                         onChange={(e) => setAdminFallbackQabilah(e.target.value)}
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
                       >
+                        <option value="">-- Pilih Qabilah --</option>
                         {orgQabilahOptions.map((q) => (
                           <option key={q.id} value={q.namaQabilah}>
                             {q.namaQabilah}
@@ -718,7 +749,9 @@ export default function PelatihQabilahPage() {
                   </div>
                 )}
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Pelatih Qabilah hanya dapat mengelola Qabilah sesuai penugasannya.
+                  {myAssignments.length > 0
+                    ? 'Pelatih Qabilah hanya dapat mengelola Qabilah sesuai penugasannya.'
+                    : 'Aktif sebagai Penguji UKT SKT. Pilih Kwarda / Qabilah peserta yang diuji.'}
                 </p>
               </div>
 

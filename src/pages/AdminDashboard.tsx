@@ -10741,7 +10741,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             } else {
                               nextRoles = Array.from(new Set([...currentRoles, opt.value]));
                             }
-                            const synced = syncRolesAndPelatihan(nextRoles, formData.pelatihan || [], formData.role, true);
+                            const nextExplicitPrimary = nextRoles.includes(formData.role) ? formData.role : undefined;
+                            const synced = syncRolesAndPelatihan(nextRoles, formData.pelatihan || [], nextExplicitPrimary, true);
                             setFormData((f: any) => ({
                               ...f,
                               role: synced.primaryRole,

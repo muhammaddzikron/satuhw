@@ -231,6 +231,59 @@ export function isMatchedInBendaharaAdminList(
   return isMatchedInPanduAdminList(candidate, list);
 }
 
+const PELATIH_QABILAH_LOCAL_KEY = 'hw_pelatih_qabilah_accounts';
+const PELATIH_QABILAH_TS_KEY = 'hw_pelatih_qabilah_accounts_ts';
+
+function readLocalPelatihQabilahTs(): number {
+  try {
+    return Number(localStorage.getItem(PELATIH_QABILAH_TS_KEY) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function readLocalPelatihQabilahAccounts(): PanduAdminEntry[] {
+  try {
+    const raw = localStorage.getItem(PELATIH_QABILAH_LOCAL_KEY);
+    if (raw) return normalizePanduAdminList(raw);
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && parsed.pelatihQabilahAccounts !== undefined) {
+        return normalizePanduAdminList(parsed.pelatihQabilahAccounts);
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function writeLocalPelatihQabilahAccounts(list: PanduAdminEntry[], ts?: number): PanduAdminEntry[] {
+  const normalized = normalizePanduAdminList(list);
+  const effectiveTs = ts || Date.now();
+  try {
+    safeStorageSet(PELATIH_QABILAH_LOCAL_KEY, normalized);
+    localStorage.setItem(PELATIH_QABILAH_TS_KEY, String(effectiveTs));
+    const settingsStr = localStorage.getItem('hw_settings');
+    if (settingsStr) {
+      const parsed = JSON.parse(settingsStr);
+      if (parsed && typeof parsed === 'object') {
+        parsed.pelatihQabilahAccounts = normalized;
+        parsed.pelatihQabilahAccountsUpdatedAt = String(effectiveTs);
+        safeStorageSet('hw_settings', parsed);
+        emitEvent('hw_settings_updated', parsed);
+      }
+    }
+  } catch {}
+  return normalized;
+}
+
+export function isMatchedInPelatihQabilahList(
+  candidate: { id?: any; email?: any } | null | undefined,
+  list: PanduAdminEntry[]
+): boolean {
+  return isMatchedInPanduAdminList(candidate, list);
+}
+
 
 function compactMembersForLocalStorage(members: User[]): any[] {
   return members.map((m: any) => {
@@ -859,6 +912,13 @@ export const sheetsService = {
       } else if (rolesArr.includes('admin_pandu')) {
         (user as any).adminType = (data as any).adminType || 'pandu';
       }
+    }
+    const isRegisteredPelatihQabilah = isMatchedInPelatihQabilahList(
+      { id: stableId, email: emailValue },
+      readLocalPelatihQabilahAccounts()
+    );
+    if (!rolesArr.includes('pelatih_qabilah') && isRegisteredPelatihQabilah) {
+      rolesArr.push('pelatih_qabilah');
     }
     const synced = syncRolesAndPelatihan(rolesArr, user.pelatihan, undefined, true);
 
@@ -1920,7 +1980,9 @@ export const sheetsService = {
         try {
           if (
             !shouldSyncSettings &&
-            (!localStorage.getItem(PANDU_ADMINS_LOCAL_KEY) || !localStorage.getItem(BENDAHARA_ADMINS_LOCAL_KEY))
+            (!localStorage.getItem(PANDU_ADMINS_LOCAL_KEY) ||
+              !localStorage.getItem(BENDAHARA_ADMINS_LOCAL_KEY) ||
+              !localStorage.getItem(PELATIH_QABILAH_LOCAL_KEY))
           ) {
             shouldSyncSettings = true;
           }
@@ -2174,6 +2236,13 @@ export const sheetsService = {
       primaryRole !== 'admin';
     const shouldSyncBendaharaRegistry = canModifyProtectedFields && (hasBendaharaAdminRole || wasBendaharaInRegistry);
 
+    const currentPelatihQabilahRegistry = readLocalPelatihQabilahAccounts();
+    const wasPelatihQabilahInRegistry = currentPelatihQabilahRegistry.some(matchesPanduTarget);
+    const hasPelatihQabilahRole =
+      synced.roles.includes('pelatih_qabilah') || primaryRole === 'pelatih_qabilah';
+    const shouldSyncPelatihQabilahRegistry =
+      canModifyProtectedFields && (hasPelatihQabilahRole || wasPelatihQabilahInRegistry);
+
     let finalPhoto = typeof userData.photo === 'string' ? userData.photo.trim() : '';
     let clientPhotoDriveError = '';
     if (finalPhoto.includes('...[truncated-local-cache]')) {
@@ -2336,6 +2405,21 @@ export const sheetsService = {
       nextBendaharaListForRemote = writeLocalBendaharaAdminAccounts(filteredBendahara, nextBendaharaTs);
     }
 
+    const nextPelatihQabilahTs = Date.now();
+    let nextPelatihQabilahListForRemote: PanduAdminEntry[] | null = null;
+    if (shouldSyncPelatihQabilahRegistry) {
+      const filteredPelatih = currentPelatihQabilahRegistry.filter(entry => !matchesPanduTarget(entry));
+      if (hasPelatihQabilahRole) {
+        filteredPelatih.push({
+          id: rawId,
+          email: cleanEmailLookup || String(cleanUserData.email || '').trim().toLowerCase(),
+          namaLengkap: cleanUserData.namaLengkap,
+          updatedAt: nowIso
+        });
+      }
+      nextPelatihQabilahListForRemote = writeLocalPelatihQabilahAccounts(filteredPelatih, nextPelatihQabilahTs);
+    }
+
     try {
       const baseMembers = [...cachedList];
       const idx = baseMembers.findIndex((m: any) => {
@@ -2434,7 +2518,7 @@ export const sheetsService = {
             }
           } catch {}
         }
-        if (nextPanduListForRemote !== null || nextBendaharaListForRemote !== null) {
+        if (nextPanduListForRemote !== null || nextBendaharaListForRemote !== null || nextPelatihQabilahListForRemote !== null) {
           const registrySettingsPatch: Record<string, string> = {};
           if (nextPanduListForRemote !== null) {
             registrySettingsPatch.panduAdminAccounts = JSON.stringify(nextPanduListForRemote);
@@ -2443,6 +2527,10 @@ export const sheetsService = {
           if (nextBendaharaListForRemote !== null) {
             registrySettingsPatch.bendaharaAdminAccounts = JSON.stringify(nextBendaharaListForRemote);
             registrySettingsPatch.bendaharaAdminAccountsUpdatedAt = String(nextBendaharaTs);
+          }
+          if (nextPelatihQabilahListForRemote !== null) {
+            registrySettingsPatch.pelatihQabilahAccounts = JSON.stringify(nextPelatihQabilahListForRemote);
+            registrySettingsPatch.pelatihQabilahAccountsUpdatedAt = String(nextPelatihQabilahTs);
           }
           await this.post({
             action: 'saveSettings',
@@ -4234,6 +4322,20 @@ export const sheetsService = {
       } catch {}
     }
 
+    const localPelatihTs = readLocalPelatihQabilahTs();
+    const remotePelatihTs = Number(remoteSettings?.pelatihQabilahAccountsUpdatedAt || 0) || 0;
+    const isFreshLocalPelatih = localPelatihTs > remotePelatihTs && Date.now() - localPelatihTs < 120000;
+    let resolvedPelatihQabilah: PanduAdminEntry[] = readLocalPelatihQabilahAccounts();
+    let resolvedPelatihTs = String(localPelatihTs || remotePelatihTs || '');
+    if (!isFreshLocalPelatih && remoteSettings && remoteSettings.pelatihQabilahAccounts !== undefined) {
+      resolvedPelatihQabilah = normalizePanduAdminList(remoteSettings.pelatihQabilahAccounts);
+      resolvedPelatihTs = String(remotePelatihTs || Date.now());
+      try {
+        safeStorageSet(PELATIH_QABILAH_LOCAL_KEY, resolvedPelatihQabilah);
+        localStorage.setItem(PELATIH_QABILAH_TS_KEY, resolvedPelatihTs);
+      } catch {}
+    }
+
     const result = {
       ...parsed,
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
@@ -4255,7 +4357,9 @@ export const sheetsService = {
       panduAdminAccounts: resolvedPanduAdmins,
       panduAdminAccountsUpdatedAt: resolvedPanduTs,
       bendaharaAdminAccounts: resolvedBendaharaAdmins,
-      bendaharaAdminAccountsUpdatedAt: resolvedBendaharaTs
+      bendaharaAdminAccountsUpdatedAt: resolvedBendaharaTs,
+      pelatihQabilahAccounts: resolvedPelatihQabilah,
+      pelatihQabilahAccountsUpdatedAt: resolvedPelatihTs
     };
 
     safeStorageSet('hw_settings', result);
@@ -4299,6 +4403,12 @@ export const sheetsService = {
         : readLocalBendaharaAdminAccounts();
     const preservedBendaharaTs =
       settings?.bendaharaAdminAccountsUpdatedAt || String(readLocalBendaharaAdminTs() || Date.now());
+    const preservedPelatihQabilah =
+      settings?.pelatihQabilahAccounts !== undefined
+        ? normalizePanduAdminList(settings.pelatihQabilahAccounts)
+        : readLocalPelatihQabilahAccounts();
+    const preservedPelatihQabilahTs =
+      settings?.pelatihQabilahAccountsUpdatedAt || String(readLocalPelatihQabilahTs() || Date.now());
 
     const normalizedSettings = {
       ...settings,
@@ -4307,7 +4417,9 @@ export const sheetsService = {
       panduAdminAccounts: preservedPanduAdmins,
       panduAdminAccountsUpdatedAt: preservedPanduTs,
       bendaharaAdminAccounts: preservedBendaharaAdmins,
-      bendaharaAdminAccountsUpdatedAt: preservedBendaharaTs
+      bendaharaAdminAccountsUpdatedAt: preservedBendaharaTs,
+      pelatihQabilahAccounts: preservedPelatihQabilah,
+      pelatihQabilahAccountsUpdatedAt: preservedPelatihQabilahTs
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);

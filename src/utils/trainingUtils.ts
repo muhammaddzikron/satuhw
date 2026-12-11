@@ -105,6 +105,7 @@ export const normalizeTrainingKey = (str?: string): string => {
   if (raw.includes('admin_bendahara') || clean === 'adminbendahara' || clean === 'bendaharaadmin') return 'admin_bendahara';
   if (raw.includes('admin_petugas') || clean === 'admin') return 'admin';
   if (raw.includes('admin_diklat') || clean === 'diklat') return 'diklat';
+  if (raw.includes('pelatih qabilah') || raw.includes('pelatih_qabilah') || clean === 'pelatihqabilah') return 'pelatih_qabilah';
   if (clean === 'umumpandu' || raw.includes('umum pandu')) return 'umum_pandu';
   if (clean === 'umum') return 'umum';
 
@@ -132,6 +133,7 @@ export const getTrainingDisplayName = (key?: string): string => {
     case 'admin': return 'Admin';
     case 'superadmin': return 'Super Admin';
     case 'diklat': return 'Admin Diklat';
+    case 'pelatih_qabilah': return 'Pelatih Qabilah';
     default:
       return key.charAt(0).toUpperCase() + key.slice(1);
   }
@@ -455,7 +457,7 @@ export const syncRolesAndPelatihan = (
   if (normExplicit && isValidMemberRole(normExplicit) && finalRoles.includes(normExplicit)) {
     primaryRole = normExplicit;
   } else {
-    const rolePriority = ['superadmin', 'admin', 'admin_bendahara', 'admin_pandu', 'diklat', 'admin_diklat', 'kwarda', 'admin_kwarda', 'sugli', 'dewan_sugli', 'jari2', 'jari1', 'jati2', 'jati1', 'jawi', 'umum'];
+    const rolePriority = ['superadmin', 'admin', 'admin_bendahara', 'admin_pandu', 'diklat', 'admin_diklat', 'kwarda', 'admin_kwarda', 'pelatih_qabilah', 'sugli', 'dewan_sugli', 'jari2', 'jari1', 'jati2', 'jati1', 'jawi', 'umum'];
     for (const pr of rolePriority) {
       if (finalRoles.includes(pr)) {
         primaryRole = pr;
