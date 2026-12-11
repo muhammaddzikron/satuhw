@@ -12,7 +12,7 @@ import {
   resolveArticleImageUrl
 } from '../../utils/articleUtils';
 
-const MAX_HOME_ARTICLES = 6;
+const MAX_HOME_ARTICLES = 3;
 
 const ArticleCardThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
   const [failed, setFailed] = useState(false);
@@ -270,7 +270,7 @@ export const HomeArticlesSection: React.FC = () => {
         })}
       </div>
 
-      {/* Explicit "Lihat Semua Artikel" CTA Button when > 6 published articles */}
+      {/* Explicit "Lihat Semua Artikel" CTA Button when > 3 published articles */}
       {hasMoreArticles && (
         <div className="pt-2 flex justify-center">
           <Link
