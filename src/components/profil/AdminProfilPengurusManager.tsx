@@ -424,7 +424,7 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
             <div className="flex items-center gap-2">
               <Users size={18} className="text-emerald-700 shrink-0" />
               <h4 className="text-sm sm:text-base font-display font-bold text-slate-900">
-                B. Direktori Pengurus dan Pelatih HW
+                B. Direktori Pengurus Kwarwil HW Jateng
               </h4>
             </div>
             <p className="text-xs text-slate-500">

@@ -150,7 +150,7 @@ export const ProfilPengurusDirectory: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Kenali jajaran pengurus dan pelatih Hizbul Wathan Jawa Tengah yang berperan dalam menggerakkan organisasi, mengembangkan sumber daya manusia, serta memperkuat gerakan kepanduan Hizbul Wathan.
+            Kenali Pengurus Kwartir Wilayah Hizbul Wathan Jawa Tengah Periode Muktamar ke-4 Hizbul Wathan
           </p>
         </div>
 
