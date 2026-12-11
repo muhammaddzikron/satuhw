@@ -367,7 +367,7 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
                 <img
                   src={previewUrl}
                   alt={`Pratinjau STL ${exam.namaLengkap}`}
-                  className="w-full h-auto rounded-lg border border-slate-100"
+                  className="w-full h-auto rounded-lg"
                 />
               ) : (
                 <div className="aspect-[210/297] w-full flex flex-col items-center justify-center text-slate-400 text-xs gap-2">

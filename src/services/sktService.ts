@@ -26,11 +26,14 @@ import {
   getSktFullLabel,
   getSktStlNomenclature,
   normalizeSktWhatsappDigits,
+  resolveStrictMemberOrgCode,
 } from '../utils/sktUtils';
+import { resolveSingleCode } from '../data/kwardaList';
 import { sheetsService } from './sheetsService';
 
 const STORAGE_KEY = 'satuhw_skt_bundle_v1';
 const RETRY_QUEUE_KEY = 'satuhw_skt_retry_queue_v1';
+const DELETED_CACHE_KEY = 'satuhw_skt_deleted_cache_v1';
 const BROADCAST_CHANNEL = 'satuhw_realtime_skt_hw';
 
 type SktListener = (info?: { forceRefresh?: boolean }) => void;
@@ -105,6 +108,53 @@ function writeRetryQueue(queue: PendingMutation[]): void {
   } catch {
     // ignore storage quota
   }
+}
+
+interface DeletedGuardState {
+  participantIds: string[];
+  examIds: string[];
+  updatedAt: number;
+}
+
+function readDeletedGuard(): DeletedGuardState {
+  try {
+    const raw = localStorage.getItem(DELETED_CACHE_KEY);
+    if (!raw) return { participantIds: [], examIds: [], updatedAt: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      participantIds: Array.isArray(parsed?.participantIds) ? parsed.participantIds.map(String) : [],
+      examIds: Array.isArray(parsed?.examIds) ? parsed.examIds.map(String) : [],
+      updatedAt: Number(parsed?.updatedAt) || 0,
+    };
+  } catch {
+    return { participantIds: [], examIds: [], updatedAt: 0 };
+  }
+}
+
+function writeDeletedGuard(state: DeletedGuardState): void {
+  try {
+    localStorage.setItem(DELETED_CACHE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+function markIdsPendingDelete(participantIds: string[], examIds: string[]): void {
+  const curr = readDeletedGuard();
+  const nextP = Array.from(new Set([...curr.participantIds, ...participantIds.filter(Boolean)]));
+  const nextE = Array.from(new Set([...curr.examIds, ...examIds.filter(Boolean)]));
+  writeDeletedGuard({ participantIds: nextP, examIds: nextE, updatedAt: Date.now() });
+}
+
+function unmarkIdsPendingDelete(participantIds: string[], examIds: string[]): void {
+  const curr = readDeletedGuard();
+  const pSet = new Set(participantIds);
+  const eSet = new Set(examIds);
+  writeDeletedGuard({
+    participantIds: curr.participantIds.filter((id) => !pSet.has(id)),
+    examIds: curr.examIds.filter((id) => !eSet.has(id)),
+    updatedAt: curr.updatedAt,
+  });
 }
 
 function initBroadcast() {
@@ -273,9 +323,24 @@ function mergeBundles(local: SktBundleData, remote: SktBundleData): SktBundleDat
     return local;
   }
 
+  const guard = readDeletedGuard();
   const hasPendingRetries = readRetryQueue().length > 0;
-  if (!hasPendingRetries) {
+  const delP = new Set(hasPendingRetries || Date.now() - guard.updatedAt < 45000 ? guard.participantIds : []);
+  const delE = new Set(hasPendingRetries || Date.now() - guard.updatedAt < 45000 ? guard.examIds : []);
+
+  const applyDeleteGuard = (b: SktBundleData): SktBundleData => {
+    if (delP.size === 0 && delE.size === 0) return b;
     return {
+      ...b,
+      peserta: b.peserta.filter((p) => !delP.has(p.id) && !delE.has(p.examId)),
+      ujian: b.ujian.filter((u) => !delE.has(u.id) && !delP.has(u.participantId)),
+      penilaian: b.penilaian.filter((s) => !delE.has(s.examId) && !delP.has(s.participantId)),
+      stlList: b.stlList.filter((s) => !delE.has(s.examId) && !delP.has(s.participantId)),
+    };
+  };
+
+  if (!hasPendingRetries) {
+    return applyDeleteGuard({
       pelatihList: remote.pelatihList,
       bankSoal: remote.bankSoal,
       peserta: remote.peserta,
@@ -283,10 +348,10 @@ function mergeBundles(local: SktBundleData, remote: SktBundleData): SktBundleDat
       penilaian: remote.penilaian,
       stlList: remote.stlList,
       logs: remote.logs.length > 0 ? remote.logs : local.logs,
-    };
+    });
   }
 
-  return {
+  return applyDeleteGuard({
     pelatihList: mergeByIdWithTimestamp(local.pelatihList, remote.pelatihList),
     bankSoal: mergeByIdWithTimestamp(local.bankSoal, remote.bankSoal),
     peserta: mergeByIdWithTimestamp(local.peserta, remote.peserta),
@@ -296,7 +361,7 @@ function mergeBundles(local: SktBundleData, remote: SktBundleData): SktBundleDat
     logs: mergeByIdWithTimestamp(local.logs as any, remote.logs as any)
       .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
       .slice(0, 600) as SktAuditLog[],
-  };
+  });
 }
 
 export interface SavePelatihInput {
@@ -333,6 +398,8 @@ export interface RegisterParticipantsInput {
     email?: string;
     noKta?: string;
     qabilahName?: string;
+    asalKwarda?: string;
+    memberOrgCode?: string;
   }>;
 }
 
@@ -850,7 +917,7 @@ export const sktService = {
       return { ok: false, error: 'Asal Qabilah wajib dipilih.', added: [], skipped: [] };
     }
 
-    // Strict Qabilah scope check for Pelatih Qabilah
+    // Scope check for Pelatih Qabilah (must match assigned Kwarda/PTMA or Pelatih's own Kwarda/PTMA)
     if (!isAdmin) {
       const uid = String(actor?.id || actor?.uid || '').trim().toLowerCase();
       const email = String(actor?.email || '').trim().toLowerCase();
@@ -860,15 +927,21 @@ export const sktService = {
           ((uid && String(p.memberId).toLowerCase() === uid) || (email && p.email === email))
       );
       if (myAssignments.length > 0) {
-        const permitted = myAssignments.some(
-          (a) =>
-            a.orgCode === cleanOrg &&
-            a.qabilahName.toLowerCase() === cleanQabilah.toLowerCase()
-        );
+        const permitted = myAssignments.some((a) => a.orgCode === cleanOrg);
         if (!permitted) {
           return {
             ok: false,
-            error: 'Pelatih Qabilah hanya dapat mendaftarkan peserta pada Qabilah penugasannya.',
+            error: 'Pelatih Qabilah hanya dapat mendaftarkan peserta pada Kwarda / PTMA penugasannya.',
+            added: [],
+            skipped: [],
+          };
+        }
+      } else {
+        const actorOrgCode = resolveStrictMemberOrgCode(actor);
+        if (!actorOrgCode || actorOrgCode !== cleanOrg) {
+          return {
+            ok: false,
+            error: 'Pelatih Qabilah hanya dapat mendaftarkan peserta pada Kwarda / PTMA asalnya sendiri.',
             added: [],
             skipped: [],
           };
@@ -885,6 +958,20 @@ export const sktService = {
     input.members.forEach((m, idx) => {
       const memberId = String(m.memberId || '').trim();
       if (!memberId) return;
+
+      // Strictly enforce same Kwarda / PTMA for non-admin Pelatih Qabilah
+      if (!isAdmin) {
+        const mOrg = m.memberOrgCode
+          ? String(m.memberOrgCode).trim().padStart(2, '0')
+          : resolveSingleCode(m.asalKwarda) || '';
+        if (!mOrg || mOrg !== cleanOrg) {
+          skipped.push({
+            namaLengkap: m.namaLengkap,
+            reason: `Asal Kwarda / PTMA berbeda dari ${orgEntity.name}`,
+          });
+          return;
+        }
+      }
 
       // Prevent duplicate enrollment for same member + same jenjang & tingkat if already active or graduated
       const duplicate = bundle.ujian.find(
@@ -997,46 +1084,149 @@ export const sktService = {
     return { ok: true, added, skipped };
   },
 
-  async removeParticipant(participantId: string, actor: User | null): Promise<{ ok: boolean; error?: string }> {
+  async removeParticipant(
+    participantIdOrExamId: string,
+    actor: User | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    const res = await this.removeParticipantsBatch([{ participantId: participantIdOrExamId, examId: participantIdOrExamId }], actor);
+    return { ok: res.ok, error: res.error };
+  },
+
+  async removeParticipantsBatch(
+    targets: Array<{ participantId?: string; examId?: string }>,
+    actor: User | null
+  ): Promise<{ ok: boolean; error?: string; deletedCount: number }> {
     const bundle = readLocalBundle();
     const isAdmin = canManageSktAdmin(actor);
     const isPelatih = isPelatihQabilahUser(actor, bundle.pelatihList);
     if (!isAdmin && !isPelatih) {
-      return { ok: false, error: 'Akses ditolak.' };
+      return { ok: false, error: 'Anda tidak memiliki izin menghapus peserta UKT.', deletedCount: 0 };
     }
 
-    const participant = bundle.peserta.find((p) => p.id === participantId);
-    const exam = bundle.ujian.find((u) => u.participantId === participantId || u.id === participant?.examId);
-    if (!participant) return { ok: false, error: 'Peserta tidak ditemukan.' };
-    if (exam && exam.status !== 'belum_dimulai' && !isAdmin) {
-      return { ok: false, error: 'Peserta yang sudah mulai ujian tidak dapat dihapus.' };
+    const uid = String(actor?.id || actor?.uid || '').trim().toLowerCase();
+    const email = String(actor?.email || '').trim().toLowerCase();
+    const myAssignments = bundle.pelatihList.filter(
+      (p) =>
+        p.status === 'aktif' &&
+        ((uid && String(p.memberId).toLowerCase() === uid) || (email && p.email === email))
+    );
+
+    const participantIdsToDelete = new Set<string>();
+    const examIdsToDelete = new Set<string>();
+    const deletedNames: string[] = [];
+
+    targets.forEach((t) => {
+      const pKey = String(t.participantId || '').trim();
+      const eKey = String(t.examId || '').trim();
+      const exam = bundle.ujian.find(
+        (u) => (eKey && u.id === eKey) || (pKey && (u.participantId === pKey || u.id === pKey))
+      );
+      const participant = bundle.peserta.find(
+        (p) =>
+          (pKey && p.id === pKey) ||
+          (eKey && p.examId === eKey) ||
+          (exam && (p.id === exam.participantId || p.examId === exam.id))
+      );
+
+      if (!exam && !participant) return;
+
+      const targetOrgCode = exam?.orgCode || participant?.orgCode || '';
+      const targetPelatihId = String(exam?.pelatihId || participant?.pelatihId || '').trim().toLowerCase();
+      if (!isAdmin && myAssignments.length > 0) {
+        const allowed =
+          myAssignments.some((a) => a.orgCode === targetOrgCode) || (uid && targetPelatihId === uid);
+        if (!allowed) return;
+      }
+
+      const finalPId = participant?.id || exam?.participantId || pKey;
+      const finalEId = exam?.id || participant?.examId || eKey;
+      if (finalPId) participantIdsToDelete.add(finalPId);
+      if (finalEId) examIdsToDelete.add(finalEId);
+      deletedNames.push(exam?.namaLengkap || participant?.namaLengkap || 'Peserta');
+    });
+
+    if (participantIdsToDelete.size === 0 && examIdsToDelete.size === 0) {
+      return { ok: false, error: 'Tidak ada peserta valid yang dapat dihapus.', deletedCount: 0 };
     }
 
-    bundle.peserta = bundle.peserta.filter((p) => p.id !== participantId);
-    if (exam) {
-      bundle.ujian = bundle.ujian.filter((u) => u.id !== exam.id);
-      bundle.penilaian = bundle.penilaian.filter((s) => s.examId !== exam.id);
-    }
+    const pIdsArr = Array.from(participantIdsToDelete);
+    const eIdsArr = Array.from(examIdsToDelete);
+    markIdsPendingDelete(pIdsArr, eIdsArr);
 
+    bundle.peserta = bundle.peserta.filter(
+      (p) => !participantIdsToDelete.has(p.id) && !examIdsToDelete.has(p.examId)
+    );
+    bundle.ujian = bundle.ujian.filter(
+      (u) => !examIdsToDelete.has(u.id) && !participantIdsToDelete.has(u.participantId)
+    );
+    bundle.penilaian = bundle.penilaian.filter(
+      (s) => !examIdsToDelete.has(s.examId) && !participantIdsToDelete.has(s.participantId)
+    );
+    bundle.stlList = bundle.stlList.filter(
+      (s) => !examIdsToDelete.has(s.examId) && !participantIdsToDelete.has(s.participantId)
+    );
+
+    const deletedCount = Math.max(deletedNames.length, pIdsArr.length, eIdsArr.length);
     appendLocalLog(bundle, actor, {
-      action: 'REMOVE_PESERTA',
+      action: deletedCount > 1 ? 'REMOVE_PESERTA_BATCH' : 'REMOVE_PESERTA',
       entityType: 'peserta',
-      entityId: participantId,
-      orgCode: participant.orgCode,
-      qabilahName: participant.qabilahName,
-      summary: `Hapus peserta belum diuji: ${participant.namaLengkap} (${getSktFullLabel(participant.jenjang, participant.tingkat)})`,
+      entityId: pIdsArr.join(','),
+      summary:
+        deletedCount > 1
+          ? `Hapus massal ${deletedCount} peserta UKT (${deletedNames.slice(0, 3).join(', ')}${deletedNames.length > 3 ? ', ...' : ''})`
+          : `Hapus peserta UKT: ${deletedNames[0] || 'Peserta'}`,
     });
 
     writeLocalBundle(bundle);
     broadcastChange(false);
 
-    const res = await postSktActionWithRetry('removeSktParticipant', {
-      participantId,
-      examId: exam?.id || '',
-      actor: buildActorPayload(actor),
-    });
-    if (res?.error) return { ok: false, error: String(res.error) };
-    return { ok: true };
+    const actorPayload = buildActorPayload(actor);
+    try {
+      const batchRes = await postSheetsApi(
+        {
+          action: 'removeSktParticipantsBatch',
+          participantIds: pIdsArr,
+          examIds: eIdsArr,
+          actor: actorPayload,
+        },
+        20000
+      );
+      if (batchRes && !batchRes.error) {
+        unmarkIdsPendingDelete(pIdsArr, eIdsArr);
+        return { ok: true, deletedCount };
+      }
+      const errMsg = String(batchRes?.error || '').toLowerCase();
+      if (
+        errMsg &&
+        !errMsg.includes('action not found') &&
+        !errMsg.includes('belum tersedia') &&
+        !errMsg.includes('tidak ditemukan')
+      ) {
+        return { ok: false, error: String(batchRes.error), deletedCount: 0 };
+      }
+    } catch {
+      // Fallback below
+    }
+
+    // Fallback for single-item delete or older deployed Apps Script without batch endpoint
+    const maxLen = Math.max(pIdsArr.length, eIdsArr.length);
+    let anyFailedError = '';
+    for (let i = 0; i < maxLen; i++) {
+      const pId = pIdsArr[i] || '';
+      const eId = eIdsArr[i] || '';
+      const res = await postSktActionWithRetry('removeSktParticipant', {
+        participantId: pId,
+        examId: eId,
+        actor: actorPayload,
+      });
+      if (res && !res.error) {
+        unmarkIdsPendingDelete(pId ? [pId] : [], eId ? [eId] : []);
+      } else if (res?.error) {
+        anyFailedError = String(res.error);
+      }
+    }
+    if (anyFailedError) return { ok: false, error: anyFailedError, deletedCount: 0 };
+    return { ok: true, deletedCount };
   },
 
   // -------------------------------------------------------------------------
@@ -1068,7 +1258,7 @@ export const sktService = {
       };
     }
 
-    // Strict Qabilah scope check for Pelatih
+    // Scope check for assigned Pelatih (allow exams created by Pelatih or within assigned Kwarda/PTMA)
     if (!isAdmin) {
       const uid = String(actor?.id || actor?.uid || '').trim().toLowerCase();
       const email = String(actor?.email || '').trim().toLowerCase();
@@ -1078,13 +1268,11 @@ export const sktService = {
           ((uid && String(p.memberId).toLowerCase() === uid) || (email && p.email === email))
       );
       if (myAssignments.length > 0) {
-        const permitted = myAssignments.some(
-          (a) =>
-            a.orgCode === exam.orgCode &&
-            a.qabilahName.toLowerCase() === exam.qabilahName.toLowerCase()
-        );
+        const permitted =
+          String(exam.pelatihId || '').trim().toLowerCase() === uid ||
+          myAssignments.some((a) => a.orgCode === exam.orgCode);
         if (!permitted) {
-          return { ok: false, error: 'Anda tidak berwenang menilai peserta dari Qabilah lain.' };
+          return { ok: false, error: 'Anda tidak berwenang menilai peserta dari Kwarda / PTMA lain.' };
         }
       }
     }

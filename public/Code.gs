@@ -404,6 +404,10 @@ function doPost(e) {
       return handleRemoveSktParticipant(data);
     }
 
+    if (action == 'removeSktParticipantsBatch') {
+      return handleRemoveSktParticipantsBatch(data);
+    }
+
     if (action == 'saveSktAssessment') {
       return handleSaveSktAssessment(data);
     }
@@ -7046,36 +7050,124 @@ function handleRegisterSktParticipants(data) {
   return responseOk({ success: true, count: savedCount });
 }
 
+function deleteSktRowsByIdSets_(pSet, eSet) {
+  var pesSheet = getSheet('SKT_PESERTA');
+  var pVals = pesSheet.getDataRange().getValues();
+  if (pVals.length > 1) {
+    var pHeaders = pVals[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var pIdCol = Math.max(0, pHeaders.indexOf('id'));
+    var pExamCol = pHeaders.indexOf('examid');
+    for (var i = pVals.length - 1; i >= 1; i--) {
+      var rp = String(pVals[i][pIdCol] || '').trim();
+      var re = pExamCol !== -1 ? String(pVals[i][pExamCol] || '').trim() : '';
+      if (pSet[rp] || (re && eSet[re])) {
+        if (re) eSet[re] = true;
+        if (rp) pSet[rp] = true;
+        pesSheet.deleteRow(i + 1);
+      }
+    }
+  }
+
+  var ujnSheet = getSheet('SKT_UJIAN');
+  var uVals = ujnSheet.getDataRange().getValues();
+  if (uVals.length > 1) {
+    var uHeaders = uVals[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var uIdCol = Math.max(0, uHeaders.indexOf('id'));
+    var uPartCol = uHeaders.indexOf('participantid');
+    for (var j = uVals.length - 1; j >= 1; j--) {
+      var ru = String(uVals[j][uIdCol] || '').trim();
+      var rpart = uPartCol !== -1 ? String(uVals[j][uPartCol] || '').trim() : '';
+      if (eSet[ru] || (rpart && pSet[rpart])) {
+        if (ru) eSet[ru] = true;
+        ujnSheet.deleteRow(j + 1);
+      }
+    }
+  }
+
+  var nilSheet = getSheet('SKT_PENILAIAN');
+  var nVals = nilSheet.getDataRange().getValues();
+  if (nVals.length > 1) {
+    var nHeaders = nVals[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var nExamCol = nHeaders.indexOf('examid');
+    var nPartCol = nHeaders.indexOf('participantid');
+    for (var k = nVals.length - 1; k >= 1; k--) {
+      var ne = nExamCol !== -1 ? String(nVals[k][nExamCol] || '').trim() : '';
+      var np = nPartCol !== -1 ? String(nVals[k][nPartCol] || '').trim() : '';
+      if ((ne && eSet[ne]) || (np && pSet[np])) {
+        nilSheet.deleteRow(k + 1);
+      }
+    }
+  }
+
+  var stlSheet = getSheet('SKT_STL');
+  var sVals = stlSheet.getDataRange().getValues();
+  if (sVals.length > 1) {
+    var sHeaders = sVals[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    var sExamCol = sHeaders.indexOf('examid');
+    var sPartCol = sHeaders.indexOf('participantid');
+    for (var m = sVals.length - 1; m >= 1; m--) {
+      var se = sExamCol !== -1 ? String(sVals[m][sExamCol] || '').trim() : '';
+      var sp = sPartCol !== -1 ? String(sVals[m][sPartCol] || '').trim() : '';
+      if ((se && eSet[se]) || (sp && pSet[sp])) {
+        stlSheet.deleteRow(m + 1);
+      }
+    }
+  }
+  SpreadsheetApp.flush();
+}
+
 function handleRemoveSktParticipant(data) {
   var auth = verifySktActor_(data.actor || data, false);
   if (!auth.ok) return responseError(auth.message);
   var participantId = String(data.participantId || '').trim();
   var examId = String(data.examId || '').trim();
-  if (!participantId) return responseError('ID peserta wajib diisi.');
+  if (!participantId && !examId) return responseError('ID peserta wajib diisi.');
 
-  var pesSheet = getSheet('SKT_PESERTA');
-  var pRows = pesSheet.getDataRange().getValues();
-  for (var i = pRows.length - 1; i >= 1; i--) {
-    if (String(pRows[i][0]).trim() === participantId) {
-      pesSheet.deleteRow(i + 1);
-      break;
-    }
-  }
-  if (examId) {
-    var ujnSheet = getSheet('SKT_UJIAN');
-    var uRows = ujnSheet.getDataRange().getValues();
-    for (var j = uRows.length - 1; j >= 1; j--) {
-      if (String(uRows[j][0]).trim() === examId) {
-        ujnSheet.deleteRow(j + 1);
-        break;
-      }
-    }
-  }
+  var pSet = {};
+  var eSet = {};
+  if (participantId) pSet[participantId] = true;
+  if (examId) eSet[examId] = true;
+  deleteSktRowsByIdSets_(pSet, eSet);
+
   appendSktLog_({
     action: 'REMOVE_PESERTA',
     entityType: 'peserta',
-    entityId: participantId,
-    summary: 'Hapus peserta UKT sebelum ujian ID ' + participantId,
+    entityId: participantId || examId,
+    summary: 'Hapus peserta UKT ID ' + (participantId || examId),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+  return responseOk({ success: true });
+}
+
+function handleRemoveSktParticipantsBatch(data) {
+  var auth = verifySktActor_(data.actor || data, false);
+  if (!auth.ok) return responseError(auth.message);
+  var participantIds = Array.isArray(data.participantIds) ? data.participantIds : [];
+  var examIds = Array.isArray(data.examIds) ? data.examIds : [];
+  var pSet = {};
+  var eSet = {};
+  for (var i = 0; i < participantIds.length; i++) {
+    var pid = String(participantIds[i] || '').trim();
+    if (pid) pSet[pid] = true;
+  }
+  for (var j = 0; j < examIds.length; j++) {
+    var eid = String(examIds[j] || '').trim();
+    if (eid) eSet[eid] = true;
+  }
+  if (Object.keys(pSet).length === 0 && Object.keys(eSet).length === 0) {
+    return responseError('Daftar peserta yang akan dihapus kosong.');
+  }
+
+  deleteSktRowsByIdSets_(pSet, eSet);
+
+  appendSktLog_({
+    action: 'REMOVE_PESERTA_BATCH',
+    entityType: 'peserta',
+    entityId: Object.keys(pSet).slice(0, 10).join(','),
+    summary: 'Hapus massal ' + Math.max(Object.keys(pSet).length, Object.keys(eSet).length) + ' peserta UKT',
     actorId: auth.actorId,
     actorName: auth.actorName,
     actorEmail: auth.actorEmail,

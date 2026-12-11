@@ -102,47 +102,9 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D tidak didukung browser.');
 
-  // 1. Warm ivory parchment background
-  ctx.fillStyle = '#fffdf7';
+  // 1. Clean pure white background without page borders
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
-
-  // Subtle decorative emerald corner tint
-  const topGrad = ctx.createLinearGradient(0, 0, W, 380);
-  topGrad.addColorStop(0, 'rgba(6, 95, 70, 0.06)');
-  topGrad.addColorStop(0.5, 'rgba(217, 119, 6, 0.04)');
-  topGrad.addColorStop(1, 'rgba(6, 95, 70, 0.06)');
-  ctx.fillStyle = topGrad;
-  ctx.fillRect(46, 46, W - 92, H - 92);
-
-  // 2. Formal ornate double border frame (Emerald + Gold)
-  ctx.strokeStyle = '#065f46';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(44, 44, W - 88, H - 88);
-
-  ctx.strokeStyle = '#b45309';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(62, 62, W - 124, H - 124);
-
-  ctx.strokeStyle = '#047857';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(72, 72, W - 144, H - 144);
-
-  // Corner gold ornaments
-  const corners = [
-    [62, 62, 1, 1],
-    [W - 62, 62, -1, 1],
-    [62, H - 62, 1, -1],
-    [W - 62, H - 62, -1, -1],
-  ];
-  ctx.fillStyle = '#b45309';
-  corners.forEach(([x, y, dx, dy]) => {
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + dx * 36, y);
-    ctx.lineTo(x, y + dy * 36);
-    ctx.closePath();
-    ctx.fill();
-  });
 
   // Subtle center watermark
   ctx.save();
@@ -244,7 +206,7 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   const rows: Array<[string, string]> = [
     ['Nama Lengkap', stl.namaLengkap || '-'],
     ['No. KTA HW Jateng', stl.noKta || '-'],
-    ['Asal Qabilah', stl.qabilahName || '-'],
+    ['Qabilah / Sekolah / Kampus', stl.qabilahName || '-'],
     ['Kwarda / PTMA', stl.orgName || '-'],
     ['Jenjang Kepanduan', getSktJenjangLabel(stl.jenjang)],
     ['Tanggal Pelantikan', formatIndonesianDateLong(stl.tanggalPelantikan)],
@@ -268,12 +230,12 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
     ctx.fillText(label, boxX + 34, rowY);
 
     ctx.fillStyle = '#475569';
-    ctx.fillText(':', boxX + 306, rowY);
+    ctx.fillText(':', boxX + 345, rowY);
 
     ctx.fillStyle = idx === 0 ? '#064e3b' : '#0f172a';
     ctx.font = idx === 0 ? 'bold 25px Georgia, "Times New Roman", serif' : '600 22px Georgia, "Times New Roman", serif';
-    const valLines = wrapCanvasText(ctx, val, boxW - 365);
-    ctx.fillText(valLines[0] || '-', boxX + 332, rowY);
+    const valLines = wrapCanvasText(ctx, val, boxW - 398);
+    ctx.fillText(valLines[0] || '-', boxX + 368, rowY);
 
     if (idx < rows.length - 1) {
       ctx.strokeStyle = '#f1f5f9';

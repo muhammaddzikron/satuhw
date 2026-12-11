@@ -52,6 +52,7 @@ import {
   getSktFullLabel,
   getSktStatusMeta,
   getTingkatListForJenjang,
+  normalizeQabilahCompare,
   parseJenjangTingkatFromText,
   SKT_ALL_TINGKAT,
   SKT_JENJANG_CATALOG,
@@ -116,6 +117,22 @@ export const AdminSktWorkspace: React.FC = () => {
   const [resultJenjangFilter, setResultJenjangFilter] = useState('all');
   const [resultTingkatFilter, setResultTingkatFilter] = useState('all');
   const [resultStatusFilter, setResultStatusFilter] = useState('all');
+
+  // Selection & Delete Participants (Single + Bulk)
+  const [selectedExamIds, setSelectedExamIds] = useState<string[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<SktExamSession[] | null>(null);
+  const [deletingParticipants, setDeletingParticipants] = useState(false);
+
+  // Admin Register Participant UKT Modal
+  const [showAddPesertaModal, setShowAddPesertaModal] = useState(false);
+  const [regOrgCode, setRegOrgCode] = useState('01');
+  const [regQabilahName, setRegQabilahName] = useState('');
+  const [regOrgQabilahList, setRegOrgQabilahList] = useState<Array<{ id: string; namaQabilah: string }>>([]);
+  const [regJenjang, setRegJenjang] = useState<SktJenjangId>('athfal');
+  const [regTingkat, setRegTingkat] = useState<SktTingkatId>('melati_1');
+  const [regMemberSearch, setRegMemberSearch] = useState('');
+  const [regSelectedMemberIds, setRegSelectedMemberIds] = useState<string[]>([]);
+  const [savingRegPeserta, setSavingRegPeserta] = useState(false);
 
   // STL & Log Search
   const [stlSearch, setStlSearch] = useState('');
@@ -186,6 +203,32 @@ export const AdminSktWorkspace: React.FC = () => {
       cancelled = true;
     };
   }, [showAddPelatihModal, assignOrgCode, masterOrgs]);
+
+  // Keep Admin Register Participant Tingkat synced + load Qabilah/Sekolah options
+  const regTingkatOptions = useMemo(() => getTingkatListForJenjang(regJenjang), [regJenjang]);
+  useEffect(() => {
+    if (!regTingkatOptions.some((t) => t.id === regTingkat) && regTingkatOptions[0]) {
+      setRegTingkat(regTingkatOptions[0].id);
+    }
+  }, [regTingkatOptions, regTingkat]);
+
+  useEffect(() => {
+    if (!showAddPesertaModal || !regOrgCode) return;
+    const org = masterOrgs.find((o) => o.code === regOrgCode);
+    if (!org) return;
+    let cancelled = false;
+    kwardaPtmaService
+      .getOrgWorkspaceData(regOrgCode, org.type === 'Kwarda', false)
+      .then((ws) => {
+        if (!cancelled) {
+          setRegOrgQabilahList(ws.qabilah.map((q) => ({ id: q.id, namaQabilah: q.namaQabilah })));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showAddPesertaModal, regOrgCode, masterOrgs]);
 
   // -------------------------------------------------------------------------
   // 1. DASHBOARD MONITORING COMPUTATIONS (100% REAL DATA)
@@ -566,11 +609,10 @@ export const AdminSktWorkspace: React.FC = () => {
   };
 
   // -------------------------------------------------------------------------
-  // 4. MONITORING & HASIL UJIAN + EXPORT EXCEL
+  // 4. MONITORING & HASIL UJIAN + REGISTER / DELETE PARTICIPANTS + EXPORT EXCEL
   // -------------------------------------------------------------------------
   const filteredResults = useMemo(() => {
     return bundle.ujian.filter((e) => {
-      if (subTab === 'monitoring_ujian' && e.status === 'lulus') return false;
       if (resultOrgFilter !== 'all' && e.orgCode !== resultOrgFilter) return false;
       if (resultQabilahFilter.trim() && !e.qabilahName.toLowerCase().includes(resultQabilahFilter.trim().toLowerCase())) {
         return false;
@@ -591,7 +633,6 @@ export const AdminSktWorkspace: React.FC = () => {
     });
   }, [
     bundle.ujian,
-    subTab,
     resultOrgFilter,
     resultQabilahFilter,
     resultJenjangFilter,
@@ -600,13 +641,119 @@ export const AdminSktWorkspace: React.FC = () => {
     resultSearch,
   ]);
 
+  const regCandidateMembers = useMemo(() => {
+    const q = regMemberSearch.trim().toLowerCase();
+    return members
+      .filter((m) => {
+        if (!m.id || !m.namaLengkap) return false;
+        if (!q) return true;
+        return (
+          m.namaLengkap.toLowerCase().includes(q) ||
+          String(m.qabilah || m.asalQabilah || '').toLowerCase().includes(q) ||
+          String(m.asalKwarda || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 35);
+  }, [members, regMemberSearch]);
+
+  const handleAdminSaveParticipants = async () => {
+    const cleanQab = regQabilahName.trim();
+    if (!regOrgCode || !cleanQab) {
+      showToast('error', 'Asal Kwarda / PTMA dan Asal Qabilah / Sekolah / Kampus pelaksanaan UKT wajib diisi.');
+      return;
+    }
+    if (regSelectedMemberIds.length === 0) {
+      showToast('error', 'Pilih minimal satu peserta dari daftar anggota.');
+      return;
+    }
+    const pickedMembers = members.filter((m) => regSelectedMemberIds.includes(String(m.id)));
+    if (pickedMembers.length === 0) return;
+
+    setSavingRegPeserta(true);
+    try {
+      const matchedQab = regOrgQabilahList.find(
+        (q) => normalizeQabilahCompare(q.namaQabilah) === normalizeQabilahCompare(cleanQab)
+      );
+      const res = await sktService.registerParticipants(
+        {
+          orgCode: regOrgCode,
+          qabilahId: matchedQab?.id || '',
+          qabilahName: cleanQab,
+          jenjang: regJenjang,
+          tingkat: regTingkat,
+          members: pickedMembers.map((m) => ({
+            memberId: String(m.id),
+            namaLengkap: m.namaLengkap,
+            email: m.email,
+            noKta: extractMemberKtaNumber(m),
+            qabilahName: cleanQab,
+          })),
+        },
+        user
+      );
+      if (!res.ok) {
+        showToast('error', res.error || 'Gagal mendaftarkan peserta UKT.');
+        return;
+      }
+      setBundle(sktService.getLocalSnapshot());
+      setShowAddPesertaModal(false);
+      setRegSelectedMemberIds([]);
+      setRegMemberSearch('');
+      const skippedNote =
+        res.skipped.length > 0 ? ` (${res.skipped.length} dilewati karena duplikat)` : '';
+      showToast('success', `${res.added.length} peserta berhasil didaftarkan ke UKT${skippedNote}.`);
+    } finally {
+      setSavingRegPeserta(false);
+    }
+  };
+
+  const handleToggleSelectExam = (examId: string) => {
+    setSelectedExamIds((prev) =>
+      prev.includes(examId) ? prev.filter((id) => id !== examId) : [...prev, examId]
+    );
+  };
+
+  const handleToggleSelectAllExams = (list: SktExamSession[]) => {
+    const visibleIds = list.map((e) => e.id);
+    if (visibleIds.length === 0) return;
+    const allSelected = visibleIds.every((id) => selectedExamIds.includes(id));
+    if (allSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedExamIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedExamIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleConfirmDeleteParticipants = async () => {
+    if (!deleteTargets || deleteTargets.length === 0) return;
+    setDeletingParticipants(true);
+    try {
+      const res = await sktService.removeParticipantsBatch(
+        deleteTargets.map((ex) => ({ participantId: ex.participantId, examId: ex.id })),
+        user
+      );
+      if (!res.ok) {
+        showToast('error', res.error || 'Gagal menghapus peserta.');
+        return;
+      }
+      const deletedIds = new Set(deleteTargets.map((t) => t.id));
+      setSelectedExamIds((prev) => prev.filter((id) => !deletedIds.has(id)));
+      setBundle(sktService.getLocalSnapshot());
+      setDeleteTargets(null);
+      showToast('success', `${res.deletedCount} peserta berhasil dihapus dari manajemen SKT.`);
+    } finally {
+      setDeletingParticipants(false);
+    }
+  };
+
   const handleExportResultsExcel = () => {
     const rows = filteredResults.map((e, idx) => ({
       No: idx + 1,
       'Nama Peserta': e.namaLengkap,
       'No. KTA HW Jateng': e.noKta || '-',
-      'Kwarda / PTMA': e.orgName,
-      Qabilah: e.qabilahName,
+      'Asal Kwarda / PTMA': e.orgName,
+      'Asal Qabilah / Sekolah / Kampus': e.qabilahName,
       'Jenjang / Tingkat': getSktFullLabel(e.jenjang, e.tingkat),
       'Soal Tuntas': `${e.tuntasCount}/${e.totalQuestions}`,
       'Score (%)': e.scorePercent,
@@ -715,7 +862,7 @@ export const AdminSktWorkspace: React.FC = () => {
           { id: 'dashboard', label: 'Dashboard Monitoring', icon: BarChart3 },
           { id: 'pelatih', label: `Pelatih Qabilah (${bundle.pelatihList.length})`, icon: Shield },
           { id: 'bank_soal', label: `Bank Soal SKT (${bundle.bankSoal.length})`, icon: BookOpen },
-          { id: 'monitoring_ujian', label: 'Monitoring Ujian', icon: Activity },
+          { id: 'monitoring_ujian', label: `Monitoring Ujian (${bundle.ujian.length})`, icon: Activity },
           { id: 'hasil_ujian', label: `Hasil Ujian (${bundle.ujian.length})`, icon: ClipboardCheck },
           { id: 'stl', label: `Surat Tanda Lulus (${bundle.stlList.length})`, icon: Award },
           { id: 'riwayat', label: 'Riwayat Aktivitas', icon: History },
@@ -984,7 +1131,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 type="text"
                 value={pelatihQabilahFilter}
                 onChange={(e) => setPelatihQabilahFilter(e.target.value)}
-                placeholder="Filter nama Qabilah..."
+                placeholder="Filter Qabilah / Sekolah / Kampus..."
                 className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
               />
             </div>
@@ -1006,8 +1153,8 @@ export const AdminSktWorkspace: React.FC = () => {
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                     <th className="py-3 px-4 w-12 text-center">No</th>
                     <th className="py-3 px-4">Nama Pelatih</th>
-                    <th className="py-3 px-4">Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Qabilah</th>
+                    <th className="py-3 px-4">Asal Kwarda / PTMA</th>
+                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
                     <th className="py-3 px-4">Nomor WhatsApp</th>
                     <th className="py-3 px-3 text-center">Total Peserta</th>
                     <th className="py-3 px-3 text-center">Status</th>
@@ -1325,7 +1472,7 @@ export const AdminSktWorkspace: React.FC = () => {
                   type="text"
                   value={resultSearch}
                   onChange={(e) => setResultSearch(e.target.value)}
-                  placeholder="Cari peserta, Qabilah, Pelatih..."
+                  placeholder="Cari peserta, Qabilah/Sekolah/Kampus, Pelatih..."
                   className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl"
                 />
               </div>
@@ -1347,7 +1494,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 type="text"
                 value={resultQabilahFilter}
                 onChange={(e) => setResultQabilahFilter(e.target.value)}
-                placeholder="Filter Qabilah..."
+                placeholder="Filter Qabilah / Sekolah / Kampus..."
                 className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
               />
 
@@ -1376,22 +1523,47 @@ export const AdminSktWorkspace: React.FC = () => {
                 <option value="belum_dimulai">Belum Dimulai</option>
                 <option value="sedang_diuji">Sedang Diuji</option>
                 <option value="belum_tuntas">Belum Tuntas</option>
-                {subTab === 'hasil_ujian' && <option value="lulus">Lulus</option>}
+                <option value="lulus">Lulus</option>
               </select>
             </div>
 
-            {subTab === 'hasil_ujian' && (
-              <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedExamIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteTargets(bundle.ujian.filter((e) => selectedExamIds.includes(e.id)))
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                    <span>Hapus Terpilih ({selectedExamIds.length})</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleExportResultsExcel}
-                  disabled={filteredResults.length === 0}
-                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  onClick={() => setShowAddPesertaModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:opacity-95 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
-                  <FileSpreadsheet size={14} /> Export Hasil ke Excel (.xlsx)
+                  <UserPlus size={14} />
+                  <span>Daftarkan Peserta UKT</span>
                 </button>
+                {subTab === 'hasil_ujian' && (
+                  <button
+                    type="button"
+                    onClick={handleExportResultsExcel}
+                    disabled={filteredResults.length === 0}
+                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <FileSpreadsheet size={14} /> Export Hasil ke Excel (.xlsx)
+                  </button>
+                )}
               </div>
-            )}
+            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
@@ -1399,10 +1571,22 @@ export const AdminSktWorkspace: React.FC = () => {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4 w-12 text-center">No</th>
+                    <th className="py-3 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua peserta"
+                        checked={
+                          filteredResults.length > 0 &&
+                          filteredResults.every((e) => selectedExamIds.includes(e.id))
+                        }
+                        onChange={() => handleToggleSelectAllExams(filteredResults)}
+                        className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                    </th>
+                    <th className="py-3 px-3 w-10 text-center">No</th>
                     <th className="py-3 px-4">Nama Peserta</th>
-                    <th className="py-3 px-4">Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Qabilah</th>
+                    <th className="py-3 px-4">Asal Kwarda / PTMA</th>
+                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
                     <th className="py-3 px-4">Jenjang / Tingkat</th>
                     <th className="py-3 px-3 text-center">Score</th>
                     <th className="py-3 px-4 min-w-[130px]">Progress</th>
@@ -1413,7 +1597,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {filteredResults.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                      <td colSpan={10} className="py-12 text-center text-slate-400">
                         Tidak ada data ujian pada filter ini.
                       </td>
                     </tr>
@@ -1421,9 +1605,22 @@ export const AdminSktWorkspace: React.FC = () => {
                     filteredResults.map((ex, idx) => {
                       const st = getSktStatusMeta(ex.status);
                       const stlReady = canDownloadStl(ex);
+                      const isChecked = selectedExamIds.includes(ex.id);
                       return (
-                        <tr key={ex.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 text-center font-bold text-slate-500">{idx + 1}</td>
+                        <tr
+                          key={ex.id}
+                          className={isChecked ? 'bg-rose-50/40' : 'hover:bg-slate-50/70'}
+                        >
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Pilih ${ex.namaLengkap}`}
+                              checked={isChecked}
+                              onChange={() => handleToggleSelectExam(ex.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                            />
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
                           <td className="py-3 px-4">
                             <p className="font-bold text-slate-900">{ex.namaLengkap}</p>
                             <p className="text-[10px] text-slate-400">Pelatih: {ex.pelatihName}</p>
@@ -1485,6 +1682,14 @@ export const AdminSktWorkspace: React.FC = () => {
                                   <LockOpen size={14} />
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTargets([ex])}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                title="Hapus peserta"
+                              >
+                                <Trash2 size={13} /> Hapus
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1720,7 +1925,7 @@ export const AdminSktWorkspace: React.FC = () => {
               {/* Step 2: Select Kwarda / PTMA */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">2. Kwarda / Qabilah PTMA</label>
+                  <label className="block font-bold text-slate-700 mb-1">2. Asal Kwarda / PTMA</label>
                   <select
                     value={assignOrgCode}
                     onChange={(e) => {
@@ -1738,7 +1943,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">3. Nama Qabilah Penugasan</label>
+                  <label className="block font-bold text-slate-700 mb-1">3. Asal Qabilah / Sekolah / Kampus</label>
                   {orgQabilahList.length > 0 && (
                     <select
                       value={assignQabilahId}
@@ -1761,7 +1966,7 @@ export const AdminSktWorkspace: React.FC = () => {
                     type="text"
                     value={assignQabilahName}
                     onChange={(e) => setAssignQabilahName(e.target.value)}
-                    placeholder="Contoh: Qabilah SMA Muhammadiyah 1"
+                    placeholder="Contoh: Qabilah SMA Muhammadiyah 1 / UMP"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
@@ -1914,6 +2119,251 @@ export const AdminSktWorkspace: React.FC = () => {
           onClose={() => setStlModalExam(null)}
           onIssued={() => setBundle(sktService.getLocalSnapshot())}
         />
+      )}
+
+      {/* MODAL: ADMIN DAFTARKAN PESERTA UKT */}
+      {showAddPesertaModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-display font-black text-base">Daftarkan Peserta UKT SKT</h3>
+                <p className="text-[11px] text-emerald-100">
+                  Tentukan Asal Kwarda/PTMA serta Asal Qabilah/Sekolah/Kampus pelaksanaan UKT dan pilih peserta.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddPesertaModal(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">1. Asal Kwarda / PTMA</label>
+                  <select
+                    value={regOrgCode}
+                    onChange={(e) => {
+                      setRegOrgCode(e.target.value);
+                      setRegQabilahName('');
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    {masterOrgs.map((o) => (
+                      <option key={o.code} value={o.code}>
+                        {o.kodeWilayah} · {o.name} ({o.type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    2. Asal Qabilah / Sekolah / Kampus UKT
+                  </label>
+                  {regOrgQabilahList.length > 0 && (
+                    <select
+                      value={
+                        regOrgQabilahList.some(
+                          (q) =>
+                            normalizeQabilahCompare(q.namaQabilah) ===
+                            normalizeQabilahCompare(regQabilahName)
+                        )
+                          ? regQabilahName
+                          : ''
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) setRegQabilahName(e.target.value);
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl mb-1.5"
+                    >
+                      <option value="">-- Pilih Qabilah / Sekolah / Kampus --</option>
+                      {regOrgQabilahList.map((q) => (
+                        <option key={q.id} value={q.namaQabilah}>
+                          {q.namaQabilah}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    value={regQabilahName}
+                    onChange={(e) => setRegQabilahName(e.target.value)}
+                    placeholder="Contoh: Qabilah SMA Muhammadiyah 1 / UMP"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">3. Jenjang Pandu</label>
+                  <select
+                    value={regJenjang}
+                    onChange={(e) => setRegJenjang(e.target.value as SktJenjangId)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    {SKT_JENJANG_CATALOG.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        {j.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">4. Tingkat Kenaikan</label>
+                  <select
+                    value={regTingkat}
+                    onChange={(e) => setRegTingkat(e.target.value as SktTingkatId)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    {regTingkatOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-700">
+                    5. Pilih Peserta ({regSelectedMemberIds.length} dipilih)
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={regMemberSearch}
+                  onChange={(e) => setRegMemberSearch(e.target.value)}
+                  placeholder="Cari nama anggota, Kwarda, atau Qabilah..."
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                />
+                <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {regCandidateMembers.map((m) => {
+                    const idStr = String(m.id);
+                    const checked = regSelectedMemberIds.includes(idStr);
+                    return (
+                      <label
+                        key={idStr}
+                        className={`px-3.5 py-2 flex items-center justify-between gap-2 cursor-pointer ${
+                          checked ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setRegSelectedMemberIds((prev) =>
+                                prev.includes(idStr)
+                                  ? prev.filter((x) => x !== idStr)
+                                  : [...prev, idStr]
+                              )
+                            }
+                            className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-900 truncate">{m.namaLengkap}</p>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {m.qabilah || m.asalQabilah || '-'} · {m.asalKwarda || '-'}
+                            </p>
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddPesertaModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleAdminSaveParticipants}
+                disabled={savingRegPeserta || regSelectedMemberIds.length === 0}
+                className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {savingRegPeserta ? 'Menyimpan...' : `Simpan ${regSelectedMemberIds.length} Peserta`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: KONFIRMASI HAPUS PESERTA (SATUAN / MASSAL) */}
+      {deleteTargets && deleteTargets.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden text-xs">
+            <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 size={17} />
+                <h3 className="font-display font-black text-sm">
+                  Konfirmasi Hapus Peserta SKT ({deleteTargets.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingParticipants}
+                onClick={() => setDeleteTargets(null)}
+                className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-slate-700 leading-relaxed">
+                Anda akan menghapus <strong>{deleteTargets.length} peserta</strong> beserta data sesi ujian, penilaian, dan STL terkait dari manajemen SKT:
+              </p>
+              <div className="max-h-36 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1">
+                {deleteTargets.slice(0, 6).map((t) => (
+                  <p key={t.id} className="font-semibold text-slate-800 truncate">
+                    • {t.namaLengkap} <span className="text-slate-500 font-normal">({t.qabilahName})</span>
+                  </p>
+                ))}
+                {deleteTargets.length > 6 && (
+                  <p className="text-[11px] text-slate-500 italic">
+                    ... dan {deleteTargets.length - 6} peserta lainnya.
+                  </p>
+                )}
+              </div>
+              <p className="text-[11px] text-rose-600 font-semibold">
+                Penghapusan disinkronkan secara langsung ke Google Spreadsheet.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingParticipants}
+                  onClick={() => setDeleteTargets(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingParticipants}
+                  onClick={handleConfirmDeleteParticipants}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 size={14} />
+                  <span>{deletingParticipants ? 'Menghapus...' : 'Ya, Hapus Peserta'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import {
   SktTingkatId,
   User,
 } from '../types';
+import { resolveSingleCode } from '../data/kwardaList';
 
 export interface SktTingkatMeta {
   id: SktTingkatId;
@@ -377,6 +378,48 @@ export function getPelatihAssignmentsForUser(
     const pEmail = String(p.email || '').trim().toLowerCase();
     return Boolean((uid && pId && uid === pId) || (email && pEmail && email === pEmail));
   });
+}
+
+/**
+ * Strictly resolves a member/user's origin Kwarda / Qabilah PTMA code ('01'..'58').
+ * Returns null if origin cannot be determined (never falls back to an unrelated Kwarda).
+ */
+export function resolveStrictMemberOrgCode(
+  record?: Partial<User> | Record<string, any> | null
+): string | null {
+  if (!record) return null;
+  const r = record as any;
+
+  const rawCode = r.kodeKwarda || r.kwardaCode;
+  if (rawCode) {
+    const c = resolveSingleCode(String(rawCode));
+    if (c) return c;
+  }
+
+  const rawPtma = r.qabilahPtma || r.ptma;
+  if (rawPtma) {
+    const c = resolveSingleCode(String(rawPtma));
+    if (c) return c;
+  }
+
+  const rawQab = String(r.qabilah || r.asalQabilah || '').trim();
+  if (rawQab) {
+    const qCode = resolveSingleCode(rawQab);
+    if (qCode && parseInt(qCode, 10) >= 36) return qCode;
+  }
+
+  const regionFields = [r.asalKwarda, r.asalDaerah, r.kwarda, r.kabupaten, r.kota].filter(Boolean);
+  for (const cand of regionFields) {
+    const c = resolveSingleCode(String(cand));
+    if (c) return c;
+  }
+
+  if (rawQab) {
+    const c = resolveSingleCode(rawQab);
+    if (c) return c;
+  }
+
+  return null;
 }
 
 /**
