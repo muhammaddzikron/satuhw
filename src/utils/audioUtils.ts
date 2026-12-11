@@ -6,11 +6,11 @@ export const extractGoogleDriveFileId = (url?: string | null): string | null => 
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  // Format 1: https://drive.google.com/file/d/FILE_ID/view...
-  const matchFileD = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/i);
+  // Format 1: https://drive.google.com/file/d/FILE_ID/view... or /file/u/0/d/FILE_ID/...
+  const matchFileD = trimmed.match(/\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i);
   if (matchFileD && matchFileD[1]) return matchFileD[1];
 
-  // Format 2: https://drive.google.com/d/FILE_ID... or https://docs.google.com/d/FILE_ID...
+  // Format 2: https://drive.google.com/d/FILE_ID... or https://docs.google.com/.../d/FILE_ID...
   const matchD = trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/i);
   if (matchD && matchD[1]) return matchD[1];
 
@@ -18,16 +18,25 @@ export const extractGoogleDriveFileId = (url?: string | null): string | null => 
   const matchIdParam = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/i);
   if (matchIdParam && matchIdParam[1]) return matchIdParam[1];
 
-  // Format 4: https://drive.google.com/uc?id=FILE_ID
-  const matchUc = trimmed.match(/\/uc\?(?:[^&]+&)*id=([a-zA-Z0-9_-]+)/i);
+  // Format 4: https://drive.google.com/uc?id=FILE_ID or /api/drive-audio?id=FILE_ID
+  const matchUc = trimmed.match(/\/(?:uc|drive-audio|download)\?(?:[^&]+&)*id=([a-zA-Z0-9_-]+)/i);
   if (matchUc && matchUc[1]) return matchUc[1];
 
-  // Format 5: raw ID if given directly (Google Drive IDs are typically 25-45 alphanumeric chars with - and _)
-  if (!trimmed.includes('/') && !trimmed.includes(' ') && trimmed.length >= 20 && trimmed.length <= 50) {
+  // Format 5: raw ID if given directly (Google Drive IDs are typically 20-60 alphanumeric chars with - and _)
+  if (!trimmed.includes('/') && !trimmed.includes(' ') && /^[a-zA-Z0-9_-]{20,60}$/.test(trimmed)) {
     return trimmed;
   }
 
   return null;
+};
+
+/**
+ * Extract optional Google Drive resourcekey query parameter if present
+ */
+export const extractGoogleDriveResourceKey = (url?: string | null): string | null => {
+  if (!url || typeof url !== 'string') return null;
+  const m = url.match(/[?&]resourcekey=([a-zA-Z0-9_-]+)/i);
+  return m && m[1] ? m[1] : null;
 };
 
 /**
@@ -40,6 +49,7 @@ export const isGoogleDriveUrl = (url?: string | null): boolean => {
     trimmed.includes('drive.google.com') ||
     trimmed.includes('docs.google.com') ||
     trimmed.includes('drive.usercontent.google.com') ||
+    trimmed.includes('/api/drive-audio') ||
     !!extractGoogleDriveFileId(trimmed)
   );
 };
@@ -51,11 +61,14 @@ export const getGoogleDriveAudioCandidates = (fileIdOrUrl: string): string[] => 
   const fileId = extractGoogleDriveFileId(fileIdOrUrl);
   if (!fileId) return [fileIdOrUrl];
 
+  const rk = extractGoogleDriveResourceKey(fileIdOrUrl);
+  const rkParam = rk ? `&resourcekey=${encodeURIComponent(rk)}` : '';
+
   return [
-    `https://drive.google.com/uc?export=download&id=${fileId}`,
-    `https://docs.google.com/uc?export=download&id=${fileId}`,
-    `https://drive.usercontent.google.com/download?id=${fileId}&export=download&authuser=0`,
-    `https://lh3.googleusercontent.com/d/${fileId}`
+    `/api/drive-audio?id=${encodeURIComponent(fileId)}${rkParam}`,
+    `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t${rkParam}`,
+    `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}&confirm=t${rkParam}`,
+    `https://docs.google.com/uc?export=download&id=${encodeURIComponent(fileId)}&confirm=t${rkParam}`
   ];
 };
 
@@ -65,7 +78,8 @@ export const getGoogleDriveAudioCandidates = (fileIdOrUrl: string): string[] => 
 export const getGoogleDriveWebUrl = (fileIdOrUrl: string): string => {
   const fileId = extractGoogleDriveFileId(fileIdOrUrl);
   if (!fileId) return fileIdOrUrl;
-  return `https://drive.google.com/file/d/${fileId}/view?usp=sharing`;
+  const rk = extractGoogleDriveResourceKey(fileIdOrUrl);
+  return `https://drive.google.com/file/d/${fileId}/view?usp=sharing${rk ? `&resourcekey=${encodeURIComponent(rk)}` : ''}`;
 };
 
 /**
@@ -81,11 +95,12 @@ export const formatAudioUrl = (url?: string, version?: string | number): string 
     return 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3';
   }
 
-  // Handle Google Drive links
+  // Handle Google Drive links (prefer same-origin /api/drive-audio proxy for Range & confirm-token bypass)
   if (isGoogleDriveUrl(trimmed)) {
     const fileId = extractGoogleDriveFileId(trimmed);
     if (fileId) {
-      return `https://docs.google.com/uc?export=download&id=${fileId}`;
+      const rk = extractGoogleDriveResourceKey(trimmed);
+      return `/api/drive-audio?id=${encodeURIComponent(fileId)}${rk ? `&resourcekey=${encodeURIComponent(rk)}` : ''}`;
     }
   }
 
@@ -103,14 +118,14 @@ export const formatAudioUrl = (url?: string, version?: string | number): string 
   }
 
   // If raw base64 string without data: prefix
-  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('blob:') && trimmed.length > 50) {
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('blob:') && !trimmed.startsWith('/') && trimmed.length > 50) {
     return `data:audio/mp3;base64,${trimmed}`;
   }
 
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    const cacheVersion = version 
-      ? String(version) 
-      : String(Math.floor(Date.now() / 300000)); // 5-minute rolling timestamp cache buster
+    const cacheVersion = version
+      ? String(version)
+      : String(Math.floor(Date.now() / 300000));
     const sep = trimmed.includes('?') ? '&' : '?';
     return `${trimmed}${sep}_v=${cacheVersion}`;
   }
@@ -124,14 +139,16 @@ export const formatAudioUrl = (url?: string, version?: string | number): string 
 export const getAudioDownloadUrl = (url?: string, title?: string): string => {
   if (!url) return '';
   const trimmed = url.trim();
-  
+
   if (isGoogleDriveUrl(trimmed)) {
     const fileId = extractGoogleDriveFileId(trimmed);
     if (fileId) {
-      return `https://drive.google.com/uc?export=download&id=${fileId}`;
+      const rk = extractGoogleDriveResourceKey(trimmed);
+      const safeName = title ? `${title.replace(/[^a-zA-Z0-9._ -]/g, '_').trim() || 'audio-hw'}.mp3` : 'audio-hw.mp3';
+      return `/api/drive-audio?id=${encodeURIComponent(fileId)}&download=1&filename=${encodeURIComponent(safeName)}${rk ? `&resourcekey=${encodeURIComponent(rk)}` : ''}`;
     }
   }
-  
+
   return formatAudioUrl(trimmed);
 };
 
@@ -141,16 +158,16 @@ export const handleAudioFileUpload = (
   onError?: (msg: string) => void
 ) => {
   if (!file) return;
-  
-  const isAudio = file.type.startsWith('audio/') || 
-                  /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(file.name);
+
+  const isAudio =
+    file.type.startsWith('audio/') ||
+    /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(file.name);
 
   if (!isAudio) {
     if (onError) onError('Harap pilih file audio (MP3, WAV, M4A, OGG) yang valid.');
     return;
   }
 
-  // Allow up to 6MB for local audio file uploads
   if (file.size > 6 * 1024 * 1024) {
     if (onError) {
       onError('Ukuran file audio terlalu besar (maksimal 6MB).\n\nDisarankan memasukkan Link / URL MP3 online dari Google Drive.');
@@ -184,5 +201,3 @@ export const handleAudioFileUpload = (
   };
   reader.readAsDataURL(file);
 };
-
-

@@ -266,6 +266,7 @@ import { GPTKnowledgeService } from '../services/gptHw/gptKnowledgeService';
 import KwardaPtmaPage from './KwardaPtmaPage';
 import { AdminSktWorkspace } from '../components/skt/AdminSktWorkspace';
 import { AdminProfilPengurusManager } from '../components/profil/AdminProfilPengurusManager';
+import { AdminRunningTextManager } from '../components/admin/AdminRunningTextManager';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -277,7 +278,7 @@ import { invalidateMasterMembersCache } from '../services/masterMembersService';
 import { User, Materi, Content, MateriOrgItem } from '../types';
 import LoadingPage from './LoadingPage';
 import { cn, safeJsonParse, getDriveDirectLink, getCorsSafeUrl, safeHtml2Canvas, safeCanvasToDataURL } from '../lib/utils';
-import { formatAudioUrl, handleAudioFileUpload } from '../utils/audioUtils';
+import { formatAudioUrl, handleAudioFileUpload, isGoogleDriveUrl } from '../utils/audioUtils';
 import { handleDocumentFileUpload, handleDownloadDocument } from '../utils/documentUtils';
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { CopyAccountButton } from '../components/CopyAccountButton';
@@ -3046,6 +3047,9 @@ export default function AdminDashboard() {
     if (t === 'playlist' || t === 'lagu' || t === 'musik' || t === 'audio') {
       return ['playlist', 'lagu', 'musik', 'audio', 'songs', 'song', 'music', 'mars', 'daftarlagu', 'dataplaylist'].includes(c);
     }
+    if (['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(t)) {
+      return ['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(c);
+    }
     return c === t;
   };
 
@@ -3381,6 +3385,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               ? 'kontak-1'
               : isProfil
               ? 'profil-1'
+              : selectedContentSection === 'running-text'
+              ? 'running-text-1'
               : Date.now().toString();
           }
         }
@@ -6930,19 +6936,21 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   <div className="p-8">
                     {selectedContentSection && (
                       <div className="space-y-6">
-                        <div className="flex items-center justify-between">
-                          <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">
-                            {contentList.length === 0 ? 'Belum ada data' : `Daftar Item (${contentList.length})`}
-                          </h4>
-          {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
-            <button 
-              onClick={() => handleOpenContentModal()}
-              className="px-4 py-2 bg-hw-green text-white rounded-xl text-[10px] font-bold flex items-center gap-1.5 hover:scale-105 transition-all"
-            >
-              <Plus size={14} /> Tambah Baru
-            </button>
-          )}
-                        </div>
+                        {selectedContentSection !== 'running-text' && (
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">
+                              {contentList.length === 0 ? 'Belum ada data' : `Daftar Item (${contentList.length})`}
+                            </h4>
+            {['galeri', 'playlist', 'doa'].includes(selectedContentSection) && (
+              <button 
+                onClick={() => handleOpenContentModal()}
+                className="px-4 py-2 bg-hw-green text-white rounded-xl text-[10px] font-bold flex items-center gap-1.5 hover:scale-105 transition-all"
+              >
+                <Plus size={14} /> Tambah Baru
+              </button>
+            )}
+                          </div>
+                        )}
 
                         {selectedContentSection === 'profil' ? (
                           <div className="space-y-6">
@@ -7032,6 +7040,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             {/* BAGIAN B: DIREKTORI PENGURUS & PELATIH HW (ADDITIVE) */}
                             <AdminProfilPengurusManager actor={user} showToast={showToast} />
                           </div>
+                        ) : selectedContentSection === 'running-text' ? (
+                          <AdminRunningTextManager
+                            initialItem={pickLatestSingletonContent(contentList, 'running-text') || pickLatestSingletonContent(contents, 'running-text')}
+                            onSaved={(savedItem) => {
+                              setContents((prev) => [
+                                savedItem,
+                                ...prev.filter((c) => !isContentSectionMatch(c?.section, 'running-text')),
+                              ]);
+                              setContentList([savedItem]);
+                            }}
+                            showToast={showToast}
+                          />
                         ) : contentList.length === 0 ? (
                            <div className="p-10 text-center bg-gray-50 rounded-[2rem] border-2 border-dashed border-gray-100">
                              <p className="text-xs text-gray-400 font-medium">Belum ada konten untuk bagian ini.</p>
@@ -7114,7 +7134,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   const meta = resolveTrackMetadata(item);
                                   const songTitle = (item.field2 || (item as any).judul || (item as any).title || meta.title || 'Lagu Hizbul Wathan').trim();
                                   const songUrl = item.field1 || (item as any).audioUrl || (item as any).audiourl || meta.audioUrl || '';
-                                  const isDrive = songUrl.includes('drive.google.com');
+                                  const isDrive = isGoogleDriveUrl(songUrl);
                                   const creatorName = item.field3 || (item as any).pencipta || (item as any).creator || meta.creator || 'Pandu Hizbul Wathan';
                                   const vocalistName = item.field4 || (item as any).vokalis || (item as any).vocalist || meta.vocalist || 'Paduan Suara HW';
                                   const rawLyrics = item.field5 || (item as any).lirik || (item as any).lyrics || meta.lyrics || '';
@@ -7205,7 +7225,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                             <button
                                               type="button"
                                               onClick={() => setSelectedLyricsTrack({
-                                                title: meta.title,
+                                                title: songTitle,
                                                 lyrics: rawLyrics,
                                                 creator: creatorName,
                                                 vocalist: vocalistName

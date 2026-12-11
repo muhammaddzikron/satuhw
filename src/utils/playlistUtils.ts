@@ -18,14 +18,63 @@ export const getDeletedContentIds = (): string[] => {
   return [];
 };
 
-const mergeNonEmptyFields = (existing: any, incoming: any) => {
-  const result: any = { ...(existing || {}) };
-  if (!incoming) return result;
-  Object.entries(incoming).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && String(v).trim() !== '') {
-      result[k] = v;
+const parseUpdatedAtMs = (item: any): number => {
+  if (!item) return 0;
+  const raw = item.updatedAt || item.updatedat || item.updated_at || item.createdAt || item.createdat;
+  if (!raw) return 0;
+  const ms = new Date(String(raw)).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+const mergeTrackRecords = (existing: any, incoming: any) => {
+  if (!existing) return { ...(incoming || {}) };
+  if (!incoming) return { ...existing };
+
+  const existingTime = parseUpdatedAtMs(existing);
+  const incomingTime = parseUpdatedAtMs(incoming);
+  const existingPending = Boolean(existing._pendingSync);
+  const incomingPending = Boolean(incoming._pendingSync);
+
+  // Determine which record is authoritative
+  const incomingWins =
+    (incomingPending && !existingPending) ||
+    (incomingTime > 0 && existingTime === 0) ||
+    (incomingTime > existingTime) ||
+    (incomingTime === existingTime && !existingPending);
+
+  const primary = incomingWins ? incoming : existing;
+  const secondary = incomingWins ? existing : incoming;
+
+  const result: any = { ...secondary, ...primary };
+
+  // Keep lyrics from primary if primary explicitly defined the field (even if edited/shortened/cleared on a newer edit)
+  const primaryHasLyricsKey =
+    'field5' in primary || 'lirik' in primary || 'lyrics' in primary;
+  const primaryLyrics = String(primary.field5 ?? primary.lirik ?? primary.lyrics ?? '').trim();
+  const secondaryLyrics = String(secondary.field5 ?? secondary.lirik ?? secondary.lyrics ?? '').trim();
+  const chosenLyrics = primaryHasLyricsKey && (incomingWins || primaryLyrics !== '')
+    ? primaryLyrics
+    : (primaryLyrics || secondaryLyrics);
+
+  result.field5 = chosenLyrics;
+  result.lirik = chosenLyrics;
+  result.lyrics = chosenLyrics;
+
+  // Fill empty structural fields from secondary without clobbering newer edits
+  const fallbackKeys = ['field1', 'audioUrl', 'audiourl', 'field2', 'judul', 'title', 'field3', 'creator', 'pencipta', 'field4', 'vocalist', 'vokalis'];
+  fallbackKeys.forEach((k) => {
+    const val = result[k];
+    if (val === undefined || val === null || String(val).trim() === '') {
+      if (secondary[k] !== undefined && secondary[k] !== null && String(secondary[k]).trim() !== '') {
+        result[k] = secondary[k];
+      }
     }
   });
+
+  if (existingTime > 0 || incomingTime > 0) {
+    result.updatedAt = new Date(Math.max(existingTime, incomingTime)).toISOString();
+  }
+
   return result;
 };
 
@@ -63,10 +112,13 @@ export const sanitizePlaylistItems = (list: any[]) => {
         (item.field4 || item.vokalis || item.vocalist || (meta.vocalist !== 'Paduan Suara HW' ? meta.vocalist : '') || '')
           .toString()
           .trim() || 'Paduan Suara HW';
+
+      const hasExplicitLyricsProp =
+        item.field5 !== undefined || item.lirik !== undefined || item.lyrics !== undefined;
+      const explicitLyrics = (item.field5 ?? item.lirik ?? item.lyrics ?? '').toString().trim();
       const lyrics =
-        (item.field5 || item.lirik || item.lyrics || (meta.lyrics && !meta.lyrics.includes('Lirik lagu belum tersedia') ? meta.lyrics : '') || '')
-          .toString()
-          .trim();
+        explicitLyrics ||
+        (!hasExplicitLyricsProp && meta.lyrics && !meta.lyrics.includes('Lirik lagu belum tersedia') ? meta.lyrics : '');
 
       return {
         ...item,
@@ -88,7 +140,8 @@ export const sanitizePlaylistItems = (list: any[]) => {
         lyrics,
         lirik: lyrics,
         category: item.kategori || item.category || meta.category || 'Lagu Pandu HW',
-        theme: meta.theme
+        theme: meta.theme,
+        updatedAt: item.updatedAt || item.updatedat || ''
       };
     });
 };
@@ -146,7 +199,7 @@ export const mergeAndNormalizePlaylist = (serverList: any[] = []) => {
     }
 
     if (matchedKey) {
-      trackMap.set(matchedKey, mergeNonEmptyFields(trackMap.get(matchedKey), item));
+      trackMap.set(matchedKey, mergeTrackRecords(trackMap.get(matchedKey), item));
     } else {
       trackMap.set(idKey || titleKey, item);
     }

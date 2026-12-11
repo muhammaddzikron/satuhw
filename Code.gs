@@ -2223,10 +2223,14 @@ function handleGetContents(section) {
 
   if (section) {
     var targetSec = section.toString().trim().toLowerCase();
+    var isTargetRunningText = targetSec === 'running-text' || targetSec === 'running_text' || targetSec === 'running text' || targetSec === 'runningtext' || targetSec === 'teks-berjalan' || targetSec === 'teks_berjalan';
     contents = contents.filter(function(c) {
       var cSec = (c.section || '').toString().trim().toLowerCase();
       if (targetSec === 'galeri' || targetSec === 'video' || targetSec === 'gallery') {
         return cSec === 'galeri' || cSec === 'video' || cSec === 'videos' || cSec === 'galeri_video' || cSec === 'galeri-video' || cSec === 'gallery' || cSec === 'youtube';
+      }
+      if (isTargetRunningText) {
+        return cSec === 'running-text' || cSec === 'running_text' || cSec === 'running text' || cSec === 'runningtext' || cSec === 'teks-berjalan' || cSec === 'teks_berjalan';
       }
       return cSec === targetSec;
     });
@@ -2251,9 +2255,28 @@ function handleGetContents(section) {
           var cJudul = (c.field2 || c.judul || c.title || '').toString().trim().toLowerCase();
           var matchedPl = (cId && plMap['id_' + cId]) || (cJudul && plMap['judul_' + cJudul]);
           if (matchedPl) {
-            if (!c.field3 || c.field3 === '') c.field3 = matchedPl.pencipta || matchedPl.creator || matchedPl.penggubah || matchedPl.field3 || '';
-            if (!c.field4 || c.field4 === '') c.field4 = matchedPl.vokalis || matchedPl.vocalist || matchedPl.penyanyi || matchedPl.field4 || '';
-            if (!c.field5 || c.field5 === '') c.field5 = matchedPl.lirik || matchedPl.lyrics || matchedPl.syair || matchedPl.field5 || '';
+            var cTime = c.updatedAt ? new Date(c.updatedAt).getTime() || 0 : 0;
+            var plRawTime = matchedPl.updatedat || matchedPl.updatedAt || '';
+            var plTime = plRawTime ? new Date(plRawTime).getTime() || 0 : 0;
+            var plIsNewer = plTime > cTime && plTime > 0;
+            var plCreator = (matchedPl.pencipta || matchedPl.creator || matchedPl.penggubah || matchedPl.field3 || '').toString();
+            var plVokalis = (matchedPl.vokalis || matchedPl.vocalist || matchedPl.penyanyi || matchedPl.field4 || '').toString();
+            var plLirik = (matchedPl.lirik !== undefined ? matchedPl.lirik : (matchedPl.lyrics !== undefined ? matchedPl.lyrics : (matchedPl.syair !== undefined ? matchedPl.syair : matchedPl.field5)));
+            var plAudio = (matchedPl.audiourl || matchedPl.audioUrl || matchedPl.linkaudio || matchedPl.field1 || '').toString();
+            var plJudul = (matchedPl.judul || matchedPl.title || matchedPl.namalagu || matchedPl.field2 || '').toString();
+
+            if (plIsNewer) {
+              if (plAudio) c.field1 = plAudio;
+              if (plJudul) c.field2 = plJudul;
+              if (plCreator) c.field3 = plCreator;
+              if (plVokalis) c.field4 = plVokalis;
+              if (plLirik !== undefined) c.field5 = plLirik.toString();
+              c.updatedAt = plRawTime;
+            } else {
+              if (!c.field3 || c.field3 === '') c.field3 = plCreator;
+              if (!c.field4 || c.field4 === '') c.field4 = plVokalis;
+              if (!c.field5 || c.field5 === '') c.field5 = (plLirik || '').toString();
+            }
             c.pencipta = c.field3;
             c.creator = c.field3;
             c.vokalis = c.field4;
@@ -2409,7 +2432,9 @@ function handleSaveContent(data) {
   });
   
   var contents = getRowsAsObjects(sheet);
-  var secLower = (data.section || '').toString().trim().toLowerCase();
+  var rawSecLower = (data.section || '').toString().trim().toLowerCase();
+  var isRunningText = rawSecLower === 'running-text' || rawSecLower === 'running_text' || rawSecLower === 'running text' || rawSecLower === 'runningtext' || rawSecLower === 'teks-berjalan' || rawSecLower === 'teks_berjalan';
+  var secLower = isRunningText ? 'running-text' : rawSecLower;
   var isPlaylist = secLower === 'playlist' || secLower === 'lagu' || secLower === 'musik' || secLower === 'audio';
   var isGaleri = secLower === 'galeri' || secLower === 'video' || secLower === 'videos' || secLower === 'gallery' || secLower === 'youtube' || secLower === 'galeri_video' || secLower === 'galeri-video';
   var isSingleton = secLower === 'profil' || secLower === 'sosmed' || secLower === 'kontak' || secLower === 'running-text';
@@ -2427,11 +2452,12 @@ function handleSaveContent(data) {
   contents.forEach(function(c, idx) {
     var cId = (c.id || '').toString().trim();
     var cSection = (c.section || '').toString().trim().toLowerCase();
+    var cIsRunningText = cSection === 'running-text' || cSection === 'running_text' || cSection === 'running text' || cSection === 'runningtext' || cSection === 'teks-berjalan' || cSection === 'teks_berjalan';
     var cJudul = (c.field2 || c.judul || c.title || '').toString().trim().toLowerCase();
     var cUrl = (c.field1 || c.audiourl || c.url || '').toString().trim().toLowerCase();
 
     if (isSingleton) {
-      if (cSection === secLower || (cId && cId === targetId)) {
+      if (cSection === secLower || (isRunningText && cIsRunningText) || (cId && cId === targetId)) {
         matchingIndices.push(idx);
       }
       return;
@@ -2497,8 +2523,8 @@ function handleSaveContent(data) {
   
   if (rowIndex > -1) {
     sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-    // Remove duplicate singleton rows from bottom to top so Contents always stays clean
-    if (isSingleton && matchingIndices.length > 1) {
+    // Remove duplicate singleton or playlist rows from bottom to top so Contents stays authoritative
+    if ((isSingleton || isPlaylist) && matchingIndices.length > 1) {
       for (var d = matchingIndices.length - 1; d >= 1; d--) {
         try {
           sheet.deleteRow(matchingIndices[d] + 2);
@@ -2519,14 +2545,15 @@ function handleSaveContent(data) {
         return h ? h.toString().trim().toLowerCase() : ""; 
       });
       var plRows = getRowsAsObjects(plSheet);
-      var plRowIndex = plRows.findIndex(function(c) { 
+      var plMatchingIndices = [];
+      plRows.forEach(function(c, idx) { 
         var cId = (c.id || '').toString().trim();
         var cJudul = (c.judul || c.title || c.namalagu || c.field2 || '').toString().trim().toLowerCase();
-        if (cId && cId === targetId) return true;
-        if (prevTitle && cJudul === prevTitle) return true;
-        if (inputJudul && cJudul === inputJudul.toLowerCase()) return true;
-        return false;
+        if ((cId && cId === targetId) || (prevTitle && cJudul === prevTitle) || (inputJudul && cJudul === inputJudul.toLowerCase())) {
+          plMatchingIndices.push(idx);
+        }
       });
+      var plRowIndex = plMatchingIndices.length > 0 ? plMatchingIndices[0] : -1;
       var existingPl = plRowIndex > -1 ? plRows[plRowIndex] : null;
       var plRowData = new Array(plHeaders.length).fill("");
       plHeaders.forEach(function(h, idx) {
@@ -2541,6 +2568,13 @@ function handleSaveContent(data) {
       });
       if (plRowIndex > -1) {
         plSheet.getRange(plRowIndex + 2, 1, 1, plRowData.length).setValues([plRowData]);
+        if (plMatchingIndices.length > 1) {
+          for (var pd = plMatchingIndices.length - 1; pd >= 1; pd--) {
+            try {
+              plSheet.deleteRow(plMatchingIndices[pd] + 2);
+            } catch (plDelErr) {}
+          }
+        }
       } else {
         plSheet.appendRow(plRowData);
       }
@@ -2715,6 +2749,10 @@ function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName, explicitFo
     else if (mimeType === 'image/gif') extension = '.gif';
     else if (mimeType === 'image/webp') extension = '.webp';
     else if (mimeType === 'image/svg+xml') extension = '.svg';
+    else if (mimeType === 'audio/mpeg' || mimeType === 'audio/mp3') extension = '.mp3';
+    else if (mimeType === 'audio/wav' || mimeType === 'audio/wave') extension = '.wav';
+    else if (mimeType === 'audio/mp4' || mimeType === 'audio/m4a' || mimeType === 'audio/x-m4a') extension = '.m4a';
+    else if (mimeType === 'audio/ogg') extension = '.ogg';
 
     var cleanPrefix = (prefix || 'HW').toString().replace(/[^a-zA-Z0-9_-]/g, '_');
     var cleanHint = (nameHint || 'file').toString().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);

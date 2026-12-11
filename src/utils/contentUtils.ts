@@ -32,9 +32,53 @@ export const SOSMED_PLATFORM_OPTIONS = [
 
 export const SINGLETON_CONTENT_SECTIONS = ['sosmed', 'kontak', 'running-text', 'profil'] as const;
 
+export const DEFAULT_RUNNING_TEXT =
+  'Selamat Datang di Portal Resmi Gerakan Kepanduan Hizbul Wathan Jawa Tengah - Satu HW Jateng | Fastabiqul Khairat';
+export const DEFAULT_RUNNING_TEXT_LABEL = 'Info:';
+
+export const isRunningTextSection = (section?: string | null): boolean => {
+  const s = String(section || '').trim().toLowerCase();
+  return ['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(s);
+};
+
+export interface ParsedRunningTextData {
+  id: string;
+  text: string;
+  active: boolean;
+  label: string;
+  updatedAt: string;
+  hasSavedRecord: boolean;
+}
+
+export const parseRunningTextData = (content?: any): ParsedRunningTextData => {
+  if (!content) {
+    return {
+      id: 'running-text-1',
+      text: DEFAULT_RUNNING_TEXT,
+      active: true,
+      label: DEFAULT_RUNNING_TEXT_LABEL,
+      updatedAt: '',
+      hasSavedRecord: false,
+    };
+  }
+  const rawText = String(content.field1 ?? '').trim();
+  const rawStatus = String(content.field2 ?? '').trim().toLowerCase();
+  const rawLabel = String(content.field3 ?? '').trim();
+  const active = rawStatus !== 'nonaktif' && rawStatus !== 'inactive' && rawStatus !== 'false' && rawStatus !== '0';
+
+  return {
+    id: String(content.id || 'running-text-1').trim(),
+    text: rawText || DEFAULT_RUNNING_TEXT,
+    active,
+    label: rawLabel || DEFAULT_RUNNING_TEXT_LABEL,
+    updatedAt: String(content.updatedAt || content.updatedat || '').trim(),
+    hasSavedRecord: Boolean(rawText || content.updatedAt || content.updatedat),
+  };
+};
+
 export const isSingletonContentSection = (section?: string | null): boolean => {
   const s = String(section || '').trim().toLowerCase();
-  return (SINGLETON_CONTENT_SECTIONS as readonly string[]).includes(s);
+  return (SINGLETON_CONTENT_SECTIONS as readonly string[]).includes(s) || isRunningTextSection(s);
 };
 
 export const getSosmedDisplayName = (item: Pick<SosmedLinkItem, 'platform' | 'name' | 'customLabel'>): string => {
@@ -265,7 +309,12 @@ export const pickLatestSingletonContent = <T extends Record<string, any>>(
 ): T | null => {
   if (!Array.isArray(list) || list.length === 0) return null;
   const target = section.trim().toLowerCase();
-  const matches = list.filter((c) => c && String(c.section || '').trim().toLowerCase() === target);
+  const targetIsRunningText = isRunningTextSection(target);
+  const matches = list.filter((c) => {
+    if (!c) return false;
+    const cSec = String(c.section || '').trim().toLowerCase();
+    return targetIsRunningText ? isRunningTextSection(cSec) : cSec === target;
+  });
   if (matches.length === 0) return null;
   if (matches.length === 1) return matches[0];
 

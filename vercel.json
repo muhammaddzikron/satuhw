@@ -43,6 +43,10 @@
       "destination": "/api/kegiatan"
     },
     {
+      "source": "/api/drive-audio",
+      "destination": "/api/drive-audio"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

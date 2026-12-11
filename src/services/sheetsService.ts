@@ -3529,7 +3529,7 @@ export const sheetsService = {
 
   // --- CONTENTS / PLAYLIST / GALERI ---
   subscribeToContents(callback: (contents: Content[]) => void): () => void {
-    this.getContents().then(callback).catch(() => callback([]));
+    this.getContents(undefined, true).then(callback).catch(() => callback([]));
     const handler = () => {
       try {
         const stored = localStorage.getItem('contents');
@@ -3569,6 +3569,11 @@ export const sheetsService = {
       clearSheetsCache('contents');
     }
 
+    const isRunningTextSec = (s?: string) => {
+      const clean = (s || '').trim().toLowerCase();
+      return ['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(clean);
+    };
+
     const isSectionMatch = (cSec: string | undefined, targetSec: string) => {
       const c = (cSec || '').trim().toLowerCase();
       const t = (targetSec || '').trim().toLowerCase();
@@ -3577,6 +3582,9 @@ export const sheetsService = {
       }
       if (t === 'playlist' || t === 'lagu' || t === 'musik' || t === 'audio') {
         return ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes(c);
+      }
+      if (isRunningTextSec(t)) {
+        return isRunningTextSec(c);
       }
       return c === t;
     };
@@ -3619,8 +3627,10 @@ export const sheetsService = {
       arr.forEach((c: any) => {
         if (!c) return;
         if (c.id && deletedIds.includes(String(c.id))) return;
-        const item = defaultSection ? { ...c, section: c.section || defaultSection } : { ...c };
-        const secClean = String(item.section || '').trim().toLowerCase();
+        const rawItem = defaultSection ? { ...c, section: c.section || defaultSection } : { ...c };
+        const rawSecClean = String(rawItem.section || '').trim().toLowerCase();
+        const secClean = isRunningTextSec(rawSecClean) ? 'running-text' : rawSecClean;
+        const item = isRunningTextSec(rawSecClean) ? { ...rawItem, section: 'running-text' } : rawItem;
         const isSingletonSec = ['sosmed', 'kontak', 'running-text', 'profil'].includes(secClean);
         if (isRemote && isSingletonSec) {
           remoteSingletonSections.add(secClean);
@@ -3687,16 +3697,17 @@ export const sheetsService = {
                 }
               }
             }
-          } else if (prevTime > 0 && itemTime > 0 && prevTime > itemTime) {
+          } else if (prevTime > 0 && itemTime > 0 && prevTime > itemTime && !item._pendingSync) {
             contentMap.set(existingKey, { ...item, ...prev });
-          } else if (prevTime > 0 && itemTime === 0) {
+          } else if (prevTime > 0 && itemTime === 0 && !item._pendingSync) {
             contentMap.set(existingKey, { ...prev });
           } else {
             const merged: any = { ...prev };
             delete merged._isMockSeed;
+            const isItemNewer = Boolean(item._pendingSync) || (itemTime > 0 && itemTime >= prevTime);
             Object.entries(item).forEach(([k, v]) => {
               if (k === '_isMockSeed') return;
-              if (v !== undefined && v !== null && String(v).trim() !== '') {
+              if (v !== undefined && v !== null && (isItemNewer || String(v).trim() !== '')) {
                 merged[k] = v;
               }
             });
@@ -3844,7 +3855,9 @@ export const sheetsService = {
     clearSheetsCache('galeri');
     updateApiUrlFromStorage();
 
-    const sec = String(content.section || '').trim().toLowerCase();
+    const rawSec = String(content.section || '').trim().toLowerCase();
+    const isRunningText = ['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(rawSec);
+    const sec = isRunningText ? 'running-text' : rawSec;
     const isPlaylist = ['playlist', 'lagu', 'musik', 'audio', 'songs', 'mars', 'song', 'music'].includes(sec);
     const isGallery = ['galeri', 'video', 'videos', 'gallery', 'youtube', 'media'].includes(sec);
     const isSingleton = ['sosmed', 'kontak', 'running-text', 'profil'].includes(sec);
@@ -3874,6 +3887,8 @@ export const sheetsService = {
         ? 'Media Sosial Resmi'
         : sec === 'kontak'
         ? f1 || 'Kwartir Wilayah HW Jawa Tengah'
+        : sec === 'running-text'
+        ? 'Running Text'
         : f2;
 
     let resolvedId = String(content.id || '').trim();
@@ -3891,7 +3906,7 @@ export const sheetsService = {
     const normalized: any = cleanData({
       ...content,
       id: resolvedId || (isPlaylist ? `playlist-${Date.now()}` : isGallery ? `galeri-${Date.now()}` : isSingleton ? `${sec}-1` : `content-${Date.now()}`),
-      section: content.section || (isPlaylist ? 'playlist' : isGallery ? 'galeri' : 'konten'),
+      section: isRunningText ? 'running-text' : (content.section || (isPlaylist ? 'playlist' : isGallery ? 'galeri' : 'konten')),
       field1: f1,
       field2: f2,
       field3: f3,
@@ -3976,6 +3991,7 @@ export const sheetsService = {
           const a = String(secA || '').toLowerCase().trim();
           const b = String(secB || '').toLowerCase().trim();
           if (a === b) return true;
+          if (isRunningText && ['running-text', 'running_text', 'running text', 'runningtext', 'teks-berjalan', 'teks_berjalan'].includes(a)) return true;
           if (isPlaylist && ['playlist', 'lagu', 'musik', 'songs', 'mars', 'daftarlagu', 'dataplaylist'].includes(a)) return true;
           if (isGallery && ['galeri', 'gallery', 'video', 'videos'].includes(a)) return true;
           return false;

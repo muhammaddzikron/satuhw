@@ -72,6 +72,7 @@ import { resolveTrackMetadata } from '../data/playlistCatalog';
 import {
   parseSosmedList,
   parseKontakData,
+  parseRunningTextData,
   formatPlatformLink,
   getSosmedDisplayName,
   getSosmedVisualStyle,
@@ -290,16 +291,19 @@ export default function HomePage() {
       unsub();
     };
   }, [isAuthenticated, user?.id]);
-  const [runningText, setRunningText] = useState<string>(() => {
+  const initialRunningText = React.useMemo(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('contents') || '[]');
       if (Array.isArray(stored) && stored.length > 0) {
-        const rt = stored.find((c: any) => c.section === 'running-text');
-        if (rt?.field1) return rt.field1;
+        const rt = pickLatestSingletonContent(stored, 'running-text');
+        if (rt) return parseRunningTextData(rt);
       }
     } catch {}
-    return 'Selamat Datang di Portal Resmi Gerakan Kepanduan Hizbul Wathan Jawa Tengah - Satu HW Jateng | Fastabiqul Khairat';
-  });
+    return parseRunningTextData(null);
+  }, []);
+  const [runningText, setRunningText] = useState<string>(initialRunningText.text);
+  const [runningTextLabel, setRunningTextLabel] = useState<string>(initialRunningText.label);
+  const [runningTextActive, setRunningTextActive] = useState<boolean>(initialRunningText.active);
   
   // PWA Install States
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -432,10 +436,28 @@ export default function HomePage() {
         const kt = pickLatestSingletonContent(contents, 'kontak');
         if (kt) setKontak(kt as Content);
         const rt = pickLatestSingletonContent(contents, 'running-text');
-        if (rt?.field1) setRunningText(String(rt.field1));
+        if (rt) {
+          const parsedRt = parseRunningTextData(rt);
+          setRunningText(parsedRt.text);
+          setRunningTextLabel(parsedRt.label);
+          setRunningTextActive(parsedRt.active);
+        }
       }
     });
-    // Also fetch all gallery videos, playlist, sosmed, and kontak on mount and when updated
+
+    const syncRunningTextFromSpreadsheet = () => {
+      sheetsService.getContents('running-text', true).then((rows) => {
+        const rt = pickLatestSingletonContent(Array.isArray(rows) ? rows : [], 'running-text');
+        if (rt) {
+          const parsedRt = parseRunningTextData(rt);
+          setRunningText(parsedRt.text);
+          setRunningTextLabel(parsedRt.label);
+          setRunningTextActive(parsedRt.active);
+        }
+      }).catch(() => {});
+    };
+
+    // Also fetch all gallery videos, playlist, sosmed, kontak, and running-text on mount and when updated
     const refreshGalleryAndPlaylist = () => {
       try {
         const stored = JSON.parse(localStorage.getItem('contents') || '[]');
@@ -445,7 +467,12 @@ export default function HomePage() {
           const ktLocal = pickLatestSingletonContent(stored, 'kontak');
           if (ktLocal) setKontak(ktLocal as Content);
           const rtLocal = pickLatestSingletonContent(stored, 'running-text');
-          if (rtLocal?.field1) setRunningText(String(rtLocal.field1));
+          if (rtLocal) {
+            const parsedRt = parseRunningTextData(rtLocal);
+            setRunningText(parsedRt.text);
+            setRunningTextLabel(parsedRt.label);
+            setRunningTextActive(parsedRt.active);
+          }
         }
       } catch {}
       sheetsService.getGalleryVideos().then(vids => {
@@ -456,12 +483,22 @@ export default function HomePage() {
       }).catch(() => {
         setPlaylistItems(mergeAndNormalizePlaylist([]));
       });
+      syncRunningTextFromSpreadsheet();
+    };
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        syncRunningTextFromSpreadsheet();
+      }
     };
 
     refreshGalleryAndPlaylist();
+    syncRunningTextFromSpreadsheet();
     window.addEventListener('hw_contents_updated', refreshGalleryAndPlaylist);
     window.addEventListener('contents_updated', refreshGalleryAndPlaylist);
     window.addEventListener('storage', refreshGalleryAndPlaylist);
+    window.addEventListener('focus', syncRunningTextFromSpreadsheet);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     const unsubSettings = sheetsService.subscribeToSettings((sData: any) => {
       if (sData && sData.trainingActivities !== undefined) {
@@ -502,6 +539,8 @@ export default function HomePage() {
       window.removeEventListener('hw_contents_updated', refreshGalleryAndPlaylist);
       window.removeEventListener('contents_updated', refreshGalleryAndPlaylist);
       window.removeEventListener('storage', refreshGalleryAndPlaylist);
+      window.removeEventListener('focus', syncRunningTextFromSpreadsheet);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
     };
   }, []);
 
@@ -1677,9 +1716,9 @@ export default function HomePage() {
         </div>
 
         {/* Clean Announcement Strip */}
-        {runningText && (
+        {runningTextActive && runningText && (
           <div className="relative z-10 pt-3 border-t border-white/15 flex items-center gap-2.5 text-xs text-white/90 overflow-hidden">
-            <span className="font-semibold text-emerald-200 shrink-0">Info:</span>
+            <span className="font-semibold text-emerald-200 shrink-0">{runningTextLabel || 'Info:'}</span>
             <div className="flex-1 overflow-hidden">
               <div className="animate-marquee text-white/90">
                 <span className="pr-12">{runningText}</span>
