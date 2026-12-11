@@ -1918,7 +1918,10 @@ export const sheetsService = {
       if (IS_API_VALID) {
         let shouldSyncSettings = forceRefresh || REMOTE_MEMBERS_FETCHED_AT === 0;
         try {
-          if (!shouldSyncSettings && !localStorage.getItem(PANDU_ADMINS_LOCAL_KEY)) {
+          if (
+            !shouldSyncSettings &&
+            (!localStorage.getItem(PANDU_ADMINS_LOCAL_KEY) || !localStorage.getItem(BENDAHARA_ADMINS_LOCAL_KEY))
+          ) {
             shouldSyncSettings = true;
           }
         } catch {}

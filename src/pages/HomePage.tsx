@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { isAdminPortalUser, isSuperAdminUser, isPanduAdminUser, isBendaharaAdminUser, getMemberRoleLabel } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, getMemberRoleLabel } from '../utils/authRoles';
 import { 
   User as UserIcon, 
   Image as ImageIcon, 
@@ -1698,19 +1698,15 @@ export default function HomePage() {
 
       {/* Authenticated Dashboard Section */}
       {isAuthenticated && user && (() => {
+        const isSuperAdmin = isSuperAdminUser(user);
+        const isDiklatAdmin = isDiklatAdminUser(user);
+        const isPanduAdmin = isPanduAdminUser(user);
+        const isBendaharaAdmin = isBendaharaAdminUser(user);
         const isAdminAccount = isAdminPortalUser(user);
-        if (isAdminAccount) {
-          const isSuperAdmin = isSuperAdminUser(user);
-          const isPanduAdmin = isPanduAdminUser(user);
-          const isBendaharaAdmin = isBendaharaAdminUser(user);
-          const adminTitle = isSuperAdmin
-            ? 'Dasbor Super Admin'
-            : isBendaharaAdmin
-            ? 'Dasbor Admin Bendahara'
-            : isPanduAdmin
-            ? 'Dasbor Admin Pandu'
-            : 'Dasbor Admin';
-          const adminCtaTo = isBendaharaAdmin ? '/admin?tab=kwarda-ptma&subtab=keuangan' : '/admin';
+
+        // Built-in Super Admin & Admin Diklat retain their dedicated Admin dashboard grid
+        if (isSuperAdmin || isDiklatAdmin) {
+          const adminTitle = isSuperAdmin ? 'Dasbor Super Admin' : 'Dasbor Admin';
           return (
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1721,7 +1717,7 @@ export default function HomePage() {
                   </h3>
                 </div>
                 <Link
-                  to={adminCtaTo}
+                  to="/admin"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:opacity-95 text-white text-xs font-bold shadow-xs transition-all whitespace-nowrap"
                 >
                   <Shield size={14} />
@@ -1729,35 +1725,53 @@ export default function HomePage() {
                   <ChevronRight size={14} />
                 </Link>
               </div>
-              {isBendaharaAdmin ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                  <MenuCard to="/admin?tab=kwarda-ptma&subtab=keuangan" icon={Building2} label="Keuangan Kwarda / PTMA" gradient="from-amber-500 to-orange-600" />
-                  <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-500 to-cyan-600" />
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
-                  <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
-                  <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
-                  <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
-                  {!isPanduAdmin && (
-                    <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
-                  )}
-                  {!isPanduAdmin && (
-                    <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
-                  )}
-                  <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
-                  {isSuperAdmin && (
-                    <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-500 to-blue-600" />
-                  )}
-                  {isSuperAdmin && (
-                    <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-orange-500 to-red-500" />
-                  )}
-                  <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-500 to-cyan-600" />
-                </div>
-              )}
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5 sm:gap-3">
+                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
+                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
+                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
+                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
+                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
+                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
+                {isSuperAdmin && (
+                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-500 to-blue-600" />
+                )}
+                {isSuperAdmin && (
+                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-orange-500 to-red-500" />
+                )}
+                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-500 to-cyan-600" />
+              </div>
             </section>
           );
         }
+
+        const allUserRoles = [
+          ...(Array.isArray(user.roles) ? user.roles : []),
+          user.role,
+          user.activeRole,
+        ]
+          .filter(Boolean)
+          .map((r) => String(r).trim().toLowerCase());
+
+        const hasKwardaPtmaRole = allUserRoles.some((r) =>
+          ['kwarda', 'ptma', 'admin_kwarda', 'qabilah', 'qabilah_ptma'].includes(r)
+        );
+
+        const isStaffMemberAdmin = isAdminAccount;
+        const staffAdminLabel = isBendaharaAdmin
+          ? 'Dasbor Admin Bendahara'
+          : isPanduAdmin
+          ? 'Dasbor Admin Pandu'
+          : 'Dasbor Admin Petugas';
+        const staffAdminBadge = isBendaharaAdmin
+          ? 'Admin Bendahara'
+          : isPanduAdmin
+          ? 'Admin Pandu'
+          : 'Admin Petugas';
+        const staffAdminTo = isBendaharaAdmin
+          ? '/admin?tab=kwarda-ptma&subtab=keuangan'
+          : isPanduAdmin
+          ? '/admin?tab=kegiatan'
+          : '/admin';
 
         const memberRoles = Array.from(
           new Set(
@@ -1770,6 +1784,20 @@ export default function HomePage() {
           )
         );
         const displayRoles = memberRoles.length > 0 ? memberRoles : ['umum'];
+
+        const activeRoleKey = String(user.activeRole || user.role || '').trim().toLowerCase();
+        const activeRoleDisplay =
+          activeRoleKey === 'admin'
+            ? 'Admin Petugas'
+            : getMemberRoleLabel(user.activeRole || user.role);
+
+        const memberMenuCount = 5 + (hasKwardaPtmaRole ? 1 : 0) + (isStaffMemberAdmin ? 1 : 0);
+        const memberGridCols =
+          memberMenuCount >= 7
+            ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'
+            : memberMenuCount === 6
+            ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+            : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5';
 
         return (
           <section className="space-y-4">
@@ -1800,7 +1828,7 @@ export default function HomePage() {
                       </h3>
                       <span className="text-emerald-200/80 text-xs" aria-hidden="true">·</span>
                       <span className="text-xs font-semibold text-amber-300">
-                        {getMemberRoleLabel(user.activeRole || user.role)}
+                        {activeRoleDisplay}
                       </span>
                     </div>
                     <p className="text-xs text-emerald-100/90 truncate">
@@ -1810,7 +1838,7 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-emerald-100/90">
-                  {displayRoles.slice(0, 4).map((roleKey, idx) => (
+                  {displayRoles.slice(0, 5).map((roleKey, idx) => (
                     <React.Fragment key={roleKey}>
                       {idx > 0 && <span className="text-emerald-300/50" aria-hidden="true">/</span>}
                       <span className="text-white/95 font-semibold">
@@ -1818,15 +1846,29 @@ export default function HomePage() {
                       </span>
                     </React.Fragment>
                   ))}
+                  {isStaffMemberAdmin && (
+                    <>
+                      <span className="text-emerald-300/50" aria-hidden="true">/</span>
+                      <span className="text-amber-300 font-bold">
+                        {staffAdminBadge}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
 
               <MemberAttendanceNotificationBanner user={user} />
 
-              <div className="relative grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+              <div className={cn("relative grid gap-2.5 sm:gap-3.5", memberGridCols)}>
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
                 <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
                 <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+                {hasKwardaPtmaRole && (
+                  <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-cyan-500 to-teal-600" />
+                )}
+                {isStaffMemberAdmin && (
+                  <MenuCard surface="onDark" to={staffAdminTo} icon={Shield} label={staffAdminLabel} gradient="from-indigo-600 to-violet-700" />
+                )}
                 <MenuCard surface="onDark" to="/upgrade" icon={ArrowUpCircle} label="Upgrade" gradient="from-purple-500 to-fuchsia-600" />
                 <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-rose-500 to-pink-600" />
               </div>

@@ -148,7 +148,13 @@ const Header = React.memo(() => {
             <>
               {isAdminPortalUser(user) && (
                 <Link
-                  to="/admin"
+                  to={
+                    isBendaharaAdminUser(user)
+                      ? '/admin?tab=kwarda-ptma&subtab=keuangan'
+                      : isPanduAdminUser(user)
+                      ? '/admin?tab=kegiatan'
+                      : '/admin'
+                  }
                   title="Dasbor Admin"
                   className={cn(
                     "flex items-center gap-1.5 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
@@ -672,6 +678,7 @@ export default function App() {
               freshUser.asalKwarda !== currentUser.asalKwarda ||
               nextPrimaryRole !== currentUser.role ||
               nextActiveRole !== currentUser.activeRole ||
+              String((freshUser as any).adminType || '') !== String((currentUser as any).adminType || '') ||
               Boolean(freshUser.isVerified) !== Boolean(currentUser.isVerified) ||
               freshUser.statusAktivasi !== currentUser.statusAktivasi ||
               freshUser.status !== currentUser.status ||
@@ -688,6 +695,7 @@ export default function App() {
                 role: nextPrimaryRole as any,
                 roles: freshRoles as any,
                 activeRole: nextActiveRole as any,
+                adminType: (freshUser as any).adminType !== undefined ? (freshUser as any).adminType : (currentUser as any).adminType,
                 isVerified: Boolean(freshUser.isVerified),
                 namaLengkap: freshUser.namaLengkap || currentUser.namaLengkap,
                 photo: freshUser.photo || currentUser.photo || '',
@@ -696,7 +704,7 @@ export default function App() {
                 statusPembayaran: freshUser.statusPembayaran || currentUser.statusPembayaran || 'Belum Bayar',
                 tempatLahir: freshUser.tempatLahir || currentUser.tempatLahir || '',
                 tanggalLahir: freshUser.tanggalLahir || currentUser.tanggalLahir || ''
-              });
+              } as any);
             }
           }
         }
