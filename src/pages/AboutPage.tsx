@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { BookOpen, MapPin, Calendar, Shield, Flag, ArrowLeft, Award, Compass } from 'lucide-react';
+import { Shield, Flag, ArrowLeft, Award } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { Content } from '../types';
 import { sanitizeArticleHtml } from '../utils/articleUtils';
@@ -146,88 +146,44 @@ export default function AboutPage() {
         </div>
       </div>
 
-      {/* Horizontal Split Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Sidebar Highlights */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="lg:col-span-4 space-y-4"
-        >
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
-            <h3 className="text-sm font-display font-bold text-slate-900">Pilar Kepanduan Islami</h3>
-            <div className="space-y-2.5 text-xs text-slate-600">
-              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
-                <BookOpen size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-800">Landasan Utama</p>
-                  <p className="text-slate-500">Al-Qur&apos;an dan As-Sunnah dengan prinsip Islam berkemajuan.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
-                <Calendar size={16} className="text-teal-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-800">Tonggak Sejarah</p>
-                  <p className="text-slate-500">Dirintis KH Ahmad Dahlan (1918), resmi bernama Hizbul Wathan pada 30 Januari 1920.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
-                <Compass size={16} className="text-sky-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-800">Misi Kaderisasi</p>
-                  <p className="text-slate-500">Menyiapkan kader pelopor, pelangsung, dan penyempurna perjuangan Muhammadiyah.</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50">
-                <MapPin size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold text-slate-800">Sekretariat Wilayah</p>
-                  <p className="text-slate-500">Jl. Singosari No. 33, Semarang Selatan, Kota Semarang, Jawa Tengah.</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Right Main Narrative */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="lg:col-span-8 bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-5"
-        >
-          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white flex items-center justify-center shrink-0">
-                <Shield size={20} />
-              </div>
-              <div>
-                <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">{profilHeading}</h3>
-                <p className="text-xs text-slate-500">Jati Diri, Sejarah &amp; Kiprah di Jawa Tengah</p>
-              </div>
-            </div>
-            <Award size={20} className="text-teal-600 hidden sm:block" />
-          </div>
-
-          {isRichArticleHtml ? (
-            <div
-              className="article-prose profil-prose max-w-none"
-              dangerouslySetInnerHTML={{ __html: sanitizedProfilHtml }}
-            />
-          ) : (
-            <div className="text-sm text-slate-700 leading-relaxed space-y-4 text-justify">
-              {profilParagraphs.map((p, i) => (
-                <p key={`p-${i}`}>
-                  {p}
-                </p>
-              ))}
-            </div>
-          )}
-        </motion.div>
-      </div>
-
-      {/* Bagian Direktori Pengurus & Pelatih HW Jawa Tengah */}
+      {/* Bagian Direktori Pengurus Kwarwil HW Jateng Periode Muktamar ke-4 */}
       <ProfilPengurusDirectory />
+
+      {/* Artikel Profil Organisasi (Full Width) */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05 }}
+        className="w-full bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-5"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white flex items-center justify-center shrink-0">
+              <Shield size={20} />
+            </div>
+            <div>
+              <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">{profilHeading}</h3>
+              <p className="text-xs text-slate-500">Jati Diri, Sejarah &amp; Kiprah di Jawa Tengah</p>
+            </div>
+          </div>
+          <Award size={20} className="text-teal-600 hidden sm:block" />
+        </div>
+
+        {isRichArticleHtml ? (
+          <div
+            className="article-prose profil-prose max-w-none"
+            dangerouslySetInnerHTML={{ __html: sanitizedProfilHtml }}
+          />
+        ) : (
+          <div className="text-sm text-slate-700 leading-relaxed space-y-4 text-justify">
+            {profilParagraphs.map((p, i) => (
+              <p key={`p-${i}`}>
+                {p}
+              </p>
+            ))}
+          </div>
+        )}
+      </motion.div>
     </div>
   );
 }

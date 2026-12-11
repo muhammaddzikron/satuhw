@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Users, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ChevronLeft, ChevronRight, Search, Users, X } from 'lucide-react';
 import { ProfilPengurus } from '../../types';
 import { profilPengurusService } from '../../services/profilPengurusService';
 import { ProfilPengurusCard } from './ProfilPengurusCard';
+
+const PROFILES_PER_SLIDE = 6;
 
 export const ProfilPengurusDirectory: React.FC = () => {
   const [profiles, setProfiles] = useState<ProfilPengurus[]>(() =>
@@ -11,6 +14,9 @@ export const ProfilPengurusDirectory: React.FC = () => {
   const [loading, setLoading] = useState(() => profiles.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedJenjang, setSelectedJenjang] = useState<string>('semua');
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
+  const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -74,10 +80,59 @@ export const ProfilPengurusDirectory: React.FC = () => {
     });
   }, [profiles, searchQuery, selectedJenjang]);
 
+  const totalSlides = Math.max(1, Math.ceil(filteredProfiles.length / PROFILES_PER_SLIDE));
+
+  // Reset to first slide whenever filter or profile count shrinks below current slide
+  useEffect(() => {
+    setCurrentSlide(0);
+  }, [searchQuery, selectedJenjang]);
+
+  useEffect(() => {
+    if (currentSlide >= totalSlides) {
+      setCurrentSlide(Math.max(0, totalSlides - 1));
+    }
+  }, [currentSlide, totalSlides]);
+
+  const safeSlideIndex = Math.min(currentSlide, totalSlides - 1);
+  const startIdx = safeSlideIndex * PROFILES_PER_SLIDE;
+  const visibleProfiles = filteredProfiles.slice(startIdx, startIdx + PROFILES_PER_SLIDE);
+
+  const goToSlide = (targetIdx: number) => {
+    const bounded = Math.max(0, Math.min(totalSlides - 1, targetIdx));
+    if (bounded === safeSlideIndex) return;
+    setSlideDirection(bounded > safeSlideIndex ? 1 : -1);
+    setCurrentSlide(bounded);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (totalSlides <= 1) return;
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (totalSlides <= 1 || touchStartXRef.current === null) return;
+    const endX = e.changedTouches[0]?.clientX;
+    if (typeof endX !== 'number') {
+      touchStartXRef.current = null;
+      return;
+    }
+    const delta = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(delta) < 48) return;
+    if (delta < 0 && safeSlideIndex < totalSlides - 1) {
+      goToSlide(safeSlideIndex + 1);
+    } else if (delta > 0 && safeSlideIndex > 0) {
+      goToSlide(safeSlideIndex - 1);
+    }
+  };
+
+  const showingFrom = filteredProfiles.length === 0 ? 0 : startIdx + 1;
+  const showingTo = Math.min(startIdx + visibleProfiles.length, filteredProfiles.length);
+
   return (
     <section
       aria-labelledby="direktori-pengurus-heading"
-      className="pt-8 border-t border-slate-200/80 space-y-6"
+      className="space-y-5"
     >
       {/* Editorial Section Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -91,7 +146,7 @@ export const ProfilPengurusDirectory: React.FC = () => {
               id="direktori-pengurus-heading"
               className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight"
             >
-              PENGURUS &amp; PELATIH HW JAWA TENGAH
+              PENGURUS KWARWIL HW JATENG PERIODE MUKTAMAR ke-4
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
@@ -100,8 +155,38 @@ export const ProfilPengurusDirectory: React.FC = () => {
         </div>
 
         {profiles.length > 0 && (
-          <div className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
-            Menampilkan {filteredProfiles.length} dari {profiles.length} profil
+          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+            <span className="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap">
+              {totalSlides > 1
+                ? `Menampilkan ${showingFrom}–${showingTo} dari ${filteredProfiles.length} profil`
+                : `Menampilkan ${filteredProfiles.length} dari ${profiles.length} profil`}
+            </span>
+
+            {totalSlides > 1 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => goToSlide(safeSlideIndex - 1)}
+                  disabled={safeSlideIndex === 0}
+                  aria-label="Slide sebelumnya"
+                  className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <span className="text-xs font-mono tabular-nums font-semibold text-slate-600 px-1.5 whitespace-nowrap">
+                  {safeSlideIndex + 1} / {totalSlides}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => goToSlide(safeSlideIndex + 1)}
+                  disabled={safeSlideIndex >= totalSlides - 1}
+                  aria-label="Slide berikutnya"
+                  className="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center justify-center transition-colors shadow-2xs cursor-pointer"
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -167,8 +252,8 @@ export const ProfilPengurusDirectory: React.FC = () => {
 
       {/* Loading Skeleton */}
       {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {[1, 2, 3, 4].map((i) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
             <div
               key={i}
               className="bg-white rounded-2xl border border-slate-200/80 p-6 flex flex-col items-center space-y-3"
@@ -190,10 +275,10 @@ export const ProfilPengurusDirectory: React.FC = () => {
             <Users size={22} />
           </div>
           <p className="text-sm font-display font-bold text-slate-800">
-            Data Pengurus &amp; Pelatih Belum Tersedia
+            Data Pengurus Kwarwil Belum Tersedia
           </p>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Daftar pengurus dan pelatih Hizbul Wathan Jawa Tengah akan muncul di sini setelah dipublikasikan oleh Admin.
+            Daftar pengurus Kwarwil HW Jateng Periode Muktamar ke-4 akan muncul di sini setelah dipublikasikan oleh Admin.
           </p>
         </div>
       )}
@@ -217,12 +302,71 @@ export const ProfilPengurusDirectory: React.FC = () => {
         </div>
       )}
 
-      {/* Responsive Card Grid */}
-      {!loading && filteredProfiles.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-          {filteredProfiles.map((profile) => (
-            <ProfilPengurusCard key={profile.id} profile={profile} />
-          ))}
+      {/* Slider Viewport (6 profiles per slide + smooth horizontal transition & swipe) */}
+      {!loading && visibleProfiles.length > 0 && (
+        <div
+          className="space-y-4 overflow-hidden"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`slide-${safeSlideIndex}-${selectedJenjang}-${searchQuery}`}
+              initial={{ opacity: 0, x: slideDirection * 32 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: slideDirection * -32 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+            >
+              {visibleProfiles.map((profile) => (
+                <ProfilPengurusCard key={profile.id} profile={profile} />
+              ))}
+            </motion.div>
+          </AnimatePresence>
+
+          {/* Bottom Slide Pagination Controls (shown when > 6 profiles) */}
+          {totalSlides > 1 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => goToSlide(safeSlideIndex - 1)}
+                disabled={safeSlideIndex === 0}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ChevronLeft size={15} />
+                <span>Sebelumnya</span>
+              </button>
+
+              <div className="flex items-center gap-1.5 px-1">
+                {Array.from({ length: totalSlides }).map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => goToSlide(idx)}
+                    aria-label={`Ke slide ${idx + 1}`}
+                    aria-current={idx === safeSlideIndex ? 'page' : undefined}
+                    className={`min-w-[34px] h-9 px-2.5 rounded-xl text-xs font-semibold tabular-nums transition-colors cursor-pointer ${
+                      idx === safeSlideIndex
+                        ? 'bg-emerald-700 text-white shadow-2xs'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => goToSlide(safeSlideIndex + 1)}
+                disabled={safeSlideIndex >= totalSlides - 1}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Berikutnya</span>
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>
