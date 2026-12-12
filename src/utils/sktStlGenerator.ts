@@ -102,6 +102,8 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D tidak didukung browser.');
 
+  const normalizedStlNumber = String(stl.stlNumber || '').trim() || '-';
+
   // 1. Clean pure white background without page borders
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
@@ -180,8 +182,9 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
 
   cursorY += 48;
   ctx.fillStyle = '#1e293b';
-  ctx.font = '600 23px Georgia, "Times New Roman", serif';
-  ctx.fillText(`Nomor : ${stl.stlNumber}`, W / 2, cursorY);
+  ctx.font = '700 22px "Segoe UI", "Liberation Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`Nomor : ${normalizedStlNumber}`, W / 2, cursorY, W - 200);
 
   // 5. Formal Opening Statement
   cursorY += 68;
@@ -306,7 +309,7 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   try {
     const qrPayload = JSON.stringify({
       app: 'SATU-HW-SKT',
-      stl: stl.stlNumber,
+      stl: normalizedStlNumber,
       nama: stl.namaLengkap,
       kta: stl.noKta,
       tingkat: stl.tingkatStlLabel,
@@ -328,11 +331,11 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#475569';
-      ctx.font = '600 15px sans-serif';
+      ctx.font = '600 14px "Segoe UI", "Liberation Sans", Arial, sans-serif';
       ctx.fillText('Terverifikasi Digital SATU HW', 148, footerTop + 206);
-      ctx.fillStyle = '#64748b';
-      ctx.font = '14px monospace';
-      ctx.fillText(stl.stlNumber, 148, footerTop + 226);
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '700 13.5px "Segoe UI", "Liberation Sans", Arial, sans-serif';
+      ctx.fillText(normalizedStlNumber, 148, footerTop + 226, 290);
     }
   } catch {
     // Non-blocking QR fallback
@@ -367,12 +370,6 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   ctx.fillStyle = '#064e3b';
   ctx.font = 'bold 23px Georgia, "Times New Roman", serif';
   ctx.fillText(stl.pemimpinQabilah || 'Pemimpin Qabilah', sigCenterX, footerTop + 222);
-
-  // Bottom motto strip
-  ctx.fillStyle = '#065f46';
-  ctx.font = 'italic 17px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Fastabiqul Khairat — Sedikit Bicara Banyak Bekerja', W / 2, H - 88);
 
   return canvas;
 }

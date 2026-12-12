@@ -37,6 +37,12 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
   const [downloading, setDownloading] = useState<'pdf' | 'png' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
+  useEffect(() => {
+    if (existingStl) {
+      setIssuedStl(existingStl);
+    }
+  }, [existingStl]);
+
   // Auto-resolve Pemimpin Qabilah name from existing Qabilah/Pengurus database if available
   useEffect(() => {
     if (existingStl?.pemimpinQabilah) return;

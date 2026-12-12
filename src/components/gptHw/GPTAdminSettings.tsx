@@ -237,7 +237,7 @@ export const GPTAdminSettings: React.FC = () => {
                   </div>
                   <div>
                     <h5 className="text-xs font-bold text-slate-900 flex flex-wrap items-center gap-2">
-                      Indeks Pengetahuan Multi-Sumber SATU HW
+                      Indeks Database GPT HW &amp; Materi
                       <span
                         className={cn(
                           'text-[9px] font-bold px-2 py-0.5 rounded-full uppercase',
@@ -248,24 +248,14 @@ export const GPTAdminSettings: React.FC = () => {
                       >
                         {knowledge.sheetsConnected ? 'Sheets Live + Lokal' : 'Materi Default + Kurikulum'}
                       </span>
-                      <span
-                        className={cn(
-                          'text-[9px] font-bold px-2 py-0.5 rounded-full uppercase',
-                          knowledge.googleSearchReady && knowledge.googleSearchEnabled !== false
-                            ? 'bg-sky-100 text-sky-800'
-                            : 'bg-slate-200 text-slate-600'
-                        )}
-                      >
-                        {knowledge.googleSearchReady && knowledge.googleSearchEnabled !== false
-                          ? 'Google Search Aktif'
-                          : 'Google Search Nonaktif'}
+                      <span className="text-[9px] font-bold px-2 py-0.5 rounded-full uppercase bg-teal-100 text-teal-800">
+                        Mode Database (Tanpa Kuota AI)
                       </span>
                     </h5>
                     <p className="text-[11px] text-slate-600 mt-0.5">
                       <strong>{knowledge.totalDocuments}</strong> dokumen terindeks (
-                      <strong>{knowledge.customMateriCount ?? 0}</strong> materi khusus,{' '}
-                      <strong>{knowledge.materiCount ?? 0}</strong> manajemen materi,{' '}
-                      <strong>{knowledge.articleCount ?? 0}</strong> artikel) &bull;{' '}
+                      <strong>{knowledge.customMateriCount ?? 0}</strong> materi khusus GPT HW,{' '}
+                      <strong>{knowledge.materiCount ?? 0}</strong> manajemen materi) &bull;{' '}
                       <strong>{knowledge.totalChunks}</strong> potongan pengetahuan
                     </p>
                   </div>

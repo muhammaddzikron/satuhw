@@ -19,9 +19,9 @@ const TMP_STORE_PATH = path.resolve(TMP_STORE_DIR, 'gpt-hw-store.json');
 
 export const DEFAULT_WELCOME_MESSAGE = `Halo! Saya GPT HW 👋
 
-Saya siap membantu Anda memahami Gerakan Kepanduan Hizbul Wathan secara langsung, ringkas, dan akurat.
+Saya siap membantu Anda mencari dan memahami informasi langsung dari database GPT HW serta Manajemen Materi SATU HW secara cepat dan akurat.
 
-Silakan tanyakan apa saja seputar pengertian HW, sejarah, Janji & Undang-Undang Pandu, materi pelatihan, artikel & berita, maupun informasi organisasi Hizbul Wathan.`;
+Silakan tanyakan seputar pengertian HW, sejarah, Janji & Undang-Undang Pandu, materi pelatihan, maupun informasi organisasi Hizbul Wathan.`;
 
 export const DEFAULT_GPT_SETTINGS: GptAdminSettings = {
   enabled: true,
@@ -31,7 +31,7 @@ export const DEFAULT_GPT_SETTINGS: GptAdminSettings = {
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'LOW',
-  enableGoogleSearch: true,
+  enableGoogleSearch: false,
   maxContextChunks: 7,
   maxQuestionLength: 1500,
   rateLimitMaxRequests: 20,

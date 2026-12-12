@@ -446,7 +446,7 @@ function buildCasualQuickReply(lower: string, raw: string, historyLen: number, a
   }
 
   if (/^(kamu\s+siapa|siapa\s+(kamu|namamu|nama\s+kamu)|perkenalkan\s+dirimu|kenalan\s+(yuk|dong)|kamu\s+bisa\s+apa(?:\s+saja)?)$/i.test(lower)) {
-    return `Saya ${assistantName}, Asisten Sahabat Hizbul Wathan di aplikasi SATU HW! 😊 Saya bisa jadi teman ngobrol sekaligus membantu Anda mempelajari materi HW, sejarah, aturan organisasi, hingga informasi terbaru Hizbul Wathan. Ada yang ingin kita bahas hari ini?`;
+    return `Saya ${assistantName}, Asisten Sahabat Hizbul Wathan di aplikasi SATU HW! 😊 Saya siap membantu Anda mencari referensi langsung dari database GPT HW dan Manajemen Materi — mulai dari pengertian, sejarah, Janji & Undang-Undang Pandu, hingga materi pelatihan. Ada yang ingin kita bahas hari ini?`;
   }
 
   if (/^(lagi\s+apa|sedang\s+apa|lagi\s+ngapain|ngapain)$/i.test(lower)) {

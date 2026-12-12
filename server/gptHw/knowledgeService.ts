@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { GoogleGenAI } from '@google/genai';
 import type {
   GptChatMessage,
   GptConversationClassification,
@@ -19,11 +18,7 @@ import {
   listCustomMateri,
   markKnowledgeSyncedNow
 } from './conversationStore.ts';
-import {
-  fetchPublishedArticlesFromSheet,
-  getValidatedAppsScriptUrl
-} from '../articleSeo.ts';
-import { getGoogleSearchCapabilityStatus } from './googleSearchService.ts';
+import { getValidatedAppsScriptUrl } from '../articleSeo.ts';
 import {
   PURE_SOCIAL_INTENTS,
   isPureSocialMessageHeuristic
@@ -420,113 +415,8 @@ const INDEX_TTL_MS = 60_000;
 let cachedIndex: { timestamp: number; index: KnowledgeIndex } | null = null;
 let indexBuildInFlight: Promise<KnowledgeIndex> | null = null;
 
-// Semantic embedding cache keyed by `${chunkId}::${contentHash}`
-const chunkEmbeddingCache = new Map<string, number[]>();
-const MAX_EMBEDDING_CACHE_ENTRIES = 600;
-let lastEmbeddingAttemptFailedAt = 0;
-
 export function invalidateKnowledgeIndex() {
   cachedIndex = null;
-}
-
-function getEmbeddingGeminiClient(): GoogleGenAI | null {
-  const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build'
-      }
-    }
-  });
-}
-
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (!a || !b || a.length === 0 || a.length !== b.length) return 0;
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB);
-  return denom > 0 ? dot / denom : 0;
-}
-
-/**
- * Computes semantic similarity scores for candidate chunks using gemini-embedding-2
- * with content-hash caching so repeated queries are instant and quota-safe.
- */
-async function computeSemanticScoresForChunks(
-  query: string,
-  candidateChunks: GptKnowledgeChunk[]
-): Promise<Map<string, number> | null> {
-  if (candidateChunks.length === 0) return null;
-  // Back off for 2 minutes if embedding API recently errored
-  if (Date.now() - lastEmbeddingAttemptFailedAt < 120_000) return null;
-
-  const ai = getEmbeddingGeminiClient();
-  if (!ai) return null;
-
-  try {
-    // 1. Embed query
-    const queryRes = await ai.models.embedContent({
-      model: 'gemini-embedding-2',
-      contents: [query.slice(0, 1200)]
-    });
-    const queryVec = queryRes?.embeddings?.[0]?.values;
-    if (!Array.isArray(queryVec) || queryVec.length === 0) return null;
-
-    // 2. Identify uncached chunks (limit per request to keep latency snappy)
-    const missingChunks: Array<{ chunk: GptKnowledgeChunk; cacheKey: string }> = [];
-    for (const chunk of candidateChunks) {
-      const cacheKey = `${chunk.chunkId}::${chunk.contentHash}`;
-      if (!chunkEmbeddingCache.has(cacheKey)) {
-        missingChunks.push({ chunk, cacheKey });
-      }
-    }
-
-    if (missingChunks.length > 0) {
-      const batchSize = 20;
-      const toCompute = missingChunks.slice(0, 40);
-      for (let i = 0; i < toCompute.length; i += batchSize) {
-        const slice = toCompute.slice(i, i + batchSize);
-        const texts = slice.map((item) => item.chunk.text.slice(0, 1400));
-        const res = await ai.models.embedContent({
-          model: 'gemini-embedding-2',
-          contents: texts
-        });
-        const embeddings = res?.embeddings || [];
-        slice.forEach((item, idx) => {
-          const vec = embeddings[idx]?.values;
-          if (Array.isArray(vec) && vec.length > 0) {
-            if (chunkEmbeddingCache.size >= MAX_EMBEDDING_CACHE_ENTRIES) {
-              const oldestKey = chunkEmbeddingCache.keys().next().value;
-              if (oldestKey) chunkEmbeddingCache.delete(oldestKey);
-            }
-            chunkEmbeddingCache.set(item.cacheKey, vec);
-          }
-        });
-      }
-    }
-
-    // 3. Score candidate chunks via cosine similarity
-    const scores = new Map<string, number>();
-    for (const chunk of candidateChunks) {
-      const cacheKey = `${chunk.chunkId}::${chunk.contentHash}`;
-      const vec = chunkEmbeddingCache.get(cacheKey);
-      if (vec) {
-        scores.set(chunk.chunkId, Math.max(0, cosineSimilarity(queryVec, vec)));
-      }
-    }
-    return scores.size > 0 ? scores : null;
-  } catch {
-    lastEmbeddingAttemptFailedAt = Date.now();
-    return null;
-  }
 }
 
 async function fetchJsonSafe(url: string, timeoutMs = 5500): Promise<unknown> {
@@ -714,7 +604,7 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
   }
 
   indexBuildInFlight = (async () => {
-    const [{ syncedMateri, syncedArticles, deletedMateriIds }, localCustomMateri] =
+    const [{ syncedMateri, deletedMateriIds }, localCustomMateri] =
       await Promise.all([getSyncedKnowledgeSnapshot(), listCustomMateri()]);
     const deletedSet = new Set(deletedMateriIds.map((id) => String(id).trim()));
     const docMap = new Map<string, GptKnowledgeDocument>();
@@ -728,10 +618,9 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       docMap.set(doc.id, doc);
     };
 
-    // UNIFIED MULTI-SOURCE INDEXING:
-    // Source 1: Manajemen Pengetahuan & Materi Khusus GPT HW (gpt_khusus + gpt_khusus_part + localCustomMateri)
-    // Source 2: Manajemen Materi (getMateri + getKwardaPtmaData?type=materi + syncedMateri + bundled defaults)
-    // Source 3: Manajemen Artikel & Berita (published ARTIKEL_BERITA + syncedArticles)
+    // DATABASE-ONLY INTERNAL INDEXING (Zero external AI / search quota):
+    // Source 1: Database Pengetahuan & Materi Khusus GPT HW (gpt_khusus + gpt_khusus_part + localCustomMateri)
+    // Source 2: Manajemen Materi & Materi Kwarda/PTMA (getMateri + getKwardaPtmaData?type=materi + syncedMateri + bundled defaults)
 
     let sheetsConnected = false;
     let remoteMateriCount = 0;
@@ -754,13 +643,12 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       customGptPartUrl.searchParams.set('action', 'getContents');
       customGptPartUrl.searchParams.set('section', 'gpt_khusus_part');
 
-      const [remoteMateri, remoteKwardaMateri, remoteCustomGpt, remoteCustomGptParts, remoteArticles] =
+      const [remoteMateri, remoteKwardaMateri, remoteCustomGpt, remoteCustomGptParts] =
         await Promise.all([
           fetchJsonSafe(materiUrl.toString(), 6500),
           fetchJsonSafe(kwardaMateriUrl.toString(), 5500),
           fetchJsonSafe(customGptUrl.toString(), 5500),
-          fetchJsonSafe(customGptPartUrl.toString(), 5500),
-          fetchPublishedArticlesFromSheet().catch(() => [])
+          fetchJsonSafe(customGptPartUrl.toString(), 5500)
         ]);
 
       const extractList = (res: unknown, keys: string[]): Array<Record<string, unknown>> => {
@@ -786,14 +674,6 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
         return !st || st === 'approved';
       });
       kwardaRows.forEach((row) => upsertDoc(normalizeRawMateriToDoc(row, 'kwarda_ptma')));
-
-      // Source 3: Published Articles from ARTIKEL_BERITA sheet
-      if (Array.isArray(remoteArticles) && remoteArticles.length > 0) {
-        sheetsConnected = true;
-        remoteArticles.forEach((art) =>
-          upsertDoc(normalizeRawArticleToDoc(art as unknown as Record<string, unknown>))
-        );
-      }
 
       // Source 1: Build continuation parts map for long Materi Khusus GPT HW
       const partRows = extractList(remoteCustomGptParts, ['data', 'contents']);
@@ -877,13 +757,7 @@ async function buildKnowledgeIndex(forceRefresh = false): Promise<KnowledgeIndex
       }
     }
 
-    // Apply admin-synced Published Articles (merge newest by id)
-    for (const artDoc of syncedArticles) {
-      if (deletedSet.has(artDoc.id) || !artDoc.active || !artDoc.slug) continue;
-      if (!docMap.has(artDoc.id)) {
-        upsertDoc(artDoc);
-      }
-    }
+    // Articles are intentionally excluded so GPT HW reads strictly from database GPT HW & Materi.
 
     // Apply Admin-managed "Materi Khusus GPT HW" from local store if newer than remote sheet row
     for (const cItem of localCustomMateri) {
@@ -1009,11 +883,11 @@ export async function retrieveAuthorizedKnowledge(
   const queryTokens = tokenizeText(effectiveLower, true);
   const rawQueryTokens = tokenizeText(effectiveLower, false);
 
-  const accessibleDocs = index.documents.filter((d) =>
-    d.sourceType === 'artikel' ? true : isCategoryAllowedForUser(d.kategori, user)
+  const accessibleDocs = index.documents.filter(
+    (d) => d.sourceType !== 'artikel' && isCategoryAllowedForUser(d.kategori, user)
   );
-  const accessibleChunks = index.chunks.filter((c) =>
-    c.sourceType === 'artikel' ? true : isCategoryAllowedForUser(c.kategori, user)
+  const accessibleChunks = index.chunks.filter(
+    (c) => c.sourceType !== 'artikel' && isCategoryAllowedForUser(c.kategori, user)
   );
 
   if (queryTokens.length === 0) {
@@ -1126,11 +1000,12 @@ export async function retrieveAuthorizedKnowledge(
     jari2: 'jari1'
   };
 
-  // First pass: lexical scoring across all chunks (also identifies restricted categories)
+  // Fast pure-lexical BM25 pass across GPT HW database & Materi chunks (zero external API quota)
   const lexicalAccessible: Array<{ chunk: GptKnowledgeChunk; lexical: number }> = [];
   const restrictedHits = new Set<string>();
 
   for (const chunk of index.chunks) {
+    if (chunk.sourceType === 'artikel') continue;
     let lexical = scoreLexical(chunk);
     if (singleFocusCategory) {
       if (chunk.kategori === singleFocusCategory) {
@@ -1139,7 +1014,7 @@ export async function retrieveAuthorizedKnowledge(
         lexical = Math.max(0, lexical - 10.0);
       }
     }
-    const allowed = chunk.sourceType === 'artikel' || isCategoryAllowedForUser(chunk.kategori, user);
+    const allowed = isCategoryAllowedForUser(chunk.kategori, user);
     if (allowed) {
       lexicalAccessible.push({ chunk, lexical });
     } else if (lexical >= 5.0) {
@@ -1149,60 +1024,20 @@ export async function retrieveAuthorizedKnowledge(
 
   lexicalAccessible.sort((a, b) => b.lexical - a.lexical);
 
-  // Second pass: Hybrid Semantic Embedding rerank on top lexical candidates + substantive docs
-  const semanticCandidatesMap = new Map<string, GptKnowledgeChunk>();
-  lexicalAccessible.slice(0, 28).forEach((x) => semanticCandidatesMap.set(x.chunk.chunkId, x.chunk));
-  // Also include substantive Khusus/Artikel chunks that may use completely different wording
-  accessibleChunks
-    .filter((c) => c.sourceType === 'khusus_gpt' || c.sourceType === 'artikel')
-    .slice(0, 16)
-    .forEach((c) => semanticCandidatesMap.set(c.chunkId, c));
-
-  const semanticScores = await computeSemanticScoresForChunks(
-    queryAnalysis.effectiveQuery,
-    Array.from(semanticCandidatesMap.values())
-  );
-  const semanticUsed = Boolean(semanticScores && semanticScores.size > 0);
-
-  // Combine lexical + semantic into hybrid score with strict off-topic floor
+  const semanticUsed = false;
   const hybridScored: Array<{ chunk: GptKnowledgeChunk; score: number }> = [];
   for (const entry of lexicalAccessible) {
-    const sem = semanticScores?.get(entry.chunk.chunkId) ?? 0;
-    // Calibrated semantic floor for Indonesian embeddings: unrelated topics (~0.50-0.68 cosine with 0 lexical match) are excluded
-    const semanticBoost = sem >= 0.68 ? ((sem - 0.68) / 0.32) * 14.0 : 0;
-    const isGenuinelyRelevant =
-      entry.lexical >= 1.8 ||
-      (entry.lexical >= 0.4 && sem >= 0.72) ||
-      sem >= 0.78;
-    if (!isGenuinelyRelevant) continue;
+    if (entry.lexical < 1.8) continue;
 
     // If user focused on a single training level (e.g., Jaya Melati 1), never leak sibling level docs
     if (singleFocusCategory && entry.chunk.kategori === siblingCategoryPenalty[singleFocusCategory]) {
       continue;
     }
 
-    const combinedScore = semanticUsed
-      ? entry.lexical * 0.72 + semanticBoost
-      : entry.lexical;
-
-    if (combinedScore >= 1.8) {
-      hybridScored.push({ chunk: entry.chunk, score: combinedScore });
-    }
+    hybridScored.push({ chunk: entry.chunk, score: entry.lexical });
   }
 
   hybridScored.sort((a, b) => b.score - a.score);
-
-  // For news intent, also ensure newest published articles are represented if available
-  if (queryAnalysis.intent === 'news' && hybridScored.filter((x) => x.chunk.sourceType === 'artikel').length === 0) {
-    const latestArticles = accessibleChunks
-      .filter((c) => c.sourceType === 'artikel' && c.chunkId.endsWith('::0'))
-      .sort(
-        (a, b) =>
-          new Date(b.tanggal || 0).getTime() - new Date(a.tanggal || 0).getTime()
-      )
-      .slice(0, 3);
-    latestArticles.forEach((c) => hybridScored.unshift({ chunk: c, score: 6.0 }));
-  }
 
   // Build quick chunk lookup for adjacent continuation stitching (prevents multi-point lists like UU Pandu HW from being sliced across chunks)
   const chunkById = new Map<string, GptKnowledgeChunk>();
@@ -1270,8 +1105,7 @@ export async function retrieveAuthorizedKnowledge(
     const seen = new Set<string>();
     const ordered = [
       ...accessibleChunks.filter((c) => c.sourceType === 'khusus_gpt'),
-      ...accessibleChunks.filter((c) => c.sourceType === 'materi' || c.sourceType === 'kwarda_ptma'),
-      ...accessibleChunks.filter((c) => c.sourceType === 'artikel')
+      ...accessibleChunks.filter((c) => c.sourceType === 'materi' || c.sourceType === 'kwarda_ptma')
     ];
     for (const c of ordered) {
       if (selectedChunks.length >= effectiveMaxChunks) break;
@@ -1334,7 +1168,6 @@ export async function retrieveAuthorizedKnowledge(
 
 export async function getKnowledgeStatusSummary(forceRefresh = false) {
   const index = await buildKnowledgeIndex(forceRefresh);
-  const searchCaps = getGoogleSearchCapabilityStatus();
   return {
     builtAt: index.builtAt,
     totalDocuments: index.documents.length,
@@ -1342,19 +1175,15 @@ export async function getKnowledgeStatusSummary(forceRefresh = false) {
     categoryCounts: index.categoryCounts,
     customMateriCount: index.customMateriCount,
     materiCount: index.materiCount,
-    articleCount: index.articleCount,
-    semanticSearchReady: Boolean(
-      (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim()
-    ),
-    googleSearchReady: searchCaps.available,
+    articleCount: 0,
+    semanticSearchReady: false,
+    googleSearchReady: false,
     sheetsConnected: index.sheetsConnected
   };
 }
 
 export async function getSuggestedQuestionsForUser(user: GptSessionUser): Promise<string[]> {
-  const index = await buildKnowledgeIndex(false);
   const hasJati1 = isCategoryAllowedForUser('jati1', user);
-  const hasArticles = index.articleCount > 0;
 
   const suggestions: string[] = [
     'Apa itu Hizbul Wathan?',
@@ -1367,11 +1196,7 @@ export async function getSuggestedQuestionsForUser(user: GptSessionUser): Promis
     suggestions.push('Apa tujuan Gerakan Kepanduan Hizbul Wathan?');
   }
 
-  if (hasArticles) {
-    suggestions.push('Apa berita terbaru tentang Hizbul Wathan?');
-  } else {
-    suggestions.push('Bagaimana sejarah berdirinya Hizbul Wathan?');
-  }
+  suggestions.push('Bagaimana sejarah berdirinya Hizbul Wathan?');
 
   return suggestions.slice(0, 4);
 }

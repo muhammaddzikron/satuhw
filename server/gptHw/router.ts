@@ -33,7 +33,6 @@ import {
   normalizeIncomingSyncMateri,
   retrieveAuthorizedKnowledge
 } from './knowledgeService.ts';
-import { getGoogleSearchCapabilityStatus } from './googleSearchService.ts';
 import {
   generateGptHwLightweightChatReply,
   generateGptHwReply
@@ -72,7 +71,6 @@ export function createGptHwRouter() {
       ]);
 
       const sessionToken = signSessionToken(verifiedUser);
-      const searchCaps = getGoogleSearchCapabilityStatus();
 
       res.json({
         sessionToken,
@@ -91,7 +89,7 @@ export function createGptHwRouter() {
           welcomeMessage: settings.welcomeMessage,
           maxQuestionLength: settings.maxQuestionLength,
           suggestedQuestions,
-          googleSearchEnabled: settings.enableGoogleSearch && searchCaps.available
+          googleSearchEnabled: false
         }
       });
     } catch (err: any) {
