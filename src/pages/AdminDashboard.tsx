@@ -8126,25 +8126,40 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           {activeTab === 'pelatihan' && !isBendaharaAdmin && (
             <div className="p-4 sm:p-6 space-y-5 bg-slate-50/40 min-h-full">
               {/* Top Module Header & Live Counters */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 font-display">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-slate-900 font-display leading-snug">
                     Sistem Manajemen Pelatihan HW Jawa Tengah
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                     Pusat kendali peserta, presensi materi, pre/post test, evaluasi kelulusan, kurikulum, pelatih, dan pembiayaan
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs">
-                  <div className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold tabular-nums">
-                    Menunggu: {trainingApps.filter(t => !t.status || t.status === 'pending').length}
+                <div className="grid grid-cols-3 sm:flex sm:flex-nowrap items-stretch sm:items-center gap-1.5 sm:gap-2.5 w-full lg:w-auto lg:shrink-0">
+                  <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 flex flex-col sm:flex-row items-center justify-center sm:gap-1 text-center tabular-nums min-w-0">
+                    <span className="text-[10px] sm:text-xs font-medium sm:font-semibold leading-tight truncate max-w-full">
+                      Menunggu<span className="hidden sm:inline">:</span>
+                    </span>
+                    <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
+                      {trainingApps.filter(t => !t.status || t.status === 'pending').length}
+                    </span>
                   </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold tabular-nums">
-                    Terverifikasi: {trainingApps.filter(t => t.status === 'approved').length}
+                  <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex flex-col sm:flex-row items-center justify-center sm:gap-1 text-center tabular-nums min-w-0">
+                    <span className="text-[10px] sm:text-xs font-medium sm:font-semibold leading-tight truncate max-w-full">
+                      Terverifikasi<span className="hidden sm:inline">:</span>
+                    </span>
+                    <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
+                      {trainingApps.filter(t => t.status === 'approved').length}
+                    </span>
                   </div>
-                  <div className="px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold tabular-nums">
-                    Program Aktif: {allTrainingActivitiesList.length}
+                  <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex flex-col sm:flex-row items-center justify-center sm:gap-1 text-center tabular-nums min-w-0">
+                    <span className="text-[10px] sm:text-xs font-medium sm:font-semibold leading-tight truncate max-w-full">
+                      Program Aktif<span className="hidden sm:inline">:</span>
+                    </span>
+                    <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
+                      {allTrainingActivitiesList.length}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -8189,25 +8204,28 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {/* TAB 1: PESERTA & EVALUASI */}
               {trainingMainTab === 'peserta_evaluasi' && (
                 <div className="space-y-4">
-                  <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs flex flex-wrap gap-1.5">
+                  <div className="bg-white border border-slate-200 rounded-xl p-1.5 sm:p-2 shadow-xs grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                     {[
-                      { id: 'peserta', label: '1. Data Peserta Pelatihan' },
-                      { id: 'presensi', label: '2. Rekap Presensi Peserta' },
-                      { id: 'ujian', label: '3. Pre Test & Post Test' },
-                      { id: 'evaluasi', label: '4. Rekap Hasil Evaluasi' }
+                      { id: 'peserta', num: '1.', label: 'Data Peserta Pelatihan' },
+                      { id: 'presensi', num: '2.', label: 'Rekap Presensi Peserta' },
+                      { id: 'ujian', num: '3.', label: 'Pre Test & Post Test' },
+                      { id: 'evaluasi', num: '4.', label: 'Rekap Hasil Evaluasi' }
                     ].map((sub) => (
                       <button
                         key={sub.id}
                         type="button"
                         onClick={() => setTrainingSubTab(sub.id as any)}
                         className={cn(
-                          "px-4 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors",
+                          "w-full sm:w-auto px-2.5 sm:px-4 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-colors border",
                           trainingSubTab === sub.id
-                            ? "bg-slate-900 text-white"
-                            : "text-slate-600 hover:bg-slate-100"
+                            ? "bg-slate-900 text-white border-slate-900 shadow-2xs"
+                            : "bg-slate-50/80 sm:bg-transparent text-slate-600 border-slate-200/70 sm:border-transparent hover:bg-slate-100"
                         )}
                       >
-                        {sub.label}
+                        <span className={cn("shrink-0 tabular-nums", trainingSubTab === sub.id ? "text-slate-300 sm:text-white" : "text-slate-400 sm:text-slate-600")}>
+                          {sub.num}
+                        </span>
+                        <span className="min-w-0">{sub.label}</span>
                       </button>
                     ))}
                   </div>
