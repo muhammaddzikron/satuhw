@@ -27,7 +27,6 @@ import {
 } from './conversationStore.ts';
 import {
   getKnowledgeStatusSummary,
-  getSuggestedQuestionsForUser,
   invalidateKnowledgeIndex,
   normalizeIncomingSyncArticles,
   normalizeIncomingSyncMateri,
@@ -65,10 +64,7 @@ export function createGptHwRouter() {
         return;
       }
 
-      const [settings, suggestedQuestions] = await Promise.all([
-        getGptSettings(),
-        getSuggestedQuestionsForUser(verifiedUser)
-      ]);
+      const settings = await getGptSettings();
 
       const sessionToken = signSessionToken(verifiedUser);
 
@@ -88,7 +84,7 @@ export function createGptHwRouter() {
           assistantSubtitle: settings.assistantSubtitle,
           welcomeMessage: settings.welcomeMessage,
           maxQuestionLength: settings.maxQuestionLength,
-          suggestedQuestions,
+          suggestedQuestions: [],
           googleSearchEnabled: false
         }
       });

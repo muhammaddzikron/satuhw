@@ -232,27 +232,6 @@ export const GPTMessageList: React.FC<GPTMessageListProps> = ({
               {welcomeMessage}
             </p>
           </div>
-
-          {suggestedQuestions.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-1">
-                Contoh Pertanyaan
-              </p>
-              <div className="space-y-1.5">
-                {suggestedQuestions.map((q, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => onSelectSuggestion(q)}
-                    className="w-full text-left px-3 py-2.5 rounded-xl bg-white hover:bg-emerald-50/80 border border-slate-200/90 hover:border-teal-300 text-xs font-medium text-slate-700 hover:text-teal-900 transition-colors cursor-pointer flex items-center justify-between gap-2 shadow-2xs"
-                  >
-                    <span className="line-clamp-2">{q}</span>
-                    <Sparkles size={13} className="text-teal-500 shrink-0" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <>

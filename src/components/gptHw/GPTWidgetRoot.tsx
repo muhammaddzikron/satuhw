@@ -257,12 +257,7 @@ export const GPTWidgetRoot: React.FC = () => {
     sessionState?.config.welcomeMessage ||
     'Halo! Saya GPT HW (Asisten Sahabat HW).\n\nTanyakan apa saja seputar Hizbul Wathan — mulai dari pengertian, sejarah, Janji & Undang-Undang Pandu HW, hingga materi pelatihan dari database GPT HW dan Manajemen Materi SATU HW.';
   const maxQuestionLength = sessionState?.config.maxQuestionLength || 800;
-  const suggestedQuestions = sessionState?.config.suggestedQuestions || [
-    'Apa itu Hizbul Wathan?',
-    'Apa isi Undang-Undang Pandu HW?',
-    'Apa saja materi Jaya Melati 1?',
-    'Jelaskan perbedaan Jaya Melati 1 dan Jaya Melati 2'
-  ];
+  const suggestedQuestions: string[] = [];
 
   return (
     <>
