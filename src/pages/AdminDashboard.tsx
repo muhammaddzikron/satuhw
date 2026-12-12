@@ -10629,13 +10629,41 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 </select>
               </div>
               <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Asal Kwarda</label>
-                <input
-                  type="text"
-                  value={formData.asalKwarda}
-                  onChange={(e) => setFormData(f => ({ ...f, asalKwarda: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                />
+                <label className="text-xs font-bold text-gray-700 block mb-1">Asal Kwarda / Qabilah PTMA</label>
+                {(() => {
+                  const rawVal = (formData.asalKwarda || '').trim();
+                  const exactMatch = KWARDA_QABILAH_JATENG.find(
+                    item => item.name.toLowerCase() === rawVal.toLowerCase()
+                  );
+                  const selectValue = exactMatch ? exactMatch.name : (formData.asalKwarda || '');
+                  const hasCustomLegacy = Boolean(rawVal && !exactMatch);
+                  return (
+                    <select
+                      value={selectValue}
+                      onChange={(e) => setFormData(f => ({ ...f, asalKwarda: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 outline-none focus:ring-2 focus:ring-hw-green/20 cursor-pointer"
+                    >
+                      <option value="">-- Pilih Asal Kwarda / Qabilah PTMA --</option>
+                      {hasCustomLegacy && (
+                        <option value={formData.asalKwarda}>{formData.asalKwarda}</option>
+                      )}
+                      <optgroup label="1. Kwarda (Kabupaten / Kota)">
+                        {KWARDA_QABILAH_JATENG.slice(0, 35).map(item => (
+                          <option key={item.code} value={item.name}>
+                            {parseInt(item.code, 10)}. {item.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="2. Qabilah PTMA (Perguruan Tinggi Muhammadiyah 'Aisyiyah)">
+                        {KWARDA_QABILAH_JATENG.slice(35).map(item => (
+                          <option key={item.code} value={item.name}>
+                            {parseInt(item.code, 10)}. {item.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  );
+                })()}
               </div>
 
               {/* Nomor KTA HW Jateng */}
