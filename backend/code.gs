@@ -7391,19 +7391,53 @@ function handleIssueSktStl(data) {
     }
   }
 
-  var now = new Date().toISOString();
-  var finalStlNumber = existing ? existing.stlNumber : String(s.stlNumber || '').trim();
-  if (!existing && (!finalStlNumber || usedNumbers[finalStlNumber.toUpperCase()])) {
-    var year = new Date().getFullYear();
-    var cleanOrg = String(s.orgCode || '00').padStart(2, '0');
-    var seq = 1;
-    while (seq < 99999) {
-      var cand = 'STL-HW/11.' + cleanOrg + '/SKT/' + year + '/' + String(seq).padStart(4, '0');
-      if (!usedNumbers[cand.toUpperCase()]) {
-        finalStlNumber = cand;
-        break;
+  var nowDate = new Date();
+  var now = nowDate.toISOString();
+  var romanMonths = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  var stlFixedSegment = '-SATUHW/KET.Kwarwil-11/A/';
+  var extractSeq = function(numStr) {
+    var clean = String(numStr || '').trim();
+    var mNew = clean.match(/^(\d+)-SATUHW\/KET\.Kwarwil-11\/A\//i);
+    if (mNew) {
+      var n1 = parseInt(mNew[1], 10);
+      return isFinite(n1) && n1 > 0 ? n1 : null;
+    }
+    var mOld = clean.match(/^STL-HW\/.+\/(\d+)$/i);
+    if (mOld) {
+      var n2 = parseInt(mOld[1], 10);
+      return isFinite(n2) && n2 > 0 ? n2 : null;
+    }
+    return null;
+  };
+  var formatSeq = function(seqNum) {
+    var sNum = String(Math.max(1, Math.floor(seqNum)));
+    while (sNum.length < 3) sNum = '0' + sNum;
+    return sNum + stlFixedSegment + romanMonths[nowDate.getMonth()] + '/' + nowDate.getFullYear();
+  };
+
+  var usedSeqs = {};
+  for (var k = 0; k < existingList.length; k++) {
+    var existingSeqVal = extractSeq(existingList[k].stlNumber);
+    if (existingSeqVal !== null) usedSeqs[existingSeqVal] = true;
+  }
+
+  var finalStlNumber = '';
+  if (existing) {
+    var exSeq = extractSeq(existing.stlNumber);
+    finalStlNumber = exSeq !== null ? formatSeq(exSeq) : String(existing.stlNumber || '').trim();
+  } else {
+    var reqSeq = extractSeq(s.stlNumber);
+    if (reqSeq !== null && !usedSeqs[reqSeq]) {
+      finalStlNumber = formatSeq(reqSeq);
+    } else {
+      var seq = 1;
+      while (seq < 999999) {
+        if (!usedSeqs[seq]) {
+          finalStlNumber = formatSeq(seq);
+          break;
+        }
+        seq++;
       }
-      seq++;
     }
   }
 

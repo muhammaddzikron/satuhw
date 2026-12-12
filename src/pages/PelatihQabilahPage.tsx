@@ -414,7 +414,7 @@ export default function PelatihQabilahPage() {
 
   const handleSaveParticipants = async () => {
     if (!resolvedOrgCode || !resolvedQabilahName) {
-      showToast('error', 'Asal Kwarda / PTMA dan Asal Qabilah / Sekolah / Kampus pelaksanaan UKT wajib diisi.');
+      showToast('error', 'Asal Kwarda / PTMA dan Asal Qabilah wajib diisi.');
       return;
     }
     if (stagedMembers.length === 0) {
@@ -867,10 +867,10 @@ export default function PelatihQabilahPage() {
                 </p>
               </div>
 
-              {/* 1B. Asal Qabilah / Sekolah / Kampus Pelaksanaan UKT */}
+              {/* 1B. Asal Qabilah Pelaksanaan UKT */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Asal Qabilah / Sekolah / Kampus UKT
+                  Asal Qabilah
                 </label>
                 <div className="space-y-1.5">
                   {orgQabilahOptions.length > 0 && (
@@ -889,7 +889,7 @@ export default function PelatihQabilahPage() {
                       }}
                       className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-500 focus:outline-none"
                     >
-                      <option value="">-- Pilih Qabilah / Sekolah / Kampus --</option>
+                      <option value="">-- Pilih Asal Qabilah --</option>
                       {orgQabilahOptions.map((q) => (
                         <option key={q.id} value={q.namaQabilah}>
                           {q.namaQabilah}
@@ -906,7 +906,7 @@ export default function PelatihQabilahPage() {
                   />
                 </div>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Lokasi Qabilah / Sekolah / Kampus pelaksanaan UKT (dapat diketik custom).
+                  Lokasi Asal Qabilah pelaksanaan UKT (dapat diketik custom).
                 </p>
               </div>
 
@@ -987,7 +987,7 @@ export default function PelatihQabilahPage() {
                           : 'text-slate-600'
                       }`}
                     >
-                      Sesuai Qabilah / Sekolah
+                      Sesuai Asal Qabilah
                     </button>
                   ) : (
                     <button
@@ -1013,7 +1013,7 @@ export default function PelatihQabilahPage() {
                   onChange={(e) => setMemberSearch(e.target.value)}
                   placeholder={
                     isAdmin
-                      ? 'Cari nama anggota, Qabilah, Sekolah/Kampus, atau Kwarda...'
+                      ? 'Cari nama anggota, Asal Qabilah, atau Kwarda...'
                       : `Cari nama anggota atau Qabilah di ${resolvedOrg?.name || 'Kwarda / PTMA Anda'}...`
                   }
                   className="w-full pl-9 pr-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-500 focus:outline-none"
@@ -1085,7 +1085,7 @@ export default function PelatihQabilahPage() {
                     <th className="py-3 px-4 w-12 text-center">No</th>
                     <th className="py-3 px-4">Nama Peserta</th>
                     <th className="py-3 px-4">Asal Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                    <th className="py-3 px-4">Asal Qabilah</th>
                     <th className="py-3 px-4">Tingkat Ujian</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Hapus</th>
@@ -1175,7 +1175,7 @@ export default function PelatihQabilahPage() {
                   type="text"
                   value={mgmtSearch}
                   onChange={(e) => setMgmtSearch(e.target.value)}
-                  placeholder="Cari nama peserta, Kwarda/PTMA, Qabilah/Sekolah/Kampus..."
+                  placeholder="Cari nama peserta, Kwarda/PTMA, Asal Qabilah..."
                   className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:border-emerald-500 focus:outline-none"
                 />
               </div>
@@ -1211,7 +1211,7 @@ export default function PelatihQabilahPage() {
                     <th className="py-3 px-3 w-10 text-center">No</th>
                     <th className="py-3 px-4">Nama Peserta</th>
                     <th className="py-3 px-4">Asal Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                    <th className="py-3 px-4">Asal Qabilah</th>
                     <th className="py-3 px-4">Jenjang / Tingkat</th>
                     <th className="py-3 px-3 text-center">Progress</th>
                     <th className="py-3 px-3 text-center">Status</th>
@@ -1257,7 +1257,9 @@ export default function PelatihQabilahPage() {
                             )}
                           </td>
                           <td className="py-3 px-4 text-slate-600">{ex.orgName}</td>
-                          <td className="py-3 px-4 text-slate-700 font-medium">{ex.qabilahName}</td>
+                          <td className="py-3 px-4 text-slate-700 font-medium">
+                            {ex.qabilahName && ex.qabilahName !== '-' ? ex.qabilahName : resolvedQabilahName || '-'}
+                          </td>
                           <td className="py-3 px-4 font-semibold text-slate-800">
                             {getSktFullLabel(ex.jenjang, ex.tingkat)}
                           </td>
@@ -1336,7 +1338,7 @@ export default function PelatihQabilahPage() {
                 type="text"
                 value={examSearch}
                 onChange={(e) => setExamSearch(e.target.value)}
-                placeholder="Cari peserta, Kwarda, Qabilah/Sekolah/Kampus, tingkat..."
+                placeholder="Cari peserta, Kwarda, Asal Qabilah, tingkat..."
                 className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -1401,7 +1403,7 @@ export default function PelatihQabilahPage() {
                   <th className="py-3.5 px-3 w-10 text-center">No</th>
                   <th className="py-3.5 px-4">Nama Peserta</th>
                   <th className="py-3.5 px-4">Asal Kwarda / PTMA</th>
-                  <th className="py-3.5 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                  <th className="py-3.5 px-4">Asal Qabilah</th>
                   <th className="py-3.5 px-4">Jenjang / Tingkat</th>
                   <th className="py-3.5 px-3 text-center">Score</th>
                   <th className="py-3.5 px-4 min-w-[140px]">Progress</th>
@@ -1557,7 +1559,7 @@ export default function PelatihQabilahPage() {
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                   <th className="py-3 px-4">Waktu</th>
                   <th className="py-3 px-4">Peserta</th>
-                  <th className="py-3 px-4">Asal Kwarda &amp; Qabilah/Sekolah/Kampus</th>
+                  <th className="py-3 px-4">Asal Kwarda &amp; Asal Qabilah</th>
                   <th className="py-3 px-4">Tingkat</th>
                   <th className="py-3 px-3 text-center">Percobaan</th>
                   <th className="py-3 px-4">Pelatih Penguji</th>
@@ -1632,6 +1634,7 @@ export default function PelatihQabilahPage() {
         <SktStlModal
           exam={activeStlModal}
           existingStl={bundle.stlList.find((s) => s.examId === activeStlModal.id) || null}
+          defaultQabilahName={resolvedQabilahName}
           actor={user}
           onClose={() => setActiveStlModal(null)}
           onIssued={() => {
@@ -1678,7 +1681,7 @@ export default function PelatihQabilahPage() {
                 )}
               </div>
               <p className="text-[11px] text-rose-600 font-semibold">
-                Tindakan ini akan menyinkronkan penghapusan ke Google Spreadsheet secara langsung.
+                Tindakan ini akan menghapus semua data ujian peserta.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button

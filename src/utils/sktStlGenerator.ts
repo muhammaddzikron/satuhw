@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import QRCode from 'qrcode';
 import { SktStlRecord } from '../types';
-import { formatIndonesianDateLong, getSktJenjangLabel } from './sktUtils';
+import { formatIndonesianDateLong, getSktJenjangLabel, normalizeStlNumberForPrint } from './sktUtils';
 
 const HW_LOGO_URL = 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png';
 
@@ -102,7 +102,7 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D tidak didukung browser.');
 
-  const normalizedStlNumber = String(stl.stlNumber || '').trim() || '-';
+  const normalizedStlNumber = normalizeStlNumberForPrint(stl.stlNumber, new Date());
 
   // 1. Clean pure white background without page borders
   ctx.fillStyle = '#ffffff';
@@ -131,9 +131,13 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
 
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 26px Georgia, "Times New Roman", serif';
+  const rawQabilah = String(stl.qabilahName || '').trim();
+  const displayQabilah = rawQabilah && rawQabilah !== '-' ? rawQabilah : '';
   const qabilahHeaderLines = wrapCanvasText(
     ctx,
-    `QABILAH ${String(stl.qabilahName || '').toUpperCase().replace(/^QABILAH\s+/i, '')}`,
+    displayQabilah
+      ? `QABILAH ${displayQabilah.toUpperCase().replace(/^QABILAH\s+/i, '')}`
+      : 'QABILAH -',
     W - 220
   );
   let cursorY = 328;
@@ -209,7 +213,7 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
   const rows: Array<[string, string]> = [
     ['Nama Lengkap', stl.namaLengkap || '-'],
     ['No. KTA HW Jateng', stl.noKta || '-'],
-    ['Qabilah / Sekolah / Kampus', stl.qabilahName || '-'],
+    ['Asal Qabilah', displayQabilah || '-'],
     ['Kwarda / PTMA', stl.orgName || '-'],
     ['Jenjang Kepanduan', getSktJenjangLabel(stl.jenjang)],
     ['Tanggal Pelantikan', formatIndonesianDateLong(stl.tanggalPelantikan)],
@@ -334,8 +338,8 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
       ctx.font = '600 14px "Segoe UI", "Liberation Sans", Arial, sans-serif';
       ctx.fillText('Terverifikasi Digital SATU HW', 148, footerTop + 206);
       ctx.fillStyle = '#1e293b';
-      ctx.font = '700 13.5px "Segoe UI", "Liberation Sans", Arial, sans-serif';
-      ctx.fillText(normalizedStlNumber, 148, footerTop + 226, 290);
+      ctx.font = '700 13px "Segoe UI", "Liberation Sans", Arial, sans-serif';
+      ctx.fillText(normalizedStlNumber, 148, footerTop + 226, 420);
     }
   } catch {
     // Non-blocking QR fallback
@@ -354,10 +358,6 @@ export async function renderStlToCanvas(stl: SktStlRecord): Promise<HTMLCanvasEl
 
   ctx.font = 'bold 21px Georgia, "Times New Roman", serif';
   ctx.fillText(stl.jabatanPenandatangan || 'Pemimpin Qabilah', sigCenterX, footerTop + 60);
-
-  ctx.fillStyle = '#64748b';
-  ctx.font = 'italic 16px Georgia, "Times New Roman", serif';
-  ctx.fillText('(Tanda Tangan & Stempel Qabilah)', sigCenterX, footerTop + 130);
 
   // Signature line & name
   ctx.strokeStyle = '#0f172a';

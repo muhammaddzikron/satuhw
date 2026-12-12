@@ -474,30 +474,81 @@ export function parseJenjangTingkatFromText(
   return { jenjang, tingkat };
 }
 
+export const STL_FIXED_SEGMENT = '-SATUHW/KET.Kwarwil-11/A/';
+const ROMAN_MONTHS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'] as const;
+
+export function toRomanMonth(monthIndexZeroBased: number): string {
+  return ROMAN_MONTHS[Math.max(0, Math.min(11, monthIndexZeroBased))] || 'I';
+}
+
+export function extractStlSequenceNumber(stlNumber: string): number | null {
+  const clean = String(stlNumber || '').trim();
+  if (!clean) return null;
+  const newMatch = clean.match(/^(\d+)-SATUHW\/KET\.Kwarwil-11\/A\//i);
+  if (newMatch) {
+    const n = parseInt(newMatch[1], 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  const legacyMatch = clean.match(/^STL-HW\/.+\/(\d+)$/i);
+  if (legacyMatch) {
+    const n = parseInt(legacyMatch[1], 10);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
+export function formatStlNumber(sequenceNumber: number, dateInput: Date | string = new Date()): string {
+  const parsed =
+    dateInput instanceof Date
+      ? dateInput
+      : dateInput && !Number.isNaN(new Date(dateInput).getTime())
+        ? new Date(dateInput)
+        : new Date();
+  const safeSeq = Math.max(1, Math.floor(Number(sequenceNumber) || 1));
+  const seqStr = String(safeSeq).padStart(3, '0');
+  return `${seqStr}${STL_FIXED_SEGMENT}${toRomanMonth(parsed.getMonth())}/${parsed.getFullYear()}`;
+}
+
+export function normalizeStlNumberForPrint(
+  rawStlNumber: string | undefined | null,
+  dateInput: Date | string = new Date(),
+  fallbackSeq = 1
+): string {
+  const parsedSeq = extractStlSequenceNumber(String(rawStlNumber || ''));
+  if (parsedSeq !== null) {
+    return formatStlNumber(parsedSeq, dateInput);
+  }
+  const clean = String(rawStlNumber || '').trim();
+  if (clean && !clean.includes('AUTO') && !clean.includes('XXXX')) {
+    return clean;
+  }
+  return formatStlNumber(fallbackSeq, dateInput);
+}
+
 /**
- * Generates deterministic unique STL number fallback (server also enforces uniqueness).
+ * Generates deterministic globally sequential unique STL number:
+ * 001-SATUHW/KET.Kwarwil-11/A/X/2026
  */
 export function generateUniqueStlNumber(
-  orgCode: string,
-  tingkat: SktTingkatId,
-  existingStlNumbers: string[]
+  _orgCode: string,
+  _tingkat: SktTingkatId,
+  existingStlNumbers: string[],
+  dateInput: Date | string = new Date()
 ): string {
-  const meta = getSktTingkatMeta(tingkat);
-  const shortCode = meta?.shortCode || 'SKT';
-  const cleanOrg = String(orgCode || '00').padStart(2, '0');
-  const year = new Date().getFullYear();
-  const prefix = `STL-HW/11.${cleanOrg}/${shortCode}/${year}/`;
-  const existingSet = new Set(existingStlNumbers.map((n) => String(n || '').trim().toUpperCase()));
+  const usedSeqs = new Set<number>();
+  for (const raw of existingStlNumbers) {
+    const n = extractStlSequenceNumber(String(raw || ''));
+    if (n !== null) usedSeqs.add(n);
+  }
 
   let seq = 1;
-  while (seq < 99999) {
-    const candidate = `${prefix}${String(seq).padStart(4, '0')}`;
-    if (!existingSet.has(candidate.toUpperCase())) {
-      return candidate;
+  while (seq < 999999) {
+    if (!usedSeqs.has(seq)) {
+      return formatStlNumber(seq, dateInput);
     }
     seq += 1;
   }
-  return `${prefix}${Date.now().toString().slice(-5)}`;
+  return formatStlNumber(usedSeqs.size + 1, dateInput);
 }
 
 /**

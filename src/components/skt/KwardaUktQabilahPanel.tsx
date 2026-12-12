@@ -241,7 +241,7 @@ export const KwardaUktQabilahPanel: React.FC<KwardaUktQabilahPanelProps> = ({ or
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari Qabilah / Sekolah / Kampus atau Pelatih..."
+              placeholder="Cari Asal Qabilah atau Pelatih..."
               className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -252,7 +252,7 @@ export const KwardaUktQabilahPanel: React.FC<KwardaUktQabilahPanelProps> = ({ or
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 <th className="py-3.5 px-4 w-12 text-center">No</th>
-                <th className="py-3.5 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                <th className="py-3.5 px-4">Asal Qabilah</th>
                 <th className="py-3.5 px-4">Pelatih Qabilah</th>
                 <th className="py-3.5 px-3 text-center">Total Peserta</th>
                 <th className="py-3.5 px-3 text-center">Lulus</th>

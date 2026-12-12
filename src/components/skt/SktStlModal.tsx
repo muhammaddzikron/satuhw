@@ -1,29 +1,52 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Award, CheckCircle2, Download, FileImage, FileText, Loader2, ShieldCheck, X } from 'lucide-react';
 import { SktExamSession, SktStlRecord, User } from '../../types';
 import { sktService } from '../../services/sktService';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { downloadStlPdf, downloadStlPng, renderStlToCanvas } from '../../utils/sktStlGenerator';
-import { formatIndonesianDateLong, getSktFullLabel, getSktStlNomenclature } from '../../utils/sktUtils';
+import {
+  formatIndonesianDateLong,
+  generateUniqueStlNumber,
+  getSktFullLabel,
+  getSktStlNomenclature,
+  normalizeStlNumberForPrint,
+} from '../../utils/sktUtils';
 
 interface SktStlModalProps {
   exam: SktExamSession;
   existingStl?: SktStlRecord | null;
+  defaultQabilahName?: string;
   actor: User | null;
   readOnly?: boolean;
   onClose: () => void;
   onIssued?: (stl: SktStlRecord) => void;
 }
 
+function pickValidQabilah(...values: Array<string | undefined | null>): string {
+  for (const val of values) {
+    const clean = String(val || '').trim();
+    if (clean && clean !== '-') return clean;
+  }
+  return '';
+}
+
 export const SktStlModal: React.FC<SktStlModalProps> = ({
   exam,
   existingStl,
+  defaultQabilahName,
   actor,
   readOnly = false,
   onClose,
   onIssued,
 }) => {
   const today = new Date().toISOString().slice(0, 10);
+  const participantQabilah = sktService
+    .getLocalSnapshot()
+    .peserta.find((p) => p.id === exam.participantId)?.qabilahName;
+  const [qabilahName, setQabilahName] = useState(
+    pickValidQabilah(exam.qabilahName, participantQabilah, existingStl?.qabilahName, defaultQabilahName)
+  );
+  const qabilahEditedRef = useRef(false);
   const [tanggalPelantikan, setTanggalPelantikan] = useState(existingStl?.tanggalPelantikan || today);
   const [tempatPenerbitan, setTempatPenerbitan] = useState(existingStl?.tempatPenerbitan || exam.orgName || 'Jawa Tengah');
   const [pemimpinQabilah, setPemimpinQabilah] = useState(existingStl?.pemimpinQabilah || '');
@@ -43,6 +66,19 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
     }
   }, [existingStl]);
 
+  useEffect(() => {
+    if (qabilahEditedRef.current) return;
+    if (!pickValidQabilah(qabilahName)) {
+      const synced = pickValidQabilah(
+        exam.qabilahName,
+        participantQabilah,
+        existingStl?.qabilahName,
+        defaultQabilahName
+      );
+      if (synced) setQabilahName(synced);
+    }
+  }, [defaultQabilahName, exam.qabilahName, participantQabilah, existingStl?.qabilahName, qabilahName]);
+
   // Auto-resolve Pemimpin Qabilah name from existing Qabilah/Pengurus database if available
   useEffect(() => {
     if (existingStl?.pemimpinQabilah) return;
@@ -50,9 +86,10 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
     (async () => {
       try {
         const ws = await kwardaPtmaService.getOrgWorkspaceData(exam.orgCode, exam.orgType === 'Kwarda', false);
-        const matchQabilah = ws.qabilah.find(
-          (q) => q.namaQabilah.toLowerCase() === exam.qabilahName.toLowerCase()
-        );
+        const targetQab = pickValidQabilah(qabilahName, exam.qabilahName).toLowerCase();
+        const matchQabilah = targetQab
+          ? ws.qabilah.find((q) => q.namaQabilah.toLowerCase() === targetQab)
+          : undefined;
         const ketuaPengurus = ws.pengurus.find((p) =>
           String(p.jabatan || '').toLowerCase().includes('ketua')
         );
@@ -69,14 +106,29 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [exam.orgCode, exam.orgType, exam.qabilahName, existingStl?.pemimpinQabilah, actor?.namaLengkap]);
+  }, [exam.orgCode, exam.orgType, exam.qabilahName, qabilahName, existingStl?.pemimpinQabilah, actor?.namaLengkap]);
 
   // Build live preview canvas whenever metadata updates
   useEffect(() => {
     let active = true;
+    const resolvedQabilah =
+      pickValidQabilah(qabilahName, exam.qabilahName, participantQabilah, existingStl?.qabilahName, defaultQabilahName) ||
+      '-';
+    const localSnapshot = sktService.getLocalSnapshot();
+    const previewStlNumber =
+      issuedStl?.stlNumber || exam.stlNumber
+        ? normalizeStlNumberForPrint(issuedStl?.stlNumber || exam.stlNumber, new Date())
+        : generateUniqueStlNumber(
+            exam.orgCode,
+            exam.tingkat,
+            localSnapshot.stlList.map((s) => s.stlNumber),
+            new Date()
+          );
     const draftStl: SktStlRecord = issuedStl
       ? {
           ...issuedStl,
+          stlNumber: previewStlNumber,
+          qabilahName: resolvedQabilah,
           tanggalPelantikan,
           tempatPenerbitan,
           pemimpinQabilah: pemimpinQabilah || issuedStl.pemimpinQabilah,
@@ -85,7 +137,7 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
         }
       : {
           id: 'PREVIEW',
-          stlNumber: exam.stlNumber || `STL-HW/11.${exam.orgCode}/AUTO/${new Date().getFullYear()}/XXXX`,
+          stlNumber: previewStlNumber,
           examId: exam.id,
           participantId: exam.participantId,
           memberId: exam.memberId,
@@ -95,7 +147,7 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
           orgName: exam.orgName,
           orgType: exam.orgType,
           qabilahId: exam.qabilahId,
-          qabilahName: exam.qabilahName,
+          qabilahName: resolvedQabilah,
           jenjang: exam.jenjang,
           tingkat: exam.tingkat,
           tingkatStlLabel: getSktStlNomenclature(exam.tingkat),
@@ -128,6 +180,10 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
     };
   }, [
     issuedStl,
+    qabilahName,
+    defaultQabilahName,
+    participantQabilah,
+    existingStl?.qabilahName,
     tanggalPelantikan,
     tempatPenerbitan,
     pemimpinQabilah,
@@ -160,6 +216,7 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
           pemimpinQabilah: pemimpinQabilah.trim(),
           jabatanPenandatangan: jabatanPenandatangan.trim() || 'Pemimpin Qabilah',
           noKtaOverride: noKta.trim(),
+          qabilahNameOverride: pickValidQabilah(qabilahName, defaultQabilahName, exam.qabilahName),
         },
         actor
       );
@@ -237,7 +294,7 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
                     <span>Nomor STL Permanen Terbit</span>
                   </div>
                   <p className="font-mono text-[11px] font-bold text-emerald-950 break-all">
-                    {issuedStl.stlNumber}
+                    {normalizeStlNumberForPrint(issuedStl.stlNumber, new Date())}
                   </p>
                   <p className="text-[11px] text-emerald-700">
                     Diterbitkan: {formatIndonesianDateLong(issuedStl.tanggalPenerbitan)}
@@ -251,6 +308,21 @@ export const SktStlModal: React.FC<SktStlModalProps> = ({
                   <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-black tracking-wide">
                     {getSktStlNomenclature(exam.tingkat)}
                   </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Asal Qabilah</label>
+                  <input
+                    type="text"
+                    value={qabilahName}
+                    onChange={(e) => {
+                      qabilahEditedRef.current = true;
+                      setQabilahName(e.target.value);
+                    }}
+                    disabled={readOnly}
+                    placeholder="Otomatis dari Manajemen SKT"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+                  />
                 </div>
 
                 <div>

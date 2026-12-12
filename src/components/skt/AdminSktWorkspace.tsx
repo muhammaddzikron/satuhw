@@ -659,7 +659,7 @@ export const AdminSktWorkspace: React.FC = () => {
   const handleAdminSaveParticipants = async () => {
     const cleanQab = regQabilahName.trim();
     if (!regOrgCode || !cleanQab) {
-      showToast('error', 'Asal Kwarda / PTMA dan Asal Qabilah / Sekolah / Kampus pelaksanaan UKT wajib diisi.');
+      showToast('error', 'Asal Kwarda / PTMA dan Asal Qabilah wajib diisi.');
       return;
     }
     if (regSelectedMemberIds.length === 0) {
@@ -753,7 +753,7 @@ export const AdminSktWorkspace: React.FC = () => {
       'Nama Peserta': e.namaLengkap,
       'No. KTA HW Jateng': e.noKta || '-',
       'Asal Kwarda / PTMA': e.orgName,
-      'Asal Qabilah / Sekolah / Kampus': e.qabilahName,
+      'Asal Qabilah': e.qabilahName,
       'Jenjang / Tingkat': getSktFullLabel(e.jenjang, e.tingkat),
       'Soal Tuntas': `${e.tuntasCount}/${e.totalQuestions}`,
       'Score (%)': e.scorePercent,
@@ -1131,7 +1131,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 type="text"
                 value={pelatihQabilahFilter}
                 onChange={(e) => setPelatihQabilahFilter(e.target.value)}
-                placeholder="Filter Qabilah / Sekolah / Kampus..."
+                placeholder="Filter Asal Qabilah..."
                 className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
               />
             </div>
@@ -1154,7 +1154,7 @@ export const AdminSktWorkspace: React.FC = () => {
                     <th className="py-3 px-4 w-12 text-center">No</th>
                     <th className="py-3 px-4">Nama Pelatih</th>
                     <th className="py-3 px-4">Asal Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                    <th className="py-3 px-4">Asal Qabilah</th>
                     <th className="py-3 px-4">Nomor WhatsApp</th>
                     <th className="py-3 px-3 text-center">Total Peserta</th>
                     <th className="py-3 px-3 text-center">Status</th>
@@ -1472,7 +1472,7 @@ export const AdminSktWorkspace: React.FC = () => {
                   type="text"
                   value={resultSearch}
                   onChange={(e) => setResultSearch(e.target.value)}
-                  placeholder="Cari peserta, Qabilah/Sekolah/Kampus, Pelatih..."
+                  placeholder="Cari peserta, Asal Qabilah, Pelatih..."
                   className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl"
                 />
               </div>
@@ -1494,7 +1494,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 type="text"
                 value={resultQabilahFilter}
                 onChange={(e) => setResultQabilahFilter(e.target.value)}
-                placeholder="Filter Qabilah / Sekolah / Kampus..."
+                placeholder="Filter Asal Qabilah..."
                 className="px-3 py-2 bg-white border border-slate-200 rounded-xl"
               />
 
@@ -1586,7 +1586,7 @@ export const AdminSktWorkspace: React.FC = () => {
                     <th className="py-3 px-3 w-10 text-center">No</th>
                     <th className="py-3 px-4">Nama Peserta</th>
                     <th className="py-3 px-4">Asal Kwarda / PTMA</th>
-                    <th className="py-3 px-4">Asal Qabilah / Sekolah / Kampus</th>
+                    <th className="py-3 px-4">Asal Qabilah</th>
                     <th className="py-3 px-4">Jenjang / Tingkat</th>
                     <th className="py-3 px-3 text-center">Score</th>
                     <th className="py-3 px-4 min-w-[130px]">Progress</th>
@@ -1943,7 +1943,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">3. Asal Qabilah / Sekolah / Kampus</label>
+                  <label className="block font-bold text-slate-700 mb-1">3. Asal Qabilah</label>
                   {orgQabilahList.length > 0 && (
                     <select
                       value={assignQabilahId}
@@ -2115,6 +2115,9 @@ export const AdminSktWorkspace: React.FC = () => {
         <SktStlModal
           exam={stlModalExam}
           existingStl={bundle.stlList.find((s) => s.examId === stlModalExam.id) || null}
+          defaultQabilahName={
+            bundle.peserta.find((p) => p.id === stlModalExam.participantId)?.qabilahName || ''
+          }
           actor={user}
           onClose={() => setStlModalExam(null)}
           onIssued={() => setBundle(sktService.getLocalSnapshot())}
@@ -2129,7 +2132,7 @@ export const AdminSktWorkspace: React.FC = () => {
               <div>
                 <h3 className="font-display font-black text-base">Daftarkan Peserta UKT SKT</h3>
                 <p className="text-[11px] text-emerald-100">
-                  Tentukan Asal Kwarda/PTMA serta Asal Qabilah/Sekolah/Kampus pelaksanaan UKT dan pilih peserta.
+                  Tentukan Asal Kwarda/PTMA serta Asal Qabilah pelaksanaan UKT dan pilih peserta.
                 </p>
               </div>
               <button
@@ -2163,7 +2166,7 @@ export const AdminSktWorkspace: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    2. Asal Qabilah / Sekolah / Kampus UKT
+                    2. Asal Qabilah
                   </label>
                   {regOrgQabilahList.length > 0 && (
                     <select
@@ -2181,7 +2184,7 @@ export const AdminSktWorkspace: React.FC = () => {
                       }}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl mb-1.5"
                     >
-                      <option value="">-- Pilih Qabilah / Sekolah / Kampus --</option>
+                      <option value="">-- Pilih Asal Qabilah --</option>
                       {regOrgQabilahList.map((q) => (
                         <option key={q.id} value={q.namaQabilah}>
                           {q.namaQabilah}
@@ -2340,7 +2343,7 @@ export const AdminSktWorkspace: React.FC = () => {
                 )}
               </div>
               <p className="text-[11px] text-rose-600 font-semibold">
-                Penghapusan disinkronkan secara langsung ke Google Spreadsheet.
+                Tindakan ini akan menghapus semua data ujian peserta.
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button

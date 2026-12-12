@@ -22,6 +22,7 @@ import {
   evaluateSingleSktScore,
   extractMemberKtaNumber,
   generateUniqueStlNumber,
+  normalizeStlNumberForPrint,
   getActiveQuestionsForLevel,
   getSktFullLabel,
   getSktStlNomenclature,
@@ -420,6 +421,7 @@ export interface IssueStlInput {
   pemimpinQabilah: string;
   jabatanPenandatangan?: string;
   noKtaOverride?: string;
+  qabilahNameOverride?: string;
 }
 
 export const sktService = {
@@ -912,7 +914,8 @@ export const sktService = {
     if (!orgEntity) {
       return { ok: false, error: 'Kwarda / Qabilah PTMA tidak valid.', added: [], skipped: [] };
     }
-    const cleanQabilah = String(input.qabilahName || '').trim();
+    const rawQabilahInput = String(input.qabilahName || '').trim();
+    const cleanQabilah = rawQabilahInput === '-' ? '' : rawQabilahInput;
     if (!cleanQabilah) {
       return { ok: false, error: 'Asal Qabilah wajib dipilih.', added: [], skipped: [] };
     }
@@ -994,7 +997,8 @@ export const sktService = {
 
       const participantId = `SKTPES-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
       const examId = `SKTUJN-${Date.now()}-${idx}-${Math.floor(100 + Math.random() * 900)}`;
-      const qabilahFinal = cleanQabilah || String(m.qabilahName || '').trim() || orgEntity.name;
+      const rawMemberQab = String(m.qabilahName || '').trim();
+      const qabilahFinal = cleanQabilah || (rawMemberQab === '-' ? '' : rawMemberQab) || orgEntity.name;
 
       const participant: SktParticipant = {
         id: participantId,
@@ -1528,14 +1532,35 @@ export const sktService = {
       }
     }
 
-    const stlNumber =
-      existing?.stlNumber ||
-      exam.stlNumber ||
-      generateUniqueStlNumber(
-        exam.orgCode,
-        exam.tingkat,
-        bundle.stlList.map((s) => s.stlNumber)
-      );
+    const printDate = new Date();
+    const existingNumber = existing?.stlNumber || exam.stlNumber;
+    const stlNumber = existingNumber
+      ? normalizeStlNumberForPrint(existingNumber, printDate)
+      : generateUniqueStlNumber(
+          exam.orgCode,
+          exam.tingkat,
+          bundle.stlList.map((s) => s.stlNumber),
+          printDate
+        );
+
+    const pickValidQab = (...vals: Array<string | undefined | null>) => {
+      for (const v of vals) {
+        const clean = String(v || '').trim();
+        if (clean && clean !== '-') return clean;
+      }
+      return '';
+    };
+    const linkedParticipant = bundle.peserta.find((p) => p.id === exam.participantId);
+    const matchingPelatih = bundle.pelatihList.find(
+      (p) => p.status === 'aktif' && p.orgCode === exam.orgCode && pickValidQab(p.qabilahName)
+    );
+    const resolvedQabilah = pickValidQab(
+      input.qabilahNameOverride,
+      linkedParticipant?.qabilahName,
+      exam.qabilahName,
+      existing?.qabilahName,
+      matchingPelatih?.qabilahName
+    );
 
     const record: SktStlRecord = {
       id: existing?.id || `STL-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
@@ -1549,7 +1574,7 @@ export const sktService = {
       orgName: exam.orgName,
       orgType: exam.orgType,
       qabilahId: exam.qabilahId || '',
-      qabilahName: exam.qabilahName,
+      qabilahName: resolvedQabilah || '-',
       jenjang: exam.jenjang,
       tingkat: exam.tingkat,
       tingkatStlLabel: getSktStlNomenclature(exam.tingkat),
@@ -1567,11 +1592,17 @@ export const sktService = {
     bundle.stlList = [record, ...bundle.stlList.filter((s) => s.id !== record.id)];
     bundle.ujian[examIdx] = {
       ...exam,
+      qabilahName: resolvedQabilah || exam.qabilahName,
       noKta: record.noKta !== '-' ? record.noKta : exam.noKta,
       stlId: record.id,
       stlNumber: record.stlNumber,
       updatedAt: now,
     };
+    if (resolvedQabilah && linkedParticipant && linkedParticipant.qabilahName !== resolvedQabilah) {
+      bundle.peserta = bundle.peserta.map((p) =>
+        p.id === linkedParticipant.id ? { ...p, qabilahName: resolvedQabilah, updatedAt: now } : p
+      );
+    }
 
     appendLocalLog(bundle, actor, {
       action: existing ? 'DOWNLOAD_STL' : 'ISSUE_STL',
@@ -1593,13 +1624,33 @@ export const sktService = {
       return { ok: false, error: String(res.error) };
     }
 
-    const finalRecord: SktStlRecord = res?.stl || record;
-    // Ensure server-canonical stlNumber is mirrored locally
-    if (finalRecord.stlNumber !== record.stlNumber) {
+    const serverStl: SktStlRecord = res?.stl || record;
+    const normalizedFinalNumber = normalizeStlNumberForPrint(
+      serverStl.stlNumber || record.stlNumber,
+      printDate
+    );
+    const finalRecord: SktStlRecord = {
+      ...serverStl,
+      stlNumber: normalizedFinalNumber,
+      qabilahName: pickValidQab(input.qabilahNameOverride, serverStl.qabilahName, resolvedQabilah) || '-',
+    };
+    // Ensure canonical formatted stlNumber & synced qabilahName are mirrored locally
+    if (
+      finalRecord.stlNumber !== record.stlNumber ||
+      finalRecord.stlNumber !== serverStl.stlNumber ||
+      finalRecord.qabilahName !== serverStl.qabilahName
+    ) {
       const fresh = readLocalBundle();
       fresh.stlList = [finalRecord, ...fresh.stlList.filter((s) => s.examId !== finalRecord.examId)];
       fresh.ujian = fresh.ujian.map((u) =>
-        u.id === finalRecord.examId ? { ...u, stlId: finalRecord.id, stlNumber: finalRecord.stlNumber } : u
+        u.id === finalRecord.examId
+          ? {
+              ...u,
+              qabilahName: finalRecord.qabilahName !== '-' ? finalRecord.qabilahName : u.qabilahName,
+              stlId: finalRecord.id,
+              stlNumber: finalRecord.stlNumber,
+            }
+          : u
       );
       writeLocalBundle(fresh);
       broadcastChange(false);
