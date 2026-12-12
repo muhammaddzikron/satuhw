@@ -609,10 +609,85 @@ export const getUnregisteredKwardaAndPtma = (participants: any[]): string[] => {
     });
 };
 
+const getCanonicalParticipantOrigin = (
+  app: any
+): { key: string; label: string; includeInSummary: boolean; groupTier: number } => {
+  const unsurLow = String(app?.unsur || '').trim().toLowerCase();
+  const label = formatParticipantOriginLabel(app);
+  const labelLow = label.toLowerCase();
+
+  if (unsurLow.includes('kwarwil') || labelLow.includes('kwarwil')) {
+    return {
+      key: 'org:kwarwil',
+      label: 'Kwarwil HW Jateng',
+      includeInSummary: true,
+      groupTier: 0
+    };
+  }
+
+  const code = matchParticipantOrgCode(app);
+  if (code) {
+    const matched = KWARDA_QABILAH_JATENG.find((item) => item.code === code);
+    if (matched) {
+      const isKwarda = parseInt(matched.code, 10) <= 35;
+      const canonicalLabel = isKwarda ? `Kwarda HW ${matched.name}` : matched.name;
+      return {
+        key: `org:${matched.code}`,
+        label: canonicalLabel,
+        includeInSummary: true,
+        groupTier: isKwarda ? 1 : 2
+      };
+    }
+  }
+
+  const isCustomKwarda = unsurLow === 'kwarda hw' || /^kwarda\b/i.test(label);
+  const isCustomPtma = unsurLow === 'qabilah ptma' || /^qabilah\s+ptma\b/i.test(label);
+
+  if (isCustomKwarda) {
+    return { key: `label:${labelLow}`, label, includeInSummary: true, groupTier: 1 };
+  }
+  if (isCustomPtma) {
+    return { key: `label:${labelLow}`, label, includeInSummary: true, groupTier: 2 };
+  }
+  return { key: `label:${labelLow}`, label, includeInSummary: false, groupTier: 3 };
+};
+
+const getJabatanSortRank = (rawJabatan: string): number => {
+  const clean = rawJabatan.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!clean || clean === '-') return 8;
+  if (/^wakil\s+ketua\b|\bwaka\b/.test(clean)) return 1;
+  if (/^wakil\s+sekretaris\b|\bwasek\b/.test(clean)) return 3;
+  if (/^wakil\s+bendahara\b|\bwaben\b/.test(clean)) return 5;
+  if (
+    /^ketua(?:\s+(?:umum|kwarda|kwarwil|qabilah|kafilah|dsw|dewan\s+sugli|[0-9]+|i|ii|iii|iv|v))?$/.test(
+      clean
+    )
+  ) {
+    return 0;
+  }
+  if (
+    /^sekretaris(?:\s+(?:umum|kwarda|kwarwil|qabilah|kafilah|dsw|dewan\s+sugli|[0-9]+|i|ii|iii|iv|v))?$/.test(
+      clean
+    )
+  ) {
+    return 2;
+  }
+  if (
+    /^bendahara(?:\s+(?:umum|kwarda|kwarwil|qabilah|kafilah|dsw|dewan\s+sugli|[0-9]+|i|ii|iii|iv|v))?$/.test(
+      clean
+    )
+  ) {
+    return 4;
+  }
+  if (/\banggota\b/.test(clean)) return 6;
+  return 7;
+};
+
 /**
- * Builds the formatted WhatsApp recap text listing registered participants,
- * direct registration link to the activity, and the list of Kwarda / Qabilah PTMA
- * that have not yet registered.
+ * Builds the formatted WhatsApp recap text listing registered participants
+ * grouped alphabetically by Kwarda / Qabilah PTMA and ordered by jabatan hierarchy,
+ * direct registration link, attendance count per Kwarda / PTMA, and the list of
+ * Kwarda / Qabilah PTMA that have not yet registered.
  */
 export const buildActivityParticipantsRecapText = (
   activity: any | null,
@@ -624,23 +699,77 @@ export const buildActivityParticipantsRecapText = (
   const directUrl = buildActivityDirectUrl(activity);
   const safeList = Array.isArray(participants) ? participants : [];
 
+  const normalizedEntries = safeList.map((app) => {
+    const originInfo = getCanonicalParticipantOrigin(app);
+    const fullName = String(app?.namaLengkap || app?.nama || 'Peserta').trim();
+    const rawJabatan = String(app?.jabatan || app?.posisi || '').trim();
+    const jabatan = rawJabatan && rawJabatan !== '-' ? rawJabatan : '';
+    return {
+      ...originInfo,
+      fullName,
+      jabatan,
+      jabatanRank: getJabatanSortRank(jabatan)
+    };
+  });
+
+  normalizedEntries.sort((a, b) => {
+    if (a.groupTier !== b.groupTier) return a.groupTier - b.groupTier;
+    const orgCmp = a.label.localeCompare(b.label, 'id', { sensitivity: 'base' });
+    if (orgCmp !== 0) return orgCmp;
+    if (a.jabatanRank !== b.jabatanRank) return a.jabatanRank - b.jabatanRank;
+    if (a.jabatanRank === 7) {
+      const jabCmp = a.jabatan.localeCompare(b.jabatan, 'id', { sensitivity: 'base' });
+      if (jabCmp !== 0) return jabCmp;
+    }
+    return a.fullName.localeCompare(b.fullName, 'id', { sensitivity: 'base' });
+  });
+
   const lines: string[] = [
     `Daftar Peserta yang akan mengikuti Kegiatan ${title}`,
     ''
   ];
 
-  if (safeList.length === 0) {
+  if (normalizedEntries.length === 0) {
     lines.push('(Belum ada peserta terdaftar)');
   } else {
-    safeList.forEach((app, idx) => {
-      const origin = formatParticipantOriginLabel(app);
-      const fullName = String(app?.namaLengkap || app?.nama || 'Peserta').trim();
-      lines.push(`${idx + 1}. ${origin} - ${fullName}`);
+    normalizedEntries.forEach((entry, idx) => {
+      const jabatanSuffix = entry.jabatan ? ` - ${entry.jabatan}` : '';
+      lines.push(`${idx + 1}. ${entry.label} - ${entry.fullName}${jabatanSuffix}`);
     });
   }
 
   lines.push('');
   lines.push(`Pendaftaran melalui link: ${directUrl}`);
+
+  const orgCountsMap = new Map<string, { label: string; groupTier: number; count: number }>();
+  normalizedEntries.forEach((entry) => {
+    if (!entry.includeInSummary) return;
+    const current = orgCountsMap.get(entry.key);
+    if (current) {
+      current.count += 1;
+    } else {
+      orgCountsMap.set(entry.key, {
+        label: entry.label,
+        groupTier: entry.groupTier,
+        count: 1
+      });
+    }
+  });
+
+  const registeredOrgSummary = Array.from(orgCountsMap.values()).sort((a, b) => {
+    if (a.groupTier !== b.groupTier) return a.groupTier - b.groupTier;
+    return a.label.localeCompare(b.label, 'id', { sensitivity: 'base' });
+  });
+
+  lines.push('');
+  lines.push('Rekap Kwarda/ PTMA yang akan hadir');
+  if (registeredOrgSummary.length === 0) {
+    lines.push('(Belum ada Kwarda/ PTMA yang mendaftar)');
+  } else {
+    registeredOrgSummary.forEach((item, idx) => {
+      lines.push(`${idx + 1}. ${item.label} ${item.count} Orang`);
+    });
+  }
 
   const unregisteredList = getUnregisteredKwardaAndPtma(safeList);
   lines.push('');
