@@ -104,22 +104,22 @@ const Header = React.memo(() => {
     );
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center isolate">
-      <div className="mx-auto w-full max-w-7xl flex items-center justify-between gap-8">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 h-14 flex items-center isolate">
+      <div className="mx-auto w-full max-w-7xl min-w-0 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
         {/* Zone 1: Single-line Brand Wordmark */}
-        <Link to="/" className="flex items-center gap-2.5 group cursor-pointer touch-manipulation shrink-0">
+        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer touch-manipulation min-w-0 shrink">
           <img
             src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
             alt="Logo Gerakan Kepanduan Hizbul Wathan"
-            className="h-8 w-auto transition-transform duration-150 group-hover:scale-105"
+            className="h-7 sm:h-8 w-auto shrink-0 transition-transform duration-150 group-hover:scale-105"
           />
-          <span className="text-base sm:text-lg font-display font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent whitespace-nowrap shrink-0">
+          <span className="text-sm sm:text-lg font-display font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent whitespace-nowrap truncate">
             SATU HW JATENG
           </span>
         </Link>
 
         {/* Zone 2: Clean Single-Line Nav Links on Desktop across all pages */}
-        <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi Utama">
+        <nav className="hidden md:flex items-center gap-6 shrink-0" aria-label="Navigasi Utama">
           <Link to="/" className={navLinkClass(location.pathname === '/')}>
             Beranda
           </Link>
@@ -143,7 +143,7 @@ const Header = React.memo(() => {
         </nav>
 
         {/* Zone 3: Primary Action + Notification */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <NotificationBell />
           {isAuthenticated ? (
             <>
@@ -158,27 +158,29 @@ const Header = React.memo(() => {
                   }
                   title="Dasbor Admin"
                   className={cn(
-                    "flex items-center gap-1.5 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                    "flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                     location.pathname === '/admin'
                       ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent shadow-xs"
                       : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
                   )}
                 >
-                  <Shield size={14} className={location.pathname === '/admin' ? "text-white" : "text-emerald-700"} />
-                  <span>Dasbor Admin</span>
+                  <Shield size={14} className={cn("shrink-0", location.pathname === '/admin' ? "text-white" : "text-emerald-700")} />
+                  <span className="sm:hidden">Admin</span>
+                  <span className="hidden sm:inline">Dasbor Admin</span>
                 </Link>
               )}
               <Link
                 to="/profile"
                 title="Akun Saya"
+                aria-label="Akun Saya"
                 className={cn(
-                  "flex items-center gap-2 py-1.5 px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                  "flex items-center justify-center gap-2 p-1.5 sm:py-1.5 sm:px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                   location.pathname === '/profile'
                     ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent"
                     : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
                 )}
               >
-                <div className="w-5 h-5 rounded-full overflow-hidden border border-teal-500/40 flex items-center justify-center shrink-0">
+                <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-full overflow-hidden border border-teal-500/40 flex items-center justify-center shrink-0">
                   <SmartAvatarImg
                     src={user?.photo}
                     alt={user?.namaLengkap || 'Profil'}
@@ -192,7 +194,7 @@ const Header = React.memo(() => {
           ) : (
             <Link
               to="/login"
-              className="px-4 py-2 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:via-teal-700 hover:to-sky-700 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap shrink-0 touch-manipulation"
+              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:via-teal-700 hover:to-sky-700 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap shrink-0 touch-manipulation"
             >
               Masuk
             </Link>
@@ -717,9 +719,9 @@ export default function App() {
 
   return (
     <Router>
-      <div className="min-h-screen bg-gray-50 flex flex-col relative">
+      <div className="min-h-screen w-full max-w-full overflow-x-clip bg-gray-50 flex flex-col relative">
         <Header />
-        <main className="flex-1 relative w-full">
+        <main className="flex-1 relative w-full max-w-full min-w-0 overflow-x-clip">
           <ErrorBoundary>
             <AnimatedRoutes />
           </ErrorBoundary>
