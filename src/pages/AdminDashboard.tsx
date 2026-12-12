@@ -5897,27 +5897,34 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     Anggota terdaftar pada aplikasi SATU HW JATENG (tersinkron realtime dengan Google Spreadsheet)
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     onClick={exportMembersToCSV}
-                    className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                    title="Export CSV"
+                    className="shrink-0 justify-center px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer"
                   >
-                    <FileSpreadsheet size={14} /> Export CSV
+                    <FileSpreadsheet size={14} className="shrink-0" />
+                    <span className="sm:hidden">CSV</span>
+                    <span className="hidden sm:inline">Export CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={exportMembersToPDF}
-                    className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
+                    title="Export PDF"
+                    className="shrink-0 justify-center px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer"
                   >
-                    <Download size={14} /> Export PDF
+                    <Download size={14} className="shrink-0" />
+                    <span className="sm:hidden">PDF</span>
+                    <span className="hidden sm:inline">Export PDF</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpenModal(null, 'umum')}
-                    className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl shadow-md shadow-emerald-600/20 flex items-center gap-1.5 text-xs font-bold hover:opacity-95 transition-all cursor-pointer"
+                    className="flex-1 sm:flex-none min-w-0 justify-center px-3 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl shadow-md shadow-emerald-600/20 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap hover:opacity-95 transition-all cursor-pointer"
                   >
-                    <Plus size={15} /> Tambah Anggota
+                    <Plus size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
+                    <span className="truncate">Tambah Anggota</span>
                   </button>
                 </div>
               </div>

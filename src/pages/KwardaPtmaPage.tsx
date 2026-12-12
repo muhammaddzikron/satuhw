@@ -416,7 +416,7 @@ export default function KwardaPtmaPage() {
             }`}
           >
             <Wallet size={15} />
-            <span>KEUANGAN</span>
+            <span>Keuangan</span>
           </button>
         </div>
       )}
