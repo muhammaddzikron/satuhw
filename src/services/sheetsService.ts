@@ -4787,6 +4787,8 @@ export const sheetsService = {
             const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
             const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
             const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
+            const sheetNomorPiagam = sheetAct.nomorsuratpiagam || sheetAct.nomorSuratPiagam || sheetAct.nomorpiagam || sheetAct.nomorPiagam || sheetAct.nosuratpiagam || sheetAct.noSuratPiagam || '';
+            const sheetPiagamTemplate = sheetAct.piagamtemplateurl || sheetAct.piagamTemplateUrl || sheetAct.templatepiagamurl || sheetAct.templatePiagamUrl || sheetAct.linktemplatepiagam || sheetAct.linkTemplatePiagam || '';
             const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
             const sheetKonfirmasi = sheetAct.nowhatsapppanitia || sheetAct.noWhatsappPanitia || sheetAct.konfirmasipembayaran || sheetAct.konfirmasiPembayaran || sheetAct.nowakonfirmasi || sheetAct.noWaKonfirmasi || sheetAct.nowa || '';
             const sheetYoutube = sheetAct.youtubeurl || sheetAct.youtubeUrl || sheetAct.videourl || sheetAct.videoUrl || sheetAct.youtube || sheetAct.linkyoutube || sheetAct.linkYoutube || sheetAct.video || '';
@@ -4860,6 +4862,8 @@ export const sheetsService = {
               themeSongUrl: preferLocal ? (localAct?.themeSongUrl ?? '') : sheetSongUrl,
               themeSongTitle: preferLocal ? (localAct?.themeSongTitle ?? '') : sheetSongTitle,
               proposalUrl: preferLocal ? (localAct?.proposalUrl ?? '') : sheetProposal,
+              nomorSuratPiagam: preferLocal ? (localAct?.nomorSuratPiagam ?? '') : (sheetNomorPiagam || localAct?.nomorSuratPiagam || ''),
+              piagamTemplateUrl: preferLocal ? (localAct?.piagamTemplateUrl ?? '') : (sheetPiagamTemplate || localAct?.piagamTemplateUrl || ''),
               rekeningPembayaran: (preferLocal ? localAct?.rekeningPembayaran : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
               rekeningPembiayaan: (preferLocal ? localAct?.rekeningPembiayaan : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
               noWhatsappPanitia: (preferLocal ? localAct?.noWhatsappPanitia : sheetKonfirmasi) || '089688754000',
@@ -4947,6 +4951,8 @@ export const sheetsService = {
     const songUrlVal = activityData.themeSongUrl !== undefined ? activityData.themeSongUrl : (activityData.themeSong || '');
     const songTitleVal = activityData.themeSongTitle !== undefined ? activityData.themeSongTitle : (activityData.themeSongName || '');
     const proposalVal = activityData.proposalUrl !== undefined ? activityData.proposalUrl : (activityData.proposal || activityData.linkProposal || '');
+    const nomorPiagamVal = activityData.nomorSuratPiagam !== undefined ? activityData.nomorSuratPiagam : (activityData.nomorPiagam || activityData.noSuratPiagam || '');
+    const piagamTemplateVal = activityData.piagamTemplateUrl !== undefined ? activityData.piagamTemplateUrl : (activityData.templatePiagamUrl || activityData.linkTemplatePiagam || '');
     const rekeningVal =
       activityData.rekeningPembayaran ||
       activityData.rekeningPembiayaan ||
@@ -5007,6 +5013,12 @@ export const sheetsService = {
       proposalUrl: proposalVal,
       proposal: proposalVal,
       linkProposal: proposalVal,
+      nomorSuratPiagam: nomorPiagamVal,
+      nomorPiagam: nomorPiagamVal,
+      noSuratPiagam: nomorPiagamVal,
+      piagamTemplateUrl: piagamTemplateVal,
+      templatePiagamUrl: piagamTemplateVal,
+      linkTemplatePiagam: piagamTemplateVal,
       rekeningPembayaran: rekeningVal,
       rekeningPembiayaan: rekeningVal,
       noWhatsappPanitia: konfirmasiVal,

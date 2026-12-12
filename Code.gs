@@ -559,7 +559,7 @@ function getSheet(name) {
   } else if (name == 'Activity_Applications') {
     sheet.appendRow(['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   } else if (name == 'Activities') {
-    sheet.appendRow(['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
+    sheet.appendRow(['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   } else if (name == 'Activity_Categories') {
     sheet.appendRow(['id', 'name', 'createdAt']);
     var defaultCats = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
@@ -626,7 +626,7 @@ function handleSyncDatabase() {
   ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
   ensureHeaders('Training_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota', 'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt']);
   ensureHeaders('Activity_Applications', ['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
-  ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
+  ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
   ensureHeaders('Settings', ['key', 'value']);
   ensureHeaders('KwardaPtma_Pengurus', ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'periode', 'noHp', 'createdAt', 'updatedAt']);
@@ -3979,6 +3979,8 @@ function handleGetActivities() {
             penyelenggara: getRobustValue(row, ['penyelenggara', 'panitia', 'Penyelenggara', 'Panitia']) || 'Kwartir Wilayah HW Jawa Tengah',
             kuota: getRobustValue(row, ['kuota', 'quota', 'Kuota', 'Kapasitas']) || '',
             proposalUrl: getRobustValue(row, ['proposalUrl', 'proposalurl', 'proposal', 'linkProposal', 'linkproposal', 'Proposal']) || '',
+            nomorSuratPiagam: getRobustValue(row, ['nomorSuratPiagam', 'nomorsuratpiagam', 'nomorPiagam', 'nomorpiagam', 'noSuratPiagam', 'nosuratpiagam', 'Nomor Surat Piagam']) || '',
+            piagamTemplateUrl: getRobustValue(row, ['piagamTemplateUrl', 'piagamtemplateurl', 'templatePiagamUrl', 'templatepiagamurl', 'linkTemplatePiagam', 'linktemplatepiagam', 'Link Master Template']) || '',
             rekeningPembayaran: getRobustValue(row, ['rekeningPembayaran', 'rekeningpembayaran', 'rekeningPembiayaan', 'rekeningpembiayaan', 'rekening', 'Rekening', 'nomorRekening', 'nomorrekening', 'noRekening']) || '',
             noWhatsappPanitia: waVal,
             konfirmasiPembayaran: waVal,
@@ -4011,7 +4013,7 @@ function handleSaveActivity(data) {
   var requiredHeaders = [
     'id', 'namaKegiatan', 'kategori', 'jenisPelatihan', 'jenjangGolongan', 'kualifikasiPelatih',
     'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'persyaratan',
-    'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'themeSongUrl',
+    'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl',
     'themeSongTitle', 'youtubeUrl', 'registrationType', 'externalLinks', 'isPelatihan',
     'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt'
   ];
@@ -4119,6 +4121,12 @@ function handleSaveActivity(data) {
     }
     else if (header === 'proposalurl' || header === 'proposal' || header === 'linkproposal') {
       val = pickDefined(['proposalUrl', 'proposal', 'linkProposal'], existing ? (existing.proposalurl || existing.proposalUrl || existing.proposal || existing.linkproposal || '') : '');
+    }
+    else if (header === 'nomorsuratpiagam' || header === 'nomorpiagam' || header === 'nosuratpiagam') {
+      val = pickDefined(['nomorSuratPiagam', 'nomorPiagam', 'noSuratPiagam'], existing ? (existing.nomorsuratpiagam || existing.nomorSuratPiagam || existing.nomorpiagam || existing.nosuratpiagam || '') : '');
+    }
+    else if (header === 'piagamtemplateurl' || header === 'templatepiagamurl' || header === 'linktemplatepiagam') {
+      val = pickDefined(['piagamTemplateUrl', 'templatePiagamUrl', 'linkTemplatePiagam'], existing ? (existing.piagamtemplateurl || existing.piagamTemplateUrl || existing.templatepiagamurl || existing.linktemplatepiagam || '') : '');
     }
     else if (header === 'rekeningpembayaran' || header === 'rekeningpembiayaan' || header === 'rekening' || header === 'nomorrekening' || header === 'norekening') {
       val = pickDefined(['rekeningPembayaran', 'rekeningPembiayaan', 'nomorRekening'], existing ? (existing.rekeningpembayaran || existing.rekeningPembayaran || existing.rekeningpembiayaan || existing.rekening || existing.nomorrekening || '') : '');

@@ -17,6 +17,7 @@ import {
 import { createGptHwRouter } from './server/gptHw/router.ts';
 import { createQrAttendanceRouter } from './server/qrAttendance/router.ts';
 import { createDriveAudioRouter } from './server/driveAudio.ts';
+import { createDriveImageRouter } from './server/driveImage.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -144,6 +145,9 @@ async function startServer() {
 
   // Google Drive Audio streaming & download proxy
   app.use('/api/drive-audio', createDriveAudioRouter());
+
+  // Google Drive Image proxy for CORS-safe certificate master templates
+  app.use('/api/drive-image', createDriveImageRouter());
 
   // Mount Vite middleware in dev or static built assets in production
   if (!IS_PROD && viteServer) {

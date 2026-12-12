@@ -774,6 +774,8 @@ export default function AdminDashboard() {
     rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
     noWhatsappPanitia: '089688754000',
     proposalUrl: '',
+    nomorSuratPiagam: '',
+    piagamTemplateUrl: '',
     registrationType: 'internal' as 'internal' | 'external',
     externalLinks: [{ id: '1', label: 'Formulir Pendaftaran', url: '' }]
   });
@@ -1972,6 +1974,8 @@ export default function AdminDashboard() {
         rekeningPembiayaan: activity.rekeningPembiayaan || activity.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: activity.noWhatsappPanitia || activity.noKonfirmasi || activity.konfirmasiPembayaran || '089688754000',
         proposalUrl: activity.proposalUrl || activity.proposal || activity.linkProposal || '',
+        nomorSuratPiagam: activity.nomorSuratPiagam || activity.nomorsuratpiagam || activity.nomorPiagam || activity.noSuratPiagam || '',
+        piagamTemplateUrl: activity.piagamTemplateUrl || activity.piagamtemplateurl || activity.templatePiagamUrl || activity.linkTemplatePiagam || '',
         registrationType: isExt ? 'external' : 'internal',
         externalLinks: extLinks.length > 0 ? extLinks : [{ id: '1', label: 'Formulir Pendaftaran', url: '' }]
       });
@@ -1994,6 +1998,8 @@ export default function AdminDashboard() {
         rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: '089688754000',
         proposalUrl: '',
+        nomorSuratPiagam: '',
+        piagamTemplateUrl: '',
         registrationType: 'internal',
         externalLinks: [{ id: '1', label: 'Formulir Pendaftaran (Google Form)', url: '' }]
       });
@@ -2256,6 +2262,12 @@ export default function AdminDashboard() {
         proposalUrl: kegiatanFormData.proposalUrl,
         proposal: kegiatanFormData.proposalUrl,
         linkProposal: kegiatanFormData.proposalUrl,
+        nomorSuratPiagam: kegiatanFormData.nomorSuratPiagam.trim(),
+        nomorPiagam: kegiatanFormData.nomorSuratPiagam.trim(),
+        noSuratPiagam: kegiatanFormData.nomorSuratPiagam.trim(),
+        piagamTemplateUrl: kegiatanFormData.piagamTemplateUrl.trim(),
+        templatePiagamUrl: kegiatanFormData.piagamTemplateUrl.trim(),
+        linkTemplatePiagam: kegiatanFormData.piagamTemplateUrl.trim(),
         registrationType: kegiatanFormData.registrationType,
         jenisPendaftaran: kegiatanFormData.registrationType,
         externalLinks: cleanedExternalLinks,
@@ -11556,6 +11568,31 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     placeholder="https://drive.google.com/... atau link berkas"
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
                   />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Nomor Surat Piagam (Opsional)</label>
+                  <input
+                    type="text"
+                    value={kegiatanFormData.nomorSuratPiagam}
+                    onChange={(e) => setKegiatanFormData(f => ({ ...f, nomorSuratPiagam: e.target.value }))}
+                    placeholder="Contoh: 001/PIAGAM/KW.11/A/XII/2026"
+                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Link Sumber Master Template Piagam (Google Drive)</label>
+                  <input
+                    type="text"
+                    value={kegiatanFormData.piagamTemplateUrl}
+                    onChange={(e) => setKegiatanFormData(f => ({ ...f, piagamTemplateUrl: e.target.value }))}
+                    placeholder="https://drive.google.com/file/d/.../view (PNG/JPG)"
+                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800"
+                  />
+                  <p className="text-[10px] text-gray-500 mt-1">
+                    Kosongkan untuk memakai template resmi bawaan Kwarwil HW Jateng. Jika memakai Google Drive, atur akses file ke publik.
+                  </p>
                 </div>
               </div>
             </div>
