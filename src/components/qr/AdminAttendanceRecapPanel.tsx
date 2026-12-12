@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { AttendanceRecapRow, AttendanceScanLog, MemberQrRecord } from '../../types';
 import { qrAttendanceService } from '../../services/qrAttendanceService';
+import { sheetsService } from '../../services/sheetsService';
 import { KegiatanPiagamModal } from './KegiatanPiagamModal';
 import {
   hasValidKtaNumber,
@@ -34,9 +35,81 @@ import {
 
 interface AdminAttendanceRecapPanelProps {
   activities: any[];
+  members?: any[];
   initialEventId?: string;
   onOpenScanner: (activity: any) => void;
   showToast?: (type: 'success' | 'error', text: string) => void;
+}
+
+const CLIENT_KTA_KEYS = [
+  'noKta',
+  'nomorKta',
+  'ktaNumber',
+  'kta',
+  'no_kta',
+  'nomor_kta',
+  'nomorKtaHwJateng',
+  'noKtaHwJateng',
+  'nbm'
+];
+
+function normalizeClientKtaKey(raw: unknown): string {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  const low = val.toLowerCase();
+  if (val === '-' || low === 'null' || low === 'undefined' || low === 'belum ada' || low === 'n/a') {
+    return '';
+  }
+  const stripped = val
+    .replace(/^'+/, '')
+    .replace(/^(?:no\.?\s*)?(?:kta\s*(?:hw\s*(?:jateng|jawa\s*tengah)?\s*)?)[:#.\-\s]*/i, '');
+  const clean = stripped.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean.length >= 4 ? clean : '';
+}
+
+function isGuestUserId(rawId: unknown): boolean {
+  const s = String(rawId ?? '').trim().toLowerCase();
+  return !s || s.startsWith('user-act-') || s.startsWith('actreg-') || s.startsWith('guest');
+}
+
+function getMemberDisplayRoleLabel(member: any): string {
+  const roleMap: Record<string, string> = {
+    superadmin: 'Super Admin',
+    admin: 'Admin Kwarwil',
+    diklat: 'Admin Diklat',
+    umum: 'Anggota HW',
+    umum_pandu: 'Anggota Pandu HW',
+    jati1: 'Pelatih Jaya Melati 1',
+    jayamelati1: 'Pelatih Jaya Melati 1',
+    jati2: 'Pelatih Jaya Melati 2',
+    jayamelati2: 'Pelatih Jaya Melati 2',
+    jari1: 'Pelatih Jaya Matahari 1',
+    jayamatahari1: 'Pelatih Jaya Matahari 1',
+    jari2: 'Pelatih Jaya Matahari 2',
+    jayamatahari2: 'Pelatih Jaya Matahari 2',
+    jawi: 'Pelatih Jaya Pertiwi',
+    jayapertiwi: 'Pelatih Jaya Pertiwi',
+    sugli: 'Dewan Sugli',
+    kwarda: 'Pengurus Kwarda',
+    ptma: 'Qabilah PTMA',
+    pelatih: 'Pelatih HW',
+    pelatih_qabilah: 'Pelatih Qabilah'
+  };
+  const golongan = String(member?.golongan || '').trim();
+  const activeRole = String(member?.activeRole || member?.role || '').trim().toLowerCase();
+  const roleLabel = roleMap[activeRole] || (activeRole ? activeRole.toUpperCase() : 'Anggota Pandu HW');
+  if (golongan && golongan.toLowerCase() !== 'dewasa' && golongan.toLowerCase() !== 'umum') {
+    return `${roleLabel} · ${golongan}`;
+  }
+  return roleLabel;
+}
+
+function getMemberFirstValidKta(member: any): string {
+  for (const key of CLIENT_KTA_KEYS) {
+    const val = String(member?.[key] ?? '').trim();
+    if (normalizeClientKtaKey(val)) return val;
+  }
+  return '';
 }
 
 function formatWibDateTime(iso?: string): string {
@@ -62,6 +135,7 @@ function formatPercent(value: number): string {
 
 export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps> = ({
   activities,
+  members: membersProp,
   initialEventId,
   onOpenScanner,
   showToast
@@ -111,10 +185,118 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
   const getRowKey = (row: AttendanceRecapRow) =>
     `${row.eventId}::${row.registrationId || row.memberId || row.memberEmail || row.memberName}`;
 
+  const [fallbackMembers, setFallbackMembers] = useState<any[]>(() =>
+    sheetsService.getCachedMembersSync()
+  );
+
+  useEffect(() => {
+    if (membersProp && membersProp.length > 0) return;
+    if (fallbackMembers.length > 0) return;
+    let cancelled = false;
+    void sheetsService
+      .getMembers()
+      .then((list) => {
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          setFallbackMembers(list);
+        }
+      })
+      .catch(() => {
+        // Ignore silent fallback lookup failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [membersProp?.length]);
+
+  const effectiveMembers = useMemo(
+    () => (fallbackMembers.length > 0 ? [...fallbackMembers, ...(membersProp || [])] : membersProp || []),
+    [membersProp, fallbackMembers]
+  );
+
+  const memberLookup = useMemo(() => {
+    const byId = new Map<string, any>();
+    const byEmail = new Map<string, any>();
+    const byKta = new Map<string, any>();
+    for (const m of effectiveMembers) {
+      if (!m || typeof m !== 'object') continue;
+      const id = String(m.id ?? m.userId ?? '').trim();
+      const email = String(m.email ?? m.alamatEmail ?? '').trim().toLowerCase();
+      if (isGuestUserId(id) && !email) continue;
+      if (id && !isGuestUserId(id) && !byId.has(id)) byId.set(id, m);
+      if (email && !byEmail.has(email)) byEmail.set(email, m);
+      for (const key of CLIENT_KTA_KEYS) {
+        const ktaKey = normalizeClientKtaKey(m[key]);
+        if (ktaKey && !byKta.has(ktaKey)) byKta.set(ktaKey, m);
+      }
+    }
+    return { byId, byEmail, byKta };
+  }, [effectiveMembers]);
+
+  const matchMemberForCandidate = (candidate: {
+    userId?: string;
+    email?: string;
+    ktaNumber?: string;
+  }): { member: any; matchedVia: 'USER_ID' | 'EMAIL' | 'KTA' } | null => {
+    const id = String(candidate.userId || '').trim();
+    if (id && !isGuestUserId(id)) {
+      const m = memberLookup.byId.get(id);
+      if (m) return { member: m, matchedVia: 'USER_ID' };
+    }
+    const email = String(candidate.email || '').trim().toLowerCase();
+    if (email) {
+      const m = memberLookup.byEmail.get(email);
+      if (m) return { member: m, matchedVia: 'EMAIL' };
+    }
+    const ktaKey = normalizeClientKtaKey(candidate.ktaNumber);
+    if (ktaKey) {
+      const m = memberLookup.byKta.get(ktaKey);
+      if (m) return { member: m, matchedVia: 'KTA' };
+    }
+    return null;
+  };
+
+  const enrichedRows = useMemo<AttendanceRecapRow[]>(() => {
+    if (rows.length === 0) return rows;
+    return rows.map((row) => {
+      if (row.accountMatched && !isGuestUserId(row.memberId)) return row;
+      const found = matchMemberForCandidate({
+        userId: row.memberId,
+        email: row.memberEmail,
+        ktaNumber: row.ktaNumber
+      });
+      if (!found) return row;
+      const { member, matchedVia } = found;
+      const linkedId = String(member.id ?? member.userId ?? '').trim() || row.memberId;
+      const linkedEmail = String(member.email ?? member.alamatEmail ?? '').trim().toLowerCase() || row.memberEmail;
+      const linkedKta = getMemberFirstValidKta(member) || row.ktaNumber;
+      const linkedRole = getMemberDisplayRoleLabel(member);
+      return {
+        ...row,
+        memberId: linkedId,
+        memberEmail: linkedEmail,
+        ktaNumber: linkedKta || '-',
+        membershipType: linkedRole || row.membershipType,
+        accountMatched: true,
+        matchedVia: row.accountMatched && row.matchedVia && row.matchedVia !== 'NONE' ? row.matchedVia : matchedVia
+      };
+    });
+  }, [rows, memberLookup]);
+
   const handleDirectCheckIn = async (row: AttendanceRecapRow, ktaOverride?: string) => {
     const act = activities.find((a) => String(a.id) === String(row.eventId)) || selectedActivity;
     const rowKey = getRowKey(row);
     const effectiveKta = String(ktaOverride !== undefined ? ktaOverride : (row.ktaNumber && row.ktaNumber !== '-' ? row.ktaNumber : '')).trim();
+    const liveMatch = matchMemberForCandidate({
+      userId: row.memberId,
+      email: row.memberEmail,
+      ktaNumber: effectiveKta
+    });
+    const resolvedUserId = liveMatch
+      ? String(liveMatch.member.id ?? liveMatch.member.userId ?? '').trim() || row.memberId
+      : row.memberId;
+    const resolvedEmail = liveMatch
+      ? String(liveMatch.member.email ?? liveMatch.member.alamatEmail ?? '').trim().toLowerCase() || row.memberEmail
+      : row.memberEmail;
     setCheckingInKey(rowKey);
     try {
       const res = await qrAttendanceService.directCheckInParticipant({
@@ -132,8 +314,8 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
         ktaNumber: effectiveKta || undefined,
         participant: {
           id: row.registrationId,
-          userId: row.memberId,
-          email: row.memberEmail,
+          userId: resolvedUserId,
+          email: resolvedEmail,
           namaLengkap: row.memberName,
           noKta: effectiveKta || (row.ktaNumber !== '-' ? row.ktaNumber : ''),
           unsur: row.membershipType,
@@ -158,18 +340,24 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
 
   const pendingRegisteredRows = useMemo(() => {
     const q = directSearch.trim().toLowerCase();
-    return rows.filter((r) => {
+    return enrichedRows.filter((r) => {
       if (r.attendanceStatus === 'HADIR') return false;
       if (!q) return true;
       const hay = `${r.memberName} ${r.ktaNumber} ${r.kwarda} ${r.qabilah} ${r.noHp || ''} ${r.memberEmail || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, directSearch]);
+  }, [enrichedRows, directSearch]);
 
   const loadRecap = async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const res = await qrAttendanceService.getAdminAttendanceRecap(selectedEventId, forceRefresh);
+      const [res, freshMembers] = await Promise.all([
+        qrAttendanceService.getAdminAttendanceRecap(selectedEventId, forceRefresh),
+        forceRefresh ? sheetsService.getMembers(true).catch(() => null) : Promise.resolve(null)
+      ]);
+      if (Array.isArray(freshMembers) && freshMembers.length > 0) {
+        setFallbackMembers(freshMembers);
+      }
       setRows(res.rows || []);
       setStats(res.stats);
     } catch (err: any) {
@@ -233,23 +421,23 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
 
   const kwardaOptions = useMemo(() => {
     const set = new Set<string>();
-    rows.forEach((r) => {
+    enrichedRows.forEach((r) => {
       if (r.kwarda && r.kwarda !== '-') set.add(r.kwarda);
     });
     return Array.from<string>(set).sort();
-  }, [rows]);
+  }, [enrichedRows]);
 
   const qabilahOptions = useMemo(() => {
     const set = new Set<string>();
-    rows.forEach((r) => {
+    enrichedRows.forEach((r) => {
       if (r.qabilah && r.qabilah !== '-') set.add(r.qabilah);
     });
     return Array.from<string>(set).sort();
-  }, [rows]);
+  }, [enrichedRows]);
 
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = rows.filter((r) => {
+    const list = enrichedRows.filter((r) => {
       if (statusFilter === 'HADIR' && r.attendanceStatus !== 'HADIR') return false;
       if (statusFilter === 'BELUM_HADIR' && r.attendanceStatus === 'HADIR') return false;
       if (kwardaFilter !== 'semua' && r.kwarda !== kwardaFilter) return false;
@@ -267,7 +455,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       const tb = b.checkInTime ? new Date(b.checkInTime).getTime() : 0;
       return sortBy === 'time_asc' ? ta - tb : tb - ta;
     });
-  }, [rows, searchQuery, kwardaFilter, qabilahFilter, statusFilter, sortBy]);
+  }, [enrichedRows, searchQuery, kwardaFilter, qabilahFilter, statusFilter, sortBy]);
 
   const filteredQrList = useMemo(() => {
     const q = qrSearch.trim().toLowerCase();
@@ -669,9 +857,16 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                         <td className="py-3 px-4">
                           <div className="font-extrabold text-slate-900">{row.memberName}</div>
                           {row.accountMatched ? (
-                            <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                            <span
+                              className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md"
+                              title={
+                                row.matchedVia === 'KTA'
+                                  ? 'Terhubung otomatis ke akun anggota melalui kecocokan Nomor KTA'
+                                  : 'Terhubung ke akun anggota HW Jawa Tengah'
+                              }
+                            >
                               <ShieldCheck size={10} />
-                              {row.matchedVia === 'KTA' ? 'Akun HW Cocok (KTA)' : 'Akun HW Terhubung'}
+                              Akun HW Terhubung
                             </span>
                           ) : (
                             <span className="inline-block mt-0.5 text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
@@ -967,6 +1162,22 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                 <span className="font-mono font-black text-emerald-700 text-right">{detailRow.ktaNumber}</span>
               </div>
               <div className="flex justify-between gap-2">
+                <span className="text-slate-500 font-semibold">Status Akun</span>
+                <span className={`font-black text-right ${detailRow.accountMatched ? 'text-emerald-700' : 'text-slate-500'}`}>
+                  {detailRow.accountMatched
+                    ? detailRow.matchedVia === 'KTA'
+                      ? 'Akun HW Terhubung (KTA)'
+                      : 'Akun HW Terhubung'
+                    : 'Daftar Tanpa Login'}
+                </span>
+              </div>
+              {detailRow.accountMatched && detailRow.memberEmail && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 font-semibold">Email Akun</span>
+                  <span className="font-semibold text-slate-700 text-right break-all">{detailRow.memberEmail}</span>
+                </div>
+              )}
+              <div className="flex justify-between gap-2">
                 <span className="text-slate-500 font-semibold">Jenis Keanggotaan</span>
                 <span className="font-bold text-slate-800 text-right">{detailRow.membershipType}</span>
               </div>
@@ -1074,15 +1285,27 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                       : row.ktaNumber && row.ktaNumber !== '-'
                         ? row.ktaNumber
                         : '';
+                  const liveKtaMatch = !row.accountMatched && currentKtaVal
+                    ? matchMemberForCandidate({ ktaNumber: currentKtaVal })
+                    : null;
+                  const isRowLinked = Boolean(row.accountMatched || liveKtaMatch);
+                  const isKtaLinked = row.matchedVia === 'KTA' || liveKtaMatch?.matchedVia === 'KTA';
                   return (
                     <div key={`${rowKey}-${idx}`} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-xs sm:text-sm font-black text-slate-900">{row.memberName}</span>
-                          {row.accountMatched ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800">
+                          {isRowLinked ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800"
+                              title={
+                                isKtaLinked
+                                  ? 'Terhubung otomatis melalui kecocokan Nomor KTA'
+                                  : 'Terhubung ke akun anggota HW Jawa Tengah'
+                              }
+                            >
                               <ShieldCheck size={10} />
-                              {row.matchedVia === 'KTA' ? 'KTA Cocok Akun HW' : 'Akun HW Terhubung'}
+                              Akun HW Terhubung
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">

@@ -63,7 +63,11 @@ export function normalizeKtaValue(raw: unknown): string {
 
 export function canonicalKtaKey(raw: unknown): string {
   if (!isValidKtaValue(raw)) return '';
-  const clean = String(raw ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const stripped = String(raw ?? '')
+    .trim()
+    .replace(/^'+/, '')
+    .replace(/^(?:no\.?\s*)?(?:kta\s*(?:hw\s*(?:jateng|jawa\s*tengah)?\s*)?)[:#.\-\s]*/i, '');
+  const clean = stripped.toUpperCase().replace(/[^A-Z0-9]/g, '');
   return clean.length >= 4 ? clean : '';
 }
 
@@ -197,7 +201,11 @@ async function writeDiskState(state: QrAttendanceStateFile): Promise<void> {
   }
 }
 
-async function callAppsScriptGet(action: string, params: Record<string, string> = {}): Promise<any | null> {
+async function callAppsScriptGet(
+  action: string,
+  params: Record<string, string> = {},
+  timeoutMs = 6000
+): Promise<any | null> {
   const baseUrl = getValidatedAppsScriptUrl();
   if (!baseUrl) return null;
   try {
@@ -209,7 +217,7 @@ async function callAppsScriptGet(action: string, params: Record<string, string> 
       }
     });
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(reqUrl.toString(), {
         method: 'GET',
@@ -362,9 +370,9 @@ export async function fetchSatuHwDirectory(forceRefresh = false): Promise<{
   }
 
   const [rawMembers, rawActivities, rawApps] = await Promise.all([
-    callAppsScriptGet('getMembers'),
-    callAppsScriptGet('getActivities'),
-    callAppsScriptGet('getActivityApplications')
+    callAppsScriptGet('getMembers', {}, 15_000),
+    callAppsScriptGet('getActivities', {}, 15_000),
+    callAppsScriptGet('getActivityApplications', {}, 15_000)
   ]);
 
   const toArray = (v: any): Array<Record<string, unknown>> => {

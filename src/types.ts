@@ -437,6 +437,9 @@ export interface MemberAttendanceHistoryItem {
   attendanceStatus: AttendanceStatusType;
   checkInTime: string;
   attendanceId?: string;
+  ktaNumber?: string;
+  nomorSuratPiagam?: string;
+  piagamTemplateUrl?: string;
 }
 
 export interface AttendanceRecapRow {

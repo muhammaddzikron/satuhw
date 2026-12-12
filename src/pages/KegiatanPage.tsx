@@ -63,6 +63,12 @@ import {
   normalizeActivityParticipantOrigin
 } from '../data/activityFormOptions';
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
+import { KegiatanPiagamModal } from '../components/qr/KegiatanPiagamModal';
+import {
+  hasValidKtaNumber,
+  KTA_REGISTRATION_URL,
+  MISSING_KTA_PIAGAM_MESSAGE
+} from '../utils/kegiatanPiagamGenerator';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
@@ -80,6 +86,8 @@ export default function KegiatanPage() {
   const isAdmin = isAdminPortalUser(user);
   const canDeleteActivity = isAdmin && !isPanduAdminUser(user);
   const [myAttendanceHistory, setMyAttendanceHistory] = useState<MemberAttendanceHistoryItem[]>([]);
+  const [myPiagamTarget, setMyPiagamTarget] = useState<{ activity: any; ktaNumber: string; myAtt: MemberAttendanceHistoryItem } | null>(null);
+  const [missingKtaPiagamOpen, setMissingKtaPiagamOpen] = useState(false);
 
   const [activities, setActivities] = useState<any[]>(() => {
     try {
@@ -480,7 +488,7 @@ export default function KegiatanPage() {
       cancelled = true;
       window.removeEventListener('qr_attendance_updated', onAttendanceUpdated);
     };
-  }, [isAuthenticated, user?.id, user?.email]);
+  }, [isAuthenticated, user?.id, user?.email, (user as any)?.noKta, (user as any)?.nomorKta, user?.nbm]);
 
   const myAttendanceByEvent = useMemo(() => {
     const byId = new Map<string, MemberAttendanceHistoryItem>();
@@ -1149,22 +1157,59 @@ export default function KegiatanPage() {
                     {isAuthenticated && user && (myAtt?.attendanceStatus === 'HADIR' || myAtt?.attendanceStatus === 'IZIN' || myRegistered) && (
                       <div className="pt-1.5">
                         {myAtt?.attendanceStatus === 'HADIR' ? (
-                          <div className="px-3 py-2 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-black text-emerald-800 inline-flex items-center gap-1.5">
-                              <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                              TEREKAP HADIR (QR)
-                            </span>
-                            {myAtt.checkInTime && (
-                              <span className="font-semibold text-emerald-700 truncate">
-                                {new Intl.DateTimeFormat('id-ID', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  timeZone: 'Asia/Jakarta'
-                                }).format(new Date(myAtt.checkInTime))} WIB
+                          <div className="space-y-1.5">
+                            <div className="px-3 py-2 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-black text-emerald-800 inline-flex items-center gap-1.5">
+                                <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                                TEREKAP HADIR (QR)
                               </span>
-                            )}
+                              {myAtt.checkInTime && (
+                                <span className="font-semibold text-emerald-700 truncate">
+                                  {new Intl.DateTimeFormat('id-ID', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'Asia/Jakarta'
+                                  }).format(new Date(myAtt.checkInTime))} WIB
+                                </span>
+                              )}
+                            </div>
+                            {(() => {
+                              const resolvedKta = [
+                                (user as any)?.noKta,
+                                (user as any)?.nomorKta,
+                                (user as any)?.ktaNumber,
+                                user?.nbm,
+                                myAtt.ktaNumber
+                              ].find((v) => hasValidKtaNumber(v));
+                              const canDownload = Boolean(resolvedKta);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (canDownload) {
+                                      setMyPiagamTarget({
+                                        activity,
+                                        ktaNumber: String(resolvedKta || ''),
+                                        myAtt
+                                      });
+                                    } else {
+                                      setMissingKtaPiagamOpen(true);
+                                    }
+                                  }}
+                                  className={`w-full py-2 px-3 rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                    canDownload
+                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                      : 'bg-slate-200 hover:bg-amber-100 text-slate-600 hover:text-amber-900 border border-slate-300'
+                                  }`}
+                                  title={canDownload ? 'Download piagam kegiatan (PDF / PNG)' : MISSING_KTA_PIAGAM_MESSAGE}
+                                >
+                                  <Award size={13} />
+                                  Download Piagam
+                                </button>
+                              );
+                            })()}
                           </div>
                         ) : myAtt?.attendanceStatus === 'IZIN' ? (
                           <div className="px-3 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-800">
@@ -3183,6 +3228,101 @@ export default function KegiatanPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {myPiagamTarget && user && (
+        <KegiatanPiagamModal
+          participantName={user.namaLengkap || (user as any).nama || 'Peserta'}
+          ktaNumber={myPiagamTarget.ktaNumber}
+          initialNomorSurat={
+            myPiagamTarget.activity?.nomorSuratPiagam ||
+            myPiagamTarget.activity?.nomorPiagam ||
+            myPiagamTarget.activity?.noSuratPiagam ||
+            myPiagamTarget.myAtt.nomorSuratPiagam ||
+            ''
+          }
+          initialJenisKegiatan={
+            myPiagamTarget.activity?.namaKegiatan ||
+            myPiagamTarget.activity?.title ||
+            myPiagamTarget.myAtt.eventName ||
+            ''
+          }
+          initialTanggalKegiatan={
+            myPiagamTarget.activity?.tanggal || myPiagamTarget.myAtt.eventDate || ''
+          }
+          initialTempatKegiatan={
+            myPiagamTarget.activity?.lokasi || myPiagamTarget.myAtt.eventLocation || ''
+          }
+          initialTemplateUrl={
+            myPiagamTarget.activity?.piagamTemplateUrl ||
+            myPiagamTarget.activity?.templatePiagamUrl ||
+            myPiagamTarget.activity?.linkTemplatePiagam ||
+            myPiagamTarget.myAtt.piagamTemplateUrl ||
+            ''
+          }
+          readOnly
+          onClose={() => setMyPiagamTarget(null)}
+        />
+      )}
+
+      {missingKtaPiagamOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setMissingKtaPiagamOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-amber-900">
+                <ShieldCheck size={20} className="text-amber-600 shrink-0" />
+                <h3 className="text-sm font-black">Nomor KTA HW Jateng Diperlukan</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMissingKtaPiagamOpen(false)}
+                className="p-1.5 rounded-lg text-amber-800/70 hover:text-amber-950 hover:bg-amber-100 cursor-pointer"
+                aria-label="Tutup peringatan KTA"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-sm text-slate-700 leading-relaxed">{MISSING_KTA_PIAGAM_MESSAGE}</p>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+                Jika belum memiliki KTA HW Jateng, silakan mendaftar melalui{' '}
+                <a
+                  href={KTA_REGISTRATION_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-bold text-emerald-700 hover:underline break-all"
+                >
+                  {KTA_REGISTRATION_URL}
+                </a>{' '}
+                lalu perbarui nomor KTA Anda melalui halaman Profil.
+              </div>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMissingKtaPiagamOpen(false)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+              <a
+                href={KTA_REGISTRATION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-2xs"
+              >
+                Buat KTA HW Jateng
+                <ExternalLink size={13} />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

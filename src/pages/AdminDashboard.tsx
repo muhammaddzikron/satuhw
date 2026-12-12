@@ -9286,6 +9286,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {activitySubTab === 'presensi' && (
                 <AdminAttendanceRecapPanel
                   activities={activitiesList.filter((a) => !isOnlyTrainingActivity(a))}
+                  members={members}
                   initialEventId={selectedActivityForParticipants !== 'semua' ? selectedActivityForParticipants : undefined}
                   onOpenScanner={(act) => setScannerActivity(act)}
                   showToast={(type, text) => showToast(type, text)}

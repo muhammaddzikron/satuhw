@@ -20,6 +20,7 @@ import {
   markMemberNotificationRead,
   normalizeKtaValue,
   recordAtomicQrAttendance,
+  saveQrAttendanceState,
   updateMemberQrStatusBySuperAdmin,
   upsertMemberQrRecord
 } from './store.ts';
@@ -86,7 +87,68 @@ function extractOpaqueTokenFromScan(rawScan: unknown): string {
   return trimmed.slice(0, 120);
 }
 
-const KTA_FIELD_KEYS = ['noKta', 'nomorKta', 'nomorKtaHwJateng', 'Nomor KTA HW Jateng', 'nbm'];
+const KTA_FIELD_KEYS = [
+  'noKta',
+  'nomorKta',
+  'ktaNumber',
+  'kta',
+  'no_kta',
+  'nomor_kta',
+  'nomorKtaHwJateng',
+  'Nomor KTA HW Jateng',
+  'noKtaHwJateng',
+  'nbm'
+];
+
+function extractAllFieldValuesCI(obj: Record<string, unknown> | null | undefined, keys: string[]): string[] {
+  if (!obj) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const pushVal = (raw: unknown) => {
+    if (raw === undefined || raw === null) return;
+    const s = String(raw).trim();
+    if (!s || seen.has(s)) return;
+    seen.add(s);
+    results.push(s);
+  };
+  for (const k of keys) {
+    pushVal(obj[k]);
+  }
+  const cleanTargets = new Set(keys.map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  for (const rk of Object.keys(obj)) {
+    const cleanRk = rk.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (cleanTargets.has(cleanRk)) {
+      pushVal(obj[rk]);
+    }
+  }
+  return results;
+}
+
+function extractValidKta(obj: Record<string, unknown> | null | undefined): string {
+  const candidates = extractAllFieldValuesCI(obj, KTA_FIELD_KEYS);
+  for (const c of candidates) {
+    if (isValidKtaValue(c)) return normalizeKtaValue(c);
+  }
+  return '';
+}
+
+function extractAllCanonicalKtas(
+  obj: Record<string, unknown> | null | undefined,
+  extra?: Array<string | undefined>
+): string[] {
+  const keys = new Set<string>();
+  for (const val of extractAllFieldValuesCI(obj, KTA_FIELD_KEYS)) {
+    const k = canonicalKtaKey(val);
+    if (k) keys.add(k);
+  }
+  if (extra) {
+    for (const val of extra) {
+      const k = canonicalKtaKey(val);
+      if (k) keys.add(k);
+    }
+  }
+  return Array.from(keys);
+}
 
 function isSyntheticGuestUserId(rawId: string): boolean {
   const s = String(rawId || '').trim().toLowerCase();
@@ -116,15 +178,19 @@ function buildMemberDirectoryIndex(
   for (const m of members) {
     const mId = extractFieldCI(m, ['id', 'userId']);
     const mEmail = extractFieldCI(m, ['email', 'alamatEmail', 'E-mail']).toLowerCase();
-    const mKta = canonicalKtaKey(extractFieldCI(m, KTA_FIELD_KEYS));
-    if (mId) sheetById.set(mId, m);
+    if (isSyntheticGuestUserId(mId) && !mEmail) continue;
+    if (mId && !isSyntheticGuestUserId(mId)) sheetById.set(mId, m);
     if (mEmail) sheetByEmail.set(mEmail, m);
-    if (mKta && !sheetByKta.has(mKta)) sheetByKta.set(mKta, m);
+    for (const mKta of extractAllCanonicalKtas(m)) {
+      if (!sheetByKta.has(mKta)) sheetByKta.set(mKta, m);
+    }
   }
 
   for (const q of memberQrs) {
-    if (q.memberId) qrById.set(q.memberId, q);
+    const qId = String(q.memberId ?? '').trim();
     const qEmail = String(q.memberEmail || '').trim().toLowerCase();
+    if (isSyntheticGuestUserId(qId) && !qEmail) continue;
+    if (qId && !isSyntheticGuestUserId(qId)) qrById.set(qId, q);
     if (qEmail) qrByEmail.set(qEmail, q);
     const qKta = canonicalKtaKey(q.ktaNumber);
     if (qKta && !qrByKta.has(qKta)) qrByKta.set(qKta, q);
@@ -134,7 +200,7 @@ function buildMemberDirectoryIndex(
 }
 
 function resolveOfficialMember(
-  candidate: { userId?: string; email?: string; ktaNumber?: string },
+  candidate: { userId?: string; email?: string; ktaNumber?: string; ktaCandidates?: string[] },
   index: MemberDirectoryIndex
 ): {
   matchedSheet?: Record<string, unknown>;
@@ -143,9 +209,17 @@ function resolveOfficialMember(
 } {
   const rawId = String(candidate.userId || '').trim();
   const cleanEmail = String(candidate.email || '').trim().toLowerCase();
-  const ktaKey = canonicalKtaKey(candidate.ktaNumber);
+  const ktaKeys = new Set<string>();
+  const primaryKtaKey = canonicalKtaKey(candidate.ktaNumber);
+  if (primaryKtaKey) ktaKeys.add(primaryKtaKey);
+  if (Array.isArray(candidate.ktaCandidates)) {
+    for (const rawK of candidate.ktaCandidates) {
+      const k = canonicalKtaKey(rawK);
+      if (k) ktaKeys.add(k);
+    }
+  }
 
-  // 1. Match by real member userId (skip synthetic guest IDs unless explicitly present in member directory)
+  // 1. Match by real member userId (skip synthetic guest IDs)
   if (rawId && !isSyntheticGuestUserId(rawId)) {
     const sheet = index.sheetById.get(rawId);
     const qr = index.qrById.get(rawId);
@@ -163,7 +237,7 @@ function resolveOfficialMember(
     const sheet = index.sheetByEmail.get(cleanEmail);
     const qr = index.qrByEmail.get(cleanEmail);
     if (sheet || qr) {
-      const resolvedId = extractFieldCI(sheet, ['id', 'userId']) || qr?.memberId || '';
+      const resolvedId = extractFieldCI(sheet, ['id', 'userId']) || String(qr?.memberId ?? '').trim();
       return {
         matchedSheet: sheet || (resolvedId ? index.sheetById.get(resolvedId) : undefined),
         matchedQr: qr || (resolvedId ? index.qrById.get(resolvedId) : undefined),
@@ -172,12 +246,12 @@ function resolveOfficialMember(
     }
   }
 
-  // 3. Match by Nomor KTA HW Jateng (critical for participants who registered without login)
-  if (ktaKey) {
+  // 3. Match by Nomor KTA HW Jateng (automatically links guest registrations to existing member accounts)
+  for (const ktaKey of ktaKeys) {
     const sheet = index.sheetByKta.get(ktaKey);
     const qr = index.qrByKta.get(ktaKey);
     if (sheet || qr) {
-      const resolvedId = extractFieldCI(sheet, ['id', 'userId']) || qr?.memberId || '';
+      const resolvedId = extractFieldCI(sheet, ['id', 'userId']) || String(qr?.memberId ?? '').trim();
       const resolvedEmail = extractFieldCI(sheet, ['email', 'alamatEmail', 'E-mail']).toLowerCase() || (qr?.memberEmail || '').toLowerCase();
       return {
         matchedSheet:
@@ -359,14 +433,15 @@ export function createQrAttendanceRouter() {
         return (mId && mId === sessionUser.userId) || (cleanEmail && mEmail === cleanEmail);
       });
       const memberQr = state.memberQrs.find(
-        (q) => q.memberId === sessionUser.userId || (cleanEmail && q.memberEmail.toLowerCase() === cleanEmail)
+        (q) => String(q.memberId) === String(sessionUser.userId) || (cleanEmail && q.memberEmail.toLowerCase() === cleanEmail)
       );
       const memberKtaRaw =
-        memberQr?.ktaNumber ||
-        extractFieldCI(matchedSheetMember, KTA_FIELD_KEYS) ||
+        (memberQr && isValidKtaValue(memberQr.ktaNumber) ? memberQr.ktaNumber : '') ||
+        extractValidKta(matchedSheetMember) ||
         '';
       const memberKta = memberKtaRaw.trim().toLowerCase();
       const memberCanonicalKta = canonicalKtaKey(memberKtaRaw);
+      const memberCanonicalKtaSet = new Set(extractAllCanonicalKtas(matchedSheetMember, [memberQr?.ktaNumber]));
       const normPhone = (raw: string) => {
         let digits = String(raw || '').replace(/\D/g, '');
         if (digits.startsWith('0')) digits = digits.slice(1);
@@ -377,9 +452,9 @@ export function createQrAttendanceRouter() {
 
       const myAttendances = state.attendances.filter(
         (a) =>
-          a.memberId === sessionUser.userId ||
+          String(a.memberId) === String(sessionUser.userId) ||
           (cleanEmail && a.memberEmail && a.memberEmail.toLowerCase() === cleanEmail) ||
-          (memberCanonicalKta && canonicalKtaKey(a.ktaNumber) === memberCanonicalKta)
+          memberCanonicalKtaSet.has(canonicalKtaKey(a.ktaNumber))
       );
 
       const historyMap = new Map<string, {
@@ -390,9 +465,24 @@ export function createQrAttendanceRouter() {
         attendanceStatus: 'HADIR' | 'BELUM_HADIR' | 'IZIN';
         checkInTime: string;
         attendanceId?: string;
+        ktaNumber?: string;
+        nomorSuratPiagam?: string;
+        piagamTemplateUrl?: string;
       }>();
 
-      // 1. Always keep genuine attendance records (HADIR / IZIN)
+      const getActPiagamMeta = (act: Record<string, unknown> | undefined) => ({
+        nomorSuratPiagam: extractFieldCI(act, ['nomorSuratPiagam', 'nomorPiagam', 'noSuratPiagam']) || '',
+        piagamTemplateUrl: extractFieldCI(act, ['piagamTemplateUrl', 'templatePiagamUrl', 'linkTemplatePiagam']) || ''
+      });
+
+      const pickFirstValidKta = (...vals: Array<string | undefined>): string => {
+        for (const v of vals) {
+          if (isValidKtaValue(v)) return normalizeKtaValue(v);
+        }
+        return '';
+      };
+
+      // 1. Always keep genuine direct attendance records (HADIR / IZIN)
       for (const att of myAttendances) {
         const matchedAct =
           activityById.get(att.eventId) ||
@@ -405,24 +495,33 @@ export function createQrAttendanceRouter() {
           eventLocation: extractFieldCI(matchedAct, ['lokasi']) || att.eventLocation || '-',
           attendanceStatus: att.attendanceStatus,
           checkInTime: att.checkInTime,
-          attendanceId: att.attendanceId
+          attendanceId: att.attendanceId,
+          ktaNumber: pickFirstValidKta(memberKtaRaw, att.ktaNumber),
+          ...getActPiagamMeta(matchedAct)
         });
       }
 
-      // 2. Include registered activities as BELUM_HADIR ONLY if the activity still exists in directory.activities
+      // 2. Include registered activities and cross-match their HADIR/IZIN attendance record
+      let attendanceAutoLinked = false;
       for (const app of directory.activityApps) {
+        const appRegId = extractFieldCI(app, ['id']);
         const appUserId = extractFieldCI(app, ['userId', 'memberId']);
         const appEmail = extractFieldCI(app, ['email']).toLowerCase();
-        const appKtaRaw = extractFieldCI(app, KTA_FIELD_KEYS);
+        const appKtaRaw = extractValidKta(app);
         const appKta = appKtaRaw.toLowerCase();
-        const appCanonicalKta = canonicalKtaKey(appKtaRaw);
+        const appCanonicalKtas = extractAllCanonicalKtas(app);
+        const appCanonicalKtaSet = new Set(appCanonicalKtas);
         const appPhone = normPhone(extractFieldCI(app, ['noHp', 'noWa']));
 
+        const matchesKta =
+          appCanonicalKtas.some((k) => memberCanonicalKtaSet.has(k)) ||
+          (memberCanonicalKta && appCanonicalKtaSet.has(memberCanonicalKta)) ||
+          (memberKta && memberKta.length >= 3 && appKta && appKta === memberKta);
+
         const isMine =
-          (appUserId && appUserId === sessionUser.userId) ||
+          (appUserId && String(appUserId) === String(sessionUser.userId)) ||
           (cleanEmail && appEmail && appEmail === cleanEmail) ||
-          (memberCanonicalKta && appCanonicalKta && appCanonicalKta === memberCanonicalKta) ||
-          (memberKta && memberKta.length >= 3 && appKta && appKta === memberKta) ||
+          matchesKta ||
           (memberPhone && memberPhone.length >= 8 && appPhone && appPhone === memberPhone);
         if (!isMine) continue;
 
@@ -432,11 +531,69 @@ export function createQrAttendanceRouter() {
           (rawEventId ? activityById.get(rawEventId) : undefined) ||
           (rawEventTitle ? activityByTitle.get(normTitle(rawEventTitle)) : undefined);
 
-        // Skip orphaned/deleted activities that no longer exist in the current Activities list
-        if (!act) continue;
-
         const resolvedEventId = extractFieldCI(act, ['id']) || rawEventId;
-        if (!resolvedEventId || historyMap.has(resolvedEventId)) continue;
+        if (!resolvedEventId) continue;
+
+        const normEventTitle = normTitle(extractFieldCI(act, ['namaKegiatan', 'title']) || rawEventTitle);
+
+        // Find matching attendance record for this exact registration (handles manual registration linked by KTA or phone)
+        const matchedAppAtt = state.attendances.find((att) => {
+          const sameEvent =
+            att.eventId === resolvedEventId ||
+            (rawEventId && att.eventId === rawEventId) ||
+            (normEventTitle && att.eventName && normTitle(att.eventName) === normEventTitle);
+          if (!sameEvent) return false;
+          const attMemberId = String(att.memberId ?? '').trim();
+          const attEmail = String(att.memberEmail || '').trim().toLowerCase();
+          const attKtaKey = canonicalKtaKey(att.ktaNumber);
+          return (
+            attMemberId === String(sessionUser.userId) ||
+            (appUserId && attMemberId === String(appUserId)) ||
+            (appRegId && attMemberId === String(appRegId)) ||
+            (cleanEmail && attEmail === cleanEmail) ||
+            (appEmail && attEmail === appEmail) ||
+            (attKtaKey && (memberCanonicalKtaSet.has(attKtaKey) || appCanonicalKtaSet.has(attKtaKey)))
+          );
+        });
+
+        const existingEntry = historyMap.get(resolvedEventId);
+        if (matchedAppAtt) {
+          // Persist auto-link when attendance still holds a synthetic guest ID
+          const attMemberId = String(matchedAppAtt.memberId ?? '').trim();
+          const isStrongAccountMatch =
+            Boolean(appUserId && String(appUserId) === String(sessionUser.userId)) ||
+            Boolean(cleanEmail && appEmail && appEmail === cleanEmail) ||
+            matchesKta;
+          if (
+            isStrongAccountMatch &&
+            !isSyntheticGuestUserId(String(sessionUser.userId)) &&
+            (isSyntheticGuestUserId(attMemberId) || (!matchedAppAtt.memberEmail && cleanEmail))
+          ) {
+            matchedAppAtt.memberId = String(sessionUser.userId);
+            if (cleanEmail) matchedAppAtt.memberEmail = cleanEmail;
+            const resolvedKta = pickFirstValidKta(memberKtaRaw, matchedAppAtt.ktaNumber, appKtaRaw);
+            if (resolvedKta) matchedAppAtt.ktaNumber = resolvedKta;
+            attendanceAutoLinked = true;
+          }
+
+          if (!existingEntry || existingEntry.attendanceStatus !== 'HADIR') {
+            historyMap.set(resolvedEventId, {
+              eventId: resolvedEventId,
+              eventName: extractFieldCI(act, ['namaKegiatan', 'title']) || rawEventTitle || matchedAppAtt.eventName,
+              eventDate: extractFieldCI(act, ['tanggal']) || matchedAppAtt.eventDate || '-',
+              eventLocation: extractFieldCI(act, ['lokasi']) || matchedAppAtt.eventLocation || '-',
+              attendanceStatus: matchedAppAtt.attendanceStatus,
+              checkInTime: matchedAppAtt.checkInTime,
+              attendanceId: matchedAppAtt.attendanceId,
+              ktaNumber: pickFirstValidKta(memberKtaRaw, matchedAppAtt.ktaNumber, appKtaRaw),
+              ...getActPiagamMeta(act)
+            });
+          }
+          continue;
+        }
+
+        // Skip orphaned/deleted activities that no longer exist in the current Activities list for BELUM_HADIR rows
+        if (!act || existingEntry) continue;
 
         historyMap.set(resolvedEventId, {
           eventId: resolvedEventId,
@@ -444,8 +601,18 @@ export function createQrAttendanceRouter() {
           eventDate: extractFieldCI(act, ['tanggal']) || '-',
           eventLocation: extractFieldCI(act, ['lokasi']) || '-',
           attendanceStatus: 'BELUM_HADIR',
-          checkInTime: ''
+          checkInTime: '',
+          ktaNumber: pickFirstValidKta(memberKtaRaw, appKtaRaw),
+          ...getActPiagamMeta(act)
         });
+      }
+
+      if (attendanceAutoLinked) {
+        try {
+          await saveQrAttendanceState(state);
+        } catch {
+          // Non-fatal
+        }
       }
 
       const items = Array.from(historyMap.values()).sort((a, b) => {
@@ -859,7 +1026,7 @@ export function createQrAttendanceRouter() {
     const regUserId = extractFieldCI(effectiveReg, ['userId', 'memberId']);
     const regEmail = extractFieldCI(effectiveReg, ['email', 'alamatEmail']).toLowerCase();
     const regName = extractFieldCI(effectiveReg, ['namaLengkap', 'nama', 'memberName']);
-    const regKta = normalizeKtaValue(ktaOverride || extractFieldCI(effectiveReg, KTA_FIELD_KEYS));
+    const regKta = normalizeKtaValue((isValidKtaValue(ktaOverride) ? ktaOverride : '') || extractValidKta(effectiveReg));
 
     if (!regName && !regId && !regKta) {
       return {
@@ -875,7 +1042,12 @@ export function createQrAttendanceRouter() {
 
     // Resolve official HW Member account (supports guest registration matched automatically via KTA HW Jateng)
     const resolved = resolveOfficialMember(
-      { userId: regUserId, email: regEmail, ktaNumber: regKta },
+      {
+        userId: regUserId,
+        email: regEmail,
+        ktaNumber: regKta,
+        ktaCandidates: extractAllCanonicalKtas(effectiveReg, [ktaOverride])
+      },
       memberIndex
     );
 
@@ -928,7 +1100,7 @@ export function createQrAttendanceRouter() {
       regName ||
       'Peserta Kegiatan';
     const officialKta = normalizeKtaValue(
-      (accountMatched ? extractFieldCI(matchedSheet, KTA_FIELD_KEYS) || matchedQr?.ktaNumber : '') ||
+      (accountMatched ? extractValidKta(matchedSheet) || (matchedQr && isValidKtaValue(matchedQr.ktaNumber) ? matchedQr.ktaNumber : '') : '') ||
       regKta
     );
     const officialMembershipType = matchedSheet
@@ -1267,11 +1439,12 @@ export function createQrAttendanceRouter() {
         const appRegId = extractFieldCI(app, ['id']);
         const appUserId = extractFieldCI(app, ['userId', 'memberId']);
         const appEmail = extractFieldCI(app, ['email']).toLowerCase();
-        const appKtaRaw = extractFieldCI(app, KTA_FIELD_KEYS);
-        const appKtaKey = canonicalKtaKey(appKtaRaw);
+        const appKtaRaw = extractValidKta(app);
+        const appKtaCandidates = extractAllCanonicalKtas(app);
+        const appKtaKey = canonicalKtaKey(appKtaRaw) || appKtaCandidates[0] || '';
 
         const resolved = resolveOfficialMember(
-          { userId: appUserId, email: appEmail, ktaNumber: appKtaRaw },
+          { userId: appUserId, email: appEmail, ktaNumber: appKtaRaw, ktaCandidates: appKtaCandidates },
           memberIndex
         );
         const matchedMember = resolved.matchedSheet;
@@ -1280,7 +1453,7 @@ export function createQrAttendanceRouter() {
 
         const resolvedMemberId =
           extractFieldCI(matchedMember, ['id', 'userId']) ||
-          matchedQr?.memberId ||
+          String(matchedQr?.memberId ?? '').trim() ||
           appUserId ||
           appRegId ||
           appEmail;
@@ -1292,8 +1465,8 @@ export function createQrAttendanceRouter() {
           appEmail;
         const resolvedKta =
           normalizeKtaValue(
-            extractFieldCI(matchedMember, KTA_FIELD_KEYS) ||
-            matchedQr?.ktaNumber ||
+            extractValidKta(matchedMember) ||
+            (matchedQr && isValidKtaValue(matchedQr.ktaNumber) ? matchedQr.ktaNumber : '') ||
             appKtaRaw
           ) || '-';
         const resolvedKtaKey = canonicalKtaKey(resolvedKta);
@@ -1302,6 +1475,9 @@ export function createQrAttendanceRouter() {
         registeredKeySet.add(composite);
         if (resolvedEmail) registeredKeySet.add(`${appEventId}::email:${resolvedEmail}`);
         if (resolvedKtaKey) registeredKeySet.add(`${appEventId}::kta:${resolvedKtaKey}`);
+        for (const ck of appKtaCandidates) {
+          registeredKeySet.add(`${appEventId}::kta:${ck}`);
+        }
         if (appRegId) registeredKeySet.add(`${appEventId}::reg:${appRegId}`);
 
         rowMap.set(composite, {
@@ -1336,27 +1512,75 @@ export function createQrAttendanceRouter() {
           resolvedEmail ? `email:${resolvedEmail}` : '',
           appEmail ? `email:${appEmail}` : '',
           resolvedKtaKey ? `kta:${resolvedKtaKey}` : '',
-          appKtaKey ? `kta:${appKtaKey}` : ''
+          appKtaKey ? `kta:${appKtaKey}` : '',
+          ...appKtaCandidates.map((ck) => `kta:${ck}`)
         ]);
       }
 
+      let attendanceAutoLinked = false;
       for (const att of filteredAttendances) {
+        const attMemberId = String(att.memberId ?? '').trim();
         const attEmail = String(att.memberEmail || '').trim().toLowerCase();
         const attKtaKey = canonicalKtaKey(att.ktaNumber);
         const existingKey =
-          aliasToRowKey.get(`${att.eventId}::id:${att.memberId}`) ||
+          aliasToRowKey.get(`${att.eventId}::id:${attMemberId}`) ||
           (attEmail ? aliasToRowKey.get(`${att.eventId}::email:${attEmail}`) : undefined) ||
           (attKtaKey ? aliasToRowKey.get(`${att.eventId}::kta:${attKtaKey}`) : undefined) ||
-          `${att.eventId}::${att.memberId}`;
+          `${att.eventId}::${attMemberId}`;
 
         const prevRow = rowMap.get(existingKey);
         const resolvedAttMember = resolveOfficialMember(
-          { userId: att.memberId, email: attEmail, ktaNumber: att.ktaNumber },
+          {
+            userId: attMemberId,
+            email: attEmail || prevRow?.memberEmail,
+            ktaNumber: isValidKtaValue(att.ktaNumber) ? att.ktaNumber : prevRow?.ktaNumber
+          },
           memberIndex
         );
+        const attMatchedSheet = resolvedAttMember.matchedSheet;
+        const attMatchedQr = resolvedAttMember.matchedQr;
+        const isAttLinked = Boolean(attMatchedSheet || attMatchedQr || prevRow?.accountMatched);
+        const linkedMemberId =
+          extractFieldCI(attMatchedSheet, ['id', 'userId']) ||
+          String(attMatchedQr?.memberId ?? '').trim() ||
+          (prevRow?.accountMatched ? prevRow.memberId : '') ||
+          attMemberId;
+        const linkedEmail =
+          extractFieldCI(attMatchedSheet, ['email', 'alamatEmail', 'E-mail']).toLowerCase() ||
+          (attMatchedQr?.memberEmail || '').toLowerCase() ||
+          attEmail ||
+          prevRow?.memberEmail ||
+          '';
+        const linkedKta =
+          normalizeKtaValue(
+            extractValidKta(attMatchedSheet) ||
+            (attMatchedQr && isValidKtaValue(attMatchedQr.ktaNumber) ? attMatchedQr.ktaNumber : '') ||
+            (isValidKtaValue(att.ktaNumber) ? att.ktaNumber : '') ||
+            prevRow?.ktaNumber ||
+            ''
+          ) || '-';
+        const linkedMembershipType = attMatchedSheet
+          ? formatMembershipLabel(attMatchedSheet)
+          : attMatchedQr?.membershipType || att.membershipType || prevRow?.membershipType || '-';
+
+        // Automatically persist link when a previously unlinked attendance record now matches an official member
+        if (
+          (attMatchedSheet || attMatchedQr) &&
+          linkedMemberId &&
+          !isSyntheticGuestUserId(linkedMemberId) &&
+          (isSyntheticGuestUserId(attMemberId) || (!attEmail && linkedEmail))
+        ) {
+          att.memberId = linkedMemberId;
+          if (linkedEmail) att.memberEmail = linkedEmail;
+          if (linkedKta && linkedKta !== '-') att.ktaNumber = linkedKta;
+          if (linkedMembershipType && linkedMembershipType !== '-') att.membershipType = linkedMembershipType;
+          attendanceAutoLinked = true;
+        }
+
         const isReg =
           Boolean(prevRow?.isRegistered) ||
-          registeredKeySet.has(`${att.eventId}::${att.memberId}`) ||
+          registeredKeySet.has(`${att.eventId}::${attMemberId}`) ||
+          registeredKeySet.has(`${att.eventId}::${linkedMemberId}`) ||
           (attEmail ? registeredKeySet.has(`${att.eventId}::email:${attEmail}`) : false) ||
           (attKtaKey ? registeredKeySet.has(`${att.eventId}::kta:${attKtaKey}`) : false);
 
@@ -1365,11 +1589,11 @@ export function createQrAttendanceRouter() {
           registrationId: prevRow?.registrationId,
           eventId: att.eventId,
           eventName: att.eventName || prevRow?.eventName || '',
-          memberId: att.memberId,
-          memberEmail: attEmail || prevRow?.memberEmail || '',
+          memberId: linkedMemberId,
+          memberEmail: linkedEmail,
           memberName: att.memberName || prevRow?.memberName || '-',
-          ktaNumber: att.ktaNumber || prevRow?.ktaNumber || '-',
-          membershipType: att.membershipType || prevRow?.membershipType || '-',
+          ktaNumber: linkedKta,
+          membershipType: linkedMembershipType,
           kwarda: att.kwarda || prevRow?.kwarda || '-',
           qabilah: att.qabilah || prevRow?.qabilah || '-',
           noHp: prevRow?.noHp,
@@ -1378,12 +1602,20 @@ export function createQrAttendanceRouter() {
           scannerAdminName: att.scannerAdminName,
           scannerDevice: att.scannerDevice,
           isRegistered: isReg,
-          accountMatched: Boolean(resolvedAttMember.matchedSheet || resolvedAttMember.matchedQr || prevRow?.accountMatched),
+          accountMatched: isAttLinked,
           matchedVia:
             resolvedAttMember.matchedVia !== 'NONE'
               ? resolvedAttMember.matchedVia
               : prevRow?.matchedVia || 'NONE'
         });
+      }
+
+      if (attendanceAutoLinked) {
+        try {
+          await saveQrAttendanceState(state);
+        } catch {
+          // Non-fatal: response already carries the auto-linked member data
+        }
       }
 
       const rows = Array.from(rowMap.values());

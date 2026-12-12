@@ -24,6 +24,7 @@ interface KegiatanPiagamModalProps {
   initialTanggalKegiatan: string;
   initialTempatKegiatan: string;
   initialTemplateUrl?: string;
+  readOnly?: boolean;
   onClose: () => void;
   showToast?: (type: 'success' | 'error', text: string) => void;
 }
@@ -36,6 +37,7 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
   initialTanggalKegiatan,
   initialTempatKegiatan,
   initialTemplateUrl = '',
+  readOnly = false,
   onClose,
   showToast
 }) => {
@@ -167,9 +169,10 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="text"
                     value={nomorSurat}
-                    onChange={(e) => setNomorSurat(e.target.value)}
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setNomorSurat(e.target.value); }}
                     placeholder="Contoh: 001/PIAGAM/KW.11/A/XII/2026"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none font-medium"
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 font-medium ${readOnly ? 'bg-slate-100 text-slate-700 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
 
@@ -178,8 +181,9 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="text"
                     value={namaLengkap}
-                    onChange={(e) => setNamaLengkap(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none font-semibold"
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setNamaLengkap(e.target.value); }}
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold ${readOnly ? 'bg-slate-100 text-slate-800 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
 
@@ -188,8 +192,9 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="text"
                     value={jenisKegiatan}
-                    onChange={(e) => setJenisKegiatan(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none"
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setJenisKegiatan(e.target.value); }}
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 ${readOnly ? 'bg-slate-100 text-slate-700 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
 
@@ -198,9 +203,10 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="text"
                     value={tanggalKegiatan}
-                    onChange={(e) => setTanggalKegiatan(e.target.value)}
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setTanggalKegiatan(e.target.value); }}
                     placeholder="Contoh: 12 Desember 2026"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none"
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 ${readOnly ? 'bg-slate-100 text-slate-700 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
 
@@ -209,9 +215,10 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="text"
                     value={tempatKegiatan}
-                    onChange={(e) => setTempatKegiatan(e.target.value)}
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setTempatKegiatan(e.target.value); }}
                     placeholder="Lokasi pelaksanaan kegiatan"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none"
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 ${readOnly ? 'bg-slate-100 text-slate-700 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
 
@@ -222,8 +229,9 @@ export const KegiatanPiagamModal: React.FC<KegiatanPiagamModalProps> = ({
                   <input
                     type="date"
                     value={tanggalCetak}
-                    onChange={(e) => setTanggalCetak(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none"
+                    readOnly={readOnly}
+                    onChange={(e) => { if (!readOnly) setTanggalCetak(e.target.value); }}
+                    className={`w-full px-3 py-2 rounded-xl border border-slate-200 ${readOnly ? 'bg-slate-100 text-slate-700 cursor-default focus:outline-none' : 'bg-slate-50 focus:bg-white focus:border-emerald-500 focus:outline-none'}`}
                   />
                 </div>
               </div>
