@@ -26,8 +26,13 @@ export default function RegisterPage() {
   
   const [step, setStep] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
+  const [isCheckingDuplicate, setIsCheckingDuplicate] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [validationError, setValidationError] = useState<string>('');
+  const [duplicateFields, setDuplicateFields] = useState<{ email: boolean; noKta: boolean }>({
+    email: false,
+    noKta: false
+  });
 
   const [formData, setFormData] = useState({
     namaLengkap: '',
@@ -40,7 +45,6 @@ export default function RegisterPage() {
     alamat: '',
     noHp: '',
     noKta: '',
-    sosmed: '',
     email: '',
     password: ''
   });
@@ -55,6 +59,10 @@ export default function RegisterPage() {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+    if (name === 'email' || name === 'noKta') {
+      setDuplicateFields(prev => ({ ...prev, [name]: false }));
+      if (validationError) setValidationError('');
+    }
   };
 
   const handleCheckboxChange = (value: string) => {
@@ -101,10 +109,27 @@ export default function RegisterPage() {
     return true;
   };
 
-  const nextStep = () => {
-    if (validateStep(step)) {
-      setStep(prev => prev + 1);
+  const nextStep = async () => {
+    if (!validateStep(step)) return;
+    if (step === 1) {
+      setIsCheckingDuplicate(true);
+      setDuplicateFields({ email: false, noKta: false });
+      try {
+        const dup = await sheetsService.checkRegistrationDuplicate(formData.email, formData.noKta, true);
+        if (dup.duplicateEmail || dup.duplicateKta) {
+          setDuplicateFields({ email: dup.duplicateEmail, noKta: dup.duplicateKta });
+          setValidationError(dup.message);
+          return;
+        }
+        setStep(prev => prev + 1);
+      } catch (err: any) {
+        setValidationError(err?.message || 'Gagal memeriksa ketersediaan Email & Nomor KTA. Silakan coba lagi.');
+      } finally {
+        setIsCheckingDuplicate(false);
+      }
+      return;
     }
+    setStep(prev => prev + 1);
   };
 
   const prevStep = () => {
@@ -118,25 +143,20 @@ export default function RegisterPage() {
 
     setIsLoading(true);
     setValidationError('');
+    setDuplicateFields({ email: false, noKta: false });
     try {
       const cleanEmail = formData.email.trim().toLowerCase();
+      const cleanNoKta = (formData.noKta || '').trim();
 
-      // 1. Check for duplicates in Google Spreadsheet / local database first
-      let duplicateFound = false;
-      try {
-        const existingMembers = await sheetsService.getMembers();
-        duplicateFound = existingMembers.some(
-          m => m.email && m.email.trim().toLowerCase() === cleanEmail
-        );
-      } catch (e) {
-        console.warn('Duplicate check warning:', e);
-      }
-      if (duplicateFound) {
-        throw new Error(`Email "${cleanEmail}" sudah terdaftar. Silakan login atau gunakan email lain.`);
+      // 1. Strict uniqueness check for both Nomor KTA HW Jateng & Email against latest database
+      const dup = await sheetsService.checkRegistrationDuplicate(cleanEmail, cleanNoKta, true);
+      if (dup.duplicateEmail || dup.duplicateKta) {
+        setDuplicateFields({ email: dup.duplicateEmail, noKta: dup.duplicateKta });
+        setStep(1);
+        throw new Error(dup.message);
       }
 
       // 2. Register account & synchronize directly to Google Spreadsheet (starts as role 'umum' & pending Admin activation)
-      const cleanNoKta = (formData.noKta || '').trim();
       await sheetsService.register({
         ...formData,
         email: cleanEmail,
@@ -281,9 +301,22 @@ export default function RegisterPage() {
           </div>
 
           {validationError && (
-            <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-semibold text-rose-600 flex items-center gap-2">
-              <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0" />
-              {validationError}
+            <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs font-semibold text-rose-700 space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-1.5 h-1.5 bg-rose-500 rounded-full shrink-0 mt-1.5" />
+                <span>{validationError}</span>
+              </div>
+              {(duplicateFields.email || duplicateFields.noKta) && (
+                <div className="pl-3.5">
+                  <Link
+                    to="/login"
+                    state={{ email: formData.email }}
+                    className="inline-flex items-center gap-1 text-teal-700 hover:text-teal-900 font-extrabold underline"
+                  >
+                    Masuk ke Halaman Login <ChevronRight size={14} />
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 
@@ -326,7 +359,11 @@ export default function RegisterPage() {
                           onChange={handleChange}
                           placeholder="Contoh: 11.33.0001 (Wajib diisi)"
                           required
-                          className="w-full bg-white border-2 border-emerald-300 rounded-xl p-3.5 pl-11 text-xs font-mono font-bold text-emerald-950 placeholder:text-emerald-700/50 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15 outline-none transition-all"
+                          className={`w-full bg-white border-2 rounded-xl p-3.5 pl-11 text-xs font-mono font-bold text-emerald-950 placeholder:text-emerald-700/50 outline-none transition-all ${
+                            duplicateFields.noKta
+                              ? 'border-rose-500 ring-4 ring-rose-500/15'
+                              : 'border-emerald-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15'
+                          }`}
                         />
                       </div>
                       <p className="text-[11px] text-emerald-950 bg-white/90 border border-emerald-200 rounded-xl px-3 py-2 leading-relaxed">
@@ -368,7 +405,11 @@ export default function RegisterPage() {
                           onChange={handleChange} 
                           placeholder="nama@email.com" 
                           required 
-                          className="w-full bg-gray-50 border-none rounded-2xl p-3.5 pl-11 text-xs font-semibold focus:ring-2 focus:ring-hw-green/20 outline-none" 
+                          className={`w-full rounded-2xl p-3.5 pl-11 text-xs font-semibold outline-none transition-all ${
+                            duplicateFields.email
+                              ? 'bg-rose-50 border-2 border-rose-400 focus:ring-2 focus:ring-rose-500/20'
+                              : 'bg-gray-50 border-none focus:ring-2 focus:ring-hw-green/20'
+                          }`} 
                         />
                       </div>
                     </div>
@@ -403,25 +444,23 @@ export default function RegisterPage() {
                         />
                       </div>
                     </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-gray-400 ml-1 uppercase tracking-wider">Username Sosial Media (Instagram/FB)</label>
-                      <input 
-                        name="sosmed" 
-                        value={formData.sosmed || ''} 
-                        onChange={handleChange} 
-                        placeholder="Contoh: @username" 
-                        className="w-full bg-gray-50 border-none rounded-2xl p-3.5 text-xs font-semibold focus:ring-2 focus:ring-hw-green/20 outline-none" 
-                      />
-                    </div>
                   </div>
                   
                   <button 
                     type="button" 
-                    onClick={nextStep} 
-                    className="w-full bg-hw-dark hover:scale-[1.01] active:scale-[0.99] transition-all text-white font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 shadow-lg text-xs cursor-pointer"
+                    onClick={nextStep}
+                    disabled={isCheckingDuplicate}
+                    className="w-full bg-hw-dark hover:scale-[1.01] active:scale-[0.99] transition-all text-white font-bold py-3.5 rounded-2xl flex items-center justify-center gap-2 shadow-lg text-xs cursor-pointer disabled:opacity-70"
                   >
-                    Lanjut ke Struktur &amp; Wilayah <ChevronRight size={16} />
+                    {isCheckingDuplicate ? (
+                      <>
+                        <Loader2 className="animate-spin" size={16} /> Memeriksa Nomor KTA &amp; Email...
+                      </>
+                    ) : (
+                      <>
+                        Lanjut ke Struktur &amp; Wilayah <ChevronRight size={16} />
+                      </>
+                    )}
                   </button>
                 </motion.div>
               )}

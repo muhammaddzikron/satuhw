@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   Plus, Edit2, Trash2, FileSpreadsheet, FileText, Layers, BookOpen,
   Users, Wallet, ArrowUp, ArrowDown, Save, RotateCcw, Check, MapPin,
-  Calendar, Search, AlertTriangle, X, ExternalLink
+  Calendar, Search, AlertTriangle, X, ExternalLink, Award, UserCheck
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
@@ -17,6 +17,7 @@ import { normalizeTrainingKey } from '../../utils/trainingUtils';
 interface ManajemenPelatihanPanelProps {
   settings: any;
   allTrainingActivities: any[];
+  trainingApps?: any[];
   detectedJari1Members: any[];
   detectedJati2Members: any[];
   onSaveSettings: (updatedSettings: any) => Promise<void>;
@@ -33,6 +34,7 @@ interface ManajemenPelatihanPanelProps {
 export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = ({
   settings,
   allTrainingActivities,
+  trainingApps = [],
   detectedJari1Members,
   detectedJati2Members,
   onSaveSettings,
@@ -249,20 +251,148 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
 
   const normalizeNameArray = (val: any): string[] => {
     if (!val) return [];
-    if (Array.isArray(val)) return val.map((v) => String(v).trim()).filter(Boolean);
-    return String(val)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const raw = Array.isArray(val)
+      ? val.map((v) => String(v || '').trim()).filter(Boolean)
+      : String(val)
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+    const seen = new Set<string>();
+    return raw.filter((item) => {
+      const key = item.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const validTrainingApps = useMemo(() => {
+    const sysEmails = new Set(['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org']);
+    return (Array.isArray(trainingApps) ? trainingApps : []).filter((app) => {
+      const name = String(app?.nama || app?.namaLengkap || '').trim();
+      const email = String(app?.email || '').toLowerCase().trim();
+      const status = String(app?.status || '').toLowerCase().trim();
+      if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.has(email) || status === 'deleted') {
+        return false;
+      }
+      return true;
+    });
+  }, [trainingApps]);
+
+  const getActivityParticipantCount = (act: any): number => {
+    if (!act || validTrainingApps.length === 0) return 0;
+    const actId = String(act.id || '').toLowerCase().trim();
+    const actTitle = String(act.namaKegiatan || act.namaPelatihan || act.title || '').toLowerCase().trim();
+    const actLoc = String(act.lokasiPelatihan || '').toLowerCase().trim();
+    const actDate = String(act.tanggalPelatihan || '').toLowerCase().trim();
+    const actLevelKey = normalizeTrainingKey(act.jenisPelatihan || act.namaKegiatan || '');
+
+    const sameLevelCount = allTrainingActivities.filter(
+      (item) => normalizeTrainingKey(item?.jenisPelatihan || item?.namaKegiatan || '') === actLevelKey
+    ).length;
+
+    return validTrainingApps.filter((app) => {
+      const appActId = String(app?.activityId || app?.activity_id || app?.kegiatanId || '').toLowerCase().trim();
+      if (actId && appActId && appActId === actId) return true;
+
+      const appProg = String(app?.pelatihanAkanDiikuti || app?.namaKegiatan || app?.jenisPelatihan || '').toLowerCase().trim();
+      if (actTitle && appProg && (appProg === actTitle || appProg.includes(actTitle))) return true;
+
+      const appLoc = String(app?.lokasiPelatihan || app?.lokasi || '').toLowerCase().trim();
+      const appDate = String(app?.tanggalPelatihan || app?.tanggal || '').toLowerCase().trim();
+      if (actLoc && appLoc && appLoc.includes(actLoc) && (!actDate || !appDate || appDate.includes(actDate))) return true;
+      if (actDate && appDate && appDate.includes(actDate)) return true;
+
+      if (actLevelKey && sameLevelCount <= 1) {
+        const appLevelKey = normalizeTrainingKey(app?.pelatihanAkanDiikuti || app?.jenisPelatihan || app?.tingkatan || '');
+        if (appLevelKey && appLevelKey === actLevelKey) return true;
+      }
+      return false;
+    }).length;
+  };
+
+  const getActivityTrainers = (act: any) => {
+    const cfg = settings?.trainingTrainerConfigs?.[act?.id];
+    const cfgPelatih = normalizeNameArray(cfg?.pelatih);
+    const actPelatih = normalizeNameArray(act?.pelatih || act?.namaPelatih || act?.pelatihNasional);
+    const cfgAsisten = normalizeNameArray(cfg?.asistenPelatih);
+    const actAsisten = normalizeNameArray(act?.asistenPelatih);
+    return {
+      pelatih: cfgPelatih.length > 0 ? cfgPelatih : actPelatih,
+      asisten: cfgAsisten.length > 0 ? cfgAsisten : actAsisten
+    };
+  };
+
+  const getActivityCardTheme = (act: any, idx: number) => {
+    const isClosed = String(act?.status || '').toLowerCase() === 'tutup';
+    if (isClosed) {
+      return {
+        cardBg: 'bg-slate-50/90 border-slate-200',
+        headerBg: 'bg-gradient-to-r from-slate-700 via-slate-600 to-slate-700',
+        statusDot: 'bg-rose-300',
+        iconColor: 'text-slate-500',
+        accentText: 'text-slate-700 hover:text-slate-900',
+        statBg: 'bg-slate-100/80 text-slate-800',
+        footerBg: 'bg-slate-100/60 border-slate-200/80'
+      };
+    }
+
+    const levelKey = normalizeTrainingKey(act?.jenisPelatihan || act?.namaKegiatan || '');
+    const themes = {
+      emerald: {
+        cardBg: 'bg-emerald-50/40 border-emerald-200/90',
+        headerBg: 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600',
+        statusDot: 'bg-emerald-300',
+        iconColor: 'text-emerald-600',
+        accentText: 'text-emerald-700 hover:text-emerald-900',
+        statBg: 'bg-emerald-50 text-emerald-800',
+        footerBg: 'bg-emerald-50/60 border-emerald-200/70'
+      },
+      teal: {
+        cardBg: 'bg-sky-50/40 border-sky-200/90',
+        headerBg: 'bg-gradient-to-r from-teal-700 via-cyan-700 to-sky-600',
+        statusDot: 'bg-cyan-300',
+        iconColor: 'text-teal-600',
+        accentText: 'text-teal-700 hover:text-teal-900',
+        statBg: 'bg-sky-50 text-sky-800',
+        footerBg: 'bg-sky-50/60 border-sky-200/70'
+      },
+      amber: {
+        cardBg: 'bg-amber-50/40 border-amber-200/90',
+        headerBg: 'bg-gradient-to-r from-amber-600 via-orange-600 to-amber-500',
+        statusDot: 'bg-amber-200',
+        iconColor: 'text-amber-600',
+        accentText: 'text-amber-800 hover:text-amber-950',
+        statBg: 'bg-amber-50 text-amber-900',
+        footerBg: 'bg-amber-50/60 border-amber-200/70'
+      },
+      indigo: {
+        cardBg: 'bg-indigo-50/40 border-indigo-200/90',
+        headerBg: 'bg-gradient-to-r from-indigo-700 via-indigo-600 to-violet-600',
+        statusDot: 'bg-indigo-200',
+        iconColor: 'text-indigo-600',
+        accentText: 'text-indigo-700 hover:text-indigo-900',
+        statBg: 'bg-indigo-50 text-indigo-800',
+        footerBg: 'bg-indigo-50/60 border-indigo-200/70'
+      }
+    };
+
+    if (levelKey === 'jati1') return themes.emerald;
+    if (levelKey === 'jati2') return themes.teal;
+    if (levelKey === 'jari1' || levelKey === 'jari2') return themes.amber;
+    if (levelKey === 'pertiwi') return themes.indigo;
+
+    const paletteList = [themes.emerald, themes.teal, themes.amber, themes.indigo];
+    return paletteList[idx % paletteList.length];
   };
 
   const activePelatihList = useMemo(
-    () => normalizeNameArray(selectedTrainerActivity?.pelatih || selectedTrainerActivity?.namaPelatih),
-    [selectedTrainerActivity]
+    () => getActivityTrainers(selectedTrainerActivity).pelatih,
+    [selectedTrainerActivity, settings?.trainingTrainerConfigs]
   );
   const activeAsistenList = useMemo(
-    () => normalizeNameArray(selectedTrainerActivity?.asistenPelatih),
-    [selectedTrainerActivity]
+    () => getActivityTrainers(selectedTrainerActivity).asisten,
+    [selectedTrainerActivity, settings?.trainingTrainerConfigs]
   );
 
   const handleToggleTrainerMember = async (roleType: 'pelatih' | 'asisten', memberName: string) => {
@@ -483,73 +613,152 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {allTrainingActivities.map((act) => (
-                <div key={act.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[11px] font-semibold text-emerald-700">
-                        {act.jenisPelatihan || 'Pelatihan'} · {act.status === 'Tutup' ? 'Tutup' : 'Buka'}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {allTrainingActivities.map((act, idx) => {
+                const theme = getActivityCardTheme(act, idx);
+                const participantCount = getActivityParticipantCount(act);
+                const { pelatih, asisten } = getActivityTrainers(act);
+                const kuotaLabel = act?.kuota ? String(act.kuota).trim() : '';
+
+                return (
+                  <div
+                    key={act.id}
+                    className={`rounded-2xl border overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between ${theme.cardBg}`}
+                  >
+                    {/* Colored Header Band */}
+                    <div className={`px-4 py-3.5 text-white ${theme.headerBg}`}>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-white/90">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${theme.statusDot}`} />
+                            <span className="truncate">
+                              {act.jenisPelatihan || 'Pelatihan'} · {act.status === 'Tutup' ? 'Tutup' : 'Buka'}
+                            </span>
+                          </div>
+                          <h4 className="text-[15px] font-bold text-white leading-snug mt-1">
+                            {act.namaKegiatan || act.namaPelatihan}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpenEditActivityModal(act)}
+                            className="p-1.5 rounded-lg text-white/90 bg-white/15 hover:bg-white/25 transition-colors cursor-pointer"
+                            title="Edit Program"
+                          >
+                            <Edit2 size={14} />
+                          </button>
+                          {canDeleteTraining && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmDialog({
+                                  title: `Hapus "${act.namaKegiatan || act.namaPelatihan}"?`,
+                                  message: 'Program pelatihan ini akan dihapus dari daftar jadwal aktif.',
+                                  onConfirm: () => onDeleteActivity(act)
+                                })
+                              }
+                              className="p-1.5 rounded-lg text-white/90 bg-white/15 hover:bg-rose-500 transition-colors cursor-pointer"
+                              title="Hapus Program"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <h4 className="text-sm font-bold text-slate-900 mt-0.5">{act.namaKegiatan}</h4>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+
+                    {/* Card Body */}
+                    <div className="p-4 space-y-3 flex-1">
+                      <div className="text-xs text-slate-700 space-y-1.5">
+                        <div className="flex items-start gap-2">
+                          <MapPin size={14} className={`${theme.iconColor} shrink-0 mt-0.5`} />
+                          <span className="font-medium text-slate-800">{act.lokasiPelatihan || '-'}</span>
+                        </div>
+                        <div className="flex items-start gap-2">
+                          <Calendar size={14} className={`${theme.iconColor} shrink-0 mt-0.5`} />
+                          <span>{act.tanggalPelatihan || '-'}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Wallet size={14} className={`${theme.iconColor} shrink-0`} />
+                          <span className="text-slate-600">
+                            Biaya:{' '}
+                            <span className="font-bold text-slate-900 tabular-nums">
+                              {act.biayaPelatihan || act.biaya || 'Rp 50.000'}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Ringkasan Peserta & Tim Pelatih */}
+                      <div className="rounded-xl bg-white/95 border border-slate-200/80 divide-y divide-slate-100 text-xs">
+                        <div className="px-3 py-2.5 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-600">
+                            <Users size={13} className={`${theme.iconColor} shrink-0`} />
+                            Jumlah Peserta:
+                          </span>
+                          <span className={`font-bold tabular-nums px-2 py-0.5 rounded-md ${theme.statBg}`}>
+                            {participantCount} Peserta{kuotaLabel ? ` · Kuota ${kuotaLabel}` : ''}
+                          </span>
+                        </div>
+
+                        <div className="px-3 py-2.5 flex items-start gap-2">
+                          <Award size={13} className={`${theme.iconColor} shrink-0 mt-0.5`} />
+                          <div className="min-w-0 flex-1 leading-relaxed">
+                            <span className="font-semibold text-slate-600">Pelatih Nasional: </span>
+                            {pelatih.length > 0 ? (
+                              <span className="font-medium text-slate-900">{pelatih.join(', ')}</span>
+                            ) : (
+                              <span className="text-slate-400 italic">Belum ditentukan</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="px-3 py-2.5 flex items-start gap-2">
+                          <UserCheck size={13} className={`${theme.iconColor} shrink-0 mt-0.5`} />
+                          <div className="min-w-0 flex-1 leading-relaxed">
+                            <span className="font-semibold text-slate-600">Asisten Pelatih: </span>
+                            {asisten.length > 0 ? (
+                              <span className="font-medium text-slate-900">{asisten.join(', ')}</span>
+                            ) : (
+                              <span className="text-slate-400 italic">Belum ditentukan</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Card Footer */}
+                    <div className={`px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 ${theme.footerBg}`}>
                       <button
                         type="button"
-                        onClick={() => onOpenEditActivityModal(act)}
-                        className="p-1.5 rounded-lg text-slate-600 hover:bg-white hover:text-emerald-700 border border-transparent hover:border-slate-200 cursor-pointer"
-                        title="Edit Program"
+                        onClick={() => {
+                          setSelectedTrainerActivityId(act.id);
+                          setSubSection('pelatih');
+                        }}
+                        className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
                       >
-                        <Edit2 size={14} />
+                        Atur Tim Pelatih
                       </button>
-                      {canDeleteTraining && (
+                      {onBulkAssignActivity && (
                         <button
                           type="button"
                           onClick={() =>
                             setConfirmDialog({
-                              title: `Hapus "${act.namaKegiatan}"?`,
-                              message: 'Program pelatihan ini akan dihapus dari daftar jadwal aktif.',
-                              onConfirm: () => onDeleteActivity(act)
+                              title: `Terapkan "${act.namaKegiatan || act.namaPelatihan}" ke Peserta?`,
+                              message: 'Seluruh peserta aktif akan disinkronkan ke jadwal dan lokasi kegiatan ini.',
+                              onConfirm: () => onBulkAssignActivity(act.namaKegiatan || act.namaPelatihan)
                             })
                           }
-                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          title="Hapus Program"
+                          className={`text-[11px] font-semibold hover:underline cursor-pointer ${theme.accentText}`}
                         >
-                          <Trash2 size={14} />
+                          Sinkronkan ke Semua Peserta Aktif
                         </button>
                       )}
                     </div>
                   </div>
-                  <div className="text-xs text-slate-600 space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <MapPin size={13} className="text-slate-400 shrink-0" /> {act.lokasiPelatihan || '-'}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Calendar size={13} className="text-slate-400 shrink-0" /> {act.tanggalPelatihan || '-'}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Biaya: <span className="font-semibold text-slate-800">{act.biayaPelatihan || act.biaya || 'Rp 50.000'}</span>
-                    </div>
-                  </div>
-                  {onBulkAssignActivity && (
-                    <div className="pt-2 border-t border-slate-200/70 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDialog({
-                            title: `Terapkan "${act.namaKegiatan}" ke Peserta?`,
-                            message: 'Seluruh peserta aktif akan disinkronkan ke jadwal dan lokasi kegiatan ini.',
-                            onConfirm: () => onBulkAssignActivity(act.namaKegiatan)
-                          })
-                        }
-                        className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
-                      >
-                        Sinkronkan ke Semua Peserta Aktif
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1115,15 +1115,61 @@ export const sheetsService = {
     throw new Error('Email/ID atau password salah.');
   },
 
+  async checkRegistrationDuplicate(
+    email: string,
+    noKta?: string,
+    forceRefresh = true
+  ): Promise<{ duplicateEmail: boolean; duplicateKta: boolean; message: string }> {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanNoKta = String(noKta || '').trim();
+    const normalizeKtaKey = (val: unknown): string => {
+      const stripped = String(val || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      if (!stripped || stripped.length < 3 || /^(0+|na|none|null|undefined|belum|belumpunya|kosong|tidakada)$/.test(stripped)) {
+        return '';
+      }
+      return stripped;
+    };
+
+    const targetKtaKey = normalizeKtaKey(cleanNoKta);
+    const existingMembers = await this.getMembers(forceRefresh);
+
+    const duplicateEmail = Boolean(
+      cleanEmail &&
+      existingMembers.some((m: any) => String(m?.email || '').trim().toLowerCase() === cleanEmail)
+    );
+
+    const duplicateKta = Boolean(
+      targetKtaKey &&
+      existingMembers.some((m: any) => {
+        const candidates = [m?.noKta, m?.nomorKta, m?.nbm, m?.nomorKtaHwJateng];
+        return candidates.some((c) => {
+          const k = normalizeKtaKey(c);
+          return Boolean(k && k === targetKtaKey);
+        });
+      })
+    );
+
+    let message = '';
+    if (duplicateKta && duplicateEmail) {
+      message = `Nomor KTA HW Jateng "${cleanNoKta}" dan Email "${cleanEmail}" sudah terdaftar. Akun yang sudah terdaftar tidak dapat mendaftar kembali, silakan masuk melalui halaman Login.`;
+    } else if (duplicateKta) {
+      message = `Nomor KTA HW Jateng "${cleanNoKta}" sudah terdaftar pada akun lain. Pemilik nomor KTA yang sudah terdaftar tidak dapat mendaftar kembali, silakan masuk melalui halaman Login.`;
+    } else if (duplicateEmail) {
+      message = `Email "${cleanEmail}" sudah terdaftar. Akun yang sudah terdaftar tidak dapat mendaftar kembali, silakan masuk melalui halaman Login.`;
+    }
+
+    return { duplicateEmail, duplicateKta, message };
+  },
+
   async register(userData: any): Promise<any> {
     const cleanEmail = (userData.email || '').trim().toLowerCase();
     const cleanPass = (userData.password || '').trim() || '12345hw';
+    const cleanNoKta = String(userData.noKta || userData.nomorKta || '').trim();
     if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Alamat email tidak valid.');
 
-    const existingMembers = await this.getMembers();
-    const isDuplicate = existingMembers.some(m => m.email && m.email.trim().toLowerCase() === cleanEmail);
-    if (isDuplicate) {
-      throw new Error(`Email "${cleanEmail}" sudah terdaftar. Silakan masuk atau gunakan email lain.`);
+    const dupCheck = await this.checkRegistrationDuplicate(cleanEmail, cleanNoKta, true);
+    if (dupCheck.duplicateEmail || dupCheck.duplicateKta) {
+      throw new Error(dupCheck.message);
     }
 
     let finalPhoto = userData.photo || '';
@@ -1141,7 +1187,6 @@ export const sheetsService = {
       finalPhoto = getDriveDirectLink(finalPhoto) || finalPhoto;
     }
 
-    const cleanNoKta = String(userData.noKta || userData.nomorKta || '').trim();
     const nowIso = new Date().toISOString();
     // New member accounts ALWAYS start as 'umum' and pending activation — only Admin / Super Admin can activate or assign roles
     const newMember: User = {
@@ -1192,11 +1237,20 @@ export const sheetsService = {
           status: 'pending',
           password: cleanPass
         });
+        if (regRes && regRes.error) {
+          const errStr = String(regRes.error);
+          if (/terdaftar|duplicate|exists|sudah ada/i.test(errStr)) {
+            throw new Error(errStr);
+          }
+        }
         if (regRes && !regRes.error) {
           syncedRemote = true;
           if (regRes.id) newMember.id = String(regRes.id);
         }
       } catch (err: any) {
+        if (err?.message && /terdaftar|duplicate|exists|sudah ada/i.test(String(err.message))) {
+          throw err;
+        }
         console.warn('Google Sheets register warning:', err);
       }
     }
