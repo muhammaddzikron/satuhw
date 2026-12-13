@@ -129,24 +129,38 @@ export function buildCompactTestAccessPayload(settingsObj: any): {
 // TRAINING APPLICATIONS REALTIME (Firestore)
 // ============================================================================
 
-export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
+export async function fetchAllFirestoreTrainingApplications(): Promise<{ active: any[]; deleted: any[] }> {
   const path = TRAINING_APPS_COLLECTION;
   try {
     const q = query(collection(db, path), limit(500));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
-      .filter((item: any) => item && item.status !== 'deleted');
+    const active: any[] = [];
+    const deleted: any[] = [];
+    snap.docs.forEach((d) => {
+      const raw = { ...d.data(), id: String((d.data() as any)?.id || d.id) } as any;
+      if (!raw) return;
+      if (String(raw.status || '').toLowerCase().trim() === 'deleted') {
+        deleted.push(raw);
+      } else {
+        active.push(raw);
+      }
+    });
+    return { active, deleted };
   } catch (error) {
     try {
       handleFirestoreError(error, OperationType.LIST, path);
     } catch {
-      return [];
+      return { active: [], deleted: [] };
     }
   }
 }
 
-export async function upsertTrainingApplicationToFirestore(appData: any): Promise<boolean> {
+export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
+  const { active } = await fetchAllFirestoreTrainingApplications();
+  return active;
+}
+
+export async function upsertTrainingApplicationToFirestore(appData: any, replaceFullDoc = false): Promise<boolean> {
   if (!appData) return false;
   const docId = normalizeDocId(appData.id || `training-${Date.now()}`, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
@@ -156,7 +170,58 @@ export async function upsertTrainingApplicationToFirestore(appData: any): Promis
       id: String(appData.id || docId),
       updatedAt: appData.updatedAt || new Date().toISOString(),
     });
-    await setDoc(doc(db, TRAINING_APPS_COLLECTION, docId), payload, { merge: true });
+    await setDoc(doc(db, TRAINING_APPS_COLLECTION, docId), payload, replaceFullDoc ? { merge: false } : { merge: true });
+    return true;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Overwrites a Firestore training_applications doc with a wiped deletion tombstone (`status: 'deleted'`)
+ * so every connected client immediately removes stale cached copies and wipes old progress data.
+ */
+export async function markTrainingApplicationDeletedInFirestore(docInfo: any): Promise<boolean> {
+  if (!docInfo || !docInfo.id) return false;
+  const docId = normalizeDocId(docInfo.id, 'training');
+  const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
+  const nowIso = new Date().toISOString();
+  try {
+    const tombstone = sanitizeForFirestore({
+      id: String(docInfo.id || docId),
+      userId: String(docInfo.userId || ''),
+      nama: String(docInfo.nama || docInfo.namaLengkap || ''),
+      email: String(docInfo.email || ''),
+      noWa: String(docInfo.noWa || docInfo.noHp || ''),
+      noKta: String(docInfo.noKta || docInfo.nomorKta || docInfo.nbm || ''),
+      nomorKta: String(docInfo.nomorKta || docInfo.noKta || docInfo.nbm || ''),
+      nbm: String(docInfo.nbm || docInfo.noKta || ''),
+      activityId: String(docInfo.activityId || ''),
+      pelatihanAkanDiikuti: String(docInfo.pelatihanAkanDiikuti || ''),
+      jenisPelatihan: String(docInfo.jenisPelatihan || ''),
+      status: 'deleted',
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      kehadiran: '{}',
+      tugas: '[]',
+      preTestScore: null,
+      preTestData: '',
+      preTestSubmittedAt: '',
+      postTestScore: null,
+      postTestData: '',
+      postTestSubmittedAt: '',
+      nilai: '',
+      statusKelulusan: '',
+      validasiPiagam: false,
+      validasiPiagamAt: '',
+      nomorPiagam: '',
+      remark: ''
+    });
+    await setDoc(doc(db, TRAINING_APPS_COLLECTION, docId), tombstone, { merge: false });
     return true;
   } catch (error) {
     try {
@@ -182,8 +247,8 @@ export async function deleteTrainingApplicationFromFirestore(id: string | number
   }
 }
 
-export function subscribeFirestoreTrainingApplications(
-  onData: (apps: any[]) => void
+export function subscribeAllFirestoreTrainingApplications(
+  onData: (payload: { active: any[]; deleted: any[] }) => void
 ): () => void {
   const path = TRAINING_APPS_COLLECTION;
   try {
@@ -191,10 +256,18 @@ export function subscribeFirestoreTrainingApplications(
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const docs = snapshot.docs
-          .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
-          .filter((item: any) => item && item.status !== 'deleted');
-        onData(docs);
+        const active: any[] = [];
+        const deleted: any[] = [];
+        snapshot.docs.forEach((d) => {
+          const raw = { ...d.data(), id: String((d.data() as any)?.id || d.id) } as any;
+          if (!raw) return;
+          if (String(raw.status || '').toLowerCase().trim() === 'deleted') {
+            deleted.push(raw);
+          } else {
+            active.push(raw);
+          }
+        });
+        onData({ active, deleted });
       },
       (error) => {
         try {
@@ -208,6 +281,12 @@ export function subscribeFirestoreTrainingApplications(
   } catch {
     return () => {};
   }
+}
+
+export function subscribeFirestoreTrainingApplications(
+  onData: (apps: any[]) => void
+): () => void {
+  return subscribeAllFirestoreTrainingApplications(({ active }) => onData(active));
 }
 
 // ============================================================================

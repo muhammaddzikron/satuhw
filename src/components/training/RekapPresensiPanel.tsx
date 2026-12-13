@@ -11,6 +11,12 @@ import {
   getAttendanceStatsForApp,
   normalizeTrainingKey
 } from '../../utils/trainingUtils';
+import {
+  exportAttendanceSummaryExcel,
+  exportAttendanceSummaryPdf,
+  exportParticipantAttendanceDetailExcel,
+  exportParticipantAttendanceDetailPdf
+} from '../../utils/trainingReportExport';
 
 interface RekapPresensiPanelProps {
   trainingApps: any[];
@@ -23,8 +29,9 @@ interface RekapPresensiPanelProps {
     note?: string
   ) => Promise<void>;
   onRefreshLive?: () => Promise<void>;
-  onExportExcel: (rows: any[], levelLabel: string) => void;
-  onExportPdf: (rows: any[], levelLabel: string) => void;
+  onExportExcel?: (rows: any[], levelLabel: string) => void;
+  onExportPdf?: (rows: any[], levelLabel: string) => void;
+  showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
 export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
@@ -33,8 +40,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   settings,
   onUpdateAttendance,
   onRefreshLive,
-  onExportExcel,
-  onExportPdf
+  showToast
 }) => {
   const jenjangList = useMemo(() => {
     return Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
@@ -200,14 +206,30 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             )}
             <button
               type="button"
-              onClick={() => onExportExcel(approvedParticipants.map((r) => r.app), selectedJenjang === 'semua' ? 'Semua Jenjang' : activeCurriculum.subtitle)}
+              onClick={() => {
+                const label = selectedActivity !== 'Semua'
+                  ? selectedActivity
+                  : selectedJenjang === 'semua'
+                    ? 'Semua Jenjang'
+                    : activeCurriculum.subtitle;
+                exportAttendanceSummaryExcel(approvedParticipants, label, memberLookupMap);
+                showToast?.('success', 'Rekap Presensi berhasil diekspor ke Excel.');
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Presensi
             </button>
             <button
               type="button"
-              onClick={() => onExportPdf(approvedParticipants.map((r) => r.app), selectedJenjang === 'semua' ? 'Semua Jenjang' : activeCurriculum.subtitle)}
+              onClick={() => {
+                const label = selectedActivity !== 'Semua'
+                  ? selectedActivity
+                  : selectedJenjang === 'semua'
+                    ? 'Semua Jenjang'
+                    : activeCurriculum.subtitle;
+                exportAttendanceSummaryPdf(approvedParticipants, label, memberLookupMap);
+                showToast?.('success', 'Rekap Presensi berhasil diekspor ke PDF.');
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText size={14} className="text-rose-600" /> Export PDF Presensi
@@ -483,7 +505,29 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
               })}
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportParticipantAttendanceDetailExcel(detailRow, memberLookupMap);
+                    showToast?.('success', `Detail presensi ${detailRow.app.nama || detailRow.app.namaLengkap} diekspor ke Excel.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportParticipantAttendanceDetailPdf(detailRow, memberLookupMap);
+                    showToast?.('success', `Detail presensi ${detailRow.app.nama || detailRow.app.namaLengkap} diekspor ke PDF.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <FileText size={14} className="text-rose-600" /> Export PDF
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}

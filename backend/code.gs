@@ -279,7 +279,7 @@ function doPost(e) {
     }
 
     if (action == 'deleteTrainingApplication') {
-      return handleDeleteTrainingApplication(data.id);
+      return handleDeleteTrainingApplication(data.id, data.email, data.pelatihanAkanDiikuti, data.ids);
     }
 
     if (action == 'updateTrainingSchedule') {
@@ -3141,8 +3141,9 @@ function handleApplyTraining(data) {
     return ((dataUserId && appUserId === dataUserId) || (dataEmail && appEmail === dataEmail)) && appPelatihan === dataPelatihan;
   });
   
-  var existing = rowIndex > -1 ? apps[rowIndex] : null;
-  var id = existing ? (existing.id || existing.Id) : 'train-' + new Date().getTime().toString() + Math.floor(Math.random() * 100);
+  var isFreshStart = Boolean(data.isNewParticipant === true || data.isNewParticipant === 'true' || data.freshStartAt);
+  var existing = (!isFreshStart && rowIndex > -1) ? apps[rowIndex] : null;
+  var id = data.id ? data.id.toString() : (existing ? (existing.id || existing.Id) : 'train-' + new Date().getTime().toString() + Math.floor(Math.random() * 100));
   
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
@@ -3157,17 +3158,17 @@ function handleApplyTraining(data) {
     }
     else if (header === 'tingkatan') rowData[i] = data.tingkatan || "";
     else if (header === 'asaldaerah') rowData[i] = data.asalDaerah || "";
-    else if (header === 'status') rowData[i] = existing ? (existing.status || existing.Status || "pending") : "pending";
-    else if (header === 'tanggalajuan') rowData[i] = existing ? (existing.tanggalajuan || existing.tanggalAjuan || existing.TanggalAjuan || new Date().toISOString()) : new Date().toISOString();
+    else if (header === 'status') rowData[i] = data.status ? data.status : (existing ? (existing.status || existing.Status || "pending") : "pending");
+    else if (header === 'tanggalajuan') rowData[i] = isFreshStart ? (data.tanggalAjuan || new Date().toISOString()) : (existing ? (existing.tanggalajuan || existing.tanggalAjuan || existing.TanggalAjuan || new Date().toISOString()) : new Date().toISOString());
     else if (header === 'pelatihanakandiikuti') rowData[i] = data.pelatihanAkanDiikuti || "";
     else if (header === 'tempatlahir') rowData[i] = data.tempatLahir || "";
     else if (header === 'tanggallahir') rowData[i] = data.tanggalLahir || "";
     else if (header === 'jeniskelamin') rowData[i] = data.jenisKelamin || "";
     else if (header === 'qabilah') rowData[i] = data.qabilah || "";
-    else if (header === 'kehadiran') rowData[i] = (data.kehadiran !== undefined && data.kehadiran !== '') ? data.kehadiran : (existing ? (existing.kehadiran || "") : "");
-    else if (header === 'tugas') rowData[i] = existing ? (existing.tugas || "[]") : "[]";
-    else if (header === 'nilai') rowData[i] = existing ? (existing.nilai || "") : "";
-    else if (header === 'remark') rowData[i] = existing ? (existing.remark || "") : "";
+    else if (header === 'kehadiran') rowData[i] = isFreshStart ? "{}" : ((data.kehadiran !== undefined && data.kehadiran !== '') ? data.kehadiran : (existing ? (existing.kehadiran || "") : "{}"));
+    else if (header === 'tugas') rowData[i] = isFreshStart ? "[]" : (existing ? (existing.tugas || "[]") : "[]");
+    else if (header === 'nilai') rowData[i] = isFreshStart ? "" : (existing ? (existing.nilai || "") : "");
+    else if (header === 'remark') rowData[i] = isFreshStart ? (data.remark || "") : (existing ? (existing.remark || "") : "");
     else if (header === 'lokasipelatihan') rowData[i] = data.lokasiPelatihan || "";
     else if (header === 'tanggalpelatihan') rowData[i] = data.tanggalPelatihan || "";
   });
@@ -4424,19 +4425,47 @@ function handleSaveGaleriItem(data) {
   return handleSaveContent(payload);
 }
 
-function handleDeleteTrainingApplication(id) {
+function handleDeleteTrainingApplication(id, email, pelatihanAkanDiikuti, ids) {
   var sheet = getSheet('Training_Applications');
   var apps = getRowsAsObjects(sheet);
   var targetId = (id || '').toString().trim();
-  var rowIndex = apps.findIndex(function(app) {
-    var appId = (app.id || app.Id || '').toString().trim();
-    return appId === targetId && appId !== '';
-  });
-  if (rowIndex > -1) {
-    sheet.deleteRow(rowIndex + 2);
-    return responseOk({ success: true, message: "Data peserta pelatihan berhasil dihapus" });
+  var targetEmail = (email || '').toString().trim().toLowerCase();
+  var targetProg = (pelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+  var idList = [];
+  if (targetId) idList.push(targetId);
+  if (Array.isArray(ids)) {
+    ids.forEach(function(itemId) {
+      var s = (itemId || '').toString().trim();
+      if (s && idList.indexOf(s) === -1) idList.push(s);
+    });
   }
-  return responseError("Data peserta pelatihan tidak ditemukan");
+
+  var rowsToDelete = [];
+  apps.forEach(function(app, idx) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    if (appId && idList.indexOf(appId) > -1) {
+      rowsToDelete.push(idx);
+      return;
+    }
+    if (targetEmail && targetEmail.indexOf('@') > -1) {
+      var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
+      if (appEmail === targetEmail) {
+        var appProg = (app.pelatihanakandiikuti || app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+        if (!targetProg || !appProg || appProg === targetProg || appProg.indexOf(targetProg) > -1 || targetProg.indexOf(appProg) > -1) {
+          rowsToDelete.push(idx);
+        }
+      }
+    }
+  });
+
+  if (rowsToDelete.length > 0) {
+    // Delete bottom-up so row numbers never shift
+    for (var i = rowsToDelete.length - 1; i >= 0; i--) {
+      sheet.deleteRow(rowsToDelete[i] + 2);
+    }
+    return responseOk({ success: true, deletedRows: rowsToDelete.length, message: "Data peserta pelatihan berhasil dihapus" });
+  }
+  return responseOk({ success: true, deletedRows: 0, message: "Data peserta pelatihan sudah kosong" });
 }
 
 function handleUpdateAssignmentGrade(id, tugas, nilai, remark, statusKelulusan) {

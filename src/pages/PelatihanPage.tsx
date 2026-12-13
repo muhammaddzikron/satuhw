@@ -344,7 +344,7 @@ export default function PelatihanPage() {
     });
 
     const unsubTrainingApps = sheetsService.subscribeToTrainingApplications((freshApps: any[]) => {
-      if (!isMounted || !Array.isArray(freshApps) || freshApps.length === 0) return;
+      if (!isMounted || !Array.isArray(freshApps)) return;
       setApplications(freshApps);
     });
 
@@ -406,6 +406,10 @@ export default function PelatihanPage() {
           activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
         });
       }
+    } else if (!isAdminPortalUser(user)) {
+      // Participant was removed or has no active approved training — clear any open portal/session state
+      setActiveEditSession(null);
+      setActiveTestModal(null);
     }
   }, [applications, user?.id, user?.email, selectedActivity?.jenisPelatihan, selectedLevel]);
 
@@ -913,39 +917,18 @@ export default function PelatihanPage() {
 
       // Prefer the approved participant application matching the active training so Admin & Peserta update the exact same record
       const targetProgramKey = normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedActivity?.namaKegiatan || selectedLevel);
-      let currentApp =
+      const currentApp =
         approvedUserApps.find(a =>
           (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
           normalizeLevelCode(a.pelatihanAkanDiikuti) === targetProgramKey
         ) ||
-        userApp ||
         approvedUserApps[0] ||
-        applications.find(a => isUserAppMatch(a, user));
-
-      if (!currentApp && user) {
-        const newAppId = `train-app-${Date.now()}`;
-        currentApp = {
-          id: newAppId,
-          userId: user.id || `user-${Date.now()}`,
-          nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
-          email: user.email || '',
-          noWa: user.noHp || '',
-          noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
-          nbm: (user as any)?.nbm || '',
-          asalDaerah: user.asalKwarda || 'Jawa Tengah',
-          pelatihanAkanDiikuti: selectedActivity?.namaKegiatan || selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
-          status: 'approved',
-          statusPembayaran: 'Lunas',
-          statusKelulusan: 'Proses Pelatihan',
-          kehadiran: '{}'
-        };
-        await sheetsService.applyTraining(currentApp).catch(e => console.warn(e));
-        setApplications(prev => [currentApp, ...prev]);
-        setUserApp(currentApp);
-      }
+        null;
 
       if (!currentApp) {
-        showPortalBanner('error', 'Data pendaftaran Anda tidak ditemukan. Silakan login atau pilih pelatihan yang diikuti.');
+        setUserApp(null);
+        setSelectedActivity(null);
+        showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini. Silakan mendaftar kembali.');
         return;
       }
 
@@ -1027,40 +1010,19 @@ export default function PelatihanPage() {
     submittedAt: string;
     updatedAt: string;
   }) => {
-    let currentApp = userApp;
-    if (!currentApp) {
-      currentApp =
-        approvedUserApps.find(
-          (a) => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
-        ) ||
-        applications.find((a) => isUserAppMatch(a, user)) ||
-        approvedUserApps[0];
-    }
-
-    if (!currentApp && user) {
-      const newAppId = `train-app-${Date.now()}`;
-      currentApp = {
-        id: newAppId,
-        userId: user.id || `user-${Date.now()}`,
-        nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
-        email: user.email || '',
-        noWa: user.noHp || '',
-        nbm: (user as any)?.nbm || '',
-        asalDaerah: user.asalKwarda || 'Jawa Tengah',
-        pelatihanAkanDiikuti: selectedActivity?.namaKegiatan || selectedActivity?.jenisPelatihan || selectedLevel || 'Jaya Melati 1',
-        lokasiPelatihan: selectedActivity?.lokasiPelatihan || selectedActivity?.lokasi || '',
-        activityId: selectedActivity?.id || '',
-        status: 'approved',
-        statusPembayaran: 'Lunas',
-        statusKelulusan: 'Proses Pelatihan'
-      };
-      await sheetsService.applyTraining(currentApp).catch((e) => console.warn(e));
-      setApplications((prev) => [currentApp, ...prev]);
-      setUserApp(currentApp);
-    }
+    const currentApp =
+      approvedUserApps.find(
+        (a) =>
+          (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
+          normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
+      ) ||
+      approvedUserApps[0] ||
+      null;
 
     if (!currentApp) {
-      throw new Error('Data pendaftaran pelatihan tidak ditemukan.');
+      setUserApp(null);
+      setSelectedActivity(null);
+      throw new Error('Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
     }
 
     let currentTasks: any[] = [];
@@ -3932,31 +3894,20 @@ export default function PelatihanPage() {
             participantData={participantData}
             existingSubmission={existingSubmission}
             onSubmitTest={async (submission) => {
-              let targetApp = userApp;
-              if (!targetApp) {
-                targetApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
-                  || applications.find(a => isUserAppMatch(a, user))
-                  || approvedUserApps[0];
-              }
+              const targetApp =
+                approvedUserApps.find(a =>
+                  (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
+                  normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
+                ) ||
+                approvedUserApps[0] ||
+                null;
 
-              if (!targetApp && user) {
-                const newAppId = `train-app-${Date.now()}`;
-                targetApp = {
-                  id: newAppId,
-                  userId: user.id || `user-${Date.now()}`,
-                  nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
-                  email: user.email || '',
-                  noWa: user.noHp || '',
-                  nbm: (user as any)?.nbm || '',
-                  asalDaerah: user.asalKwarda || 'Jawa Tengah',
-                  pelatihanAkanDiikuti: selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
-                  status: 'approved',
-                  statusPembayaran: 'Lunas',
-                  statusKelulusan: 'Proses Pelatihan'
-                };
-                await sheetsService.applyTraining(targetApp).catch(e => console.warn(e));
-                setApplications(prev => [targetApp, ...prev]);
-                setUserApp(targetApp);
+              if (!targetApp) {
+                setUserApp(null);
+                setSelectedActivity(null);
+                setActiveTestModal(null);
+                showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
+                return;
               }
 
               const finalSubmission = {

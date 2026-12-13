@@ -1,8 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck
+  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText
 } from 'lucide-react';
 import { extractPenugasanWajib2 } from '../../utils/trainingUtils';
+import {
+  exportPw2RecapExcel,
+  exportPw2RecapPdf,
+  exportPw2ParticipantDetailExcel,
+  exportPw2ParticipantDetailPdf
+} from '../../utils/trainingReportExport';
 
 interface AdminPenugasanWajib2PanelProps {
   trainingApps: any[];
@@ -10,6 +16,7 @@ interface AdminPenugasanWajib2PanelProps {
   settings: any;
   onRefreshLive?: () => Promise<void>;
   onOpenSubmissionViewer?: (app: any) => void;
+  showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
 const REFLEKSI_LABELS = [
@@ -32,7 +39,8 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
   memberLookupMap,
   settings,
   onRefreshLive,
-  onOpenSubmissionViewer
+  onOpenSubmissionViewer,
+  showToast
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterActivity, setFilterActivity] = useState('Semua');
@@ -148,24 +156,46 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               Pantau penyelesaian Syiar media sosial HW Jateng, Refleksi Harian, dan Rencana Tindak Lanjut peserta secara realtime (Bobot Evaluasi Piagam: 25%).
             </p>
           </div>
-          {onRefreshLive && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onRefreshLive && (
+              <button
+                type="button"
+                disabled={isRefreshingLive}
+                onClick={async () => {
+                  setIsRefreshingLive(true);
+                  try {
+                    await onRefreshLive();
+                  } finally {
+                    setIsRefreshingLive(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
+                {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
+              </button>
+            )}
             <button
               type="button"
-              disabled={isRefreshingLive}
-              onClick={async () => {
-                setIsRefreshingLive(true);
-                try {
-                  await onRefreshLive();
-                } finally {
-                  setIsRefreshingLive(false);
-                }
+              onClick={() => {
+                exportPw2RecapExcel(rows, filterActivity, memberLookupMap);
+                showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke Excel.');
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
-              {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
+              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel PW2
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => {
+                exportPw2RecapPdf(rows, filterActivity, memberLookupMap);
+                showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke PDF.');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText size={14} className="text-rose-600" /> Export PDF PW2
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
@@ -329,13 +359,37 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setDetailAppId(app.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          <Eye size={13} /> Lihat Jawaban
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailAppId(app.id)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Eye size={13} /> Lihat Jawaban
+                          </button>
+                          <button
+                            type="button"
+                            title={`Export Excel Detail PW2 — ${nama}`}
+                            onClick={() => {
+                              exportPw2ParticipantDetailExcel(app, pw2, memberLookupMap);
+                              showToast?.('success', `Detail PW2 ${nama} diekspor ke Excel.`);
+                            }}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 text-emerald-700 cursor-pointer"
+                          >
+                            <FileSpreadsheet size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            title={`Export PDF Detail PW2 — ${nama}`}
+                            onClick={() => {
+                              exportPw2ParticipantDetailPdf(app, pw2, memberLookupMap);
+                              showToast?.('success', `Detail PW2 ${nama} diekspor ke PDF.`);
+                            }}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-rose-600 cursor-pointer"
+                          >
+                            <FileText size={14} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -491,20 +545,44 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               </div>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
-              {onOpenSubmissionViewer ? (
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    const targetApp = detailRow.app;
-                    setDetailAppId(null);
-                    onOpenSubmissionViewer(targetApp);
+                    const pName = detailRow.app.nama || detailRow.app.namaLengkap || 'Peserta';
+                    exportPw2ParticipantDetailExcel(detailRow.app, detailRow.pw2, memberLookupMap);
+                    showToast?.('success', `Detail Penugasan Wajib 2 ${pName} diekspor ke Excel.`);
                   }}
-                  className="px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
-                  Buka Rekap Lengkap Peserta (Ujian + Tugas)
+                  <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
                 </button>
-              ) : <div />}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pName = detailRow.app.nama || detailRow.app.namaLengkap || 'Peserta';
+                    exportPw2ParticipantDetailPdf(detailRow.app, detailRow.pw2, memberLookupMap);
+                    showToast?.('success', `Detail Penugasan Wajib 2 ${pName} diekspor ke PDF.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <FileText size={14} className="text-rose-600" /> Export PDF
+                </button>
+                {onOpenSubmissionViewer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetApp = detailRow.app;
+                      setDetailAppId(null);
+                      onOpenSubmissionViewer(targetApp);
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Buka Rekap Lengkap Peserta (Ujian + Tugas)
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}

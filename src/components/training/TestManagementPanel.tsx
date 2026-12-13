@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import {
   Settings, Clock, Calendar, CheckCircle2, XCircle, Trash2, Plus, RotateCcw,
-  Save, BookOpen, AlertCircle, FileText, ChevronDown, ChevronUp, Search, Sparkles,
+  Save, BookOpen, AlertCircle, FileText, FileSpreadsheet, ChevronDown, ChevronUp, Search, Sparkles,
   Award, Eye, Upload, Download, AlertTriangle, X, RefreshCw
 } from 'lucide-react';
 import {
@@ -22,6 +22,12 @@ import {
 } from '../../utils/trainingExcelUtils';
 import { QuestionType, TestLifecycleStatus } from '../../types';
 import { getAppPreTestScore, getAppPostTestScore, EVALUATION_WEIGHTS } from '../../utils/trainingUtils';
+import {
+  exportPw1ExamRecapExcel,
+  exportPw1ExamRecapPdf,
+  exportPw1QuestionBankExcel,
+  exportPw1QuestionBankPdf
+} from '../../utils/trainingReportExport';
 import { sheetsService } from '../../services/sheetsService';
 
 interface TestManagementPanelProps {
@@ -44,7 +50,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   showToast
 }) => {
   const [selectedTarget, setSelectedTarget] = useState<string>('global');
-  const [activeTestTab, setActiveTestTab] = useState<'pre_test' | 'post_test' | 'rekap'>('pre_test');
+  const [activeTestTab, setActiveTestTab] = useState<'rekap' | 'pre_test' | 'post_test'>('rekap');
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
   const [quickSavingType, setQuickSavingType] = useState<'pre_test' | 'post_test' | null>(null);
@@ -461,8 +467,17 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           </div>
         </div>
 
-        {/* Sub-Tabs */}
+        {/* Sub-Tabs — Rekap Pengerjaan Ujian diposisikan paling depan */}
         <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setActiveTestTab('rekap')}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTestTab === 'rekap' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <Award size={14} /> Rekap Pengerjaan Ujian
+          </button>
           <button
             type="button"
             onClick={() => setActiveTestTab('pre_test')}
@@ -480,15 +495,6 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
             }`}
           >
             <CheckCircle2 size={14} /> Konfigurasi &amp; Bank Soal Post Test ({localPostQuestions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTestTab('rekap')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTestTab === 'rekap' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <Award size={14} /> Rekap Pengerjaan Ujian
           </button>
         </div>
       </div>
@@ -513,9 +519,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           return true;
         });
 
+        const activeTargetLabel =
+          targetOptions.find((o) => o.key === selectedTarget)?.label || 'Semua Pelatihan';
+        const postKkmVal = localPostSettings.passingScore || 70;
+
         return (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-sm">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -545,6 +555,26 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     {isRefreshingLive ? 'Sync...' : 'Refresh Live'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportPw1ExamRecapExcel(filtered, postKkmVal, activeTargetLabel);
+                    notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke Excel.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <FileSpreadsheet size={13} className="text-emerald-700" /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportPw1ExamRecapPdf(filtered, postKkmVal, activeTargetLabel);
+                    notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke PDF.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <FileText size={13} className="text-rose-600" /> Export PDF
+                </button>
                 {[
                   { id: 'all', label: `Semua (${validApps.length})` },
                   { id: 'done_pre', label: `Pre Test (${preScores.length})` },
@@ -834,6 +864,36 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                   onChange={handleExcelFileSelected}
                   className="hidden"
                 />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetLbl = targetOptions.find((o) => o.key === selectedTarget)?.label || 'Global';
+                    exportPw1QuestionBankExcel(
+                      activeQuestions,
+                      activeTestTab === 'post_test' ? 'post_test' : 'pre_test',
+                      targetLbl
+                    );
+                    notify('success', `Bank Soal ${activeTestTab === 'post_test' ? 'Post Test' : 'Pre Test'} berhasil diekspor ke Excel.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Soal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetLbl = targetOptions.find((o) => o.key === selectedTarget)?.label || 'Global';
+                    exportPw1QuestionBankPdf(
+                      activeQuestions,
+                      activeTestTab === 'post_test' ? 'post_test' : 'pre_test',
+                      targetLbl
+                    );
+                    notify('success', `Bank Soal ${activeTestTab === 'post_test' ? 'Post Test' : 'Pre Test'} berhasil diekspor ke PDF.`);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FileText size={14} className="text-rose-600" /> Export PDF Soal
+                </button>
                 <button
                   type="button"
                   onClick={downloadQuestionTemplateExcel}

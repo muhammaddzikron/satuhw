@@ -1459,6 +1459,7 @@ export default function AdminDashboard() {
     try {
       setIsSubmittingAddParticipant(true);
       
+      const nowIso = new Date().toISOString();
       const payload = {
         id: `training-${Date.now()}`,
         userId: member?.id || `user-manual-${Date.now()}`,
@@ -1489,7 +1490,24 @@ export default function AdminDashboard() {
         status: addParticipantForm.status || 'approved',
         statusPembayaran: addParticipantForm.statusPembayaran || 'Lunas',
         agreeChecked: true,
-        tanggalAjuan: new Date().toISOString()
+        isNewParticipant: true,
+        freshStartAt: nowIso,
+        createdAt: nowIso,
+        tanggalAjuan: nowIso,
+        kehadiran: '{}',
+        tugas: '[]',
+        preTestScore: null,
+        preTestData: '',
+        preTestSubmittedAt: '',
+        postTestScore: null,
+        postTestData: '',
+        postTestSubmittedAt: '',
+        nilai: '',
+        statusKelulusan: 'Proses Pelatihan',
+        validasiPiagam: false,
+        validasiPiagamAt: '',
+        nomorPiagam: '',
+        remark: ''
       };
 
       const res = await sheetsService.saveTrainingApplicationAndSyncMember(payload);
@@ -1819,18 +1837,28 @@ export default function AdminDashboard() {
 
   const handleDeleteTrainingParticipant = async (appId: string, participantName?: string) => {
     try {
-      // 1. Optimistic UI update
-      setTrainingApps(prev => prev.filter(t => String(t.id) !== String(appId)));
+      const targetApp = trainingApps.find(t => String(t.id) === String(appId));
+
+      // 1. Optimistic UI update (remove target & any sibling duplicate rows)
+      setTrainingApps(prev =>
+        prev.filter(t => String(t.id) !== String(appId) && !(targetApp && isSameTrainingParticipant(t, targetApp)))
+      );
       showToast('success', `Data peserta ${participantName ? `"${participantName}"` : ''} berhasil dihapus.`);
 
-      // 2. Background database deletion
+      // 2. Background database deletion (wipes Firestore docs, Google Sheets rows, and member training status)
       (async () => {
         setBackgroundProcessingText('Menghapus data peserta pelatihan...');
         try {
-          await sheetsService.updateTrainingStatus(appId, 'deleted');
-          const tApps = await sheetsService.getTrainingApplications();
+          await sheetsService.updateTrainingStatus(appId, 'deleted', undefined, undefined, targetApp);
+          const [tApps, mData] = await Promise.all([
+            sheetsService.getTrainingApplications(true).catch(() => null),
+            sheetsService.getMembers(true).catch(() => null)
+          ]);
           if (Array.isArray(tApps)) {
             setTrainingApps(tApps);
+          }
+          if (Array.isArray(mData)) {
+            setMembers(mData);
           }
         } finally {
           setBackgroundProcessingText(null);
@@ -5490,26 +5518,26 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingAttendanceToExcel = (customRows?: any[], levelLabel?: string) => {
     const resolved = resolveProgramAndCurriculum(settings, levelLabel || 'jati1');
     const sessionList = resolved.sessions;
-    const sessions = sessionList.map(s => s.id);
 
     const enrolled = Array.isArray(customRows)
       ? customRows
       : trainingApps.filter(app => isApprovedParticipant(app));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
-    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Jumlah Hadir', 'Total Sesi', 'Persentase Kehadiran (%)'];
+    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Hadir', 'Izin', 'Tidak Hadir', 'Belum Isi', 'Total Sesi', 'Persentase Kehadiran (%)', 'Status Syarat'];
 
     const data = enrolled.map((app, idx) => {
-      const attObj = getAppAttendanceMap(app);
-      const totalSessions = sessions.length;
-      const attendedSessions = sessions.filter(sesi => extractAttendanceStatus(attObj[sesi]) === 'hadir').length;
-      const attendancePercentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 0;
+      const rowCurriculum = resolveProgramAndCurriculum(
+        settings,
+        app.activityId || app.pelatihanAkanDiikuti || app.jenisPelatihan || app.tingkatan || levelLabel || 'jati1'
+      );
+      const stats = getAttendanceStatsForApp(app, sessionList);
+      const meetsMin = stats.percentage >= rowCurriculum.minAttendancePercent;
 
-      const sessionStatuses = sessions.map(sesi => {
-        const status = extractAttendanceStatus(attObj[sesi]);
-        if (status === 'hadir') return 'Hadir';
-        if (status === 'izin') return 'Izin';
-        if (status === 'absen') return 'Tidak Hadir';
+      const sessionStatuses = stats.sessionStatuses.map(s => {
+        if (s.status === 'hadir') return 'Hadir';
+        if (s.status === 'izin') return 'Izin';
+        if (s.status === 'absen') return 'Tidak Hadir';
         return 'Belum';
       });
 
@@ -5524,9 +5552,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         app.asalDaerah || '-',
         app.qabilah || '-',
         ...sessionStatuses,
-        attendedSessions,
-        totalSessions,
-        `${attendancePercentage}%`
+        stats.hadirCount,
+        stats.izinCount,
+        stats.absenCount,
+        stats.unrecordedCount,
+        stats.totalSessions,
+        `${stats.percentage}%`,
+        meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'
       ];
     });
 
@@ -5538,36 +5570,42 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingAttendanceToPDF = (customRows?: any[], levelLabel?: string) => {
     const resolved = resolveProgramAndCurriculum(settings, levelLabel || 'jati1');
     const sessionList = resolved.sessions;
-    const sessions = sessionList.map(s => s.id);
 
     const enrolled = Array.isArray(customRows)
       ? customRows
       : trainingApps.filter(app => isApprovedParticipant(app));
 
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'Pelatihan', 'Asal Daerah / Qabilah', 'Jumlah Hadir', 'Total Sesi', '% Kehadiran']];
+    const doc = new jsPDF({ orientation: 'landscape' }) as any;
+    const headers = [['No', 'Nama Peserta', 'No KTA HW', 'Pelatihan', 'Asal Daerah / Qabilah', 'Hadir/Sesi', 'Izin', 'Absen', '% Kehadiran', 'Status Syarat']];
     const data = enrolled.map((app, idx) => {
-      const attObj = getAppAttendanceMap(app);
-      const totalSessions = sessions.length;
-      const attendedSessions = sessions.filter(sesi => extractAttendanceStatus(attObj[sesi]) === 'hadir').length;
-      const attendancePercentage = totalSessions > 0 ? Math.round((attendedSessions / totalSessions) * 100) : 0;
+      const rowCurriculum = resolveProgramAndCurriculum(
+        settings,
+        app.activityId || app.pelatihanAkanDiikuti || app.jenisPelatihan || app.tingkatan || levelLabel || 'jati1'
+      );
+      const stats = getAttendanceStatsForApp(app, rowCurriculum.sessions);
+      const meetsMin = stats.percentage >= rowCurriculum.minAttendancePercent;
+      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
+      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
 
       return [
         idx + 1,
         app.nama || app.namaLengkap || '-',
+        dispKta,
         app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan HW',
         `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
-        attendedSessions,
-        totalSessions,
-        `${attendancePercentage}%`
+        `${stats.hadirCount}/${stats.totalSessions}`,
+        stats.izinCount,
+        stats.absenCount,
+        `${stats.percentage}%`,
+        meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'
       ];
     });
 
     doc.setFontSize(14);
-    doc.text(`REKAPITULASI PRESENSI PELATIHAN HW JATENG (${resolved.subtitle})`, 14, 15);
+    doc.text(`REKAPITULASI PRESENSI PELATIHAN HW JATENG (${levelLabel || resolved.subtitle})`, 14, 15);
     doc.setFontSize(9);
     doc.text(`Kwartir Wilayah Hizbul Wathan Jawa Tengah - Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 21);
-    doc.text(`Total Peserta: ${enrolled.length} Orang | Jumlah Sesi Kurikulum: ${sessions.length}`, 14, 26);
+    doc.text(`Total Peserta: ${enrolled.length} Orang | Jumlah Sesi Kurikulum: ${sessionList.length}`, 14, 26);
 
     autoTable(doc, {
       head: headers,
@@ -8797,12 +8835,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         setBackgroundProcessingText(`Menghapus ${apps.length} peserta pelatihan...`);
                         try {
                           const delIds = new Set(apps.map(a => String(a.id)));
-                          setTrainingApps(prev => prev.filter(x => !delIds.has(String(x.id))));
+                          setTrainingApps(prev =>
+                            prev.filter(x => !delIds.has(String(x.id)) && !apps.some(a => isSameTrainingParticipant(x, a)))
+                          );
                           for (const app of apps) {
-                            await sheetsService.updateTrainingStatus(String(app.id), 'deleted');
+                            await sheetsService.updateTrainingStatus(String(app.id), 'deleted', undefined, undefined, app);
                           }
-                          const tApps = await sheetsService.getTrainingApplications().catch(() => null);
+                          const [tApps, mData] = await Promise.all([
+                            sheetsService.getTrainingApplications(true).catch(() => null),
+                            sheetsService.getMembers(true).catch(() => null)
+                          ]);
                           if (Array.isArray(tApps)) setTrainingApps(tApps);
+                          if (Array.isArray(mData)) setMembers(mData);
                           showToast('success', `${apps.length} peserta pelatihan berhasil dihapus!`);
                         } finally {
                           setBackgroundProcessingText(null);
@@ -8828,6 +8872,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       }}
                       onExportExcel={(rows, label) => exportTrainingAttendanceToExcel(rows, label)}
                       onExportPdf={(rows, label) => exportTrainingAttendanceToPDF(rows, label)}
+                      showToast={showToast}
                     />
                   )}
 
@@ -8862,6 +8907,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         }
                       }}
                       onOpenSubmissionViewer={(app) => setViewingTestApp(app)}
+                      showToast={showToast}
                     />
                   )}
 

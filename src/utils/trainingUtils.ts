@@ -632,8 +632,28 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       return Number.isFinite(ms) ? ms : 0;
     };
 
+    // If participant was freshly re-added (freshStartAt), ignore any older records from before that timestamp
+    let latestFreshStartTs = 0;
+    let latestFreshStartAt = '';
+    for (const it of cluster) {
+      const fsTs = parseTs(it?.freshStartAt);
+      if (fsTs > latestFreshStartTs) {
+        latestFreshStartTs = fsTs;
+        latestFreshStartAt = String(it.freshStartAt);
+      }
+    }
+    const effectiveCluster =
+      latestFreshStartTs > 0
+        ? cluster.filter((it) => {
+            if (parseTs(it?.freshStartAt) >= latestFreshStartTs) return true;
+            const recTs = parseTs(it?.updatedAt || it?.createdAt || it?.tanggalAjuan || it?.tanggalDaftar);
+            return recTs >= latestFreshStartTs;
+          })
+        : cluster;
+    const activeCluster = effectiveCluster.length > 0 ? effectiveCluster : cluster;
+
     // Priority ordering for base object (prefer newest updatedAt, then approved/terverifikasi with richer data)
-    const sorted = [...cluster].sort((a, b) => {
+    const sorted = [...activeCluster].sort((a, b) => {
       const tsA = parseTs(a.updatedAt || a.validasiPiagamAt || a.createdAt || a.tanggalDaftar);
       const tsB = parseTs(b.updatedAt || b.validasiPiagamAt || b.createdAt || b.tanggalDaftar);
       if (tsB !== tsA) return tsB - tsA;
@@ -687,7 +707,7 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     let newestUpdatedAt = '';
     let newestUpdatedTs = -1;
 
-    for (const item of cluster) {
+    for (const item of activeCluster) {
       const itemTs = parseTs(item.updatedAt || item.validasiPiagamAt || item.createdAt || item.tanggalDaftar);
       if (itemTs > newestUpdatedTs && (item.updatedAt || item.validasiPiagamAt)) {
         newestUpdatedTs = itemTs;
@@ -972,6 +992,7 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       validasiPiagam: bestValidasiPiagam !== undefined ? bestValidasiPiagam : base.validasiPiagam,
       validasiPiagamAt: bestValidasiPiagamAt || base.validasiPiagamAt || '',
       updatedAt: newestUpdatedAt || base.updatedAt || '',
+      ...(latestFreshStartAt ? { freshStartAt: latestFreshStartAt } : {}),
       preTestScore: mergedPreScore !== undefined ? mergedPreScore : base.preTestScore,
       preTestData: mergedPreData || base.preTestData || (mergedPreScore !== undefined ? JSON.stringify({ testType: 'pre_test', score: mergedPreScore, answers: {}, submittedAt: mergedPreSubmittedAt || 'Selesai' }) : ''),
       preTestSubmittedAt: mergedPreSubmittedAt || base.preTestSubmittedAt || '',

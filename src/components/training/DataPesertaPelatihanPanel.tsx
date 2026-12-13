@@ -4,8 +4,15 @@ import {
   Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft
 } from 'lucide-react';
 import { normalizeTrainingKey } from '../../utils/trainingUtils';
+import { buildWhatsappUrl } from '../../utils/profilPengurusUtils';
 import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
 import { SmartAvatarImg } from '../common/SmartAvatarImg';
+
+const WhatsAppBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5 shrink-0' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.375c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.969S17.547 2 12.031 2zm5.813 14.125c-.25.703-1.453 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-1-.328-1.719-.641-3.016-1.313-4.984-4.375-5.141-4.578-.156-.203-1.234-1.641-1.234-3.125s.781-2.219 1.063-2.516c.281-.297.609-.375.813-.375.203 0 .406 0 .578.016.188.016.438-.078.688.516.25.609.859 2.094.938 2.25.078.156.125.344.031.547-.094.203-.156.328-.313.516-.156.188-.328.422-.469.563-.156.156-.313.328-.141.641.172.313.781 1.297 1.672 2.094 1.156 1.031 2.125 1.344 2.438 1.5.313.156.484.125.672-.078.188-.203.781-.906.984-1.219.203-.313.406-.266.688-.156.281.109 1.797.844 2.109 1 .313.156.516.234.594.359.078.125.078.734-.172 1.438z" />
+  </svg>
+);
 
 interface DataPesertaPelatihanPanelProps {
   trainingApps: any[];
@@ -590,7 +597,23 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-mono text-[11px] text-slate-800 tabular-nums">{displayWa}</div>
+                        {(() => {
+                          const waHref = displayWa !== '-' ? buildWhatsappUrl(displayWa) : '';
+                          return waHref ? (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Chat WhatsApp ${displayName} (${displayWa})`}
+                              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline tabular-nums"
+                            >
+                              <WhatsAppBadgeIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                              <span>{displayWa}</span>
+                            </a>
+                          ) : (
+                            <div className="font-mono text-[11px] text-slate-800 tabular-nums">{displayWa}</div>
+                          );
+                        })()}
                         <div className="text-[11px] text-slate-500 truncate max-w-[170px]">{displayEmail}</div>
                       </td>
                       <td className="py-3 px-4">
@@ -782,7 +805,23 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   </div>
                   <div>
                     <div className="text-slate-400 font-semibold uppercase text-[10px]">WhatsApp</div>
-                    <div className="text-slate-800 font-mono mt-0.5">{detailApp.noWa || detailApp.noHp || m?.noHp || '-'}</div>
+                    {(() => {
+                      const rawWa = detailApp.noWa || detailApp.noHp || m?.noHp || '-';
+                      const waHref = rawWa !== '-' ? buildWhatsappUrl(rawWa) : '';
+                      return waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800 hover:underline font-mono font-semibold mt-0.5"
+                        >
+                          <WhatsAppBadgeIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                          <span>{rawWa}</span>
+                        </a>
+                      ) : (
+                        <div className="text-slate-800 font-mono mt-0.5">{rawWa}</div>
+                      );
+                    })()}
                   </div>
                   <div>
                     <div className="text-slate-400 font-semibold uppercase text-[10px]">Asal Kwarda</div>
