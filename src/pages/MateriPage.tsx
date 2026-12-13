@@ -145,21 +145,30 @@ const getUserRoleCategories = (user: any, apps: any[] = []): string[] => {
   addCategoryByText(user.golongan);
   addCategoryByText((user as any).pelatihGolongan);
 
-  // 5. Check training applications
+  // 5. Check approved training applications (match by userId, email, or Nomor KTA)
   if (apps && Array.isArray(apps)) {
+    const normKta = (v: unknown) => {
+      const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+    };
+    const userKtaKey = normKta(user.noKta || (user as any).nomorKta || (user as any).nbm);
     apps.forEach(app => {
-      const isMatch = (app.email && user.email && app.email.toLowerCase() === user.email.toLowerCase()) ||
-                      (app.userId && user.id && String(app.userId) === String(user.id));
+      const appKtaKey = normKta(app.noKta || app.nomorKta || app.nbm);
+      const isMatch =
+        (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()) ||
+        (app.userId && user.id && String(app.userId) === String(user.id)) ||
+        Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey);
       if (isMatch) {
-        const normKey = normalizeTrainingKey(app.pelatihanAkanDiikuti);
-        if (normKey === 'jati1') {
-          // Auto-grant Jaya Melati 1 access for registered participants without needing manual upgrade
+        const statusLower = String(app.status || '').toLowerCase().trim();
+        const isApproved =
+          statusLower === 'approved' ||
+          statusLower === 'terverifikasi' ||
+          statusLower === 'disetujui' ||
+          String(app.statusKelulusan || '').toLowerCase().trim() === 'lulus';
+        if (isApproved) {
+          // Any approved training participant automatically gets Jaya Melati 1 (Jati 1) material access
           categories.add('jati1');
-        } else {
-          const isApproved = app.status === 'approved' || app.status === 'terverifikasi' || app.status === 'disetujui' || app.statusPembayaran === 'Lunas' || app.statusKelulusan === 'Lulus';
-          if (isApproved) {
-            addCategoryByText(app.pelatihanAkanDiikuti);
-          }
+          addCategoryByText(app.pelatihanAkanDiikuti);
         }
       }
     });
@@ -291,9 +300,23 @@ export default function MateriPage() {
       (user.roles && (user.roles.includes('jati1') || (user.roles as string[]).includes('Jaya Melati 1'))) ||
       (user.pelatihan && (user.pelatihan.includes('Jati 1') || user.pelatihan.includes('Jaya Melati 1'))) ||
       trainingApps.some(app => {
-        const isMatch = (app.email && user.email && app.email.toLowerCase() === user.email.toLowerCase()) ||
-                        (app.userId && user.id && String(app.userId) === String(user.id));
-        return isMatch && normalizeTrainingKey(app.pelatihanAkanDiikuti) === 'jati1';
+        const normKta = (v: unknown) => {
+          const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+        };
+        const userKtaKey = normKta(user.noKta || (user as any).nomorKta || (user as any).nbm);
+        const appKtaKey = normKta(app.noKta || app.nomorKta || app.nbm);
+        const isMatch =
+          (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()) ||
+          (app.userId && user.id && String(app.userId) === String(user.id)) ||
+          Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey);
+        const statusLower = String(app.status || '').toLowerCase().trim();
+        const isApproved =
+          statusLower === 'approved' ||
+          statusLower === 'terverifikasi' ||
+          statusLower === 'disetujui' ||
+          String(app.statusKelulusan || '').toLowerCase().trim() === 'lulus';
+        return isMatch && isApproved;
       })
     )
   );

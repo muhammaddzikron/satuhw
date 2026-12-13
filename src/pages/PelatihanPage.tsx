@@ -184,18 +184,22 @@ export default function PelatihanPage() {
         resolvedAppForMateri = myApp;
         setUserApp(myApp || null);
 
-        // Auto-grant role if registered in training
-        const hasJati1App = (apps || []).some((a: any) => {
+        // Auto-sync Jaya Melati 1 (jati1) role into session when user has an approved training registration
+        const hasApprovedTrainingApp = (apps || []).some((a: any) => {
           if (!isUserAppMatch(a, user)) return false;
-          const norm = normalizeLevelCode(a.pelatihanAkanDiikuti);
-          return norm === 'jati1' && a.status !== 'deleted' && a.status !== 'rejected';
+          const statusLower = String(a.status || '').toLowerCase().trim();
+          return statusLower === 'approved' || statusLower === 'terverifikasi' || statusLower === 'disetujui';
         });
-        if (hasJati1App) {
+        if (hasApprovedTrainingApp) {
           const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
-          if (!currentRoles.includes('jati1')) {
+          const curActive = String(user.activeRole || '').toLowerCase().trim();
+          const curPrimary = String(user.role || '').toLowerCase().trim();
+          const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+          if (!currentRoles.includes('jati1') || isBasic(curActive)) {
             useAuthStore.getState().updateUser({
+              role: isBasic(curPrimary) ? ('jati1' as any) : user.role,
               roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
-              activeRole: (user.activeRole === 'umum' || !user.activeRole) ? 'jati1' : user.activeRole
+              activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
             });
           }
         }
@@ -351,17 +355,21 @@ export default function PelatihanPage() {
     const myApp = findUserAppForLevel(applications || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
     setUserApp(myApp || null);
 
-    const hasJati1App = (applications || []).some((a: any) => {
+    const hasApprovedTrainingApp = (applications || []).some((a: any) => {
       if (!isUserAppMatch(a, user)) return false;
-      const norm = normalizeLevelCode(a.pelatihanAkanDiikuti);
-      return norm === 'jati1' && a.status !== 'deleted' && a.status !== 'rejected';
+      const statusLower = String(a.status || '').toLowerCase().trim();
+      return statusLower === 'approved' || statusLower === 'terverifikasi' || statusLower === 'disetujui';
     });
-    if (hasJati1App) {
+    if (hasApprovedTrainingApp) {
       const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
-      if (!currentRoles.includes('jati1')) {
+      const curActive = String(user.activeRole || '').toLowerCase().trim();
+      const curPrimary = String(user.role || '').toLowerCase().trim();
+      const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+      if (!currentRoles.includes('jati1') || isBasic(curActive)) {
         useAuthStore.getState().updateUser({
+          role: isBasic(curPrimary) ? ('jati1' as any) : user.role,
           roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
-          activeRole: (user.activeRole === 'umum' || !user.activeRole) ? 'jati1' : user.activeRole
+          activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
         });
       }
     }
@@ -426,8 +434,8 @@ export default function PelatihanPage() {
     const uWa = String(u.noHp || u.noWa || '').replace(/[^0-9]/g, '');
     if (aWa && uWa && aWa.length >= 7 && (aWa === uWa || aWa.endsWith(uWa.slice(-8)) || uWa.endsWith(aWa.slice(-8)))) return true;
 
-    const aNbm = String(a.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
-    const uNbm = String(u.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+    const aNbm = String(a.noKta || a.nomorKta || a.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+    const uNbm = String(u.noKta || u.nomorKta || u.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
     if (aNbm && uNbm && aNbm.length >= 4 && aNbm === uNbm) return true;
 
     const aName = normalizeParticipantName(a.nama || a.namaLengkap || '');

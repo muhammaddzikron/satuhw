@@ -501,7 +501,7 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   return (
     <div className="space-y-4 text-left">
       {/* Sub-navigation for Tab 2 */}
-      <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs flex flex-wrap gap-1.5">
+      <div className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1.5 flex flex-wrap gap-1.5">
         {[
           { id: 'jenis', label: '1. Kelola Jenis Pelatihan', icon: Layers },
           { id: 'jenjang', label: '2. Kelola Jenjang', icon: BookOpen },
@@ -516,11 +516,13 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
               key={item.id}
               type="button"
               onClick={() => setSubSection(item.id as any)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                active ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all border ${
+                active
+                  ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200/80 hover:border-teal-300 hover:text-teal-800 hover:bg-sky-50/40'
               }`}
             >
-              <Icon size={14} /> {item.label}
+              <Icon size={14} className={active ? 'text-sky-100' : 'text-teal-700'} /> {item.label}
             </button>
           );
         })}

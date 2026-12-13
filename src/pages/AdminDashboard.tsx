@@ -1400,6 +1400,8 @@ export default function AdminDashboard() {
         id: `training-${Date.now()}`,
         userId: member?.id || `user-manual-${Date.now()}`,
         nama: nama,
+        noKta: finalNbm,
+        nomorKta: finalNbm,
         nbm: finalNbm,
         noWa: finalNoWa,
         email: finalEmail,
@@ -1435,12 +1437,19 @@ export default function AdminDashboard() {
           return [savedApp, ...filtered];
         });
 
-        // Also update members list optimistically so new participant is immediately listed in members data
+        // Also update members list optimistically so new/existing participant immediately gets Jaya Melati 1 (jati1) access when approved
         setMembers(prev => {
-          const isApprovedOrLunas = payload.status === 'approved' || payload.statusPembayaran === 'Lunas';
+          const isApproved = ['approved', 'terverifikasi', 'disetujui'].includes(String(payload.status || '').trim().toLowerCase());
+          const isApprovedOrLunas = isApproved || payload.statusPembayaran === 'Lunas';
+          const normKta = (v: unknown) => {
+            const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+            return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+          };
+          const payloadKtaKey = normKta(payload.noKta || payload.nbm);
           const existingIdx = prev.findIndex(m => 
             (m.id && String(m.id) === String(payload.userId)) ||
             (m.email && payload.email && m.email.trim().toLowerCase() === payload.email.trim().toLowerCase()) ||
+            (payloadKtaKey && [m.noKta, (m as any).nomorKta, (m as any).nbm].some(c => normKta(c) === payloadKtaKey)) ||
             (m.namaLengkap && payload.nama && m.namaLengkap.trim().toLowerCase() === payload.nama.trim().toLowerCase())
           );
           if (existingIdx >= 0) {
@@ -1450,15 +1459,35 @@ export default function AdminDashboard() {
             if (payload.pelatihanAkanDiikuti && !pelList.includes(payload.pelatihanAkanDiikuti)) {
               pelList.push(payload.pelatihanAkanDiikuti);
             }
+            if (isApproved && !pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
+              pelList.push('Jati 1');
+            }
+            const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
+            const nextRoles = isApproved ? Array.from(new Set([...baseRoles, 'jati1'])) : baseRoles;
+            const curPrimary = String(m.role || '').trim().toLowerCase();
+            const curActive = String(m.activeRole || '').trim().toLowerCase();
+            const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
             updated[existingIdx] = {
               ...m,
               namaLengkap: payload.nama || m.namaLengkap,
               noHp: payload.noWa || m.noHp,
               email: payload.email || m.email,
+              noKta: payload.noKta || m.noKta,
               pelatihan: pelList,
-              statusPembayaran: payload.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : (m.statusPembayaran || 'Belum Bayar')),
-              statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
-              isVerified: isApprovedOrLunas ? true : m.isVerified
+              ...(isApproved
+                ? {
+                    role: isBasic(curPrimary) ? 'jati1' : m.role,
+                    roles: nextRoles,
+                    activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
+                    statusAktivasi: 'Aktif',
+                    status: 'approved',
+                    isVerified: true
+                  }
+                : {
+                    statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
+                    isVerified: isApprovedOrLunas ? true : m.isVerified
+                  }),
+              statusPembayaran: payload.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : (m.statusPembayaran || 'Belum Bayar'))
             };
             return updated;
           } else {
@@ -1467,6 +1496,7 @@ export default function AdminDashboard() {
               namaLengkap: payload.nama,
               email: payload.email || '',
               noHp: payload.noWa || '',
+              noKta: payload.noKta || '',
               nbm: payload.nbm || '',
               tempatLahir: payload.tempatLahir || '',
               tanggalLahir: payload.tanggalLahir || '',
@@ -1474,17 +1504,26 @@ export default function AdminDashboard() {
               qabilah: payload.qabilah || '',
               asalKwarda: payload.asalDaerah || '',
               golongan: payload.golonganAnggota || 'Pengenal',
-              pelatihan: payload.pelatihanAkanDiikuti ? [payload.pelatihanAkanDiikuti] : [],
+              pelatihan: Array.from(new Set([payload.pelatihanAkanDiikuti, ...(isApproved ? ['Jati 1'] : [])].filter(Boolean))),
+              role: isApproved ? 'jati1' : 'umum',
+              roles: isApproved ? ['umum', 'jati1'] : ['umum'],
+              activeRole: isApproved ? 'jati1' : 'umum',
               statusPembayaran: payload.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
-              statusAktivasi: isApprovedOrLunas ? 'Aktif' : 'Belum Aktif',
-              isVerified: isApprovedOrLunas,
+              statusAktivasi: isApproved ? 'Aktif' : 'Belum Aktif',
+              status: isApproved ? 'approved' : 'pending',
+              isVerified: isApproved,
               createdAt: new Date().toISOString()
             };
             return [newM, ...prev];
           }
         });
 
-        showToast('success', 'Berhasil mendaftarkan peserta ke pelatihan!');
+        showToast(
+          'success',
+          payload.status === 'approved'
+            ? 'Peserta berhasil didaftarkan & role akses Jaya Melati 1 (Jati 1) otomatis ditambahkan!'
+            : 'Berhasil mendaftarkan peserta ke pelatihan!'
+        );
         setIsAddParticipantModalOpen(false);
         setAddParticipantSelectedMemberId('');
         setAddParticipantForm({
@@ -1553,11 +1592,38 @@ export default function AdminDashboard() {
 
       const targetApp = trainingApps.find(t => String(t.id) === String(appId));
       if (targetApp) {
+        const normKta = (v: unknown) => {
+          const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+        };
+        const appKtaKey = normKta(targetApp.noKta || targetApp.nomorKta || targetApp.nbm);
         setMembers(prev => prev.map(m => {
-          if ((targetApp.userId && String(m.id) === String(targetApp.userId)) ||
-              (targetApp.email && m.email && m.email.trim().toLowerCase() === targetApp.email.trim().toLowerCase())) {
+          const isMatch =
+            (targetApp.userId && String(m.id) === String(targetApp.userId)) ||
+            (targetApp.email && m.email && m.email.trim().toLowerCase() === targetApp.email.trim().toLowerCase()) ||
+            (appKtaKey && [m.noKta, (m as any).nomorKta, (m as any).nbm].some(c => normKta(c) === appKtaKey)) ||
+            (targetApp.nama && m.namaLengkap && m.namaLengkap.trim().toLowerCase() === targetApp.nama.trim().toLowerCase());
+          if (isMatch) {
+            const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
+            const nextRoles = Array.from(new Set([...baseRoles, 'jati1']));
+            const pelList = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
+            if (targetApp.pelatihanAkanDiikuti && !pelList.includes(targetApp.pelatihanAkanDiikuti)) {
+              pelList.push(targetApp.pelatihanAkanDiikuti);
+            }
+            if (!pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
+              pelList.push('Jati 1');
+            }
+            const curPrimary = String(m.role || '').trim().toLowerCase();
+            const curActive = String(m.activeRole || '').trim().toLowerCase();
+            const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
             return {
               ...m,
+              role: isBasic(curPrimary) ? 'jati1' : m.role,
+              roles: nextRoles,
+              activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
+              pelatihan: pelList,
+              statusAktivasi: 'Aktif',
+              status: 'approved',
               isVerified: true
             };
           }
@@ -1565,7 +1631,7 @@ export default function AdminDashboard() {
         }));
       }
 
-      showToast('success', 'Pendaftaran pelatihan berhasil disetujui!');
+      showToast('success', 'Pendaftaran pelatihan disetujui & role akses Jaya Melati 1 (Jati 1) otomatis ditambahkan!');
 
       // 2. Background save
       (async () => {
@@ -1612,23 +1678,49 @@ export default function AdminDashboard() {
       // 1. Optimistic update for both trainingApps AND members
       setTrainingApps(prev => prev.map(t => String(t.id) === String(appToSave.id) ? appToSave : t));
       setMembers(prev => prev.map(m => {
+        const normKta = (v: unknown) => {
+          const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+        };
+        const appKtaKey = normKta(appToSave.noKta || appToSave.nomorKta || appToSave.nbm);
         if ((appToSave.userId && String(m.id) === String(appToSave.userId)) ||
             (appToSave.email && m.email && m.email.trim().toLowerCase() === appToSave.email.trim().toLowerCase()) ||
+            (appKtaKey && [m.noKta, (m as any).nomorKta, (m as any).nbm].some(c => normKta(c) === appKtaKey)) ||
             (appToSave.nama && m.namaLengkap && m.namaLengkap.trim().toLowerCase() === appToSave.nama.trim().toLowerCase())) {
-          const isApprovedOrLunas = appToSave.status === 'approved' || appToSave.statusPembayaran === 'Lunas';
+          const isApproved = ['approved', 'terverifikasi', 'disetujui'].includes(String(appToSave.status || '').trim().toLowerCase());
+          const isApprovedOrLunas = isApproved || appToSave.statusPembayaran === 'Lunas';
           const pelList = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
           if (appToSave.pelatihanAkanDiikuti && !pelList.includes(appToSave.pelatihanAkanDiikuti)) {
             pelList.push(appToSave.pelatihanAkanDiikuti);
           }
+          if (isApproved && !pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
+            pelList.push('Jati 1');
+          }
+          const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
+          const nextRoles = isApproved ? Array.from(new Set([...baseRoles, 'jati1'])) : baseRoles;
+          const curPrimary = String(m.role || '').trim().toLowerCase();
+          const curActive = String(m.activeRole || '').trim().toLowerCase();
+          const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
           return {
             ...m,
             namaLengkap: appToSave.nama || m.namaLengkap,
             noHp: appToSave.noWa || m.noHp,
             email: appToSave.email || m.email,
             pelatihan: pelList,
-            statusPembayaran: appToSave.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : (m.statusPembayaran || 'Belum Bayar')),
-            statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
-            isVerified: isApprovedOrLunas ? true : m.isVerified
+            ...(isApproved
+              ? {
+                  role: isBasic(curPrimary) ? 'jati1' : m.role,
+                  roles: nextRoles,
+                  activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
+                  statusAktivasi: 'Aktif',
+                  status: 'approved',
+                  isVerified: true
+                }
+              : {
+                  statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
+                  isVerified: isApprovedOrLunas ? true : m.isVerified
+                }),
+            statusPembayaran: appToSave.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : (m.statusPembayaran || 'Belum Bayar'))
           };
         }
         return m;
@@ -8166,20 +8258,44 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               </div>
 
               {/* 2 MAIN TABS */}
-              <div className="bg-white border border-slate-200 rounded-xl p-1.5 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <div className="bg-slate-100/90 border border-slate-200/90 rounded-2xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setTrainingMainTab('peserta_evaluasi')}
                   className={cn(
-                    "px-4 py-3 rounded-lg text-left transition-colors cursor-pointer",
+                    "px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer border flex items-center gap-3.5",
                     trainingMainTab === 'peserta_evaluasi'
-                      ? "bg-emerald-700 text-white"
-                      : "text-slate-600 hover:bg-slate-50"
+                      ? "bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 text-white border-emerald-600 shadow-md shadow-emerald-900/10"
+                      : "bg-white text-slate-800 border-slate-200/90 hover:border-emerald-300 hover:bg-emerald-50/40 shadow-2xs"
                   )}
                 >
-                  <div className="text-xs font-bold uppercase tracking-wider">TAB 1 · Peserta &amp; Evaluasi</div>
-                  <div className={cn("text-[11px] mt-0.5", trainingMainTab === 'peserta_evaluasi' ? "text-emerald-100" : "text-slate-500")}>
-                    Data Peserta, Rekap Presensi, Pre/Post Test &amp; Hasil Evaluasi
+                  <div
+                    className={cn(
+                      "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors",
+                      trainingMainTab === 'peserta_evaluasi'
+                        ? "bg-white/15 border-white/25 text-white"
+                        : "bg-emerald-50 border-emerald-200/80 text-emerald-700"
+                    )}
+                  >
+                    <UserCheck size={18} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={cn(
+                        "text-xs font-extrabold uppercase tracking-wider",
+                        trainingMainTab === 'peserta_evaluasi' ? "text-white" : "text-slate-900"
+                      )}
+                    >
+                      TAB 1 · Peserta &amp; Evaluasi
+                    </div>
+                    <div
+                      className={cn(
+                        "text-[11px] mt-0.5 leading-snug",
+                        trainingMainTab === 'peserta_evaluasi' ? "text-emerald-50/90" : "text-slate-600"
+                      )}
+                    >
+                      Data Peserta, Rekap Presensi, Pre/Post Test &amp; Hasil Evaluasi
+                    </div>
                   </div>
                 </button>
 
@@ -8188,15 +8304,39 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     type="button"
                     onClick={() => setTrainingMainTab('manajemen_pelatihan')}
                     className={cn(
-                      "px-4 py-3 rounded-lg text-left transition-colors cursor-pointer",
+                      "px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer border flex items-center gap-3.5",
                       trainingMainTab === 'manajemen_pelatihan'
-                        ? "bg-emerald-700 text-white"
-                        : "text-slate-600 hover:bg-slate-50"
+                        ? "bg-gradient-to-r from-teal-700 via-cyan-700 to-sky-700 text-white border-teal-600 shadow-md shadow-teal-900/10"
+                        : "bg-white text-slate-800 border-slate-200/90 hover:border-teal-300 hover:bg-sky-50/40 shadow-2xs"
                     )}
                   >
-                    <div className="text-xs font-bold uppercase tracking-wider">TAB 2 · Manajemen Pelatihan</div>
-                    <div className={cn("text-[11px] mt-0.5", trainingMainTab === 'manajemen_pelatihan' ? "text-emerald-100" : "text-slate-500")}>
-                      Jenis Pelatihan, Jenjang, Kurikulum, Tim Pelatih &amp; Biaya
+                    <div
+                      className={cn(
+                        "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors",
+                        trainingMainTab === 'manajemen_pelatihan'
+                          ? "bg-white/15 border-white/25 text-white"
+                          : "bg-sky-50 border-sky-200/80 text-teal-700"
+                      )}
+                    >
+                      <GraduationCap size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={cn(
+                          "text-xs font-extrabold uppercase tracking-wider",
+                          trainingMainTab === 'manajemen_pelatihan' ? "text-white" : "text-slate-900"
+                        )}
+                      >
+                        TAB 2 · Manajemen Pelatihan
+                      </div>
+                      <div
+                        className={cn(
+                          "text-[11px] mt-0.5 leading-snug",
+                          trainingMainTab === 'manajemen_pelatihan' ? "text-sky-50/90" : "text-slate-600"
+                        )}
+                      >
+                        Jenis Pelatihan, Jenjang, Kurikulum, Tim Pelatih &amp; Biaya
+                      </div>
                     </div>
                   </button>
                 )}
@@ -8205,7 +8345,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {/* TAB 1: PESERTA & EVALUASI */}
               {trainingMainTab === 'peserta_evaluasi' && (
                 <div className="space-y-4">
-                  <div className="bg-white border border-slate-200 rounded-xl p-1.5 sm:p-2 shadow-xs grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
+                  <div className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1.5 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                     {[
                       { id: 'peserta', num: '1.', label: 'Data Peserta Pelatihan' },
                       { id: 'presensi', num: '2.', label: 'Rekap Presensi Peserta' },
@@ -8217,13 +8357,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         type="button"
                         onClick={() => setTrainingSubTab(sub.id as any)}
                         className={cn(
-                          "w-full sm:w-auto px-2.5 sm:px-4 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-colors border",
+                          "w-full sm:w-auto px-2.5 sm:px-4 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-all border",
                           trainingSubTab === sub.id
-                            ? "bg-slate-900 text-white border-slate-900 shadow-2xs"
-                            : "bg-slate-50/80 sm:bg-transparent text-slate-600 border-slate-200/70 sm:border-transparent hover:bg-slate-100"
+                            ? "bg-emerald-700 text-white border-emerald-700 shadow-xs"
+                            : "bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:text-emerald-800 hover:bg-emerald-50/40"
                         )}
                       >
-                        <span className={cn("shrink-0 tabular-nums", trainingSubTab === sub.id ? "text-slate-300 sm:text-white" : "text-slate-400 sm:text-slate-600")}>
+                        <span className={cn("shrink-0 tabular-nums", trainingSubTab === sub.id ? "text-emerald-100" : "text-emerald-700")}>
                           {sub.num}
                         </span>
                         <span className="min-w-0">{sub.label}</span>
@@ -8269,7 +8409,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           for (const updated of updatesMap.values()) {
                             await sheetsService.saveTrainingApplicationAndSyncMember(updated);
                           }
-                          showToast('success', `${apps.length} peserta pelatihan berhasil diubah menjadi ${nextStatus === 'approved' ? 'Terverifikasi' : 'Menunggu'}!`);
+                          if (nextStatus === 'approved') {
+                            const mData = await sheetsService.getMembers().catch(() => null);
+                            if (Array.isArray(mData) && mData.length > 0) {
+                              setMembers(mData);
+                            }
+                          }
+                          showToast(
+                            'success',
+                            nextStatus === 'approved'
+                              ? `${apps.length} peserta pelatihan disetujui & otomatis mendapatkan role akses Jaya Melati 1 (Jati 1)!`
+                              : `${apps.length} peserta pelatihan berhasil diubah menjadi Menunggu!`
+                          );
                         } finally {
                           setBackgroundProcessingText(null);
                         }

@@ -64,6 +64,7 @@ export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invali
 
 export interface SaveMemberOptions {
   allowRoleAndActivationChange?: boolean;
+  allowTrainingRoleGrant?: boolean;
   isNewRegistration?: boolean;
 }
 
@@ -2148,6 +2149,7 @@ export const sheetsService = {
     const actorIsAdmin = canManageMemberRoles(actor);
     const actorIsSuperAdmin = isSuperAdminUser(actor);
     const canModifyProtectedFields = Boolean(options.allowRoleAndActivationChange && actorIsAdmin);
+    const canGrantTrainingRole = Boolean(options.allowTrainingRoleGrant && (actorIsAdmin || isPanduAdminUser(actor)));
     const isNewRegistration = Boolean(options.isNewRegistration);
 
     const resolvedSaveName = resolveMemberDisplayName(
@@ -2229,6 +2231,30 @@ export const sheetsService = {
         userData.activeRole && effectiveRolesInput.includes(userData.activeRole)
           ? userData.activeRole
           : effectivePrimaryRoleInput;
+    } else if (canGrantTrainingRole) {
+      // Approved training participant: preserve existing authoritative roles and safely add 'jati1' (Jaya Melati 1)
+      const baseRoles = existingMember
+        ? parseRolesField(existingMember.roles, existingMember.role)
+        : ['umum'];
+      const mergedRoles = Array.from(new Set([...baseRoles, 'jati1']));
+      const currentPrimary = existingMember?.role && isValidMemberRole(existingMember.role)
+        ? String(existingMember.role).toLowerCase().trim()
+        : '';
+      const currentActive = existingMember?.activeRole && isValidMemberRole(existingMember.activeRole)
+        ? String(existingMember.activeRole).toLowerCase().trim()
+        : '';
+      const isBasicRole = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+
+      effectiveRolesInput = mergedRoles;
+      effectivePrimaryRoleInput = isBasicRole(currentPrimary) ? 'jati1' : currentPrimary;
+      effectiveActiveRole = isBasicRole(currentActive)
+        ? 'jati1'
+        : mergedRoles.includes(currentActive)
+        ? currentActive
+        : effectivePrimaryRoleInput;
+      effectiveIsVerified = true;
+      effectiveStatusAktivasi = 'Aktif';
+      effectiveStatus = 'approved';
     } else if (isNewRegistration && !existingMember) {
       // New self-registration ALWAYS starts as 'umum' & pending activation
       effectiveRolesInput = ['umum'];
@@ -3158,31 +3184,58 @@ export const sheetsService = {
 
     const userId = appData.userId;
     const email = appData.email;
-    if (userId || email || appData.nama) {
+    const rawKta = String(appData.noKta || appData.nomorKta || appData.nbm || '').trim();
+    const normalizeKta = (v: unknown): string => {
+      const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+    };
+    const appKtaKey = normalizeKta(rawKta);
+
+    if (userId || email || appKtaKey || appData.nama) {
       try {
         const members = await this.getMembers();
-        const m = members.find(
-          (x: any) =>
-            (userId && String(x.id) === String(userId)) ||
-            (email && String(x.email).toLowerCase().trim() === String(email).toLowerCase().trim()) ||
-            (appData.nama && String(x.namaLengkap || (x as any).nama || '').toLowerCase().trim() === String(appData.nama).toLowerCase().trim())
-        );
+        const m = members.find((x: any) => {
+          if (userId && String(x.id) === String(userId)) return true;
+          if (email && x.email && String(x.email).toLowerCase().trim() === String(email).toLowerCase().trim()) return true;
+          if (appKtaKey) {
+            const mKtaCandidates = [x.noKta, x.nomorKta, x.nbm, x.nomorKtaHwJateng];
+            if (mKtaCandidates.some((c) => normalizeKta(c) === appKtaKey)) return true;
+          }
+          if (appData.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(appData.nama).toLowerCase().trim()) {
+            return true;
+          }
+          return false;
+        });
 
-        const isApprovedOrLunas = appData.status === 'approved' || appData.statusPembayaran === 'Lunas';
+        const statusNorm = String(appData.status || '').trim().toLowerCase();
+        const isApproved = statusNorm === 'approved' || statusNorm === 'terverifikasi' || statusNorm === 'disetujui';
+        const isApprovedOrLunas = isApproved || appData.statusPembayaran === 'Lunas';
 
         if (m) {
           const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
           if (appData.pelatihanAkanDiikuti && !pelatihanList.includes(appData.pelatihanAkanDiikuti)) {
             pelatihanList.push(appData.pelatihanAkanDiikuti);
           }
-          // NEVER modify existing member roles or activation status during training application sync
+          if (isApproved && !pelatihanList.some((p) => normalizeTrainingKey(p) === 'jati1')) {
+            pelatihanList.push('Jati 1');
+          }
+
+          const existingRoles = parseRolesField(m.roles, m.role);
+          const nextRoles = isApproved ? Array.from(new Set([...existingRoles, 'jati1'])) : existingRoles;
+          const curPrimary = String(m.role || '').trim().toLowerCase();
+          const curActive = String(m.activeRole || '').trim().toLowerCase();
+          const isBasicRole = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+          const resolvedKta = rawKta || String(m.noKta || (m as any).nomorKta || (m as any).nbm || '').trim();
+
           await this.saveMember(
             {
               ...m,
               namaLengkap: appData.nama || m.namaLengkap,
               email: appData.email || m.email,
               noHp: appData.noWa || appData.noHp || m.noHp,
-              nbm: appData.nbm || (m as any).nbm || '',
+              noKta: resolvedKta,
+              nomorKta: resolvedKta,
+              nbm: resolvedKta,
               tempatLahir: appData.tempatLahir || (m as any).tempatLahir,
               tanggalLahir: appData.tanggalLahir || (m as any).tanggalLahir,
               jenisKelamin: appData.jenisKelamin || m.jenisKelamin,
@@ -3190,36 +3243,50 @@ export const sheetsService = {
               asalKwarda: appData.asalDaerah || m.asalKwarda,
               golongan: appData.golonganAnggota || m.golongan,
               pelatihan: pelatihanList,
+              ...(isApproved
+                ? {
+                    role: isBasicRole(curPrimary) ? 'jati1' : m.role,
+                    roles: nextRoles,
+                    activeRole: isBasicRole(curActive) ? 'jati1' : m.activeRole,
+                    statusAktivasi: 'Aktif',
+                    status: 'approved',
+                    isVerified: true
+                  }
+                : {}),
               statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : m.statusPembayaran || 'Belum Bayar')
             },
-            { allowRoleAndActivationChange: false }
+            isApproved ? { allowTrainingRoleGrant: true } : { allowRoleAndActivationChange: false }
           );
         } else if (appData.nama && appData.nama.trim()) {
-          // New member created from training registration starts as 'umum' & pending activation
+          const initPelatihan = Array.from(
+            new Set([appData.pelatihanAkanDiikuti, ...(isApproved ? ['Jati 1'] : [])].filter(Boolean))
+          );
           await this.saveMember(
             {
               id: userId || `user-manual-${Date.now()}`,
               namaLengkap: appData.nama.trim(),
               email: appData.email || '',
               noHp: appData.noWa || appData.noHp || '',
-              nbm: appData.nbm || '',
+              noKta: rawKta,
+              nomorKta: rawKta,
+              nbm: rawKta,
               tempatLahir: appData.tempatLahir || '',
               tanggalLahir: appData.tanggalLahir || '',
               jenisKelamin: appData.jenisKelamin || 'L',
               qabilah: appData.qabilah || '',
               asalKwarda: appData.asalDaerah || '',
               golongan: appData.golonganAnggota || 'Pengenal',
-              pelatihan: appData.pelatihanAkanDiikuti ? [appData.pelatihanAkanDiikuti] : [],
-              role: 'umum',
-              roles: ['umum'],
-              activeRole: 'umum',
+              pelatihan: initPelatihan,
+              role: isApproved ? 'jati1' : 'umum',
+              roles: isApproved ? ['umum', 'jati1'] : ['umum'],
+              activeRole: isApproved ? 'jati1' : 'umum',
               statusPembayaran: appData.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
-              statusAktivasi: 'Belum Aktif',
-              status: 'pending',
-              isVerified: false,
+              statusAktivasi: isApproved ? 'Aktif' : 'Belum Aktif',
+              status: isApproved ? 'approved' : 'pending',
+              isVerified: isApproved,
               createdAt: new Date().toISOString()
             },
-            { isNewRegistration: true }
+            isApproved ? { allowTrainingRoleGrant: true } : { isNewRegistration: true }
           );
         }
       } catch (err) {
@@ -3343,31 +3410,57 @@ export const sheetsService = {
     if (status === 'approved' && updated) {
       try {
         const members = await this.getMembers();
-        const m = members.find(
-          (x: any) =>
-            (updated.userId && String(x.id) === String(updated.userId)) ||
-            (updated.email && String(x.email).toLowerCase().trim() === String(updated.email).toLowerCase().trim()) ||
-            (updated.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(updated.nama).toLowerCase().trim())
-        );
+        const normalizeKta = (v: unknown): string => {
+          const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+        };
+        const appKtaKey = normalizeKta(updated.noKta || updated.nomorKta || updated.nbm);
+
+        const m = members.find((x: any) => {
+          if (updated.userId && String(x.id) === String(updated.userId)) return true;
+          if (updated.email && x.email && String(x.email).toLowerCase().trim() === String(updated.email).toLowerCase().trim()) return true;
+          if (appKtaKey) {
+            const mKtaCandidates = [x.noKta, x.nomorKta, x.nbm, x.nomorKtaHwJateng];
+            if (mKtaCandidates.some((c) => normalizeKta(c) === appKtaKey)) return true;
+          }
+          if (updated.nama && String(x.namaLengkap || x.nama || '').toLowerCase().trim() === String(updated.nama).toLowerCase().trim()) {
+            return true;
+          }
+          return false;
+        });
+
         if (m) {
-          // Record training history ONLY — NEVER inject training names into roles or auto-activate accounts!
-          // Member roles and account activation can ONLY be changed explicitly by Admin / Super Admin in Data Anggota.
           const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
           if (updated.pelatihanAkanDiikuti && !pelatihanList.includes(updated.pelatihanAkanDiikuti)) {
             pelatihanList.push(updated.pelatihanAkanDiikuti);
           }
+          if (!pelatihanList.some((p) => normalizeTrainingKey(p) === 'jati1')) {
+            pelatihanList.push('Jati 1');
+          }
+
+          const existingRoles = parseRolesField(m.roles, m.role);
+          const nextRoles = Array.from(new Set([...existingRoles, 'jati1']));
+          const curPrimary = String(m.role || '').trim().toLowerCase();
+          const curActive = String(m.activeRole || '').trim().toLowerCase();
+          const isBasicRole = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
 
           await this.saveMember(
             {
               ...m,
+              role: isBasicRole(curPrimary) ? 'jati1' : m.role,
+              roles: nextRoles,
+              activeRole: isBasicRole(curActive) ? 'jati1' : m.activeRole,
+              statusAktivasi: 'Aktif',
+              status: 'approved',
+              isVerified: true,
               statusPembayaran: 'Lunas',
               pelatihan: pelatihanList
             },
-            { allowRoleAndActivationChange: false }
+            { allowTrainingRoleGrant: true }
           );
         }
       } catch (err) {
-        console.error('Error updating member training history on approval:', err);
+        console.error('Error updating member role & training history on approval:', err);
       }
     }
 
