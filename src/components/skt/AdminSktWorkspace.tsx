@@ -839,7 +839,7 @@ export const AdminSktWorkspace: React.FC = () => {
             <span>SKT HW — Sistem Ujian Kenaikan Tingkat Hizbul Wathan</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-display font-black tracking-tight">
-            Manajemen &amp; Monitoring SKT HW Nasional
+            Manajemen &amp; Monitoring SKT HW Jateng
           </h2>
           <p className="text-xs text-emerald-100/85 mt-1 max-w-2xl">
             Kelola Pelatih Qabilah, Bank Soal Syarat Kenaikan Tingkat, monitoring pelaksanaan UKT seluruh Kwarda &amp; Qabilah PTMA, serta arsip Surat Tanda Lulus (STL) tersinkron Google Spreadsheet.
@@ -857,31 +857,52 @@ export const AdminSktWorkspace: React.FC = () => {
       </div>
 
       {/* 7 Submenus Navigation */}
-      <div className="bg-slate-50 p-2 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-1.5">
+      <nav
+        aria-label="Menu Manajemen dan Monitoring SKT HW Jateng"
+        className="bg-slate-100/90 p-1.5 rounded-2xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5"
+      >
         {[
-          { id: 'dashboard', label: 'Dashboard Monitoring', icon: BarChart3 },
-          { id: 'pelatih', label: `Pelatih Qabilah (${bundle.pelatihList.length})`, icon: Shield },
-          { id: 'bank_soal', label: `Bank Soal SKT (${bundle.bankSoal.length})`, icon: BookOpen },
-          { id: 'monitoring_ujian', label: `Monitoring Ujian (${bundle.ujian.length})`, icon: Activity },
-          { id: 'hasil_ujian', label: `Hasil Ujian (${bundle.ujian.length})`, icon: ClipboardCheck },
-          { id: 'stl', label: `Surat Tanda Lulus (${bundle.stlList.length})`, icon: Award },
+          { id: 'dashboard', label: 'Dashboard Monitoring', icon: BarChart3, fullSpan: true },
+          { id: 'pelatih', label: 'Pelatih Qabilah', count: bundle.pelatihList.length, icon: Shield },
+          { id: 'bank_soal', label: 'Bank Soal SKT', count: bundle.bankSoal.length, icon: BookOpen },
+          { id: 'monitoring_ujian', label: 'Monitoring Ujian', count: bundle.ujian.length, icon: Activity },
+          { id: 'hasil_ujian', label: 'Hasil Ujian', count: bundle.ujian.length, icon: ClipboardCheck },
+          { id: 'stl', label: 'Surat Tanda Lulus', count: bundle.stlList.length, icon: Award },
           { id: 'riwayat', label: 'Riwayat Aktivitas', icon: History },
-        ].map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setSubTab(item.id as AdminSktSubTab)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-              subTab === item.id
-                ? 'bg-emerald-700 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-white hover:text-slate-900'
-            }`}
-          >
-            <item.icon size={14} />
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </div>
+        ].map((item) => {
+          const isActive = subTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSubTab(item.id as AdminSktSubTab)}
+              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                item.fullSpan ? 'col-span-2 sm:col-span-3 lg:col-span-2' : ''
+              } ${
+                isActive
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <item.icon size={15} className="shrink-0" />
+                <span className="truncate whitespace-nowrap">{item.label}</span>
+              </span>
+              {typeof item.count === 'number' && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums shrink-0 ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 text-slate-700'
+                  }`}
+                >
+                  {item.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
       {/* =================================================================== */}
       {/* 1. DASHBOARD MONITORING SKT                                         */}
