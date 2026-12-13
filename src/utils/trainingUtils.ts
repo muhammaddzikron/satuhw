@@ -504,12 +504,39 @@ export const normalizeParticipantName = (name?: string): string => {
     .trim();
 };
 
+const normalizePhoneForMatch = (raw: any): string => {
+  let digits = String(raw || '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0062')) digits = '62' + digits.slice(4);
+  else if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+  else if (digits.startsWith('8')) digits = '62' + digits;
+  return digits.length >= 9 ? digits : '';
+};
+
+const isSyntheticUserId = (uid: string): boolean => {
+  const low = uid.toLowerCase();
+  return (
+    !low ||
+    low.startsWith('manual-') ||
+    low.startsWith('guest-') ||
+    low.startsWith('local-') ||
+    low.startsWith('app-') ||
+    low.startsWith('user-') ||
+    low.startsWith('training-') ||
+    low.startsWith('peserta-')
+  );
+};
+
+const normalizeKtaForMatch = (raw: any): string => {
+  return String(raw || '').replace(/[^a-z0-9]/gi, '').toLowerCase().trim();
+};
+
 /**
  * Checks if two training application objects belong to the exact same person and training program.
  */
 export const isSameTrainingParticipant = (a: any, b: any): boolean => {
   if (!a || !b) return false;
-  
+
   // 1. Program check
   const progA = normalizeTrainingKey(a.pelatihanAkanDiikuti || a.jenisPelatihan || a.tingkatan || 'jati1');
   const progB = normalizeTrainingKey(b.pelatihanAkanDiikuti || b.jenisPelatihan || b.tingkatan || 'jati1');
@@ -517,45 +544,44 @@ export const isSameTrainingParticipant = (a: any, b: any): boolean => {
     return false;
   }
 
-  // 2. Explicit distinct check: if both records have different non-empty user IDs, they are distinct!
-  const uidA = String(a.userId || '').trim();
-  const uidB = String(b.userId || '').trim();
-  if (uidA && uidB && uidA !== uidB) {
-    return false;
-  }
-
-  // 3. Explicit distinct check: if both records have different real emails, they are distinct!
-  const emailA = String(a.email || '').toLowerCase().trim();
-  const emailB = String(b.email || '').toLowerCase().trim();
-  if (emailA && emailB && emailA.includes('@') && emailB.includes('@') && emailA !== emailB) {
-    return false;
-  }
-
-  // 4. Explicit distinct check: if both records have different valid phone numbers, they are distinct!
-  const phoneA = String(a.noWa || a.noHp || '').replace(/[^0-9]/g, '');
-  const phoneB = String(b.noWa || b.noHp || '').replace(/[^0-9]/g, '');
-  if (phoneA && phoneB && phoneA.length >= 8 && phoneB.length >= 8 && phoneA !== phoneB) {
-    return false;
-  }
-
-  // 5. Direct ID match
+  // 2. Direct ID match
   if (a.id && b.id && String(a.id).trim() === String(b.id).trim()) return true;
 
-  // 6. User ID match
+  const uidA = String(a.userId || '').trim();
+  const uidB = String(b.userId || '').trim();
+  const emailA = String(a.email || '').toLowerCase().trim();
+  const emailB = String(b.email || '').toLowerCase().trim();
+  const ktaA = normalizeKtaForMatch(a.noKta || a.nomorKta || a.kta || a.nbm);
+  const ktaB = normalizeKtaForMatch(b.noKta || b.nomorKta || b.kta || b.nbm);
+  const phoneA = normalizePhoneForMatch(a.noWa || a.noHp || a.whatsapp || a.phone);
+  const phoneB = normalizePhoneForMatch(b.noWa || b.noHp || b.whatsapp || b.phone);
+
+  // 3. Strong positive matches BEFORE rejecting on mismatched synthetic IDs or unnormalized fields
+  const hasRealEmailA = emailA.includes('@');
+  const hasRealEmailB = emailB.includes('@');
+  if (hasRealEmailA && hasRealEmailB && emailA === emailB) return true;
+  if (ktaA && ktaB && ktaA.length >= 4 && ktaA === ktaB) return true;
+  if (uidA && uidB && !isSyntheticUserId(uidA) && !isSyntheticUserId(uidB) && uidA === uidB) return true;
+
+  // 4. Explicit distinct checks when strong identifiers conflict
+  if (uidA && uidB && !isSyntheticUserId(uidA) && !isSyntheticUserId(uidB) && uidA !== uidB) {
+    return false;
+  }
+  if (hasRealEmailA && hasRealEmailB && emailA !== emailB) {
+    return false;
+  }
+  if (ktaA && ktaB && ktaA.length >= 4 && ktaB.length >= 4 && ktaA !== ktaB) {
+    return false;
+  }
+  if (phoneA && phoneB && phoneA !== phoneB) {
+    return false;
+  }
+
+  // 5. Remaining positive matches
   if (uidA && uidB && uidA === uidB) return true;
+  if (phoneA && phoneB && phoneA === phoneB) return true;
 
-  // 7. Email match
-  if (emailA && emailB && emailA.includes('@') && emailA === emailB) return true;
-
-  // 8. NBM number match
-  const nbmA = String(a.nbm || '').replace(/[^0-9]/g, '');
-  const nbmB = String(b.nbm || '').replace(/[^0-9]/g, '');
-  if (nbmA && nbmB && nbmA.length >= 4 && nbmA === nbmB) return true;
-
-  // 9. WhatsApp / Phone number match
-  if (phoneA && phoneB && phoneA.length >= 8 && phoneA === phoneB) return true;
-
-  // 10. Full name match (only if no conflicting email/phone/uid)
+  // 6. Full name match (only if no conflicting email/KTA/phone/real uid)
   const nameA = normalizeParticipantName(a.nama || a.namaLengkap);
   const nameB = normalizeParticipantName(b.nama || b.namaLengkap);
   if (nameA && nameB && nameA.length >= 4 && nameA === nameB) {
@@ -841,16 +867,22 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
         if (!mergedPostSubmittedAt && candPostTime) mergedPostSubmittedAt = candPostTime;
       }
 
-      // Merge Attendance (Kehadiran) — keep newest structured entry per sessionId
+      // Merge Attendance (Kehadiran) — canonicalize alias session keys & keep newest entry (including cancellation tombstones)
       const rawKehadiran = item.kehadiran || (item as any)?.presensi || (item as any)?.attendance;
       if (rawKehadiran) {
         try {
           const kObj = typeof rawKehadiran === 'string' ? JSON.parse(rawKehadiran) : rawKehadiran;
           if (kObj && typeof kObj === 'object') {
+            const getCanonicalSessionKey = (rawKey: string): string => {
+              const trimmed = String(rawKey || '').trim();
+              const numMatch = trimmed.match(/^(?:sesi[\s_-]*|materi[\s_-]*)?(\d+)$/i);
+              return numMatch ? `Sesi ${numMatch[1]}` : trimmed;
+            };
             Object.entries(kObj).forEach(([sessId, entry]) => {
-              const existing = mergedKehadiranObj[sessId];
+              const canonicalKey = getCanonicalSessionKey(sessId);
+              const existing = mergedKehadiranObj[canonicalKey];
               if (!existing) {
-                mergedKehadiranObj[sessId] = entry;
+                mergedKehadiranObj[canonicalKey] = entry;
                 return;
               }
               const existingTs = typeof existing === 'object' && existing !== null ? parseTs(existing.timestamp) : 0;
@@ -858,7 +890,7 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
               const existingIsObj = typeof existing === 'object' && existing !== null;
               const nextIsObj = typeof entry === 'object' && entry !== null;
               if (nextTs > existingTs || (nextTs === existingTs && nextIsObj && !existingIsObj)) {
-                mergedKehadiranObj[sessId] = entry;
+                mergedKehadiranObj[canonicalKey] = entry;
               }
             });
           }
@@ -1385,6 +1417,9 @@ export const extractAttendanceStatus = (entry: any): 'hadir' | 'izin' | 'absen' 
   if (entry === true) return 'hadir';
   if (typeof entry === 'string') {
     const low = entry.toLowerCase().trim();
+    if (!low || low === 'belum' || low === 'cancelled' || low === 'batal' || low === 'reset' || low === 'none' || low === 'null') {
+      return null;
+    }
     if (low === 'hadir' || low === 'h') return 'hadir';
     if (low === 'izin' || low === 'sakit' || low === 'i') return 'izin';
     if (low === 'absen' || low === 'alpa' || low === 'tidak hadir' || low === 'a') return 'absen';
@@ -1392,16 +1427,28 @@ export const extractAttendanceStatus = (entry: any): 'hadir' | 'izin' | 'absen' 
   }
   if (typeof entry === 'object') {
     const st = String(entry.status || '').toLowerCase().trim();
-    if (st === 'hadir') return 'hadir';
-    if (st === 'izin') return 'izin';
-    if (st === 'absen') return 'absen';
+    if (
+      entry.cancelled === true ||
+      st === 'belum' ||
+      st === 'cancelled' ||
+      st === 'batal' ||
+      st === 'reset' ||
+      st === 'none' ||
+      st === 'null'
+    ) {
+      return null;
+    }
+    if (st === 'hadir' || st === 'h') return 'hadir';
+    if (st === 'izin' || st === 'sakit' || st === 'i') return 'izin';
+    if (st === 'absen' || st === 'alpa' || st === 'tidak hadir' || st === 'a') return 'absen';
     if (entry.hadir === true || entry.timestamp || entry.date) return 'hadir';
   }
   return null;
 };
 
 /**
- * Records or updates a structured attendance entry with duplicate-entry protection per (curriculumId, sessionId).
+ * Records, updates, or cancels a structured attendance entry with duplicate-entry protection per (curriculumId, sessionId).
+ * Cancellation writes a timestamped tombstone (`status: 'belum', cancelled: true`) so stale remote caches cannot resurrect it.
  */
 export const recordStructuredAttendance = (
   existingKehadiran: any,
@@ -1419,7 +1466,7 @@ export const recordStructuredAttendance = (
   allowOverwrite: boolean = false
 ): { updatedMap: Record<string, any>; duplicateBlocked: boolean } => {
   const currentMap = getAppAttendanceMap({ kehadiran: existingKehadiran });
-  const existingEntry = currentMap[record.sessionId];
+  const existingEntry = findAttendanceEntryForSession(currentMap, record.sessionId);
   const existingStatus = extractAttendanceStatus(existingEntry);
 
   if (existingStatus && !allowOverwrite) {
@@ -1427,14 +1474,37 @@ export const recordStructuredAttendance = (
   }
 
   const nextMap = { ...currentMap };
-  if (record.status === null) {
-    delete nextMap[record.sessionId];
-    return { updatedMap: nextMap, duplicateBlocked: false };
+  // Strip legacy alias keys for the same session number so only one authoritative key remains
+  const numMatch = String(record.sessionId || '').match(/(\d+)$/);
+  if (numMatch) {
+    const numStr = numMatch[1];
+    [`Sesi ${numStr}`, `sesi_${numStr}`, `Materi ${numStr}`, `materi_${numStr}`, numStr].forEach((alias) => {
+      if (alias !== record.sessionId && Object.prototype.hasOwnProperty.call(nextMap, alias)) {
+        delete nextMap[alias];
+      }
+    });
   }
 
   const now = new Date();
   const dateStr = record.date || now.toISOString().split('T')[0];
   const timeStr = record.time || now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+  if (record.status === null) {
+    nextMap[record.sessionId] = {
+      memberId: record.memberId,
+      registrationId: record.registrationId,
+      trainingId: record.trainingId,
+      curriculumId: record.curriculumId,
+      sessionId: record.sessionId,
+      date: dateStr,
+      time: timeStr,
+      timestamp: now.toISOString(),
+      status: 'belum',
+      cancelled: true,
+      note: ''
+    };
+    return { updatedMap: nextMap, duplicateBlocked: false };
+  }
 
   nextMap[record.sessionId] = {
     memberId: record.memberId,
@@ -1446,6 +1516,7 @@ export const recordStructuredAttendance = (
     time: timeStr,
     timestamp: now.toISOString(),
     status: record.status,
+    cancelled: false,
     note: record.note || (typeof existingEntry === 'object' ? existingEntry?.note : '') || ''
   };
 
@@ -1468,22 +1539,30 @@ export const findAttendanceEntryForSession = (
   sessionIndex?: number
 ): any => {
   if (!attMap || typeof attMap !== 'object') return undefined;
-  if (attMap[sessionId] !== undefined) return attMap[sessionId];
+  const candidateKeys: string[] = [sessionId];
   const m = String(sessionId || '').match(/(\d+)$/);
   const numStr = m ? m[1] : (sessionIndex !== undefined ? String(sessionIndex + 1) : '');
   if (numStr) {
-    const fallbackKeys = [
-      `Sesi ${numStr}`,
-      `sesi_${numStr}`,
-      `Materi ${numStr}`,
-      `materi_${numStr}`,
-      numStr
-    ];
-    for (const k of fallbackKeys) {
-      if (attMap[k] !== undefined) return attMap[k];
+    [`Sesi ${numStr}`, `sesi_${numStr}`, `Materi ${numStr}`, `materi_${numStr}`, numStr].forEach((k) => {
+      if (!candidateKeys.includes(k)) candidateKeys.push(k);
+    });
+  }
+
+  let bestEntry: any = undefined;
+  let bestTs = -1;
+  for (const k of candidateKeys) {
+    const val = attMap[k];
+    if (val === undefined) continue;
+    const ts =
+      typeof val === 'object' && val !== null && val.timestamp
+        ? Date.parse(String(val.timestamp)) || 0
+        : 0;
+    if (bestEntry === undefined || ts > bestTs) {
+      bestEntry = val;
+      bestTs = ts;
     }
   }
-  return undefined;
+  return bestEntry;
 };
 
 export const getAttendanceStatsForApp = (

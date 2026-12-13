@@ -146,6 +146,10 @@ export interface TrainingActivity {
   proposalUrl?: string;
   proposal?: string;
   linkProposal?: string;
+  silabusUrl?: string;
+  jadwalUrl?: string;
+  jadwalPelatihanUrl?: string;
+  linkJadwal?: string;
   rekeningPembayaran?: string;
   rekeningPembiayaan?: string;
   konfirmasiPembayaran?: string;

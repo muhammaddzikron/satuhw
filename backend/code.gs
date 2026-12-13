@@ -259,7 +259,7 @@ function doPost(e) {
     }
 
     if (action == 'updateAttendance') {
-      return handleUpdateAttendance(data.id, data.kehadiran);
+      return handleUpdateAttendance(data.id, data.kehadiran, data.email, data.pelatihanAkanDiikuti);
     }
 
     if (action == 'submitAssignment') {
@@ -3164,7 +3164,7 @@ function handleApplyTraining(data) {
     else if (header === 'tanggallahir') rowData[i] = data.tanggalLahir || "";
     else if (header === 'jeniskelamin') rowData[i] = data.jenisKelamin || "";
     else if (header === 'qabilah') rowData[i] = data.qabilah || "";
-    else if (header === 'kehadiran') rowData[i] = existing ? (existing.kehadiran || "") : "";
+    else if (header === 'kehadiran') rowData[i] = (data.kehadiran !== undefined && data.kehadiran !== '') ? data.kehadiran : (existing ? (existing.kehadiran || "") : "");
     else if (header === 'tugas') rowData[i] = existing ? (existing.tugas || "[]") : "[]";
     else if (header === 'nilai') rowData[i] = existing ? (existing.nilai || "") : "";
     else if (header === 'remark') rowData[i] = existing ? (existing.remark || "") : "";
@@ -3300,21 +3300,42 @@ function handleUpdateTrainingStatus(id, status, remark) {
   return responseOk({ success: true, application: clientApp });
 }
 
-function handleUpdateAttendance(id, kehadiran) {
+function handleUpdateAttendance(id, kehadiran, email, pelatihanAkanDiikuti) {
   var sheet = getSheet('Training_Applications');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
     return h ? h.toString().trim().toLowerCase() : ""; 
   });
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    return (app.id || app.Id || '').toString() === id.toString(); 
+  var targetId = (id || '').toString().trim();
+  var targetEmail = (email || '').toString().trim().toLowerCase();
+  var targetProg = (pelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+
+  var matchedIndexes = [];
+  apps.forEach(function(app, idx) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    if (targetId && appId === targetId) {
+      matchedIndexes.push(idx);
+      return;
+    }
+    if (targetEmail && targetEmail.indexOf('@') > -1) {
+      var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
+      if (appEmail === targetEmail) {
+        var appProg = (app.pelatihanakandiikuti || app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+        if (!targetProg || !appProg || appProg === targetProg || appProg.indexOf(targetProg) > -1 || targetProg.indexOf(appProg) > -1) {
+          matchedIndexes.push(idx);
+        }
+      }
+    }
   });
-  if (rowIndex === -1) return responseError("Training Application not found");
+
+  if (matchedIndexes.length === 0) return responseError("Training Application not found");
   
   var colIndex = headers.indexOf('kehadiran') + 1;
   if (colIndex > 0) {
-    sheet.getRange(rowIndex + 2, colIndex).setValue(kehadiran);
-    return responseOk({ success: true });
+    matchedIndexes.forEach(function(rIdx) {
+      sheet.getRange(rIdx + 2, colIndex).setValue(kehadiran);
+    });
+    return responseOk({ success: true, updatedRows: matchedIndexes.length });
   }
   return responseError("Column 'kehadiran' not found");
 }

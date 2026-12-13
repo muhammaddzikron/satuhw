@@ -402,9 +402,17 @@ export async function upsertActivityToFirestore(activityData: any): Promise<bool
   const docId = normalizeDocId(activityData.id || `act-${Date.now()}`, 'act');
   const path = `${ACTIVITIES_COLLECTION}/${docId}`;
   try {
+    const proposalLink = String(activityData.proposalUrl ?? activityData.linkProposal ?? activityData.proposal ?? activityData.silabusUrl ?? '').trim();
+    const jadwalLink = String(activityData.jadwalUrl ?? activityData.jadwalPelatihanUrl ?? activityData.linkJadwal ?? '').trim();
     const payload = sanitizeForFirestore({
       ...activityData,
       id: String(activityData.id || docId),
+      proposalUrl: proposalLink,
+      proposal: proposalLink,
+      linkProposal: proposalLink,
+      jadwalUrl: jadwalLink,
+      jadwalPelatihanUrl: jadwalLink,
+      linkJadwal: jadwalLink,
       nomorSuratPiagam: String(activityData.nomorSuratPiagam ?? activityData.nomorPiagam ?? activityData.noSuratPiagam ?? '').trim(),
       piagamTemplateUrl: String(activityData.piagamTemplateUrl ?? activityData.templatePiagamUrl ?? activityData.linkTemplatePiagam ?? '').trim(),
       updatedAt: activityData.updatedAt || new Date().toISOString(),

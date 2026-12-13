@@ -3669,6 +3669,7 @@ export const sheetsService = {
 
   async updateAttendance(id: string | number, kehadiranStr: string, extraAppInfo?: any): Promise<any> {
     const appId = String(id || '').trim();
+    const nowIso = new Date().toISOString();
     // Read local/cached list immediately so attendance is persisted in real time without waiting for remote GET
     let list: any[] = [];
     try {
@@ -3683,46 +3684,118 @@ export const sheetsService = {
       if (Array.isArray(cached)) list = [...cached];
     }
 
-    let foundIdx = list.findIndex(t => t && String(t.id) === appId);
-    if (foundIdx === -1 && extraAppInfo) {
-      foundIdx = list.findIndex(t => t && isSameTrainingParticipant(t, extraAppInfo));
+    // Also inspect live Firestore docs so any duplicate/admin-created document ID for the same participant is updated too
+    let firestoreDocs: any[] = [];
+    try {
+      firestoreDocs = await fetchFirestoreTrainingApplications();
+    } catch {}
+
+    const combinedRaw = [...list, ...firestoreDocs];
+    const matchedDocIds = new Set<string>();
+    const matchedFirestoreUpdates: any[] = [];
+
+    const isTargetMatch = (item: any): boolean => {
+      if (!item) return false;
+      if (appId && String(item.id || '').trim() === appId) return true;
+      if (extraAppInfo && isSameTrainingParticipant(item, extraAppInfo)) return true;
+      return false;
+    };
+
+    const updatedRawList: any[] = [];
+    let primaryUpdated: any = null;
+
+    for (const item of combinedRaw) {
+      if (!item) continue;
+      if (isTargetMatch(item)) {
+        const mergedItem = cleanData({
+          ...item,
+          ...(extraAppInfo ? {
+            email: item.email || extraAppInfo.email || '',
+            noKta: item.noKta || extraAppInfo.noKta || '',
+            noWa: item.noWa || extraAppInfo.noWa || ''
+          } : {}),
+          kehadiran: kehadiranStr,
+          updatedAt: nowIso
+        });
+        updatedRawList.push(mergedItem);
+        const docKey = String(mergedItem.id || '').trim();
+        if (docKey && !matchedDocIds.has(docKey)) {
+          matchedDocIds.add(docKey);
+          matchedFirestoreUpdates.push(mergedItem);
+        }
+        if (!primaryUpdated || String(mergedItem.id) === appId || mergedItem.status === 'approved') {
+          primaryUpdated = mergedItem;
+        }
+      } else {
+        updatedRawList.push(item);
+      }
     }
 
-    let updated: any = null;
-    if (foundIdx >= 0) {
-      list[foundIdx] = { ...list[foundIdx], kehadiran: kehadiranStr, updatedAt: new Date().toISOString() };
-      updated = list[foundIdx];
-    } else if (extraAppInfo) {
-      updated = cleanData({ ...extraAppInfo, id: appId || `training-${Date.now()}`, kehadiran: kehadiranStr, updatedAt: new Date().toISOString() });
-      list.unshift(updated);
+    if (!primaryUpdated && extraAppInfo) {
+      primaryUpdated = cleanData({
+        ...extraAppInfo,
+        id: appId || `training-${Date.now()}`,
+        kehadiran: kehadiranStr,
+        updatedAt: nowIso
+      });
+      updatedRawList.unshift(primaryUpdated);
+      matchedFirestoreUpdates.push(primaryUpdated);
     }
 
-    const consolidated = consolidateTrainingApplications(list);
-    safeStorageSet('training_applications', consolidated);
-    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+    const consolidated = consolidateTrainingApplications(updatedRawList);
+    // Ensure the consolidated record matching this participant carries the exact updated kehadiran string
+    const finalConsolidated = consolidated.map((c) => {
+      if (isTargetMatch(c)) {
+        const nextC = { ...c, kehadiran: kehadiranStr, updatedAt: nowIso };
+        primaryUpdated = nextC;
+        return nextC;
+      }
+      return c;
+    });
+
+    safeStorageSet('training_applications', finalConsolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: finalConsolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'attendance_updated', id: updated?.id || appId, ts: Date.now() });
+        bc.postMessage({ type: 'attendance_updated', id: primaryUpdated?.id || appId, ts: Date.now() });
         bc.close();
       }
     } catch {}
 
-    if (updated) {
-      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    // Await Firestore upserts across ALL matched doc IDs (plus consolidated primary ID) so Admin sees it immediately
+    const docsToSyncMap = new Map<string, any>();
+    matchedFirestoreUpdates.forEach((docItem) => {
+      const k = String(docItem.id || '').trim();
+      if (k) docsToSyncMap.set(k, { ...docItem, kehadiran: kehadiranStr, updatedAt: nowIso });
+    });
+    if (primaryUpdated && primaryUpdated.id) {
+      docsToSyncMap.set(String(primaryUpdated.id).trim(), { ...primaryUpdated, kehadiran: kehadiranStr, updatedAt: nowIso });
+    }
+    if (docsToSyncMap.size > 0) {
+      await Promise.allSettled(
+        Array.from(docsToSyncMap.values()).map((docItem) => upsertTrainingApplicationToFirestore(docItem))
+      );
     }
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'updateAttendance', id: updated?.id || appId, kehadiran: kehadiranStr });
+        await this.post({
+          action: 'updateAttendance',
+          id: primaryUpdated?.id || appId,
+          kehadiran: kehadiranStr,
+          email: primaryUpdated?.email || extraAppInfo?.email || '',
+          nama: primaryUpdated?.nama || extraAppInfo?.nama || '',
+          pelatihanAkanDiikuti: primaryUpdated?.pelatihanAkanDiikuti || extraAppInfo?.pelatihanAkanDiikuti || ''
+        });
       } catch (e) {
         console.warn('updateAttendance Sheets warning:', e);
       }
     }
 
-    return { success: true, application: updated };
+    return { success: true, application: primaryUpdated };
   },
 
   async updateAssignmentGrade(
@@ -5491,7 +5564,8 @@ export const sheetsService = {
           const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
           const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
           const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
-          const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
+          const sheetProposal = String(sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || sheetAct.silabusurl || sheetAct.silabusUrl || '').trim();
+          const sheetJadwal = String(sheetAct.jadwalurl || sheetAct.jadwalUrl || sheetAct.jadwalpelatihanurl || sheetAct.jadwalPelatihanUrl || sheetAct.linkjadwal || sheetAct.linkJadwal || '').trim();
           const sheetNomorPiagam = String(sheetAct.nomorsuratpiagam || sheetAct.nomorSuratPiagam || sheetAct.nomorpiagam || sheetAct.nomorPiagam || sheetAct.nosuratpiagam || sheetAct.noSuratPiagam || '').trim();
           const sheetPiagamTemplate = String(sheetAct.piagamtemplateurl || sheetAct.piagamTemplateUrl || sheetAct.templatepiagamurl || sheetAct.templatePiagamUrl || sheetAct.linktemplatepiagam || sheetAct.linkTemplatePiagam || '').trim();
           const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
@@ -5546,11 +5620,21 @@ export const sheetsService = {
             ((sheetTime > 0 && overlayTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - overlayTime < 60000))
           );
 
+          const fsProposal = String(fsAct?.proposalUrl ?? fsAct?.linkProposal ?? fsAct?.proposal ?? fsAct?.silabusUrl ?? '').trim();
+          const localProposal = String(localAct?.proposalUrl ?? localAct?.linkProposal ?? localAct?.proposal ?? localAct?.silabusUrl ?? '').trim();
+          const fsJadwal = String(fsAct?.jadwalUrl ?? fsAct?.jadwalPelatihanUrl ?? fsAct?.linkJadwal ?? '').trim();
+          const localJadwal = String(localAct?.jadwalUrl ?? localAct?.jadwalPelatihanUrl ?? localAct?.linkJadwal ?? '').trim();
           const fsNomorPiagam = String(fsAct?.nomorSuratPiagam ?? fsAct?.nomorPiagam ?? fsAct?.noSuratPiagam ?? '').trim();
           const fsPiagamTemplate = String(fsAct?.piagamTemplateUrl ?? fsAct?.templatePiagamUrl ?? fsAct?.linkTemplatePiagam ?? '').trim();
           const localNomorPiagam = String(localAct?.nomorSuratPiagam ?? localAct?.nomorPiagam ?? localAct?.noSuratPiagam ?? '').trim();
           const localPiagamTemplate = String(localAct?.piagamTemplateUrl ?? localAct?.templatePiagamUrl ?? localAct?.linkTemplatePiagam ?? '').trim();
 
+          const resolvedProposal = preferOverlay
+            ? String(bestOverlay?.proposalUrl ?? bestOverlay?.linkProposal ?? bestOverlay?.proposal ?? '').trim()
+            : (sheetProposal || fsProposal || localProposal || '');
+          const resolvedJadwal = preferOverlay
+            ? String(bestOverlay?.jadwalUrl ?? bestOverlay?.jadwalPelatihanUrl ?? bestOverlay?.linkJadwal ?? '').trim()
+            : (sheetJadwal || fsJadwal || localJadwal || '');
           const resolvedNomorPiagam = preferOverlay
             ? String(bestOverlay?.nomorSuratPiagam ?? '').trim()
             : (sheetNomorPiagam || fsNomorPiagam || localNomorPiagam || '');
@@ -5585,7 +5669,12 @@ export const sheetsService = {
             videoUrl: preferOverlay ? (bestOverlay?.videoUrl ?? '') : sheetYoutube,
             themeSongUrl: preferOverlay ? (bestOverlay?.themeSongUrl ?? '') : sheetSongUrl,
             themeSongTitle: preferOverlay ? (bestOverlay?.themeSongTitle ?? '') : sheetSongTitle,
-            proposalUrl: preferOverlay ? (bestOverlay?.proposalUrl ?? '') : sheetProposal,
+            proposalUrl: resolvedProposal,
+            proposal: resolvedProposal,
+            linkProposal: resolvedProposal,
+            jadwalUrl: resolvedJadwal,
+            jadwalPelatihanUrl: resolvedJadwal,
+            linkJadwal: resolvedJadwal,
             nomorSuratPiagam: resolvedNomorPiagam,
             nomorPiagam: resolvedNomorPiagam,
             noSuratPiagam: resolvedNomorPiagam,
@@ -5701,7 +5790,8 @@ export const sheetsService = {
     const youtubeUrlVal = activityData.youtubeUrl !== undefined ? activityData.youtubeUrl : (activityData.videoUrl || activityData.youtube || activityData.linkYoutube || '');
     const songUrlVal = activityData.themeSongUrl !== undefined ? activityData.themeSongUrl : (activityData.themeSong || '');
     const songTitleVal = activityData.themeSongTitle !== undefined ? activityData.themeSongTitle : (activityData.themeSongName || '');
-    const proposalVal = activityData.proposalUrl !== undefined ? activityData.proposalUrl : (activityData.proposal || activityData.linkProposal || '');
+    const proposalVal = String(activityData.proposalUrl !== undefined ? activityData.proposalUrl : (activityData.proposal || activityData.linkProposal || activityData.silabusUrl || '')).trim();
+    const jadwalVal = String(activityData.jadwalUrl !== undefined ? activityData.jadwalUrl : (activityData.jadwalPelatihanUrl || activityData.linkJadwal || '')).trim();
     const nomorPiagamVal = activityData.nomorSuratPiagam !== undefined ? activityData.nomorSuratPiagam : (activityData.nomorPiagam || activityData.noSuratPiagam || '');
     const piagamTemplateVal = activityData.piagamTemplateUrl !== undefined ? activityData.piagamTemplateUrl : (activityData.templatePiagamUrl || activityData.linkTemplatePiagam || '');
     const rekeningVal =
@@ -5764,6 +5854,10 @@ export const sheetsService = {
       proposalUrl: proposalVal,
       proposal: proposalVal,
       linkProposal: proposalVal,
+      silabusUrl: proposalVal,
+      jadwalUrl: jadwalVal,
+      jadwalPelatihanUrl: jadwalVal,
+      linkJadwal: jadwalVal,
       nomorSuratPiagam: nomorPiagamVal,
       nomorPiagam: nomorPiagamVal,
       noSuratPiagam: nomorPiagamVal,

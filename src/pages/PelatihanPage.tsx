@@ -58,6 +58,7 @@ import {
   normalizeParticipantName,
   recordStructuredAttendance,
   extractAttendanceStatus,
+  findAttendanceEntryForSession,
   extractPenugasanWajib2,
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS
@@ -190,7 +191,15 @@ export default function PelatihanPage() {
           generalActs.filter(isOnlyTrainingActivity).forEach(a => {
             if (a && a.id) {
               if (map.has(a.id)) {
-                map.set(a.id, { ...map.get(a.id), ...a });
+                const prev = map.get(a.id);
+                const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+                const nextTs = a?.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+                const merged = prevTs > nextTs ? { ...a, ...prev } : { ...prev, ...a };
+                if (prevTs === nextTs || (!prevTs && !nextTs)) {
+                  merged.proposalUrl = String(a.proposalUrl || prev.proposalUrl || a.linkProposal || prev.linkProposal || a.proposal || prev.proposal || '').trim();
+                  merged.jadwalUrl = String(a.jadwalUrl || prev.jadwalUrl || a.jadwalPelatihanUrl || prev.jadwalPelatihanUrl || a.linkJadwal || prev.linkJadwal || '').trim();
+                }
+                map.set(a.id, merged);
               } else {
                 map.set(a.id, a);
               }
@@ -834,56 +843,84 @@ export default function PelatihanPage() {
     }
   }, [approvedUserApps.length, selectedActivity, viewOtherTrainings, perspective, user?.id]);
 
-  // Helper for attendance status
+  // Keep selectedActivity synced with latest trainingActivities metadata (e.g. proposalUrl, jadwalUrl)
+  useEffect(() => {
+    if (!selectedActivity || !Array.isArray(trainingActivities) || trainingActivities.length === 0) return;
+    const fresh = trainingActivities.find(
+      (a) =>
+        a &&
+        (String(a.id) === String(selectedActivity.id) ||
+          (a.namaKegiatan &&
+            selectedActivity.namaKegiatan &&
+            String(a.namaKegiatan).trim().toLowerCase() === String(selectedActivity.namaKegiatan).trim().toLowerCase()))
+    );
+    if (!fresh) return;
+    const prevProp = String((selectedActivity as any).proposalUrl || (selectedActivity as any).linkProposal || '').trim();
+    const nextProp = String((fresh as any).proposalUrl || (fresh as any).linkProposal || '').trim();
+    const prevJadwal = String((selectedActivity as any).jadwalUrl || (selectedActivity as any).jadwalPelatihanUrl || (selectedActivity as any).linkJadwal || '').trim();
+    const nextJadwal = String((fresh as any).jadwalUrl || (fresh as any).jadwalPelatihanUrl || (fresh as any).linkJadwal || '').trim();
+    if (
+      prevProp !== nextProp ||
+      prevJadwal !== nextJadwal ||
+      fresh.lokasiPelatihan !== selectedActivity.lokasiPelatihan ||
+      fresh.tanggalPelatihan !== selectedActivity.tanggalPelatihan
+    ) {
+      setSelectedActivity((prev) => (prev ? { ...prev, ...fresh } : fresh));
+    }
+  }, [trainingActivities, selectedActivity?.id]);
+
+  // Helper for attendance status (respects cancellation tombstones)
   const getAttendanceStatus = (attendanceMap: any, sesId: string): string => {
-    if (!attendanceMap) return 'belum';
-    let item = attendanceMap[sesId];
-    if (item === undefined) {
-      const numMatch = sesId.match(/\d+/);
-      if (numMatch) {
-        const num = numMatch[0];
-        item = attendanceMap[`Sesi ${num}`] ?? attendanceMap[`sesi_${num}`] ?? attendanceMap[`Materi ${num}`] ?? attendanceMap[`materi_${num}`] ?? attendanceMap[num];
-      }
+    if (!attendanceMap || typeof attendanceMap !== 'object') return 'belum';
+    const item = findAttendanceEntryForSession(attendanceMap, sesId);
+    const parsed = extractAttendanceStatus(item);
+    return parsed || 'belum';
+  };
+
+  const formatAttendanceTimestamp = (rawTs: string): string => {
+    const trimmed = String(rawTs || '').trim();
+    if (!trimmed) return '';
+    const d = new Date(trimmed);
+    if (Number.isNaN(d.getTime())) return trimmed;
+    try {
+      return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }) + ' WIB';
+    } catch {
+      return trimmed;
     }
-    if (item === undefined || item === null) return 'belum';
-    if (typeof item === 'boolean') return item ? 'hadir' : 'absen';
-    if (typeof item === 'object' && item !== null) return item.status || 'belum';
-    if (typeof item === 'string') {
-      if (item === 'true' || item.toLowerCase() === 'hadir') return 'hadir';
-      if (item === 'false' || item.toLowerCase() === 'absen') return 'absen';
-      return item.toLowerCase();
-    }
-    return 'belum';
   };
 
   const getAttendanceTimestamp = (attendanceMap: any, sesId: string): string | null => {
-    if (!attendanceMap) return null;
-    let item = attendanceMap[sesId];
-    if (item === undefined) {
-      const numMatch = sesId.match(/\d+/);
-      if (numMatch) {
-        const num = numMatch[0];
-        item = attendanceMap[`Sesi ${num}`] ?? attendanceMap[`sesi_${num}`] ?? attendanceMap[`Materi ${num}`] ?? attendanceMap[`materi_${num}`] ?? attendanceMap[num];
-      }
-    }
+    if (!attendanceMap || typeof attendanceMap !== 'object') return null;
+    const item = findAttendanceEntryForSession(attendanceMap, sesId);
+    if (!extractAttendanceStatus(item)) return null;
     if (item && typeof item === 'object' && item !== null) {
-      return item.timestamp || null;
+      if (item.timestamp) return formatAttendanceTimestamp(item.timestamp);
+      if (item.date) return [item.date, item.time].filter(Boolean).join(' • ');
     }
     return null;
   };
 
-  // Participant attendance submission with duplicate guard
-  const handleUserSubmitAttendance = async (sessionId: string, status: string) => {
+  // Participant attendance submission (supports recording, editing, and cancelling with realtime sync)
+  const handleUserSubmitAttendance = async (sessionId: string, status: 'hadir' | 'izin' | 'absen' | null) => {
     try {
       setSavingAttendance(prev => ({ ...prev, [sessionId]: true }));
-      
-      // Auto-resolve or create participant application if user is verified
-      let currentApp = userApp;
-      if (!currentApp) {
-        currentApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
-          || applications.find(a => isUserAppMatch(a, user))
-          || approvedUserApps[0];
-      }
+
+      // Prefer the approved participant application matching the active training so Admin & Peserta update the exact same record
+      const targetProgramKey = normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedActivity?.namaKegiatan || selectedLevel);
+      let currentApp =
+        approvedUserApps.find(a =>
+          (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
+          normalizeLevelCode(a.pelatihanAkanDiikuti) === targetProgramKey
+        ) ||
+        userApp ||
+        approvedUserApps[0] ||
+        applications.find(a => isUserAppMatch(a, user));
 
       if (!currentApp && user) {
         const newAppId = `train-app-${Date.now()}`;
@@ -893,9 +930,10 @@ export default function PelatihanPage() {
           nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
           email: user.email || '',
           noWa: user.noHp || '',
+          noKta: (user as any)?.noKta || (user as any)?.nomorKta || '',
           nbm: (user as any)?.nbm || '',
           asalDaerah: user.asalKwarda || 'Jawa Tengah',
-          pelatihanAkanDiikuti: selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
+          pelatihanAkanDiikuti: selectedActivity?.namaKegiatan || selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
           status: 'approved',
           statusPembayaran: 'Lunas',
           statusKelulusan: 'Proses Pelatihan',
@@ -911,7 +949,9 @@ export default function PelatihanPage() {
         return;
       }
 
-      const normalizedStatus = (status === 'izin' || status === 'absen') ? status : 'hadir';
+      const nextStatus: 'hadir' | 'izin' | 'absen' | null =
+        status === null ? null : (status === 'izin' || status === 'absen' ? status : 'hadir');
+
       const attResult = recordStructuredAttendance(
         currentApp.kehadiran,
         {
@@ -920,34 +960,53 @@ export default function PelatihanPage() {
           trainingId: String(selectedActivity?.id || currentApp.activityId || resolvedProgramMeta.jenjangKey || ''),
           curriculumId: resolvedProgramMeta.jenjangKey,
           sessionId,
-          status: normalizedStatus
+          status: nextStatus
         },
-        false
+        true
       );
-      if (attResult.duplicateBlocked) {
-        throw new Error('Presensi untuk sesi ini sudah tercatat sebelumnya dan tidak dapat diisi ulang.');
-      }
+
       const updatedKehadiranStr = JSON.stringify(attResult.updatedMap);
-      const updatedUserApp = { ...currentApp, kehadiran: updatedKehadiranStr };
+      const updatedUserApp = {
+        ...currentApp,
+        email: currentApp.email || user?.email || '',
+        noKta: currentApp.noKta || (user as any)?.noKta || (user as any)?.nomorKta || '',
+        kehadiran: updatedKehadiranStr,
+        updatedAt: new Date().toISOString()
+      };
 
-      // Instant optimistic state update
+      // Instant optimistic state update across all matching rows for this participant
       setUserApp(updatedUserApp);
-      setApplications(prev => prev.map(app => (app.id === currentApp.id || (user && isUserAppMatch(app, user))) ? { ...app, kehadiran: updatedKehadiranStr } : app));
+      setApplications(prev =>
+        prev.map(app =>
+          app.id === currentApp.id ||
+          isSameTrainingParticipant(app, updatedUserApp) ||
+          (user && isUserAppMatch(app, user) && normalizeLevelCode(app.pelatihanAkanDiikuti) === normalizeLevelCode(currentApp.pelatihanAkanDiikuti))
+            ? { ...app, kehadiran: updatedKehadiranStr, updatedAt: updatedUserApp.updatedAt }
+            : app
+        )
+      );
 
-      // Real-time persist & broadcast to Admin + sync to Google Spreadsheet
+      // Real-time persist to Firestore (awaited) + broadcast to Admin + sync to Google Spreadsheet
       await sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr, updatedUserApp);
 
       const liveTotalSessions = resolvedProgramMeta.sessions.length || 1;
       const liveHadirCount = resolvedProgramMeta.sessions.filter(
-        (s) => extractAttendanceStatus(attResult.updatedMap[s.id]) === 'hadir'
+        (s, idx) => extractAttendanceStatus(findAttendanceEntryForSession(attResult.updatedMap, s.id, idx)) === 'hadir'
       ).length;
       const livePct = Math.round((liveHadirCount / liveTotalSessions) * 100);
 
       setActiveEditSession(null);
-      showPortalBanner(
-        'success',
-        `Presensi ${normalizedStatus === 'hadir' ? 'Hadir' : normalizedStatus === 'izin' ? 'Izin' : 'Tidak Hadir'} tersimpan real-time (Skor Kehadiran: ${livePct}%) dan langsung terpantau oleh Admin.`
-      );
+      if (nextStatus === null) {
+        showPortalBanner(
+          'success',
+          `Presensi ${sessionId} berhasil dibatalkan (Skor Kehadiran: ${livePct}%) dan langsung disinkronkan ke dasbor Admin.`
+        );
+      } else {
+        showPortalBanner(
+          'success',
+          `Presensi ${nextStatus === 'hadir' ? 'Hadir' : nextStatus === 'izin' ? 'Izin' : 'Tidak Hadir'} tersimpan real-time (Skor Kehadiran: ${livePct}%) dan langsung terpantau oleh Admin.`
+        );
+      }
     } catch (err: any) {
       setActiveEditSession(null);
       showPortalBanner('error', err?.message || 'Gagal menyimpan presensi.');
@@ -1845,6 +1904,25 @@ export default function PelatihanPage() {
                 const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
                 const img = cleanRawImg ? (getDriveDirectLink(cleanRawImg) || cleanRawImg) : '';
 
+                const normalizeDownloadHref = (raw: any): string => {
+                  const s = String(raw || '').trim();
+                  if (!s) return '';
+                  if (/^https?:\/\//i.test(s)) return s;
+                  return `https://${s}`;
+                };
+
+                const proposalHref = normalizeDownloadHref(
+                  selectedActivity.proposalUrl ||
+                  (selectedActivity as any).linkProposal ||
+                  (selectedActivity as any).proposal ||
+                  (selectedActivity as any).silabusUrl
+                );
+                const jadwalHref = normalizeDownloadHref(
+                  selectedActivity.jadwalUrl ||
+                  (selectedActivity as any).jadwalPelatihanUrl ||
+                  (selectedActivity as any).linkJadwal
+                );
+
                 return (
                   <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs text-left overflow-hidden relative grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
                     <div className="lg:col-span-4 h-36 sm:h-40 w-full rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 relative shadow-inner flex items-center justify-center">
@@ -1868,23 +1946,52 @@ export default function PelatihanPage() {
                       </div>
                     </div>
 
-                    <div className="lg:col-span-8 space-y-2">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-emerald-700 text-white">
-                          {selectedActivity.jenisPelatihan || selectedLevel}
-                        </span>
-                        {userApp?.statusKelulusan === 'Lulus' && (
-                          <span className="text-[10px] font-black bg-amber-500 text-white px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
-                            <Sparkles size={12} /> LULUS PELATIHAN
+                    <div className="lg:col-span-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg bg-emerald-700 text-white">
+                            {selectedActivity.jenisPelatihan || selectedLevel}
                           </span>
-                        )}
+                          {userApp?.statusKelulusan === 'Lulus' && (
+                            <span className="text-[10px] font-black bg-amber-500 text-white px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-xs">
+                              <Sparkles size={12} /> LULUS PELATIHAN
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-display font-black text-gray-800 text-lg sm:text-xl leading-snug">
+                          {selectedActivity.namaKegiatan}
+                        </h3>
+                        <p className="text-xs text-gray-500 font-medium">
+                          {selectedActivity.lokasiPelatihan || 'Pusdiklat HW'} • {selectedActivity.tanggalPelatihan || 'Jadwal Pelatihan'}
+                        </p>
                       </div>
-                      <h3 className="font-display font-black text-gray-800 text-lg sm:text-xl">
-                        {selectedActivity.namaKegiatan}
-                      </h3>
-                      <p className="text-xs text-gray-500 font-medium">
-                        {selectedActivity.lokasiPelatihan || 'Pusdiklat HW'} • {selectedActivity.tanggalPelatihan || 'Jadwal Pelatihan'}
-                      </p>
+
+                      {(proposalHref || jadwalHref) && (
+                        <div className="flex flex-wrap sm:flex-nowrap md:flex-col xl:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                          {proposalHref && (
+                            <a
+                              href={proposalHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-xs transition-all whitespace-nowrap"
+                            >
+                              <Download size={14} />
+                              <span>Surat / Proposal</span>
+                            </a>
+                          )}
+                          {jadwalHref && (
+                            <a
+                              href={jadwalHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-xs transition-all whitespace-nowrap"
+                            >
+                              <Calendar size={14} />
+                              <span>Jadwal Pelatihan</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -2338,8 +2445,8 @@ export default function PelatihanPage() {
                                   Silabus Lengkap
                                 </span>
                               </div>
-                              <p className="text-xs text-gray-400">
-                                Klik tombol status pada sesi materi yang sedang atau telah Anda ikuti untuk merekam presensi kehadiran mandiri.
+                              <p className="text-xs text-gray-500">
+                                Klik tombol presensi pada sesi materi yang diikuti. Anda juga dapat mengubah status atau membatalkan presensi kapan saja dan perubahannya tersinkron real-time ke dasbor Admin.
                               </p>
                             </div>
 
@@ -2348,6 +2455,7 @@ export default function PelatihanPage() {
                                 const status = getAttendanceStatus(attendanceMap, ses.id);
                                 const timestamp = getAttendanceTimestamp(attendanceMap, ses.id);
                                 const isEditing = activeEditSession === ses.id;
+                                const isBusy = Boolean(savingAttendance[ses.id]);
                                 
                                 return (
                                   <div 
@@ -2362,9 +2470,9 @@ export default function PelatihanPage() {
                                             : 'bg-amber-50/40 border-amber-200/80 shadow-xs'
                                     }`}
                                   >
-                                    <div className="flex items-start justify-between gap-4">
-                                      <div className="space-y-1">
-                                        <div className="flex items-center gap-2">
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="space-y-1 min-w-0 flex-1">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                           <span className="text-[9px] font-black uppercase tracking-widest text-hw-green bg-hw-green/10 px-2 py-0.5 rounded-md">
                                             {ses.id}
                                           </span>
@@ -2378,7 +2486,7 @@ export default function PelatihanPage() {
                                         <p className="text-[11px] text-gray-500 leading-normal">{ses.description}</p>
                                       </div>
                                       
-                                      <div className="shrink-0 pt-1 flex items-center gap-1.5">
+                                      <div className="shrink-0 pt-0.5 flex flex-col items-end gap-1.5">
                                         {status === 'hadir' ? (
                                           <span className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-emerald-600 text-white uppercase flex items-center gap-1.5 shadow-xs">
                                             <Check size={13} /> HADIR (Tercatat)
@@ -2393,59 +2501,113 @@ export default function PelatihanPage() {
                                           </span>
                                         ) : !isEditing ? (
                                           <button
+                                            disabled={isBusy}
                                             onClick={() => setActiveEditSession(ses.id)}
-                                            className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white uppercase flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                                            className="text-[10px] font-black px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white uppercase flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                                           >
-                                            <AlertCircle size={13} /> Isi Presensi Sesi Ini
+                                            <AlertCircle size={13} /> Isi Presensi
                                           </button>
                                         ) : null}
+
+                                        {status !== 'belum' && !isEditing && (
+                                          <div className="flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              disabled={isBusy}
+                                              onClick={() => setActiveEditSession(ses.id)}
+                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                              title="Ubah status presensi"
+                                            >
+                                              <Pencil size={11} /> Ubah
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={isBusy}
+                                              onClick={() => handleUserSubmitAttendance(ses.id, null)}
+                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/70 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                              title="Batalkan presensi sesi ini"
+                                            >
+                                              {isBusy ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
+                                              Batalkan
+                                            </button>
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
 
                                     {timestamp && (
-                                      <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg w-max font-bold border border-emerald-100">
-                                        <Clock size={11} className="text-emerald-600" />
-                                        <span>Presensi Tercatat Pada: {timestamp}</span>
+                                      <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg w-max max-w-full font-bold border border-emerald-100">
+                                        <Clock size={11} className="text-emerald-600 shrink-0" />
+                                        <span className="truncate">Presensi Tercatat: {timestamp}</span>
                                       </div>
                                     )}
 
                                     {isEditing && (
                                       <div className="mt-1 pt-3 border-t border-dashed border-gray-200 flex flex-col gap-2">
-                                        <span className="text-[10px] font-black text-gray-600 uppercase tracking-wider">
-                                          Pilih Status Kehadiran untuk {ses.id}:
-                                        </span>
-                                        <div className="grid grid-cols-4 gap-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="text-[10px] font-black text-gray-600 uppercase tracking-wider">
+                                            {status === 'belum' ? `Pilih Status Kehadiran (${ses.id}):` : `Ubah Status Kehadiran (${ses.id}):`}
+                                          </span>
                                           <button
-                                            disabled={savingAttendance[ses.id]}
-                                            onClick={() => handleUserSubmitAttendance(ses.id, 'hadir')}
-                                            className="py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                                            type="button"
+                                            onClick={() => setActiveEditSession(null)}
+                                            className="text-[10px] font-bold text-gray-400 hover:text-gray-700 cursor-pointer"
                                           >
-                                            {savingAttendance[ses.id] ? <Loader2 size={13} className="animate-spin" /> : <><Check size={13} /> Hadir</>}
+                                            Tutup
+                                          </button>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleUserSubmitAttendance(ses.id, 'hadir')}
+                                            className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 ${
+                                              status === 'hadir'
+                                                ? 'bg-emerald-700 ring-2 ring-emerald-300 text-white'
+                                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                            }`}
+                                          >
+                                            {isBusy ? <Loader2 size={13} className="animate-spin" /> : <><Check size={13} /> Hadir</>}
                                           </button>
 
                                           <button
-                                            disabled={savingAttendance[ses.id]}
+                                            type="button"
+                                            disabled={isBusy}
                                             onClick={() => handleUserSubmitAttendance(ses.id, 'izin')}
-                                            className="py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                                            className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 ${
+                                              status === 'izin'
+                                                ? 'bg-blue-700 ring-2 ring-blue-300 text-white'
+                                                : 'bg-blue-600 hover:bg-blue-700 text-white'
+                                            }`}
                                           >
                                             <Info size={13} /> Izin
                                           </button>
 
                                           <button
-                                            disabled={savingAttendance[ses.id]}
+                                            type="button"
+                                            disabled={isBusy}
                                             onClick={() => handleUserSubmitAttendance(ses.id, 'absen')}
-                                            className="py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                                            className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50 ${
+                                              status === 'absen'
+                                                ? 'bg-rose-700 ring-2 ring-rose-300 text-white'
+                                                : 'bg-rose-600 hover:bg-rose-700 text-white'
+                                            }`}
                                           >
                                             <X size={13} /> Tidak Hadir
                                           </button>
-
-                                          <button
-                                            onClick={() => setActiveEditSession(null)}
-                                            className="py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
-                                          >
-                                            Batal
-                                          </button>
                                         </div>
+
+                                        {status !== 'belum' && (
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleUserSubmitAttendance(ses.id, null)}
+                                            className="w-full py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                                          >
+                                            {isBusy ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
+                                            Batalkan Presensi Sesi Ini
+                                          </button>
+                                        )}
                                       </div>
                                     )}
                                   </div>

@@ -1129,6 +1129,7 @@ export default function AdminDashboard() {
     rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
     noWhatsappPanitia: '089688754000',
     proposalUrl: '',
+    jadwalUrl: '',
     gambarUrl: ''
   });
 
@@ -2194,6 +2195,7 @@ export default function AdminDashboard() {
         rekeningPembiayaan: act.rekeningPembiayaan || act.rekeningPembayaran || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: act.noWhatsappPanitia || act.konfirmasiPembayaran || '089688754000',
         proposalUrl: act.proposalUrl || act.silabusUrl || act.proposal || act.linkProposal || '',
+        jadwalUrl: act.jadwalUrl || act.jadwalPelatihanUrl || act.linkJadwal || '',
         gambarUrl: act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800'
       });
     } else {
@@ -2215,6 +2217,7 @@ export default function AdminDashboard() {
         rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         noWhatsappPanitia: '089688754000',
         proposalUrl: '',
+        jadwalUrl: '',
         gambarUrl: 'https://images.unsplash.com/photo-1510312305653-8ed496efae75?auto=format&fit=crop&q=80&w=800'
       });
     }
@@ -2274,9 +2277,13 @@ export default function AdminDashboard() {
         rekeningPembayaran: pelatihanForm.rekeningPembiayaan,
         noWhatsappPanitia: pelatihanForm.noWhatsappPanitia,
         konfirmasiPembayaran: pelatihanForm.noWhatsappPanitia,
-        proposalUrl: pelatihanForm.proposalUrl,
-        silabusUrl: pelatihanForm.proposalUrl,
-        linkProposal: pelatihanForm.proposalUrl,
+        proposalUrl: pelatihanForm.proposalUrl.trim(),
+        silabusUrl: pelatihanForm.proposalUrl.trim(),
+        linkProposal: pelatihanForm.proposalUrl.trim(),
+        proposal: pelatihanForm.proposalUrl.trim(),
+        jadwalUrl: pelatihanForm.jadwalUrl.trim(),
+        jadwalPelatihanUrl: pelatihanForm.jadwalUrl.trim(),
+        linkJadwal: pelatihanForm.jadwalUrl.trim(),
         gambarUrl: pelatihanForm.gambarUrl,
         imageUrl: pelatihanForm.gambarUrl,
         deskripsi: pelatihanForm.deskripsi || '',
@@ -12935,6 +12942,44 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       onError={(e) => { (e.target as any).style.display = 'none'; }}
                     />
                   )}
+                </div>
+              </div>
+
+              {/* Dokumen & Berkas Pelatihan (Surat/Proposal & Jadwal Pelatihan) */}
+              <div className="p-3.5 bg-emerald-50/50 border border-emerald-200/70 rounded-2xl space-y-2.5">
+                <div>
+                  <p className="text-xs font-extrabold text-emerald-900">
+                    Dokumen Unduhan Peserta (Opsional)
+                  </p>
+                  <p className="text-[11px] text-emerald-700/80">
+                    Link yang diisi akan muncul sebagai tombol download di sebelah kanan judul pelatihan pada dasbor peserta. Jika kosong, tombol tidak ditampilkan.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-700 block mb-1">
+                      Link Surat / Proposal Pelatihan (Opsional)
+                    </label>
+                    <input
+                      type="url"
+                      value={pelatihanForm.proposalUrl}
+                      onChange={(e) => setPelatihanForm(f => ({ ...f, proposalUrl: e.target.value }))}
+                      placeholder="https://drive.google.com/... (Surat / Proposal)"
+                      className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-gray-700 block mb-1">
+                      Link Jadwal Pelatihan (Opsional)
+                    </label>
+                    <input
+                      type="url"
+                      value={pelatihanForm.jadwalUrl}
+                      onChange={(e) => setPelatihanForm(f => ({ ...f, jadwalUrl: e.target.value }))}
+                      placeholder="https://drive.google.com/... (Jadwal Pelatihan)"
+                      className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
