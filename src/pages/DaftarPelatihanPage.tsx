@@ -50,34 +50,35 @@ export default function DaftarPelatihanPage() {
     trainingActivities: []
   });
 
-  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
-
-  const [formData, setFormData] = useState({
-    namaLengkap: '',
-    jenisKelamin: 'L',
-    tempatLahir: '',
-    tanggalLahir: '',
-    golongan: 'Pengenal',
-    pelatihGolongan: 'Tunas Athfal',
-    pelatihanAkanDiikuti: 'Jati 1',
-    lokasiPelatihan: '',
-    tanggalPelatihan: '',
-    biayaPelatihan: 'Rp 50.000',
-    rekeningPembiayaan: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-    noWhatsappPanitia: '089688754000',
-    pendidikan: 'SMA/SMK/MA',
-    asalKwarda: '',
-    qabilah: '',
-    alamat: '',
-    noHp: '',
-    sosmed: '',
-    email: '',
-    password: '12345',
-    agreeChecked: false
-  });
-
   const location = useLocation();
   const activityFromState = (location.state as any)?.activity;
+
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(activityFromState?.id || null);
+
+  const [formData, setFormData] = useState(() => ({
+    namaLengkap: (isAuthenticated && user?.namaLengkap) ? user.namaLengkap : '',
+    noKta: (isAuthenticated && user) ? (user.noKta || user.nomorKta || user.nbm || '') : '',
+    jenisKelamin: (isAuthenticated && user?.jenisKelamin) ? user.jenisKelamin : 'L',
+    tempatLahir: (isAuthenticated && user?.tempatLahir) ? user.tempatLahir : '',
+    tanggalLahir: (isAuthenticated && user?.tanggalLahir) ? user.tanggalLahir : '',
+    golongan: (isAuthenticated && user?.golongan) ? (user.golongan === 'Pelatih' ? 'Dewasa' : user.golongan) : 'Pengenal',
+    pelatihGolongan: (isAuthenticated && ((user as any)?.pelatihGolongan || user?.golonganPelatih)) || 'Tunas Athfal',
+    pelatihanAkanDiikuti: activityFromState?.namaKegiatan || activityFromState?.jenisPelatihan || 'Jaya Melati 1',
+    lokasiPelatihan: activityFromState?.lokasiPelatihan || '',
+    tanggalPelatihan: activityFromState?.tanggalPelatihan || '',
+    biayaPelatihan: activityFromState?.biayaPelatihan || 'Rp 50.000',
+    rekeningPembiayaan: activityFromState?.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+    noWhatsappPanitia: activityFromState?.noWhatsappPanitia || '089688754000',
+    pendidikan: (isAuthenticated && user?.pendidikan) ? user.pendidikan : 'SMA/SMK/MA',
+    asalKwarda: (isAuthenticated && user?.asalKwarda) ? user.asalKwarda : '',
+    qabilah: (isAuthenticated && (user?.qabilah || user?.asalQabilah)) ? (user.qabilah || user.asalQabilah || '') : '',
+    alamat: (isAuthenticated && user?.alamat) ? user.alamat : '',
+    noHp: (isAuthenticated && user?.noHp) ? user.noHp : '',
+    sosmed: (isAuthenticated && user?.sosmed) ? user.sosmed : '',
+    email: (isAuthenticated && user?.email) ? user.email : '',
+    password: '12345',
+    agreeChecked: Boolean(isAuthenticated && user)
+  }));
 
   // Load existing members for lookup, settings & profile pre-population
   useEffect(() => {
@@ -238,8 +239,8 @@ export default function DaftarPelatihanPage() {
 
         let prefillLocation = activityFromState?.lokasiPelatihan || locations[0] || '';
         let prefillDate = activityFromState?.tanggalPelatihan || dates[0] || '';
-        let prefillTraining = activityFromState?.jenisPelatihan || activityFromState?.namaKegiatan || mergedTypes[0] || 'Jaya Melati 1';
-        const initialPay = getPayCfg(activityFromState, prefillTraining);
+        let prefillTraining = activityFromState?.namaKegiatan || activityFromState?.jenisPelatihan || mergedTypes[0] || 'Jaya Melati 1';
+        const initialPay = getPayCfg(activityFromState, activityFromState?.jenisPelatihan || prefillTraining);
         let prefillBiaya = initialPay.biaya;
         let prefillRekening = initialPay.rekening;
         let prefillWa = initialPay.wa;
@@ -252,8 +253,8 @@ export default function DaftarPelatihanPage() {
             setSelectedActivityId(firstOpen.id);
             prefillLocation = firstOpen.lokasiPelatihan || prefillLocation;
             prefillDate = firstOpen.tanggalPelatihan || prefillDate;
-            prefillTraining = firstOpen.jenisPelatihan || firstOpen.namaKegiatan || prefillTraining;
-            const actPay = getPayCfg(firstOpen, prefillTraining);
+            prefillTraining = firstOpen.namaKegiatan || firstOpen.jenisPelatihan || prefillTraining;
+            const actPay = getPayCfg(firstOpen, firstOpen.jenisPelatihan || prefillTraining);
             prefillBiaya = actPay.biaya;
             prefillRekening = actPay.rekening;
             prefillWa = actPay.wa;
@@ -266,14 +267,15 @@ export default function DaftarPelatihanPage() {
           setFormData(prev => ({
             ...prev,
             namaLengkap: freshMember?.namaLengkap || user.namaLengkap || prev.namaLengkap,
+            noKta: freshMember?.noKta || freshMember?.nomorKta || freshMember?.nbm || user.noKta || user.nomorKta || user.nbm || prev.noKta,
             jenisKelamin: freshMember?.jenisKelamin || user.jenisKelamin || prev.jenisKelamin,
             tempatLahir: freshMember?.tempatLahir || (user as any).tempatLahir || prev.tempatLahir,
             tanggalLahir: freshMember?.tanggalLahir || (user as any).tanggalLahir || prev.tanggalLahir,
             golongan: ((freshMember?.golongan || user.golongan) === 'Pelatih' ? 'Dewasa' : (freshMember?.golongan || user.golongan)) || prev.golongan,
-            pelatihGolongan: (freshMember as any)?.pelatihGolongan || (user as any).pelatihGolongan || prev.pelatihGolongan,
+            pelatihGolongan: (freshMember as any)?.pelatihGolongan || (user as any).pelatihGolongan || user.golonganPelatih || prev.pelatihGolongan,
             pendidikan: freshMember?.pendidikan || user.pendidikan || prev.pendidikan,
             asalKwarda: freshMember?.asalKwarda || user.asalKwarda || prev.asalKwarda,
-            qabilah: freshMember?.qabilah || user.qabilah || prev.qabilah,
+            qabilah: freshMember?.qabilah || user.qabilah || user.asalQabilah || prev.qabilah,
             alamat: freshMember?.alamat || user.alamat || prev.alamat,
             noHp: freshMember?.noHp || user.noHp || prev.noHp,
             email: freshMember?.email || user.email || prev.email,
@@ -335,12 +337,12 @@ export default function DaftarPelatihanPage() {
   };
 
   const handleSelectActivity = (act: any) => {
-    const jenis = act.jenisPelatihan || act.namaKegiatan || formData.pelatihanAkanDiikuti;
-    const pay = resolvePaymentForTarget(act, jenis);
+    const programLabel = act.namaKegiatan || act.jenisPelatihan || formData.pelatihanAkanDiikuti;
+    const pay = resolvePaymentForTarget(act, act.jenisPelatihan || programLabel);
     setSelectedActivityId(act.id);
     setFormData(prev => ({
       ...prev,
-      pelatihanAkanDiikuti: jenis,
+      pelatihanAkanDiikuti: programLabel,
       lokasiPelatihan: act.lokasiPelatihan || prev.lokasiPelatihan,
       tanggalPelatihan: act.tanggalPelatihan || prev.tanggalPelatihan,
       ...pay
@@ -444,6 +446,8 @@ export default function DaftarPelatihanPage() {
       const trainingPayload = {
         userId: currentUserId || 'guest-' + Date.now(),
         activityId: selectedActivityId || '',
+        noKta: formData.noKta || '',
+        nomorKta: formData.noKta || '',
         nama: formData.namaLengkap,
         noWa: formData.noHp,
         email: formData.email,
@@ -461,7 +465,7 @@ export default function DaftarPelatihanPage() {
         tanggalLahir: formData.tanggalLahir,
         jenisKelamin: formData.jenisKelamin,
         qabilah: formData.qabilah,
-        photo: '' // optional
+        photo: user?.photo || ''
       };
 
       await sheetsService.applyTraining(trainingPayload);
@@ -688,34 +692,27 @@ export default function DaftarPelatihanPage() {
                 <CheckCircle2 size={22} />
               </div>
               <div className="space-y-1 flex-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-200/60 px-2 py-0.5 rounded-md">
-                    ✓ Data Profil Terisi Otomatis
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-200/60 px-2.5 py-0.5 rounded-md">
+                    ✓ Data Akun Terekam Otomatis
                   </span>
                   {selectedMember && (
                     <button 
                       type="button"
                       onClick={() => setSelectedMember(null)}
-                      className="text-[10px] text-rose-600 font-bold underline"
+                      className="text-[10px] text-rose-600 font-bold underline cursor-pointer"
                     >
                       Batal
                     </button>
                   )}
                 </div>
-                <h3 className="font-display font-bold text-gray-900 text-sm">
-                  {formData.namaLengkap || user?.namaLengkap}
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-gray-600 font-medium pt-1">
-                  <p>Email: <span className="font-mono text-gray-800 font-bold">{formData.email || '-'}</span></p>
-                  <p>WhatsApp: <span className="font-mono text-gray-800 font-bold">{formData.noHp || '-'}</span></p>
-                  <p>Golongan: <span className="font-bold text-gray-800">{formData.golongan || '-'}</span></p>
-                  <p>Kwarda: <span className="font-bold text-gray-800">{formData.asalKwarda || '-'}</span></p>
-                  <p>Qabilah: <span className="font-bold text-gray-800">{formData.qabilah || '-'}</span></p>
-                </div>
+                <p className="text-xs text-emerald-950 font-semibold leading-relaxed">
+                  Data diri Anda telah terisi otomatis dari akun login. Periksa kembali kelengkapan data di bawah ini, lalu klik <strong>Daftar</strong>.
+                </p>
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               {errorMsg && (
                 <div className="p-3 bg-rose-50 border border-rose-100 rounded-xl text-rose-700 text-xs flex items-start gap-2">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
@@ -723,28 +720,114 @@ export default function DaftarPelatihanPage() {
                 </div>
               )}
 
-              {/* Pelatih Golongan */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-gray-400 tracking-wider">Pelatih Golongan Yang Dituju</label>
-                <select 
-                  name="pelatihGolongan" 
-                  value={formData.pelatihGolongan || 'Tunas Athfal'} 
-                  onChange={handleChange} 
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200/50 rounded-xl focus:ring-2 focus:ring-hw-green/20 outline-none text-xs font-semibold"
-                >
-                  {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun'].map(g => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    name="namaLengkap"
+                    required
+                    value={formData.namaLengkap}
+                    onChange={handleChange}
+                    placeholder="Nama Lengkap"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Nomor KTA HW Jateng</label>
+                  <input
+                    type="text"
+                    name="noKta"
+                    value={formData.noKta}
+                    onChange={handleChange}
+                    placeholder="Contoh: 11.33.0001"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Email</label>
+                  <input
+                    type="email"
+                    name="email"
+                    required
+                    value={formData.email}
+                    onChange={handleChange}
+                    placeholder="email@example.com"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">No WhatsApp</label>
+                  <input
+                    type="text"
+                    name="noHp"
+                    required
+                    value={formData.noHp}
+                    onChange={handleChange}
+                    placeholder="0812..."
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Asal Kwarda</label>
+                  <input
+                    type="text"
+                    name="asalKwarda"
+                    value={formData.asalKwarda}
+                    onChange={handleChange}
+                    placeholder="Contoh: Kwarda Kota Semarang"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Qabilah / Instansi</label>
+                  <input
+                    type="text"
+                    name="qabilah"
+                    value={formData.qabilah}
+                    onChange={handleChange}
+                    placeholder="Nama Qabilah / Sekolah / PTMA"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Program Pelatihan</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={formData.pelatihanAkanDiikuti || 'Jaya Melati 1'}
+                    className="w-full px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl outline-none text-xs font-bold text-emerald-950 cursor-default"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700">Golongan Pelatih</label>
+                  <select 
+                    name="pelatihGolongan" 
+                    value={formData.pelatihGolongan || 'Tunas Athfal'} 
+                    onChange={handleChange} 
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none text-xs font-semibold text-slate-800 cursor-pointer"
+                  >
+                    {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun'].map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Rincian Agenda Pelatihan Terpilih */}
               <div className="bg-emerald-50/80 border border-emerald-200/80 p-4 rounded-2xl space-y-2 text-left">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-black uppercase text-emerald-800 tracking-wider">
-                    Agenda Pelatihan Terpilih
+                    Rincian Jadwal &amp; Pembiayaan
                   </span>
-                  <span className="text-[9px] font-bold bg-emerald-600 text-white px-2.5 py-0.5 rounded-full uppercase shadow-xs">
+                  <span className="text-[9px] font-bold bg-emerald-600 text-white px-2.5 py-0.5 rounded-full uppercase shadow-xs truncate max-w-[60%]">
                     {formData.pelatihanAkanDiikuti || 'Jaya Melati 1'}
                   </span>
                 </div>
@@ -769,7 +852,7 @@ export default function DaftarPelatihanPage() {
               </div>
 
               {/* Statement Checklist */}
-              <div className="p-4 bg-gray-50 rounded-2xl border border-slate-200 flex items-start gap-3 mt-4">
+              <div className="p-4 bg-gray-50 rounded-2xl border border-slate-200 flex items-start gap-3">
                 <input 
                   type="checkbox" 
                   id="agreeCheckedSelected"
@@ -856,6 +939,7 @@ export default function DaftarPelatihanPage() {
                           {allMembers.filter(m => 
                             m.namaLengkap?.toLowerCase().includes(lookupQuery.toLowerCase()) ||
                             m.email?.toLowerCase().includes(lookupQuery.toLowerCase()) ||
+                            String(m.noKta || m.nomorKta || m.nbm || '').toLowerCase().includes(lookupQuery.toLowerCase()) ||
                             String(m.noHp || '').includes(lookupQuery)
                           ).length === 0 ? (
                             <p className="p-3 text-[11px] text-gray-400 font-bold text-center">Data anggota tidak ditemukan</p>
@@ -863,12 +947,13 @@ export default function DaftarPelatihanPage() {
                             allMembers.filter(m => 
                               m.namaLengkap?.toLowerCase().includes(lookupQuery.toLowerCase()) ||
                               m.email?.toLowerCase().includes(lookupQuery.toLowerCase()) ||
+                              String(m.noKta || m.nomorKta || m.nbm || '').toLowerCase().includes(lookupQuery.toLowerCase()) ||
                               String(m.noHp || '').includes(lookupQuery)
                             ).map(m => (
                               <div key={m.id} className="p-3 flex items-center justify-between hover:bg-gray-50/50">
                                 <div>
                                   <p className="text-xs font-extrabold text-gray-700">{m.namaLengkap}</p>
-                                  <p className="text-[10px] text-gray-400 font-medium">{m.email} | {m.noHp || '-'}</p>
+                                  <p className="text-[10px] text-gray-400 font-medium">{m.noKta || m.nomorKta || m.email} | {m.noHp || '-'}</p>
                                 </div>
                                 <button
                                   type="button"
@@ -877,14 +962,15 @@ export default function DaftarPelatihanPage() {
                                     setFormData(prev => ({
                                       ...prev,
                                       namaLengkap: m.namaLengkap || '',
+                                      noKta: m.noKta || m.nomorKta || m.nbm || '',
                                       jenisKelamin: m.jenisKelamin || 'L',
                                       tempatLahir: m.tempatLahir || '',
                                       tanggalLahir: m.tanggalLahir || '',
                                       golongan: m.golongan === 'Pelatih' ? 'Dewasa' : (m.golongan || 'Pengenal'),
-                                      pelatihGolongan: (m as any).pelatihGolongan || 'Tunas Athfal',
+                                      pelatihGolongan: (m as any).pelatihGolongan || m.golonganPelatih || 'Tunas Athfal',
                                       pendidikan: m.pendidikan || 'SMA/SMK/MA',
                                       asalKwarda: m.asalKwarda || '',
-                                      qabilah: m.qabilah || '',
+                                      qabilah: m.qabilah || m.asalQabilah || '',
                                       alamat: m.alamat || '',
                                       noHp: m.noHp || '',
                                       email: m.email || '',

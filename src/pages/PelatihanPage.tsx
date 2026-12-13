@@ -132,6 +132,27 @@ export default function PelatihanPage() {
   const [activeTestModal, setActiveTestModal] = useState<{ type: 'pre_test' | 'post_test'; mode: 'take' | 'review' } | null>(null);
   const [trainingSettings, setTrainingSettings] = useState<any>(null);
 
+  // Quick auto-filled registration modal for logged-in members
+  const [registerModalActivity, setRegisterModalActivity] = useState<TrainingActivityItem | null>(null);
+  const [regForm, setRegForm] = useState({
+    namaLengkap: '',
+    noKta: '',
+    email: '',
+    noWa: '',
+    asalKwarda: '',
+    qabilah: '',
+    golongan: 'Dewasa',
+    pelatihGolongan: 'Tunas Athfal',
+    tempatLahir: '',
+    tanggalLahir: '',
+    jenisKelamin: 'L',
+    sosmed: '',
+    agreeChecked: true
+  });
+  const [regSubmitting, setRegSubmitting] = useState(false);
+  const [regError, setRegError] = useState('');
+  const [regSuccessApp, setRegSuccessApp] = useState<any | null>(null);
+
   const loadData = async () => {
     try {
       setLoading(true);
@@ -427,24 +448,116 @@ export default function PelatihanPage() {
     return resolveJenjangKey(str) || 'jati1';
   };
 
+  const normalizeEmailStrict = (val?: any): string => {
+    const s = String(val || '').toLowerCase().trim();
+    return s.includes('@') && s.length >= 5 ? s : '';
+  };
+
+  const normalizeKtaStrict = (val?: any): string => {
+    const s = String(val || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+    return s.length >= 5 ? s : '';
+  };
+
+  const normalizePhoneStrict = (val?: any): string => {
+    let digits = String(val || '').replace(/[^0-9]/g, '');
+    if (digits.startsWith('0062')) digits = '62' + digits.slice(4);
+    else if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+    else if (digits.startsWith('8') && digits.length >= 9) digits = '62' + digits;
+    return digits.length >= 9 ? digits : '';
+  };
+
+  const isRealAccountId = (val?: any): boolean => {
+    const s = String(val || '').trim();
+    if (!s || s === 'undefined' || s === 'null') return false;
+    const lower = s.toLowerCase();
+    return !(
+      lower.startsWith('guest-') ||
+      lower.startsWith('manual-') ||
+      lower.startsWith('app-') ||
+      lower.startsWith('local-')
+    );
+  };
+
   const isUserAppMatch = (a: any, u: any): boolean => {
     if (!a || !u) return false;
-    if (isSameTrainingParticipant(a, u)) return true;
-    if (a.email && u.email && a.email.toLowerCase().trim() === u.email.toLowerCase().trim()) return true;
-    if (a.userId && (String(a.userId) === String(u.id) || String(a.userId) === String(u.userId))) return true;
-    if (a.id && (String(a.id) === String(u.id) || String(a.id) === String(u.trainingAppId))) return true;
-    
-    const aWa = String(a.noWa || a.noHp || '').replace(/[^0-9]/g, '');
-    const uWa = String(u.noHp || u.noWa || '').replace(/[^0-9]/g, '');
-    if (aWa && uWa && aWa.length >= 7 && (aWa === uWa || aWa.endsWith(uWa.slice(-8)) || uWa.endsWith(aWa.slice(-8)))) return true;
 
-    const aNbm = String(a.noKta || a.nomorKta || a.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
-    const uNbm = String(u.noKta || u.nomorKta || u.nbm || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
-    if (aNbm && uNbm && aNbm.length >= 4 && aNbm === uNbm) return true;
+    const aUserId = isRealAccountId(a.userId) ? String(a.userId).trim() : '';
+    const uIds = [u.id, u.uid, (u as any).userId]
+      .filter(isRealAccountId)
+      .map(v => String(v).trim());
 
-    const aName = normalizeParticipantName(a.nama || a.namaLengkap || '');
-    const uName = normalizeParticipantName(u.namaLengkap || u.nama || '');
-    if (aName && uName && (aName === uName || aName.includes(uName) || uName.includes(aName))) return true;
+    const aEmail = normalizeEmailStrict(a.email);
+    const uEmail = normalizeEmailStrict(u.email);
+
+    const aKta = normalizeKtaStrict(a.noKta || a.nomorKta || a.nbm);
+    const uKta = normalizeKtaStrict(u.noKta || u.nomorKta || u.nbm);
+
+    const aWa = normalizePhoneStrict(a.noWa || a.noHp);
+    const uWa = normalizePhoneStrict(u.noHp || u.noWa);
+
+    // 1. Direct strong identifier matches
+    if (aUserId && uIds.includes(aUserId)) return true;
+    if ((u as any).trainingAppId && a.id && String(a.id) === String((u as any).trainingAppId)) return true;
+    if (aEmail && uEmail && aEmail === uEmail) return true;
+    if (aKta && uKta && aKta === uKta) return true;
+
+    // 2. Explicit conflict guards: never cross-match two different accounts
+    if (aEmail && uEmail && aEmail !== uEmail) return false;
+    if (aKta && uKta && aKta !== uKta) return false;
+    if (aUserId && uIds.length > 0 && !uIds.includes(aUserId)) return false;
+
+    // 3. Exact normalized phone number match (only when strong IDs did not conflict)
+    if (aWa && uWa) {
+      return aWa === uWa;
+    }
+
+    // 4. Legacy fallback: exact full-name match ONLY if the training record has no email, no KTA, and no real userId
+    if (!aEmail && !aKta && !aUserId) {
+      const aName = normalizeParticipantName(a.nama || a.namaLengkap || '');
+      const uName = normalizeParticipantName(u.namaLengkap || u.nama || '');
+      if (aName.length >= 5 && uName.length >= 5 && aName === uName) return true;
+    }
+
+    return false;
+  };
+
+  const isAppApproved = (a: any): boolean => {
+    if (!a) return false;
+    const statusLower = String(a.status || '').toLowerCase().trim();
+    if (statusLower === 'deleted' || statusLower === 'rejected' || statusLower === 'ditolak') return false;
+    const payLower = String(a.statusPembayaran || '').toLowerCase().trim();
+    const gradLower = String(a.statusKelulusan || '').toLowerCase().trim();
+    return (
+      statusLower === 'approved' ||
+      statusLower === 'terverifikasi' ||
+      statusLower === 'disetujui' ||
+      payLower === 'lunas' ||
+      gradLower === 'lulus'
+    );
+  };
+
+  const isAppMatchingActivity = (app: any, act: TrainingActivityItem): boolean => {
+    if (!app || !act) return false;
+    const appActId = String(app.activityId || '').trim();
+    const actId = String(act.id || '').trim();
+    if (appActId && actId) {
+      if (appActId === actId) return true;
+      // If app explicitly belongs to another existing training activity, don't cross-match
+      const belongsToAnotherKnownAct = trainingActivities.some(
+        other => String(other.id || '').trim() === appActId && String(other.id || '').trim() !== actId
+      );
+      if (belongsToAnotherKnownAct) return false;
+    }
+
+    const appProg = String(app.pelatihanAkanDiikuti || app.namaKegiatan || '').toLowerCase().trim();
+    const actName = String(act.namaKegiatan || '').toLowerCase().trim();
+    if (appProg && actName && appProg === actName) return true;
+
+    if (!appActId) {
+      const appNorm = normalizeLevelCode(app.pelatihanAkanDiikuti || app.jenisPelatihan);
+      const actNorm = normalizeLevelCode(act.jenisPelatihan || act.namaKegiatan);
+      return Boolean(appNorm && actNorm && appNorm === actNorm);
+    }
 
     return false;
   };
@@ -452,59 +565,50 @@ export default function PelatihanPage() {
   const findUserAppForLevel = (appsList: any[], currentUser: any, targetLevelStr?: string) => {
     if (!currentUser || !Array.isArray(appsList) || appsList.length === 0) return null;
     const targetNorm = normalizeLevelCode(targetLevelStr || selectedActivity?.jenisPelatihan || selectedLevel);
-    
-    // 1. Exact / matching level
+
+    // 1. Exact matching selected activity or level
     const matchLevel = appsList.find((a: any) => {
       if (!isUserAppMatch(a, currentUser)) return false;
-      if (a.status === 'deleted' || a.status === 'rejected') return false;
+      const statusLower = String(a.status || '').toLowerCase().trim();
+      if (statusLower === 'deleted' || statusLower === 'rejected' || statusLower === 'ditolak') return false;
+      if (selectedActivity && isAppMatchingActivity(a, selectedActivity)) return true;
       const aNorm = normalizeLevelCode(a.pelatihanAkanDiikuti || a.jenisPelatihan || a.namaKegiatan);
-      return aNorm === targetNorm || aNorm.includes(targetNorm) || targetNorm.includes(aNorm);
+      return aNorm === targetNorm;
     });
     if (matchLevel) return matchLevel;
 
-    // 2. Any approved application
-    const anyApproved = appsList.find((a: any) => {
-      if (!isUserAppMatch(a, currentUser)) return false;
-      if (a.status === 'deleted' || a.status === 'rejected') return false;
-      return (
-        a.status === 'approved' || 
-        a.status === 'terverifikasi' || 
-        a.status === 'disetujui' ||
-        a.statusPembayaran === 'Lunas'
-      );
-    });
+    // 2. Any approved application belonging to this user
+    const anyApproved = appsList.find((a: any) => isUserAppMatch(a, currentUser) && isAppApproved(a));
     if (anyApproved) return anyApproved;
 
-    // 3. Any valid application
-    return appsList.find((a: any) => isUserAppMatch(a, currentUser) && a.status !== 'deleted' && a.status !== 'rejected') || null;
+    // 3. Any valid pending application belonging to this user
+    return appsList.find((a: any) => {
+      if (!isUserAppMatch(a, currentUser)) return false;
+      const statusLower = String(a.status || '').toLowerCase().trim();
+      return statusLower !== 'deleted' && statusLower !== 'rejected' && statusLower !== 'ditolak';
+    }) || null;
   };
 
-  const approvedUserApps = user ? applications.filter((a: any) => {
-    if (!isUserAppMatch(a, user)) return false;
-    if (a.status === 'deleted' || a.status === 'rejected') return false;
-    return (
-      a.status === 'approved' || 
-      a.status === 'terverifikasi' || 
-      a.status === 'disetujui' ||
-      a.statusPembayaran === 'Lunas' ||
-      a.statusKelulusan === 'Lulus'
-    );
-  }) : [];
+  const approvedUserApps = user
+    ? applications.filter((a: any) => isUserAppMatch(a, user) && isAppApproved(a))
+    : [];
 
   const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'piagam' = 'materi') => {
     const normLevel = normalizeLevelCode(app?.pelatihanAkanDiikuti);
-    const matchedAct = trainingActivities.find(act => normalizeLevelCode(act.jenisPelatihan) === normLevel) || {
-      id: app?.id || 'act-approved',
-      namaKegiatan: app?.pelatihanAkanDiikuti ? `Pelatihan ${app.pelatihanAkanDiikuti}` : 'Pelatihan HW Jateng',
-      jenisPelatihan: app?.pelatihanAkanDiikuti || 'Jati 1',
-      status: 'Buka',
-      deskripsi: 'Kegiatan Pelatihan HW Jateng Terverifikasi',
-      lokasiPelatihan: app?.lokasiPelatihan || 'Pusdiklat HW Jateng',
-      tanggalPelatihan: app?.tanggalPelatihan || 'Sesuai Jadwal',
-      biayaPelatihan: app?.biayaPelatihan || 'Rp 50.000',
-      rekeningPembiayaan: app?.rekeningPembiayaan || 'Bank BSI 7307427448',
-      noWhatsappPanitia: app?.noWhatsappPanitia || '089688754000'
-    };
+    const matchedAct =
+      trainingActivities.find(act => isAppMatchingActivity(app, act)) ||
+      trainingActivities.find(act => normalizeLevelCode(act.jenisPelatihan) === normLevel) || {
+        id: app?.activityId || app?.id || 'act-approved',
+        namaKegiatan: app?.pelatihanAkanDiikuti || 'Pelatihan HW Jateng',
+        jenisPelatihan: app?.jenisPelatihan || app?.pelatihanAkanDiikuti || 'Jati 1',
+        status: 'Buka',
+        deskripsi: 'Kegiatan Pelatihan HW Jateng Terverifikasi',
+        lokasiPelatihan: app?.lokasiPelatihan || 'Pusdiklat HW Jateng',
+        tanggalPelatihan: app?.tanggalPelatihan || 'Sesuai Jadwal',
+        biayaPelatihan: app?.biayaPelatihan || 'Rp 50.000',
+        rekeningPembiayaan: app?.rekeningPembiayaan || 'Bank BSI 7307427448',
+        noWhatsappPanitia: app?.noWhatsappPanitia || '089688754000'
+      };
 
     setSelectedActivity(matchedAct);
     const resolvedJenjang = DEFAULT_JENJANG_CONFIGS.find(j => j.id === normLevel);
@@ -515,8 +619,10 @@ export default function PelatihanPage() {
     setActiveTab(targetTab);
   };
 
-  // Check if user is verified for a specific level or selected activity
-  const isUserVerifiedForActivity = (activityJenis: string): { isVerified: boolean; userApplication: any | null } => {
+  // Check if user is verified for a specific activity or training level
+  const isUserVerifiedForActivity = (
+    activityOrJenis: TrainingActivityItem | string
+  ): { isVerified: boolean; userApplication: any | null } => {
     if (!user) return { isVerified: false, userApplication: null };
 
     const isAdmin = isAdminPortalUser(user);
@@ -524,50 +630,209 @@ export default function PelatihanPage() {
       return { isVerified: true, userApplication: null };
     }
 
-    const targetKey = normalizeLevelCode(activityJenis);
-
-    // Check if user has an application
-    const myApp = applications.find((a: any) => {
+    const myMatchingApps = applications.filter((a: any) => {
       if (!isUserAppMatch(a, user)) return false;
-      const appKey = normalizeLevelCode(a.pelatihanAkanDiikuti);
-      return appKey === targetKey || appKey.includes(targetKey) || targetKey.includes(appKey);
+      const statusLower = String(a.status || '').toLowerCase().trim();
+      if (statusLower === 'deleted') return false;
+      if (typeof activityOrJenis === 'string') {
+        const targetKey = normalizeLevelCode(activityOrJenis);
+        const appKey = normalizeLevelCode(a.pelatihanAkanDiikuti || a.jenisPelatihan);
+        return appKey === targetKey;
+      }
+      return isAppMatchingActivity(a, activityOrJenis);
     });
 
-    if (!myApp) {
+    if (myMatchingApps.length === 0) {
       return { isVerified: false, userApplication: null };
     }
 
-    if (myApp.status === 'deleted' || myApp.status === 'rejected') {
-      return { isVerified: false, userApplication: null };
+    // Prefer an approved application if multiple rows exist
+    const approvedApp = myMatchingApps.find(isAppApproved);
+    if (approvedApp) {
+      return { isVerified: true, userApplication: approvedApp };
     }
 
-    const isApproved = (
-      myApp.status === 'approved' || 
-      myApp.status === 'terverifikasi' || 
-      myApp.status === 'disetujui' ||
-      myApp.statusPembayaran === 'Lunas' ||
-      myApp.statusKelulusan === 'Lulus'
-    );
+    // Otherwise prefer non-rejected pending application
+    const pendingApp = myMatchingApps.find((a: any) => {
+      const s = String(a.status || '').toLowerCase().trim();
+      return s !== 'rejected' && s !== 'ditolak';
+    });
 
-    return { isVerified: Boolean(isApproved), userApplication: isApproved ? myApp : myApp };
+    if (pendingApp) {
+      return { isVerified: false, userApplication: pendingApp };
+    }
+
+    return { isVerified: false, userApplication: null };
   };
 
-  // Auto-reset open portal dashboard if participant is deleted, rejected, or no longer verified
+  // Resolve effective payment config for an activity
+  const resolveActivityPayment = (act: TrainingActivityItem) => {
+    const payMap = trainingSettings?.trainingPaymentConfigs && typeof trainingSettings.trainingPaymentConfigs === 'object'
+      ? trainingSettings.trainingPaymentConfigs
+      : {};
+    const jList = Array.isArray(trainingSettings?.trainingJenjangs) && trainingSettings.trainingJenjangs.length > 0
+      ? trainingSettings.trainingJenjangs
+      : DEFAULT_JENJANG_CONFIGS;
+    const jKey = resolveJenjangKey(act.jenisPelatihan || act.namaKegiatan || '');
+    const byId = act?.id ? payMap[act.id] : null;
+    const byJenjang = payMap[jKey];
+    const jMeta = jList.find((j: any) => (j.id || j.key) === jKey);
+    return {
+      biayaPelatihan: byId?.fee || act.biayaPelatihan || byJenjang?.fee || jMeta?.defaultFee || 'Rp 50.000',
+      rekeningPembiayaan: byId?.accountInfo || act.rekeningPembiayaan || byJenjang?.accountInfo || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+      noWhatsappPanitia: byId?.whatsappPanitia || act.noWhatsappPanitia || byJenjang?.whatsappPanitia || '089688754000'
+    };
+  };
+
+  const PELATIH_GOLONGAN_OPTIONS = ['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun'];
+
+  const openRegisterModal = (act: TrainingActivityItem) => {
+    if (!isAuthenticated || !user) {
+      navigate('/daftar-pelatihan', { state: { activity: act } });
+      return;
+    }
+
+    const existingGolPelatih = (user as any).pelatihGolongan || user.golonganPelatih || '';
+    const resolvedPelatihGol = PELATIH_GOLONGAN_OPTIONS.includes(existingGolPelatih)
+      ? existingGolPelatih
+      : 'Tunas Athfal';
+
+    setRegForm({
+      namaLengkap: user.namaLengkap || user.nama || '',
+      noKta: user.noKta || user.nomorKta || user.nbm || '',
+      email: user.email || '',
+      noWa: user.noHp || (user as any).noWa || '',
+      asalKwarda: user.asalKwarda || '',
+      qabilah: user.qabilah || user.asalQabilah || '',
+      golongan: user.golongan === 'Pelatih' ? 'Dewasa' : (user.golongan || 'Dewasa'),
+      pelatihGolongan: resolvedPelatihGol,
+      tempatLahir: user.tempatLahir || '',
+      tanggalLahir: user.tanggalLahir || '',
+      jenisKelamin: user.jenisKelamin || 'L',
+      sosmed: user.sosmed || '',
+      agreeChecked: true
+    });
+    setRegError('');
+    setRegSuccessApp(null);
+    setRegisterModalActivity(act);
+
+    // Enrich any missing KTA/profile fields from fresh member directory silently
+    sheetsService.getMembers().then((members) => {
+      if (!Array.isArray(members) || !user) return;
+      const fresh = members.find((m: any) =>
+        (m.id && user.id && String(m.id) === String(user.id)) ||
+        (m.email && user.email && m.email.toLowerCase().trim() === user.email.toLowerCase().trim())
+      );
+      if (fresh) {
+        setRegForm(prev => ({
+          ...prev,
+          namaLengkap: prev.namaLengkap || fresh.namaLengkap || '',
+          noKta: prev.noKta || fresh.noKta || fresh.nomorKta || fresh.nbm || '',
+          email: prev.email || fresh.email || '',
+          noWa: prev.noWa || fresh.noHp || '',
+          asalKwarda: prev.asalKwarda || fresh.asalKwarda || '',
+          qabilah: prev.qabilah || fresh.qabilah || '',
+          tempatLahir: prev.tempatLahir || fresh.tempatLahir || '',
+          tanggalLahir: prev.tanggalLahir || fresh.tanggalLahir || '',
+          sosmed: prev.sosmed || fresh.sosmed || ''
+        }));
+      }
+    }).catch(() => {});
+  };
+
+  const handleSubmitQuickRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!registerModalActivity || !user) return;
+
+    if (!regForm.namaLengkap.trim()) {
+      setRegError('Nama Lengkap wajib diisi.');
+      return;
+    }
+    if (!regForm.email.trim() || !regForm.email.includes('@')) {
+      setRegError('Alamat Email yang valid wajib diisi.');
+      return;
+    }
+    if (!regForm.noWa.trim()) {
+      setRegError('Nomor WhatsApp wajib diisi.');
+      return;
+    }
+    if (!regForm.agreeChecked) {
+      setRegError('Centang pernyataan kesediaan terlebih dahulu sebelum mendaftar.');
+      return;
+    }
+
+    setRegError('');
+    setRegSubmitting(true);
+    try {
+      const pay = resolveActivityPayment(registerModalActivity);
+      const programName = registerModalActivity.namaKegiatan || registerModalActivity.jenisPelatihan || 'Pelatihan HW Jateng';
+      const trainingPayload = {
+        userId: user.id,
+        activityId: registerModalActivity.id,
+        noKta: regForm.noKta.trim(),
+        nomorKta: regForm.noKta.trim(),
+        nama: regForm.namaLengkap.trim(),
+        noWa: regForm.noWa.trim(),
+        email: regForm.email.trim(),
+        sosmed: regForm.sosmed.trim(),
+        tingkatan: regForm.golongan || 'Dewasa',
+        pelatihGolongan: regForm.pelatihGolongan || 'Tunas Athfal',
+        asalDaerah: regForm.asalKwarda.trim(),
+        qabilah: regForm.qabilah.trim(),
+        pelatihanAkanDiikuti: programName,
+        jenisPelatihan: registerModalActivity.jenisPelatihan || programName,
+        lokasiPelatihan: registerModalActivity.lokasiPelatihan || 'Pusdiklat HW Jateng',
+        tanggalPelatihan: registerModalActivity.tanggalPelatihan || 'Sesuai Jadwal',
+        biayaPelatihan: pay.biayaPelatihan,
+        rekeningPembiayaan: pay.rekeningPembiayaan,
+        noWhatsappPanitia: pay.noWhatsappPanitia,
+        tempatLahir: regForm.tempatLahir,
+        tanggalLahir: regForm.tanggalLahir,
+        jenisKelamin: regForm.jenisKelamin || 'L',
+        photo: user.photo || ''
+      };
+
+      const savedApp = await sheetsService.applyTraining(trainingPayload);
+      const freshApps = await sheetsService.getTrainingApplications(true).catch(() => null);
+      if (Array.isArray(freshApps) && freshApps.length > 0) {
+        setApplications(freshApps);
+      } else if (savedApp) {
+        setApplications(prev => [savedApp, ...prev.filter(a => a.id !== savedApp.id)]);
+      }
+
+      setRegSuccessApp({ ...trainingPayload, ...(savedApp || {}) });
+      showPortalBanner('success', `Pendaftaran ${programName} berhasil dikirim dan menunggu verifikasi Admin.`);
+    } catch (err: any) {
+      setRegError(err?.message || 'Gagal mengirim pendaftaran pelatihan. Silakan coba lagi.');
+    } finally {
+      setRegSubmitting(false);
+    }
+  };
+
+  // Auto-reset open portal dashboard if participant is not logged in, deleted, rejected, or not verified
   useEffect(() => {
-    if (selectedActivity && perspective === 'peserta' && user) {
-      const { isVerified } = isUserVerifiedForActivity(selectedActivity.jenisPelatihan);
-      if (!isVerified) {
-        setSelectedActivity(null);
+    if (perspective === 'peserta') {
+      if (!user || approvedUserApps.length === 0) {
+        if (selectedActivity) {
+          setSelectedActivity(null);
+        }
+        return;
+      }
+      if (selectedActivity) {
+        const { isVerified } = isUserVerifiedForActivity(selectedActivity);
+        if (!isVerified) {
+          setSelectedActivity(null);
+        }
       }
     }
-  }, [selectedActivity, applications, perspective, user]);
+  }, [selectedActivity, applications, perspective, user, approvedUserApps.length]);
 
-  // Auto-open active participant dashboard if user is approved and not explicitly browsing other trainings
+  // Auto-open active participant dashboard ONLY if logged-in user is verified/approved and not browsing other trainings
   useEffect(() => {
-    if (perspective === 'peserta' && approvedUserApps.length > 0 && !selectedActivity && !viewOtherTrainings) {
+    if (perspective === 'peserta' && user && approvedUserApps.length > 0 && !selectedActivity && !viewOtherTrainings) {
       openApprovedPortal(approvedUserApps[0], 'materi');
     }
-  }, [approvedUserApps, selectedActivity, viewOtherTrainings, perspective]);
+  }, [approvedUserApps.length, selectedActivity, viewOtherTrainings, perspective, user?.id]);
 
   // Helper for attendance status
   const getAttendanceStatus = (attendanceMap: any, sesId: string): string => {
@@ -1291,9 +1556,9 @@ export default function PelatihanPage() {
             );
           })()}
 
-          {(!selectedActivity || viewOtherTrainings) ? (
+          {(!selectedActivity || viewOtherTrainings || approvedUserApps.length === 0) ? (
             /* --------------------------------------------------------------------- */
-            /* MODE A: DAFTAR KEGIATAN PELATIHAN YANG MASIH DIBUKA                   */
+            /* MODE A: DAFTAR KEGIATAN PELATIHAN YANG SEDANG BERLANGSUNG & DIBUKA    */
             /* --------------------------------------------------------------------- */
             <div className="space-y-5 animate-fade-in">
               {/* Back to Active Training Portal Banner (if registered participant is browsing other trainings) */}
@@ -1329,13 +1594,13 @@ export default function PelatihanPage() {
                     <div className="flex items-center gap-2">
                       <Calendar className="text-hw-green" size={20} />
                       <h3 className="font-display font-black text-gray-800 text-base uppercase tracking-wider">
-                        {approvedUserApps.length > 0 ? 'JADWAL PELATIHAN LAIN YANG MASIH DIBUKA' : 'INFORMASI & JADWAL PELATIHAN HW JATENG'}
+                        {approvedUserApps.length > 0 ? 'JADWAL PELATIHAN LAIN YANG MASIH DIBUKA' : 'PELATIHAN YANG SEDANG BERLANGSUNG'}
                       </h3>
                     </div>
-                    <p className="text-xs text-gray-400 mt-1 font-medium">
+                    <p className="text-xs text-gray-500 mt-1 font-medium">
                       {approvedUserApps.length > 0 
                         ? 'Daftar jenis kegiatan pelatihan resmi HW Jawa Tengah yang saat ini membuka pendaftaran peserta baru.'
-                        : 'Berikut informasi jenis pelatihan resmi HW Jawa Tengah yang sedang membuka pendaftaran. Silakan pilih kegiatan untuk mendaftar.'}
+                        : 'Pilih kegiatan pelatihan HW Jawa Tengah yang sedang berlangsung di bawah ini dan klik Daftar. Jika Anda sudah login, data diri Anda akan terisi otomatis.'}
                     </p>
                   </div>
                   <span className="text-[10px] font-black bg-hw-green/10 text-hw-green px-3 py-1.5 rounded-full uppercase self-start sm:self-center">
@@ -1354,7 +1619,7 @@ export default function PelatihanPage() {
                     {trainingActivities
                       .filter(act => act.status !== 'Tutup')
                       .map((act) => {
-                        const { isVerified, userApplication } = isUserVerifiedForActivity(act.jenisPelatihan);
+                        const { isVerified, userApplication } = isUserVerifiedForActivity(act);
                         const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
                         const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
                         const img = cleanRawImg ? (getDriveDirectLink(cleanRawImg) || cleanRawImg) : '';
@@ -1480,7 +1745,11 @@ export default function PelatihanPage() {
                             {/* Action Buttons */}
                             <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100">
                               <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                                {isVerified ? 'Akses Kebutuhan Pelatihan Terbuka' : 'Syarat & Formulir Pendaftaran'}
+                                {isVerified
+                                  ? 'Akses Dasbor Pelatihan Terbuka'
+                                  : userApplication
+                                    ? 'Pendaftaran Sedang Diproses'
+                                    : 'Formulir Pendaftaran Peserta'}
                               </div>
 
                               <div className="flex gap-2">
@@ -1500,12 +1769,18 @@ export default function PelatihanPage() {
                                     <span>Buka Dasbor Pelatihan Saya</span>
                                     <ChevronRight size={16} />
                                   </button>
+                                ) : userApplication ? (
+                                  <span className="px-4 py-2.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl font-black text-xs flex items-center gap-1.5 uppercase tracking-wider">
+                                    <Clock size={14} />
+                                    <span>Menunggu Verifikasi</span>
+                                  </span>
                                 ) : (
                                   <button
-                                    onClick={() => navigate('/daftar-pelatihan', { state: { activity: act } })}
-                                    className="px-4 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center gap-1.5 uppercase tracking-wider transition-all shadow-xs hover:scale-[1.02] cursor-pointer"
+                                    type="button"
+                                    onClick={() => openRegisterModal(act)}
+                                    className="px-5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center gap-1.5 uppercase tracking-wider transition-all shadow-xs hover:scale-[1.02] cursor-pointer"
                                   >
-                                    <span>Daftar Kegiatan Ini</span>
+                                    <span>Daftar</span>
                                     <ChevronRight size={14} />
                                   </button>
                                 )}
@@ -3566,6 +3841,272 @@ export default function PelatihanPage() {
               );
             }}
           />
+        );
+      })()}
+
+      {/* AUTO-FILLED QUICK TRAINING REGISTRATION MODAL (FOR LOGGED-IN MEMBERS) */}
+      {registerModalActivity && (() => {
+        const pay = resolveActivityPayment(registerModalActivity);
+        const programDisplayName = registerModalActivity.namaKegiatan || registerModalActivity.jenisPelatihan || 'Pelatihan HW Jateng';
+        const waClean = String(pay.noWhatsappPanitia || '089688754000').replace(/[^0-9]/g, '').replace(/^0/, '62');
+        const waLink = `https://wa.me/${waClean}?text=${encodeURIComponent(
+          `Assalamu'alaikum Panitia, saya ${regForm.namaLengkap} (${regForm.noKta || 'Anggota HW'}) telah mendaftar pelatihan ${programDisplayName}. Berikut saya lampirkan bukti transfer biaya pendaftaran (${pay.biayaPelatihan}). Mohon konfirmasinya. Terima kasih.`
+        )}`;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto"
+            >
+              {/* Modal Header */}
+              <div className="px-6 py-4 bg-gradient-to-r from-emerald-800 via-hw-green to-teal-700 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                    <GraduationCap size={20} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display font-black text-base leading-tight truncate">
+                      Form Pendaftaran Pelatihan
+                    </h3>
+                    <p className="text-[11px] text-emerald-100 font-medium truncate">
+                      {programDisplayName}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegisterModalActivity(null);
+                    setRegSuccessApp(null);
+                    setRegError('');
+                  }}
+                  className="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
+                  aria-label="Tutup"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {regSuccessApp ? (
+                <div className="p-6 space-y-4 text-left">
+                  <div className="flex flex-col items-center text-center space-y-2 py-2">
+                    <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center border border-emerald-200">
+                      <CheckCircle2 size={30} />
+                    </div>
+                    <h4 className="font-display font-black text-lg text-slate-900">
+                      Pendaftaran Berhasil Dikirim!
+                    </h4>
+                    <p className="text-xs text-slate-600 leading-relaxed max-w-md">
+                      Terima kasih <strong>{regForm.namaLengkap}</strong>, data pendaftaran Anda pada <strong>{programDisplayName}</strong> telah tersimpan otomatis dan menunggu verifikasi Admin Pelatihan.
+                    </p>
+                  </div>
+
+                  <div className="p-4 bg-emerald-50 border border-emerald-200/80 rounded-2xl space-y-2 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-emerald-800 font-medium">Biaya Pelatihan:</span>
+                      <span className="font-black text-emerald-950">{pay.biayaPelatihan}</span>
+                    </div>
+                    <div className="flex justify-between gap-2 pt-1.5 border-t border-emerald-200/60">
+                      <span className="text-emerald-800 font-medium">Rekening Tujuan:</span>
+                      <span className="font-bold text-slate-900 text-right">{pay.rekeningPembiayaan}</span>
+                    </div>
+                  </div>
+
+                  <a
+                    href={waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer"
+                  >
+                    <MessageCircle size={16} />
+                    <span>Konfirmasi Transfer via WA Panitia ({pay.noWhatsappPanitia})</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegisterModalActivity(null);
+                      setRegSuccessApp(null);
+                    }}
+                    className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs transition-colors cursor-pointer"
+                  >
+                    Tutup &amp; Lihat Status Pendaftaran
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitQuickRegistration} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto text-left">
+                  <div className="p-3 bg-emerald-50/90 border border-emerald-200/80 rounded-2xl flex items-center gap-2.5 text-emerald-900">
+                    <CheckCircle2 size={18} className="text-hw-green shrink-0" />
+                    <p className="text-[11px] font-semibold leading-snug">
+                      Data profil akun Anda telah <strong>terekam otomatis</strong>. Silakan periksa kembali lalu klik <strong>Daftar</strong>.
+                    </p>
+                  </div>
+
+                  {regError && (
+                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-semibold flex items-start gap-2">
+                      <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                      <span>{regError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Nama Lengkap</label>
+                      <input
+                        type="text"
+                        required
+                        value={regForm.namaLengkap}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, namaLengkap: e.target.value }))}
+                        placeholder="Nama Lengkap"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Nomor KTA HW Jateng</label>
+                      <input
+                        type="text"
+                        value={regForm.noKta}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, noKta: e.target.value }))}
+                        placeholder="Contoh: 11.33.0001"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Email</label>
+                      <input
+                        type="email"
+                        required
+                        value={regForm.email}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, email: e.target.value }))}
+                        placeholder="email@example.com"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">No WhatsApp</label>
+                      <input
+                        type="text"
+                        required
+                        value={regForm.noWa}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, noWa: e.target.value }))}
+                        placeholder="0812..."
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Asal Kwarda</label>
+                      <input
+                        type="text"
+                        value={regForm.asalKwarda}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, asalKwarda: e.target.value }))}
+                        placeholder="Contoh: Kwarda Kota Semarang"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Qabilah / Instansi</label>
+                      <input
+                        type="text"
+                        value={regForm.qabilah}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, qabilah: e.target.value }))}
+                        placeholder="Nama Qabilah / Sekolah / PTMA"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Program Pelatihan</label>
+                      <input
+                        type="text"
+                        readOnly
+                        value={programDisplayName}
+                        className="w-full px-3.5 py-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-950 outline-none cursor-default"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs font-bold text-slate-700">Golongan Pelatih</label>
+                      <select
+                        value={regForm.pelatihGolongan}
+                        onChange={(e) => setRegForm(prev => ({ ...prev, pelatihGolongan: e.target.value }))}
+                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:border-hw-green focus:ring-2 focus:ring-hw-green/15 outline-none cursor-pointer"
+                      >
+                        {PELATIH_GOLONGAN_OPTIONS.map(opt => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Schedule & Fee Summary */}
+                  <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700 font-medium">
+                    <div className="flex items-center gap-1.5">
+                      <MapPin size={13} className="text-hw-green shrink-0" />
+                      <span className="truncate">{registerModalActivity.lokasiPelatihan || 'Pusdiklat HW Jateng'}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Calendar size={13} className="text-hw-green shrink-0" />
+                      <span className="truncate">{registerModalActivity.tanggalPelatihan || 'Sesuai Jadwal'}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:col-span-2 pt-1.5 border-t border-slate-200/70">
+                      <span className="font-bold text-emerald-800">Biaya: {pay.biayaPelatihan}</span>
+                      <span className="text-slate-300">•</span>
+                      <span className="truncate text-slate-600">{pay.rekeningPembiayaan}</span>
+                    </div>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={regForm.agreeChecked}
+                      onChange={(e) => setRegForm(prev => ({ ...prev, agreeChecked: e.target.checked }))}
+                      className="mt-0.5 w-4 h-4 rounded border-slate-300 text-hw-green focus:ring-hw-green cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] text-slate-600 font-medium leading-relaxed">
+                      Saya menyatakan data diri di atas sudah benar dan siap mengikuti rangkaian pelatihan <strong>{programDisplayName}</strong>.
+                    </span>
+                  </label>
+
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegisterModalActivity(null);
+                        setRegError('');
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={regSubmitting}
+                      className="px-6 py-2.5 rounded-xl bg-hw-green hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider flex items-center gap-2 shadow-md shadow-hw-green/20 disabled:opacity-60 transition-all cursor-pointer"
+                    >
+                      {regSubmitting ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" />
+                          <span>Mendaftar...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Daftar</span>
+                          <ChevronRight size={15} />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </motion.div>
+          </div>
         );
       })()}
 
