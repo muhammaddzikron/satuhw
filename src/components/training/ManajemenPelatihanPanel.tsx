@@ -501,31 +501,105 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   return (
     <div className="space-y-4 text-left">
       {/* Sub-navigation for Tab 2 */}
-      <div className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1.5 flex flex-wrap gap-1.5">
-        {[
-          { id: 'jenis', label: '1. Kelola Jenis Pelatihan', icon: Layers },
-          { id: 'jenjang', label: '2. Kelola Jenjang', icon: BookOpen },
-          { id: 'kurikulum', label: '3. Kelola Kurikulum', icon: FileText },
-          { id: 'pelatih', label: '4. Pelatih & Asisten', icon: Users },
-          { id: 'biaya', label: '5. Biaya & Pembayaran', icon: Wallet }
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = subSection === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSubSection(item.id as any)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all border ${
-                active
-                  ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200/80 hover:border-teal-300 hover:text-teal-800 hover:bg-sky-50/40'
-              }`}
-            >
-              <Icon size={14} className={active ? 'text-sky-100' : 'text-teal-700'} /> {item.label}
-            </button>
-          );
-        })}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between px-1 text-xs">
+          <span className="font-semibold text-slate-600">
+            Menu Pengaturan Manajemen Pelatihan
+          </span>
+          <span className="text-slate-500 tabular-nums">
+            5 Menu Konfigurasi
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {[
+            {
+              id: 'jenis',
+              title: '1. Jenis & Program',
+              sub: `${allTrainingActivities.length} Program · ${trainingTypes.length} Jenis`,
+              icon: Layers,
+              iconBg: 'bg-emerald-600',
+              hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
+            },
+            {
+              id: 'jenjang',
+              title: '2. Jenjang Pelatihan',
+              sub: `${jenjangs.length} Jenjang & KKM`,
+              icon: BookOpen,
+              iconBg: 'bg-teal-600',
+              hoverClass: 'hover:border-teal-300 hover:bg-teal-50/40'
+            },
+            {
+              id: 'kurikulum',
+              title: '3. Kurikulum Materi',
+              sub: `${localCurriculum.length} Sesi Materi`,
+              icon: FileText,
+              iconBg: 'bg-blue-600',
+              hoverClass: 'hover:border-blue-300 hover:bg-blue-50/40'
+            },
+            {
+              id: 'pelatih',
+              title: '4. Pelatih & Asisten',
+              sub: `${detectedJari1Members.length} Pelatih · ${detectedJati2Members.length} Asisten`,
+              icon: Users,
+              iconBg: 'bg-indigo-600',
+              hoverClass: 'hover:border-indigo-300 hover:bg-indigo-50/40'
+            },
+            {
+              id: 'biaya',
+              title: '5. Biaya & Pembayaran',
+              sub: 'Tarif & Rekening Panitia',
+              icon: Wallet,
+              iconBg: 'bg-amber-600',
+              hoverClass: 'hover:border-amber-300 hover:bg-amber-50/40'
+            }
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = subSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSubSection(item.id as any)}
+                className={`p-4 rounded-2xl border text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                  active
+                    ? 'bg-gradient-to-br from-teal-800 via-cyan-700 to-sky-700 text-white border-teal-500 ring-2 ring-teal-400/40 shadow-md'
+                    : `bg-white text-slate-800 border-slate-200 shadow-2xs hover:-translate-y-0.5 hover:shadow-sm ${item.hoverClass}`
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${
+                      active ? 'bg-white text-teal-900 shadow-xs' : `${item.iconBg} text-white shadow-xs`
+                    }`}
+                  >
+                    <Icon size={17} />
+                  </div>
+                  {active && (
+                    <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
+                      Aktif
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div
+                    className={`text-xs sm:text-[13px] font-bold leading-snug truncate ${
+                      active ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    {item.title}
+                  </div>
+                  <div
+                    className={`text-[11px] font-medium mt-0.5 truncate tabular-nums ${
+                      active ? 'text-sky-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {item.sub}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* SECTION 1: KELOLA JENIS & KEGIATAN PELATIHAN */}

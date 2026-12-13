@@ -42,7 +42,8 @@ import {
   getAttendanceStatsForApp,
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS,
-  extractAttendanceStatus
+  extractAttendanceStatus,
+  extractPenugasanWajib2
 } from '../utils/trainingUtils';
 import { DEFAULT_50_QUESTIONS, getQuestionsForTarget, getTestConfigForTarget } from '../data/trainingQuestions';
 import { 
@@ -245,7 +246,8 @@ import {
   Clock,
   ArrowRightLeft,
   AlignJustify,
-  Bot
+  Bot,
+  ClipboardList
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
 import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
@@ -8394,43 +8396,58 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               </div>
 
               {/* 2 MAIN TABS */}
-              <div className="bg-slate-100/90 border border-slate-200/90 rounded-2xl p-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setTrainingMainTab('peserta_evaluasi')}
                   className={cn(
-                    "px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer border flex items-center gap-3.5",
+                    "px-4 py-4 rounded-2xl text-left transition-all duration-150 cursor-pointer border flex items-center gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
                     trainingMainTab === 'peserta_evaluasi'
-                      ? "bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 text-white border-emerald-600 shadow-md shadow-emerald-900/10"
-                      : "bg-white text-slate-800 border-slate-200/90 hover:border-emerald-300 hover:bg-emerald-50/40 shadow-2xs"
+                      ? "bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-700 text-white border-emerald-600 ring-2 ring-emerald-400/35 shadow-md"
+                      : "bg-white text-slate-800 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 hover:-translate-y-0.5 shadow-2xs"
                   )}
                 >
                   <div
                     className={cn(
-                      "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors",
+                      "w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors",
                       trainingMainTab === 'peserta_evaluasi'
-                        ? "bg-white/15 border-white/25 text-white"
-                        : "bg-emerald-50 border-emerald-200/80 text-emerald-700"
+                        ? "bg-white text-emerald-800 shadow-xs"
+                        : "bg-emerald-600 text-white shadow-xs"
                     )}
                   >
-                    <UserCheck size={18} />
+                    <UserCheck size={20} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div
-                      className={cn(
-                        "text-xs font-extrabold uppercase tracking-wider",
-                        trainingMainTab === 'peserta_evaluasi' ? "text-white" : "text-slate-900"
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "text-[11px] font-bold tracking-wide",
+                          trainingMainTab === 'peserta_evaluasi' ? "text-emerald-100" : "text-emerald-700"
+                        )}
+                      >
+                        Tab 1 · Operasional Peserta
+                      </span>
+                      {trainingMainTab === 'peserta_evaluasi' && (
+                        <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
+                          Aktif
+                        </span>
                       )}
-                    >
-                      TAB 1 · Peserta &amp; Evaluasi
                     </div>
                     <div
                       className={cn(
-                        "text-[11px] mt-0.5 leading-snug",
-                        trainingMainTab === 'peserta_evaluasi' ? "text-emerald-50/90" : "text-slate-600"
+                        "text-sm font-bold leading-snug mt-0.5 truncate",
+                        trainingMainTab === 'peserta_evaluasi' ? "text-white" : "text-slate-900"
                       )}
                     >
-                      Data Peserta, Rekap Presensi, Pre/Post Test &amp; Hasil Evaluasi
+                      Peserta &amp; Evaluasi Pelatihan
+                    </div>
+                    <div
+                      className={cn(
+                        "text-[11px] mt-0.5 leading-snug truncate tabular-nums",
+                        trainingMainTab === 'peserta_evaluasi' ? "text-emerald-50/90" : "text-slate-500"
+                      )}
+                    >
+                      {trainingApps.length} Peserta · Presensi, Penugasan Wajib 1 &amp; 2, Piagam
                     </div>
                   </div>
                 </button>
@@ -8440,38 +8457,53 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     type="button"
                     onClick={() => setTrainingMainTab('manajemen_pelatihan')}
                     className={cn(
-                      "px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer border flex items-center gap-3.5",
+                      "px-4 py-4 rounded-2xl text-left transition-all duration-150 cursor-pointer border flex items-center gap-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600",
                       trainingMainTab === 'manajemen_pelatihan'
-                        ? "bg-gradient-to-r from-teal-700 via-cyan-700 to-sky-700 text-white border-teal-600 shadow-md shadow-teal-900/10"
-                        : "bg-white text-slate-800 border-slate-200/90 hover:border-teal-300 hover:bg-sky-50/40 shadow-2xs"
+                        ? "bg-gradient-to-br from-teal-800 via-cyan-700 to-sky-700 text-white border-teal-600 ring-2 ring-teal-400/35 shadow-md"
+                        : "bg-white text-slate-800 border-slate-200 hover:border-teal-300 hover:bg-sky-50/40 hover:-translate-y-0.5 shadow-2xs"
                     )}
                   >
                     <div
                       className={cn(
-                        "w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-colors",
+                        "w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors",
                         trainingMainTab === 'manajemen_pelatihan'
-                          ? "bg-white/15 border-white/25 text-white"
-                          : "bg-sky-50 border-sky-200/80 text-teal-700"
+                          ? "bg-white text-teal-800 shadow-xs"
+                          : "bg-teal-600 text-white shadow-xs"
                       )}
                     >
-                      <GraduationCap size={18} />
+                      <GraduationCap size={20} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div
-                        className={cn(
-                          "text-xs font-extrabold uppercase tracking-wider",
-                          trainingMainTab === 'manajemen_pelatihan' ? "text-white" : "text-slate-900"
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={cn(
+                            "text-[11px] font-bold tracking-wide",
+                            trainingMainTab === 'manajemen_pelatihan' ? "text-sky-100" : "text-teal-700"
+                          )}
+                        >
+                          Tab 2 · Konfigurasi Program
+                        </span>
+                        {trainingMainTab === 'manajemen_pelatihan' && (
+                          <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
+                            Aktif
+                          </span>
                         )}
-                      >
-                        TAB 2 · Manajemen Pelatihan
                       </div>
                       <div
                         className={cn(
-                          "text-[11px] mt-0.5 leading-snug",
-                          trainingMainTab === 'manajemen_pelatihan' ? "text-sky-50/90" : "text-slate-600"
+                          "text-sm font-bold leading-snug mt-0.5 truncate",
+                          trainingMainTab === 'manajemen_pelatihan' ? "text-white" : "text-slate-900"
                         )}
                       >
-                        Jenis Pelatihan, Jenjang, Kurikulum, Tim Pelatih &amp; Biaya
+                        Manajemen Pelatihan
+                      </div>
+                      <div
+                        className={cn(
+                          "text-[11px] mt-0.5 leading-snug truncate tabular-nums",
+                          trainingMainTab === 'manajemen_pelatihan' ? "text-sky-50/90" : "text-slate-500"
+                        )}
+                      >
+                        {allTrainingActivitiesList.length} Program · Jenis, Jenjang, Kurikulum, Pelatih &amp; Biaya
                       </div>
                     </div>
                   </button>
@@ -8481,32 +8513,130 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {/* TAB 1: PESERTA & EVALUASI */}
               {trainingMainTab === 'peserta_evaluasi' && (
                 <div className="space-y-4">
-                  <div className="bg-slate-100/80 border border-slate-200/90 rounded-xl p-1.5 grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-                    {[
-                      { id: 'peserta', num: '1.', label: 'Data Peserta Pelatihan' },
-                      { id: 'presensi', num: '2.', label: 'Rekap Presensi Peserta' },
-                      { id: 'ujian', num: '3.', label: 'Penugasan Wajib 1 (Pre/Post Test)' },
-                      { id: 'tugas2', num: '4.', label: 'Penugasan Wajib 2 (Syiar, Refleksi & RTL)' },
-                      { id: 'evaluasi', num: '5.', label: 'Rekap Evaluasi & Piagam' }
-                    ].map((sub) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => setTrainingSubTab(sub.id as any)}
-                        className={cn(
-                          "w-full sm:w-auto px-2.5 sm:px-3.5 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-all border",
-                          trainingSubTab === sub.id
-                            ? "bg-emerald-700 text-white border-emerald-700 shadow-xs"
-                            : "bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:text-emerald-800 hover:bg-emerald-50/40"
-                        )}
-                      >
-                        <span className={cn("shrink-0 tabular-nums", trainingSubTab === sub.id ? "text-emerald-100" : "text-emerald-700")}>
-                          {sub.num}
-                        </span>
-                        <span className="min-w-0">{sub.label}</span>
-                      </button>
-                    ))}
-                  </div>
+                  {(() => {
+                    const activeTrainingApps = trainingApps.filter((t) => {
+                      const st = String(t?.status || '').toLowerCase();
+                      return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
+                    });
+                    const testedCount = activeTrainingApps.filter(
+                      (t) => getAppPreTestScore(t) !== null || getAppPostTestScore(t) !== null
+                    ).length;
+                    const pw2FullCount = activeTrainingApps.filter(
+                      (t) => extractPenugasanWajib2(t).scores.overall >= 100
+                    ).length;
+                    const piagamIssuedCount = activeTrainingApps.filter(
+                      (t) => t.validasiPiagam === true || t.validasiPiagam === 'true' || t.statusKelulusan === 'Lulus'
+                    ).length;
+
+                    const subMenus = [
+                      {
+                        id: 'peserta',
+                        title: '1. Data Peserta',
+                        sub: `${trainingApps.length} Terdaftar · ${activeTrainingApps.length} Aktif`,
+                        icon: Users,
+                        iconBg: 'bg-emerald-600',
+                        hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
+                      },
+                      {
+                        id: 'presensi',
+                        title: '2. Rekap Presensi',
+                        sub: `Kehadiran ${activeTrainingApps.length} Peserta Live`,
+                        icon: CheckCircle2,
+                        iconBg: 'bg-teal-600',
+                        hoverClass: 'hover:border-teal-300 hover:bg-teal-50/40'
+                      },
+                      {
+                        id: 'ujian',
+                        title: '3. Penugasan Wajib 1',
+                        sub: `Pre/Post Test · ${testedCount} Peserta`,
+                        icon: FileText,
+                        iconBg: 'bg-blue-600',
+                        hoverClass: 'hover:border-blue-300 hover:bg-blue-50/40'
+                      },
+                      {
+                        id: 'tugas2',
+                        title: '4. Penugasan Wajib 2',
+                        sub: `Syiar, Refleksi & RTL · ${pw2FullCount} Lengkap`,
+                        icon: ClipboardList,
+                        iconBg: 'bg-indigo-600',
+                        hoverClass: 'hover:border-indigo-300 hover:bg-indigo-50/40'
+                      },
+                      {
+                        id: 'evaluasi',
+                        title: '5. Evaluasi & Piagam',
+                        sub: `Nilai Akhir · ${piagamIssuedCount} Piagam Terbit`,
+                        icon: Award,
+                        iconBg: 'bg-amber-600',
+                        hoverClass: 'hover:border-amber-300 hover:bg-amber-50/40'
+                      }
+                    ];
+
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-1 text-xs">
+                          <span className="font-semibold text-slate-600">
+                            Menu Peserta &amp; Evaluasi Pelatihan
+                          </span>
+                          <span className="text-slate-500 tabular-nums">
+                            5 Menu · Sinkron Realtime
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                          {subMenus.map((sub) => {
+                            const Icon = sub.icon;
+                            const isActive = trainingSubTab === sub.id;
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => setTrainingSubTab(sub.id as any)}
+                                className={cn(
+                                  "p-4 rounded-2xl border text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                                  isActive
+                                    ? "bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-700 text-white border-emerald-500 ring-2 ring-emerald-400/40 shadow-md"
+                                    : `bg-white text-slate-800 border-slate-200 shadow-2xs hover:-translate-y-0.5 hover:shadow-sm ${sub.hoverClass}`
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div
+                                    className={cn(
+                                      "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105",
+                                      isActive ? "bg-white text-emerald-900 shadow-xs" : `${sub.iconBg} text-white shadow-xs`
+                                    )}
+                                  >
+                                    <Icon size={17} />
+                                  </div>
+                                  {isActive && (
+                                    <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
+                                      Aktif
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div
+                                    className={cn(
+                                      "text-xs sm:text-[13px] font-bold leading-snug truncate",
+                                      isActive ? "text-white" : "text-slate-900"
+                                    )}
+                                  >
+                                    {sub.title}
+                                  </div>
+                                  <div
+                                    className={cn(
+                                      "text-[11px] font-medium mt-0.5 truncate tabular-nums",
+                                      isActive ? "text-emerald-100" : "text-slate-500"
+                                    )}
+                                  >
+                                    {sub.sub}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {trainingSubTab === 'peserta' && (
                     <DataPesertaPelatihanPanel
