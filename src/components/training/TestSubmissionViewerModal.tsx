@@ -15,6 +15,7 @@ import {
   getAppTasksList, 
   getAppAttendanceMap,
   extractAttendanceStatus,
+  extractPenugasanWajib2,
   reconstructAnswersForScore,
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
@@ -131,8 +132,10 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
     postTestData.score = postScore;
   }
 
-  // Parse Tugas (Submitted assignments)
+  // Parse Tugas (Submitted assignments & Penugasan Wajib 2)
   const submittedTasks: any[] = getAppTasksList(currentApp);
+  const regularSubmittedTasks: any[] = submittedTasks.filter((t: any) => t && t.type !== 'penugasan_wajib_2');
+  const pw2Data = extractPenugasanWajib2(currentApp);
 
   // Parse Kehadiran (Attendance)
   const attendanceMap: Record<string, any> = getAppAttendanceMap(currentApp);
@@ -428,11 +431,11 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             }`}
           >
             <FileText size={14} className={activeTab === 'tugas' ? 'text-emerald-600' : ''} />
-            3. Berkas Tugas
-            <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-              submittedTasks.length > 0 ? 'bg-blue-100 text-blue-800 font-black' : 'bg-gray-200 text-gray-600'
+            3. Penugasan &amp; PW2
+            <span className={`text-[10px] px-2 py-0.5 rounded-full tabular-nums ${
+              pw2Data.scores.overall > 0 || regularSubmittedTasks.length > 0 ? 'bg-blue-100 text-blue-800 font-black' : 'bg-gray-200 text-gray-600'
             }`}>
-              {submittedTasks.length} Tugas
+              PW2 {pw2Data.scores.overall}% · {regularSubmittedTasks.length} Berkas
             </span>
           </button>
 
@@ -670,20 +673,150 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             </div>
           )}
 
-          {/* TAB 3: BERKAS & TUGAS PENGUMPULAN */}
+          {/* TAB 3: PENUGASAN WAJIB 2 & BERKAS TUGAS */}
           {activeTab === 'tugas' && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              {/* REKAP PENUGASAN WAJIB 2 */}
+              <div className="bg-gradient-to-br from-emerald-50 to-teal-50/70 border border-emerald-200 rounded-3xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white px-2.5 py-0.5 rounded-md">
+                      Penugasan Wajib 2
+                    </span>
+                    <h4 className="text-sm font-black text-emerald-950 uppercase tracking-wider mt-1">
+                      Syiar, Refleksi 1, Refleksi 2 &amp; Rencana Tindak Lanjut (RTL)
+                    </h4>
+                  </div>
+                  <div className="bg-white border border-emerald-200 rounded-2xl px-3.5 py-1.5 text-right">
+                    <div className="text-[9px] font-black uppercase text-emerald-700">Skor Total PW2</div>
+                    <div className="text-lg font-black text-emerald-900 tabular-nums">{pw2Data.scores.overall}%</div>
+                  </div>
+                </div>
+
+                {/* 4 Score Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[
+                    { label: '1. Syiar', score: pw2Data.scores.syiar },
+                    { label: '2. Refleksi 1', score: pw2Data.scores.refleksi1 },
+                    { label: '3. Refleksi 2', score: pw2Data.scores.refleksi2 },
+                    { label: '4. RTL', score: pw2Data.scores.rtl }
+                  ].map((item) => (
+                    <div key={item.label} className="bg-white rounded-2xl border border-emerald-200/80 p-3 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">{item.label}</span>
+                      <span className={`text-xs font-black tabular-nums px-2 py-0.5 rounded-md ${
+                        item.score >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {item.score}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Detailed PW2 Submitted Content */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {/* Syiar Detail */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h5 className="font-black text-slate-900">1. Syiar Media Sosial HW Jateng</h5>
+                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.syiar}%</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      {[
+                        { label: 'Instagram', ok: Boolean(pw2Data.syiar?.data?.instagram) },
+                        { label: 'TikTok', ok: Boolean(pw2Data.syiar?.data?.tiktok) },
+                        { label: 'YouTube', ok: Boolean(pw2Data.syiar?.data?.youtube) }
+                      ].map((c) => (
+                        <span
+                          key={c.label}
+                          className={`px-2.5 py-1 rounded-lg font-bold border ${
+                            c.ok
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-slate-50 text-slate-400 border-slate-200'
+                          }`}
+                        >
+                          {c.ok ? '✓' : '○'} {c.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* RTL Detail */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <h5 className="font-black text-slate-900">4. Rencana Tindak Lanjut (RTL)</h5>
+                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.rtl}%</span>
+                    </div>
+                    {pw2Data.rtl?.data ? (
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        <div><strong>Penyelenggara:</strong> {pw2Data.rtl.data.penyelenggara || '-'}</div>
+                        <div><strong>Pelatih Pemantau:</strong> <span className="text-emerald-800 font-bold">{pw2Data.rtl.data.pelatihMonitoring || '-'}</span></div>
+                        <div><strong>1. Langkah:</strong> {pw2Data.rtl.data.q1 || '-'}</div>
+                        <div><strong>2. Potensi &amp; Dukungan:</strong> {pw2Data.rtl.data.q2 || '-'}</div>
+                        <div><strong>3. Hambatan:</strong> {pw2Data.rtl.data.q3 || '-'}</div>
+                        <div><strong>4. Kegiatan Kongkrit:</strong> {pw2Data.rtl.data.q4 || '-'}</div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 italic">Belum mengisi RTL.</p>
+                    )}
+                  </div>
+
+                  {/* Refleksi 1 Detail */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <h5 className="font-black text-slate-900">2. Refleksi 1</h5>
+                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.refleksi1}%</span>
+                    </div>
+                    {pw2Data.refleksi1?.data ? (
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        <div className="text-[10px] text-slate-400 font-semibold">
+                          {pw2Data.refleksi1.data.tanggal || ''} {pw2Data.refleksi1.data.jam ? `• ${pw2Data.refleksi1.data.jam}` : ''}
+                        </div>
+                        <div><strong>1. Kegiatan:</strong> {pw2Data.refleksi1.data.q1 || '-'}</div>
+                        <div><strong>2. Berkesan:</strong> {pw2Data.refleksi1.data.q2 || '-'}</div>
+                        <div><strong>3. Kendala &amp; Solusi:</strong> {pw2Data.refleksi1.data.q3 || '-'}</div>
+                        <div><strong>4. Pelajaran/Nilai:</strong> {pw2Data.refleksi1.data.q4 || '-'}</div>
+                        <div><strong>5. Perbaikan:</strong> {pw2Data.refleksi1.data.q5 || '-'}</div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 italic">Belum mengisi Refleksi 1.</p>
+                    )}
+                  </div>
+
+                  {/* Refleksi 2 Detail */}
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <h5 className="font-black text-slate-900">3. Refleksi 2</h5>
+                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.refleksi2}%</span>
+                    </div>
+                    {pw2Data.refleksi2?.data ? (
+                      <div className="space-y-1 text-[11px] text-slate-600">
+                        <div className="text-[10px] text-slate-400 font-semibold">
+                          {pw2Data.refleksi2.data.tanggal || ''} {pw2Data.refleksi2.data.jam ? `• ${pw2Data.refleksi2.data.jam}` : ''}
+                        </div>
+                        <div><strong>1. Kegiatan:</strong> {pw2Data.refleksi2.data.q1 || '-'}</div>
+                        <div><strong>2. Berkesan:</strong> {pw2Data.refleksi2.data.q2 || '-'}</div>
+                        <div><strong>3. Kendala &amp; Solusi:</strong> {pw2Data.refleksi2.data.q3 || '-'}</div>
+                        <div><strong>4. Pelajaran/Nilai:</strong> {pw2Data.refleksi2.data.q4 || '-'}</div>
+                        <div><strong>5. Perbaikan:</strong> {pw2Data.refleksi2.data.q5 || '-'}</div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 italic">Belum mengisi Refleksi 2.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-black text-gray-800 uppercase tracking-wider">
-                    Daftar Pengumpulan Berkas Tugas Peserta
+                    Daftar Pengumpulan Berkas Tugas Tambahan Peserta
                   </h4>
                   <p className="text-[11px] text-gray-400 font-medium">
-                    Total {submittedTasks.length} tugas telah diunggah oleh peserta ini
+                    Total {regularSubmittedTasks.length} berkas tugas telah diunggah oleh peserta ini
                   </p>
                 </div>
 
-                {submittedTasks.length === 0 && (
+                {regularSubmittedTasks.length === 0 && (
                   <button
                     onClick={handleGenerateSubmissionsForThisParticipant}
                     disabled={isGenerating}
@@ -695,27 +828,16 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                 )}
               </div>
 
-              {submittedTasks.length === 0 ? (
-                <div className="p-12 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200 text-gray-400 space-y-3">
-                  <FileText size={36} className="mx-auto text-gray-300" />
+              {regularSubmittedTasks.length === 0 ? (
+                <div className="p-8 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200 text-gray-400 space-y-2">
+                  <FileText size={30} className="mx-auto text-gray-300" />
                   <p className="font-black text-xs uppercase tracking-wider text-gray-600">
-                    Belum Ada Tugas yang Dikumpulkan
+                    Belum Ada Berkas Tugas Tambahan yang Dikumpulkan
                   </p>
-                  <p className="text-[11px] text-gray-400 max-w-md mx-auto">
-                    Peserta belum mengunggah berkas penugasan materi kurikulum melalui portal pelatihan. Anda dapat membuat contoh tugas untuk memverifikasi alur penilaian.
-                  </p>
-                  <button
-                    onClick={handleGenerateSubmissionsForThisParticipant}
-                    disabled={isGenerating}
-                    className="mt-2 px-4 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer shadow-xs transition-all disabled:opacity-50"
-                  >
-                    <Sparkles size={14} />
-                    {isGenerating ? 'Menyinkronkan...' : '⚡ Buat Contoh Berkas Tugas Peserta'}
-                  </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {submittedTasks.map((t, idx) => (
+                  {regularSubmittedTasks.map((t, idx) => (
                     <div key={idx} className="bg-white p-4.5 rounded-2xl border border-gray-200 shadow-xs space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="space-y-1">

@@ -68,8 +68,25 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
   const durationMinutes = testSettings?.durationMinutes ?? 60;
   const [timeLeft, setTimeLeft] = useState<number>(durationMinutes * 60);
 
+  const sessionInitKeyRef = React.useRef<string | null>(null);
+  const sessionRawPoolRef = React.useRef<TestQuestion[]>(activeRawPool);
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      sessionInitKeyRef.current = null;
+      return;
+    }
+
+    const modeKey = existingSubmission ? 'review' : 'take';
+    const nextSessionKey = `${testType}:${modeKey}:${participantData?.id || 'anon'}`;
+
+    // Prevent parent re-renders (new testSettings / questions object references)
+    // from wiping answers, timer, or completed results mid-session.
+    if (sessionInitKeyRef.current === nextSessionKey) {
+      return;
+    }
+    sessionInitKeyRef.current = nextSessionKey;
+    sessionRawPoolRef.current = activeRawPool;
     setSubmitError('');
 
     if (existingSubmission) {
@@ -83,7 +100,6 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
       }
       setTestCompletedResult(subObj);
       setAnswers(subObj?.answers || {});
-      // Prepare read-only safe view without exposing keys before submission
       const { safeQuestions: readOnlyQs } = prepareParticipantTestSession(activeRawPool, {
         ...testSettings,
         shuffleQuestions: false,
@@ -94,7 +110,6 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
       setSessionTokenMap({});
       setCurrentIdx(0);
     } else {
-      // Security boundary: strip correctAnswer & explanation before handing questions to interactive state
       const { safeQuestions: freshSafe, sessionTokenMap: tokenMap } = prepareParticipantTestSession(
         activeRawPool,
         testSettings
@@ -106,14 +121,16 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
       setCurrentIdx(0);
       setTimeLeft((durationMinutes || 60) * 60);
     }
-  }, [isOpen, existingSubmission, durationMinutes, activeRawPool, testSettings]);
+  }, [isOpen, testType, participantData?.id, existingSubmission, durationMinutes, activeRawPool, testSettings]);
 
   const autoSubmitTriggeredRef = React.useRef(false);
   const handleAutoSubmitRef = React.useRef<() => void>(() => {});
 
   useEffect(() => {
-    autoSubmitTriggeredRef.current = false;
-  }, [isOpen, existingSubmission]);
+    if (!isOpen) {
+      autoSubmitTriggeredRef.current = false;
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || testCompletedResult || existingSubmission || durationMinutes === 0) return;
@@ -154,12 +171,18 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
   };
 
   const handleFinalSubmit = async () => {
+    if (isSubmitting || testCompletedResult) return;
     setIsSubmitting(true);
     setSubmitError('');
     try {
-      // Grade ONLY on submission
+      // Grade against the exact question pool snapshotted for this session
+      const gradingPool = sessionRawPoolRef.current.length > 0 ? sessionRawPoolRef.current : activeRawPool;
+      const presentedIds = new Set(safeQuestions.map((q) => q.id));
+      const presentedPool = gradingPool.filter((q) => presentedIds.has(q.id));
+      const finalPool = presentedPool.length > 0 ? presentedPool : gradingPool;
+
       const kkm = testSettings?.passingScore || 70;
-      const evaluation = evaluateParticipantTest(answers, activeRawPool, kkm, sessionTokenMap);
+      const evaluation = evaluateParticipantTest(answers, finalPool, kkm, sessionTokenMap);
       const prevAttempts = Number(existingSubmission?.attemptNumber || 0);
       const submissionData = {
         testType,
@@ -175,8 +198,19 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
       };
 
       await onSubmitTest(submissionData);
+
+      // Align review mode questions to canonical unshuffled order so answers highlight accurately
+      const { safeQuestions: canonicalQs } = prepareParticipantTestSession(finalPool, {
+        ...testSettings,
+        shuffleQuestions: false,
+        shuffleOptions: false,
+        questionCount: 0
+      });
+      setSafeQuestions(canonicalQs);
+      setSessionTokenMap({});
       setAnswers(evaluation.canonicalAnswers);
       setTestCompletedResult(submissionData);
+      setCurrentIdx(0);
       setShowConfirmModal(false);
     } catch (err: any) {
       setSubmitError('Gagal mengirim jawaban: ' + (err?.message || 'Silakan coba lagi.'));

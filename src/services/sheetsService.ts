@@ -3074,7 +3074,7 @@ export const sheetsService = {
         else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
         else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
         if (remoteList.length > 0) {
-          combined = [...remoteList, ...localStored];
+          combined = [...localStored, ...remoteList];
         }
       }
 
@@ -3096,33 +3096,51 @@ export const sheetsService = {
   },
 
   subscribeToTrainingApplications(callback: (apps: any[]) => void): () => void {
-    try {
-      const stored = localStorage.getItem('training_applications');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          callback(consolidateTrainingApplications(parsed));
+    const emitFromLocal = () => {
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            const consolidated = consolidateTrainingApplications(parsed);
+            MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+            callback(consolidated);
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    };
+
+    emitFromLocal();
 
     this.getTrainingApplications(false).then(fresh => {
       if (fresh) callback(fresh);
     }).catch(() => {});
 
-    const handler = () => {
-      try {
-        const stored = localStorage.getItem('training_applications');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) callback(consolidateTrainingApplications(parsed));
-        }
-      } catch {}
+    const storageHandler = (e: StorageEvent) => {
+      if (e.key === 'training_applications') {
+        emitFromLocal();
+      }
     };
 
-    if (typeof window !== 'undefined') window.addEventListener('training_applications_updated', handler);
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('training_applications_updated', emitFromLocal);
+      window.addEventListener('storage', storageHandler);
+      try {
+        if ('BroadcastChannel' in window) {
+          bc = new BroadcastChannel('hw_training_sync');
+          bc.onmessage = () => emitFromLocal();
+        }
+      } catch {}
+    }
     return () => {
-      if (typeof window !== 'undefined') window.removeEventListener('training_applications_updated', handler);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('training_applications_updated', emitFromLocal);
+        window.removeEventListener('storage', storageHandler);
+      }
+      if (bc) {
+        try { bc.close(); } catch {}
+      }
     };
   },
 
@@ -3575,13 +3593,24 @@ export const sheetsService = {
   },
 
   async updateAttendance(id: string | number, kehadiranStr: string, extraAppInfo?: any): Promise<any> {
-    clearSheetsCache('trainingApplications');
     const appId = String(id || '').trim();
-    const list = await this.getTrainingApplications();
+    // Read local/cached list immediately so attendance is persisted in real time without waiting for remote GET
+    let list: any[] = [];
+    try {
+      const stored = localStorage.getItem('training_applications');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) list = [...parsed];
+      }
+    } catch {}
+    if (list.length === 0) {
+      const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+      if (Array.isArray(cached)) list = [...cached];
+    }
 
-    let foundIdx = list.findIndex(t => String(t.id) === appId);
+    let foundIdx = list.findIndex(t => t && String(t.id) === appId);
     if (foundIdx === -1 && extraAppInfo) {
-      foundIdx = list.findIndex(t => isSameTrainingParticipant(t, extraAppInfo));
+      foundIdx = list.findIndex(t => t && isSameTrainingParticipant(t, extraAppInfo));
     }
 
     let updated: any = null;
@@ -3593,8 +3622,17 @@ export const sheetsService = {
       list.unshift(updated);
     }
 
-    safeStorageSet('training_applications', consolidateTrainingApplications(list));
+    const consolidated = consolidateTrainingApplications(list);
+    safeStorageSet('training_applications', consolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hw_training_sync');
+        bc.postMessage({ type: 'attendance_updated', id: updated?.id || appId, ts: Date.now() });
+        bc.close();
+      }
+    } catch {}
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3613,9 +3651,9 @@ export const sheetsService = {
     tugasStr?: string,
     nilaiStr?: string,
     remarkStr?: string,
-    statusKelulusanStr?: string
+    statusKelulusanStr?: string,
+    extraAppInfo?: any
   ): Promise<any> {
-    clearSheetsCache('trainingApplications');
     const appId = String(id || '').trim();
     const updates: any = {};
     if (tugasStr !== undefined) updates.tugas = tugasStr;
@@ -3623,22 +3661,50 @@ export const sheetsService = {
     if (remarkStr !== undefined) updates.remark = remarkStr;
     if (statusKelulusanStr !== undefined) updates.statusKelulusan = statusKelulusanStr;
 
-    const list = await this.getTrainingApplications();
-    const idx = list.findIndex(t => String(t.id) === appId);
+    let list: any[] = [];
+    try {
+      const stored = localStorage.getItem('training_applications');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) list = [...parsed];
+      }
+    } catch {}
+    if (list.length === 0) {
+      list = await this.getTrainingApplications();
+    }
+
+    let idx = list.findIndex(t => t && String(t.id) === appId);
+    if (idx === -1 && extraAppInfo) {
+      idx = list.findIndex(t => t && isSameTrainingParticipant(t, extraAppInfo));
+    }
+
     let updated: any = null;
     if (idx >= 0) {
       list[idx] = { ...list[idx], ...updates };
       updated = list[idx];
-      safeStorageSet('training_applications', list);
+    } else if (extraAppInfo) {
+      updated = cleanData({ ...extraAppInfo, id: appId || `training-${Date.now()}`, ...updates });
+      list.unshift(updated);
     }
+
+    const consolidated = consolidateTrainingApplications(list);
+    safeStorageSet('training_applications', consolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hw_training_sync');
+        bc.postMessage({ type: 'assignment_updated', id: updated?.id || appId, ts: Date.now() });
+        bc.close();
+      }
+    } catch {}
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
         await this.post({
           action: 'updateAssignmentGrade',
-          id: appId,
+          id: updated?.id || appId,
           tugas: tugasStr,
           nilai: nilaiStr,
           remark: remarkStr,
@@ -3652,22 +3718,40 @@ export const sheetsService = {
     return { success: true, application: updated };
   },
 
-  async submitAssignment(id: string, tugas: string): Promise<any> {
-    return this.updateAssignmentGrade(id, tugas, undefined);
+  async submitAssignment(id: string, tugas: string, extraAppInfo?: any): Promise<any> {
+    return this.updateAssignmentGrade(id, tugas, undefined, undefined, undefined, extraAppInfo);
   },
 
   async submitTestSubmission(id: string, submission: any, extraParticipantInfo?: any): Promise<any> {
-    clearSheetsCache('trainingApplications');
     const appId = String(id || '').trim();
-    const testType = submission?.testType === 'posttest' ? 'posttest' : 'pretest';
+    // Normalize both 'post_test' and 'posttest' (previously 'post_test' fell into 'pretest'!)
+    const rawType = String(submission?.testType || '').toLowerCase().replace(/[^a-z]/g, '');
+    const testType = rawType === 'posttest' ? 'posttest' : 'pretest';
     const score = Number(submission?.score ?? 0);
-    const serializedData = typeof submission === 'string' ? submission : JSON.stringify(submission);
+    const normalizedSub =
+      typeof submission === 'object' && submission !== null
+        ? { ...submission, testType: testType === 'posttest' ? 'post_test' : 'pre_test', score }
+        : submission;
+    const serializedData = typeof normalizedSub === 'string' ? normalizedSub : JSON.stringify(normalizedSub);
     const submittedAt = submission?.submittedAt || new Date().toISOString();
 
-    const list = await this.getTrainingApplications();
-    let idx = list.findIndex(t => String(t.id) === appId);
+    // Update local/cached list immediately so UI & Admin see results in real time
+    let list: any[] = [];
+    try {
+      const stored = localStorage.getItem('training_applications');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) list = [...parsed];
+      }
+    } catch {}
+    if (list.length === 0) {
+      const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+      if (Array.isArray(cached)) list = [...cached];
+    }
+
+    let idx = list.findIndex(t => t && String(t.id) === appId);
     if (idx === -1 && extraParticipantInfo) {
-      idx = list.findIndex(t => isSameTrainingParticipant(t, extraParticipantInfo));
+      idx = list.findIndex(t => t && isSameTrainingParticipant(t, extraParticipantInfo));
     }
 
     const testFields =
@@ -3691,8 +3775,17 @@ export const sheetsService = {
       list.unshift(updated);
     }
 
-    safeStorageSet('training_applications', consolidateTrainingApplications(list));
+    const consolidated = consolidateTrainingApplications(list);
+    safeStorageSet('training_applications', consolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hw_training_sync');
+        bc.postMessage({ type: 'test_submitted', id: updated.id, testType, score, ts: Date.now() });
+        bc.close();
+      }
+    } catch {}
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3703,7 +3796,8 @@ export const sheetsService = {
           testType,
           score,
           data: serializedData,
-          submittedAt
+          submittedAt,
+          ...testFields
         });
       } catch (e) {
         console.warn('submitTestSubmission Sheets warning:', e);

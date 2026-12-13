@@ -42,6 +42,7 @@ import { isOnlyTrainingActivity } from '../utils/activityUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
 import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
+import { PenugasanWajib2Panel } from '../components/training/PenugasanWajib2Panel';
 import { 
   DEFAULT_PRE_TEST_SETTINGS, 
   DEFAULT_POST_TEST_SETTINGS, 
@@ -56,7 +57,8 @@ import {
   isSameTrainingParticipant, 
   normalizeParticipantName,
   recordStructuredAttendance,
-  extractAttendanceStatus
+  extractAttendanceStatus,
+  extractPenugasanWajib2
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -100,7 +102,7 @@ export default function PelatihanPage() {
   };
   
   // Tab within verified participant portal
-  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'piagam'>('materi');
+  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'piagam'>('materi');
   const [materiList, setMateriList] = useState<any[]>([]);
   const [loadingMateri, setLoadingMateri] = useState(false);
   
@@ -665,34 +667,115 @@ export default function PelatihanPage() {
       setUserApp(updatedUserApp);
       setApplications(prev => prev.map(app => (app.id === currentApp.id || (user && isUserAppMatch(app, user))) ? { ...app, kehadiran: updatedKehadiranStr } : app));
 
-      // Local storage instant persistence
-      try {
-        const stored = localStorage.getItem('training_applications');
-        if (stored) {
-          const list = JSON.parse(stored);
-          if (Array.isArray(list)) {
-            const updatedList = list.map((item: any) => {
-              if (item && (String(item.id) === String(currentApp.id) || (user && isUserAppMatch(item, user)))) {
-                return { ...item, kehadiran: updatedKehadiranStr };
-              }
-              return item;
-            });
-            localStorage.setItem('training_applications', JSON.stringify(updatedList));
-          }
-        }
-      } catch (e) {}
+      // Real-time persist & broadcast to Admin + sync to Google Spreadsheet
+      await sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr, updatedUserApp);
 
-      // Background persist & sync to Google Spreadsheet
-      await sheetsService.updateAttendance(currentApp.id, updatedKehadiranStr, currentApp);
+      const liveTotalSessions = resolvedProgramMeta.sessions.length || 1;
+      const liveHadirCount = resolvedProgramMeta.sessions.filter(
+        (s) => extractAttendanceStatus(attResult.updatedMap[s.id]) === 'hadir'
+      ).length;
+      const livePct = Math.round((liveHadirCount / liveTotalSessions) * 100);
 
       setActiveEditSession(null);
-      showPortalBanner('success', `Presensi ${normalizedStatus === 'hadir' ? 'Hadir' : normalizedStatus === 'izin' ? 'Izin' : 'Tidak Hadir'} berhasil disimpan dan terekap otomatis.`);
+      showPortalBanner(
+        'success',
+        `Presensi ${normalizedStatus === 'hadir' ? 'Hadir' : normalizedStatus === 'izin' ? 'Izin' : 'Tidak Hadir'} tersimpan real-time (Skor Kehadiran: ${livePct}%) dan langsung terpantau oleh Admin.`
+      );
     } catch (err: any) {
       setActiveEditSession(null);
       showPortalBanner('error', err?.message || 'Gagal menyimpan presensi.');
     } finally {
       setSavingAttendance(prev => ({ ...prev, [sessionId]: false }));
     }
+  };
+
+  // Real-time Penugasan Wajib 2 (Syiar, Refleksi 1, Refleksi 2, RTL) persistence
+  const handleSavePenugasanWajib2Section = async (sectionRecord: {
+    id: string;
+    type: 'penugasan_wajib_2';
+    category: 'syiar' | 'refleksi1' | 'refleksi2' | 'rtl';
+    title: string;
+    score: number;
+    nilai: number;
+    data: Record<string, any>;
+    submittedAt: string;
+    updatedAt: string;
+  }) => {
+    let currentApp = userApp;
+    if (!currentApp) {
+      currentApp =
+        approvedUserApps.find(
+          (a) => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
+        ) ||
+        applications.find((a) => isUserAppMatch(a, user)) ||
+        approvedUserApps[0];
+    }
+
+    if (!currentApp && user) {
+      const newAppId = `train-app-${Date.now()}`;
+      currentApp = {
+        id: newAppId,
+        userId: user.id || `user-${Date.now()}`,
+        nama: user.namaLengkap || user.nama || 'Peserta Pelatihan',
+        email: user.email || '',
+        noWa: user.noHp || '',
+        nbm: (user as any)?.nbm || '',
+        asalDaerah: user.asalKwarda || 'Jawa Tengah',
+        pelatihanAkanDiikuti: selectedActivity?.namaKegiatan || selectedActivity?.jenisPelatihan || selectedLevel || 'Jaya Melati 1',
+        lokasiPelatihan: selectedActivity?.lokasiPelatihan || selectedActivity?.lokasi || '',
+        activityId: selectedActivity?.id || '',
+        status: 'approved',
+        statusPembayaran: 'Lunas',
+        statusKelulusan: 'Proses Pelatihan'
+      };
+      await sheetsService.applyTraining(currentApp).catch((e) => console.warn(e));
+      setApplications((prev) => [currentApp, ...prev]);
+      setUserApp(currentApp);
+    }
+
+    if (!currentApp) {
+      throw new Error('Data pendaftaran pelatihan tidak ditemukan.');
+    }
+
+    let currentTasks: any[] = [];
+    try {
+      currentTasks = currentApp.tugas
+        ? typeof currentApp.tugas === 'string'
+          ? JSON.parse(currentApp.tugas)
+          : currentApp.tugas
+        : [];
+      if (!Array.isArray(currentTasks)) currentTasks = [];
+    } catch {
+      currentTasks = [];
+    }
+
+    const existingIdx = currentTasks.findIndex(
+      (t: any) =>
+        t &&
+        (t.id === sectionRecord.id ||
+          (t.type === 'penugasan_wajib_2' && t.category === sectionRecord.category))
+    );
+
+    const updatedTasks = [...currentTasks];
+    if (existingIdx >= 0) {
+      updatedTasks[existingIdx] = { ...updatedTasks[existingIdx], ...sectionRecord };
+    } else {
+      updatedTasks.push(sectionRecord);
+    }
+
+    const updatedTasksStr = JSON.stringify(updatedTasks);
+    const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
+
+    setUserApp(updatedUserApp);
+    setApplications((prev) =>
+      prev.map((app) =>
+        app.id === currentApp.id || (user && isUserAppMatch(app, user))
+          ? { ...app, tugas: updatedTasksStr }
+          : app
+      )
+    );
+
+    await sheetsService.submitAssignment(currentApp.id, updatedTasksStr, updatedUserApp);
   };
 
   // Participant assignment submission
@@ -771,7 +854,7 @@ export default function PelatihanPage() {
     }
   };
 
-  const handleUserDeleteTask = (taskIndex: number) => {
+  const handleUserDeleteTask = (targetTask: any) => {
     let currentApp = userApp;
     if (!currentApp) {
       currentApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
@@ -793,16 +876,19 @@ export default function PelatihanPage() {
             currentTasks = [];
           }
 
-          const updatedTasks = currentTasks.filter((_, idx) => idx !== taskIndex);
+          const updatedTasks = currentTasks.filter((t: any) => {
+            if (!t) return false;
+            if (t.type === 'penugasan_wajib_2') return true;
+            if (targetTask?.id && t.id) return String(t.id) !== String(targetTask.id);
+            return !(t.title === targetTask?.title && t.link === targetTask?.link && t.submittedAt === targetTask?.submittedAt);
+          });
           const updatedTasksStr = JSON.stringify(updatedTasks);
 
-          await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
+          await sheetsService.submitAssignment(currentApp.id, updatedTasksStr, { ...currentApp, tugas: updatedTasksStr });
           const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
           setUserApp(updatedUserApp);
           setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
-          window.dispatchEvent(new Event('training_applications_updated'));
           showPortalBanner('success', 'Pengumpulan tugas berhasil dihapus.');
-          loadData();
         } catch (err: any) {
           showPortalBanner('error', 'Gagal menghapus tugas: ' + (err?.message || 'Terjadi kesalahan'));
         }
@@ -1737,6 +1823,7 @@ export default function PelatihanPage() {
                   ? Math.round((attendedSessionsCount / totalCurriculumSessions) * 100) 
                   : 0;
                 const isPiagamValidated = userApp && (userApp.statusKelulusan === 'Lulus' || userApp.validasiPiagam === true);
+                const pw2Summary = extractPenugasanWajib2(userApp);
 
                 return (
                   <div className="space-y-4">
@@ -1746,15 +1833,16 @@ export default function PelatihanPage() {
                           Menu & Fitur Portal Peserta Pelatihan
                         </span>
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                          4 Menu Pelatihan
+                          5 Menu Pelatihan
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                         {[
                           { id: 'materi', title: '1. Materi Pelatihan', sub: 'Modul & PDF Ajar', icon: BookOpen, color: 'bg-emerald-600' },
-                          { id: 'presensi', title: '2. Presensi', sub: `Kurikulum (${attendancePercentage}%)`, icon: CheckCircle2, color: 'bg-teal-600' },
-                          { id: 'tugas', title: '3. Penugasan', sub: 'Pre/Post Test & Pelatih', icon: FileText, color: 'bg-blue-600' },
-                          { id: 'piagam', title: '4. Piagam Pelatihan', sub: isPiagamValidated ? 'Sudah Terbit ✓' : 'Menunggu Validasi', icon: Award, color: 'bg-amber-600' }
+                          { id: 'presensi', title: '2. Presensi', sub: `Kehadiran: ${attendancePercentage}%`, icon: CheckCircle2, color: 'bg-teal-600' },
+                          { id: 'tugas', title: '3. Penugasan Wajib 1', sub: 'Pre/Post Test & Tugas', icon: FileText, color: 'bg-blue-600' },
+                          { id: 'tugas2', title: '4. Penugasan Wajib 2', sub: `Syiar, Refleksi & RTL (${pw2Summary.scores.overall}%)`, icon: ClipboardList, color: 'bg-indigo-600' },
+                          { id: 'piagam', title: '5. Piagam Pelatihan', sub: isPiagamValidated ? 'Sudah Terbit ✓' : 'Menunggu Validasi', icon: Award, color: 'bg-amber-600' }
                         ].map((tab) => {
                           const Icon = tab.icon;
                           const isActive = activeTab === tab.id;
@@ -1764,7 +1852,7 @@ export default function PelatihanPage() {
                               onClick={() => setActiveTab(tab.id as any)}
                               className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer shadow-xs flex flex-col justify-between group ${
                                 isActive
-                                  ? 'bg-gradient-to-br from-emerald-800 via-hw-green to-teal-800 text-white border-emerald-500 ring-2 ring-emerald-400/50 shadow-md scale-[1.02]'
+                                  ? 'bg-gradient-to-br from-emerald-800 via-hw-green to-teal-800 text-white border-emerald-500 ring-2 ring-emerald-400/50 shadow-md scale-[1.01]'
                                   : 'bg-white hover:bg-emerald-50/50 text-gray-800 border-gray-200 hover:border-emerald-300 hover:scale-[1.01]'
                               }`}
                             >
@@ -1781,10 +1869,10 @@ export default function PelatihanPage() {
                                 )}
                               </div>
                               <div>
-                                <div className={`text-xs font-black uppercase tracking-wider ${isActive ? 'text-white' : 'text-gray-800'}`}>
+                                <div className={`text-xs font-black uppercase tracking-wider leading-snug ${isActive ? 'text-white' : 'text-gray-800'}`}>
                                   {tab.title}
                                 </div>
-                                <div className={`text-[10px] font-medium ${isActive ? 'text-emerald-100' : 'text-gray-400'}`}>
+                                <div className={`text-[10px] font-medium mt-0.5 tabular-nums ${isActive ? 'text-emerald-100' : 'text-gray-500'}`}>
                                   {tab.sub}
                                 </div>
                               </div>
@@ -2164,7 +2252,7 @@ export default function PelatihanPage() {
                                       Evaluasi Akademik & Kemuhammadiyahan
                                     </span>
                                     <h3 className="text-base sm:text-lg font-black text-white uppercase tracking-wide">
-                                      Penugasan Wajib: Pre Test & Post Test
+                                      Penugasan Wajib 1: Pre Test & Post Test
                                     </h3>
                                   </div>
                                 </div>
@@ -2652,13 +2740,13 @@ export default function PelatihanPage() {
                                   </span>
                                 </div>
 
-                                {parseTasks(userApp).length === 0 ? (
+                                {parseTasks(userApp).filter((t: any) => t?.type !== 'penugasan_wajib_2').length === 0 ? (
                                   <p className="text-xs text-gray-400 italic py-3 text-center bg-gray-50 rounded-2xl border border-dashed border-gray-200">
                                     Belum ada tugas yang dikumpulkan.
                                   </p>
                                 ) : (
                                   <div className="space-y-2.5">
-                                    {parseTasks(userApp).map((t: any, idx: number) => (
+                                    {parseTasks(userApp).filter((t: any) => t?.type !== 'penugasan_wajib_2').map((t: any, idx: number) => (
                                       <div key={idx} className="bg-gray-50 p-4 rounded-2xl border border-slate-200 flex flex-col gap-2.5">
                                         <div className="flex items-start justify-between gap-2 flex-wrap">
                                           <div>
@@ -2701,7 +2789,7 @@ export default function PelatihanPage() {
                                             </button>
                                             <button
                                               type="button"
-                                              onClick={() => handleUserDeleteTask(idx)}
+                                              onClick={() => handleUserDeleteTask(t)}
                                               className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
                                               title="Hapus pengumpulan tugas ini"
                                             >
@@ -2770,7 +2858,71 @@ export default function PelatihanPage() {
                         );
                       })()}
 
-                      {/* 4. PIAGAM PELATIHAN (JIKA SUDAH DIVALIDASI OLEH ADMIN) TAB */}
+                      {/* 4. PENUGASAN WAJIB 2 (SYIAR, REFLEKSI 1, REFLEKSI 2, RTL) TAB */}
+                      {activeTab === 'tugas2' && (() => {
+                        const splitNames = (raw: any): string[] => {
+                          if (!raw) return [];
+                          if (Array.isArray(raw)) {
+                            return raw.map((x) => String(x || '').trim()).filter(Boolean);
+                          }
+                          return String(raw)
+                            .split(/[,;\n]/)
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                        };
+                        const actId = selectedActivity?.id || userApp?.activityId || '';
+                        const trainerCfg = trainingSettings?.trainingTrainerConfigs?.[actId];
+                        const allTrainerNames = Array.from(
+                          new Set([
+                            ...splitNames(trainerCfg?.pelatih),
+                            ...splitNames(trainerCfg?.asistenPelatih),
+                            ...splitNames((selectedActivity as any)?.pelatih),
+                            ...splitNames((selectedActivity as any)?.namaPelatih),
+                            ...splitNames((selectedActivity as any)?.asistenPelatih),
+                            ...splitNames((userApp as any)?.namaPelatih)
+                          ])
+                        );
+                        const finalTrainerOptions =
+                          allTrainerNames.length > 0
+                            ? allTrainerNames
+                            : [
+                                'Muhammad Dzikron',
+                                'Eni Winarti',
+                                'Wahyu Dewayanto',
+                                'Dwi Suparwanto',
+                                'Agus Dwi Setiawan',
+                                'Puryadi',
+                                'Retiana Maharani'
+                              ];
+
+                        const detectedName =
+                          userApp?.nama ||
+                          userApp?.namaLengkap ||
+                          user?.namaLengkap ||
+                          user?.nama ||
+                          'Peserta Pelatihan';
+                        const detectedPenyelenggara =
+                          selectedActivity?.lokasiPelatihan ||
+                          (selectedActivity as any)?.lokasi ||
+                          userApp?.lokasiPelatihan ||
+                          selectedActivity?.namaKegiatan ||
+                          userApp?.pelatihanAkanDiikuti ||
+                          'Kwarda HW Jawa Tengah';
+
+                        return (
+                          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                            <PenugasanWajib2Panel
+                              userApp={userApp}
+                              participantName={detectedName}
+                              penyelenggaraPelatihan={detectedPenyelenggara}
+                              trainerOptions={finalTrainerOptions}
+                              onSaveSection={handleSavePenugasanWajib2Section}
+                            />
+                          </motion.div>
+                        );
+                      })()}
+
+                      {/* 5. PIAGAM PELATIHAN (JIKA SUDAH DIVALIDASI OLEH ADMIN) TAB */}
                       {activeTab === 'piagam' && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (
@@ -3277,20 +3429,37 @@ export default function PelatihanPage() {
               };
 
               if (targetApp) {
-                await sheetsService.submitTestSubmission(targetApp.id, finalSubmission, targetApp);
-
+                const isPre = finalSubmission.testType === 'pre_test';
                 const updatedApp = {
                   ...targetApp,
-                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}Score`]: finalSubmission.score,
-                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}Data`]: JSON.stringify(finalSubmission),
-                  [`${finalSubmission.testType === 'pre_test' ? 'preTest' : 'postTest'}SubmittedAt`]: finalSubmission.submittedAt
+                  ...(isPre
+                    ? {
+                        preTestScore: finalSubmission.score,
+                        preTestData: JSON.stringify(finalSubmission),
+                        preTestSubmittedAt: finalSubmission.submittedAt
+                      }
+                    : {
+                        postTestScore: finalSubmission.score,
+                        postTestData: JSON.stringify(finalSubmission),
+                        postTestSubmittedAt: finalSubmission.submittedAt
+                      })
                 };
+
+                // Optimistically update React state before remote sync so scores appear immediately
                 setUserApp(updatedApp);
-                setApplications(prev => prev.map(a => a.id === targetApp.id ? updatedApp : a));
-                window.dispatchEvent(new Event('training_applications_updated'));
+                setApplications(prev =>
+                  prev.map(a =>
+                    a.id === targetApp.id || (user && isUserAppMatch(a, user)) ? updatedApp : a
+                  )
+                );
+
+                // Persists synchronously to localStorage + MEMORY_CACHE + BroadcastChannel + Google Sheets
+                await sheetsService.submitTestSubmission(targetApp.id, finalSubmission, updatedApp);
               }
-              showPortalBanner('success', `${finalSubmission.testType === 'pre_test' ? 'Pre Test' : 'Post Test'} selesai dikirim. Skor Anda: ${finalSubmission.score}.`);
-              await loadData();
+              showPortalBanner(
+                'success',
+                `${finalSubmission.testType === 'pre_test' ? 'Pre Test' : 'Post Test'} selesai dikerjakan dan terekap otomatis! Skor Anda: ${finalSubmission.score} / 100.`
+              );
             }}
           />
         );

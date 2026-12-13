@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle
+  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle, RefreshCw
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
@@ -22,6 +22,7 @@ interface RekapPresensiPanelProps {
     newStatus: 'hadir' | 'izin' | 'absen' | null,
     note?: string
   ) => Promise<void>;
+  onRefreshLive?: () => Promise<void>;
   onExportExcel: (rows: any[], levelLabel: string) => void;
   onExportPdf: (rows: any[], levelLabel: string) => void;
 }
@@ -31,6 +32,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   memberLookupMap,
   settings,
   onUpdateAttendance,
+  onRefreshLive,
   onExportExcel,
   onExportPdf
 }) => {
@@ -46,6 +48,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [detailAppId, setDetailAppId] = useState<string | null>(null);
   const [updatingSessionKey, setUpdatingSessionKey] = useState<string | null>(null);
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
 
   const activitiesForJenjang = useMemo(() => {
     const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
@@ -161,6 +164,24 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onRefreshLive && (
+              <button
+                type="button"
+                disabled={isRefreshingLive}
+                onClick={async () => {
+                  setIsRefreshingLive(true);
+                  try {
+                    await onRefreshLive();
+                  } finally {
+                    setIsRefreshingLive(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
+                {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onExportExcel(approvedParticipants.map((r) => r.app), activeCurriculum.subtitle)}

@@ -273,7 +273,12 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
                         {evalData.attendancePct}%
                       </td>
                       <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-700">
-                        {evalData.taskPct}%
+                        <div className="font-semibold text-slate-800">{evalData.taskPct}%</div>
+                        {evalData.pw2Scores && (
+                          <div className="text-[10px] font-sans text-slate-500" title={`Syiar: ${evalData.pw2Scores.syiar}% · Ref1: ${evalData.pw2Scores.refleksi1}% · Ref2: ${evalData.pw2Scores.refleksi2}% · RTL: ${evalData.pw2Scores.rtl}%`}>
+                            PW2: {evalData.pw2Scores.completedCount}/4
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-center font-mono font-bold tabular-nums text-slate-900">
                         {evalData.finalScore}

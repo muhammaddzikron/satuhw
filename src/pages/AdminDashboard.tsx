@@ -3069,13 +3069,23 @@ export default function AdminDashboard() {
     });
 
     const unsubTrainingApps = sheetsService.subscribeToTrainingApplications((tApps: any[]) => {
-      if (Array.isArray(tApps) && tApps.length > 0) {
+      if (Array.isArray(tApps)) {
         setTrainingApps(tApps.filter(t => isValidTrainingApp(t)));
       }
     });
 
     const handleTrainingUpdated = () => {
-      sheetsService.getTrainingApplications().then(trainings => {
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) {
+            setTrainingApps(parsed.filter(t => isValidTrainingApp(t)));
+            return;
+          }
+        }
+      } catch {}
+      sheetsService.getTrainingApplications(false).then(trainings => {
         if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
       }).catch(e => console.warn('getTrainingApplications on event error:', e));
     };
@@ -3136,6 +3146,19 @@ export default function AdminDashboard() {
       unsubKwardaMateri();
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'pelatihan') return;
+    const trainingLivePoll = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      sheetsService.getTrainingApplications(true).then(trainings => {
+        if (Array.isArray(trainings)) {
+          setTrainingApps(trainings.filter(t => isValidTrainingApp(t)));
+        }
+      }).catch(() => {});
+    }, 15000);
+    return () => clearInterval(trainingLivePoll);
+  }, [activeTab]);
 
   const selectedContentSectionRef = React.useRef(selectedContentSection);
   useEffect(() => {
@@ -8493,6 +8516,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       memberLookupMap={trainingMemberLookupMap}
                       settings={settings}
                       onUpdateAttendance={handleStructuredAttendanceUpdate}
+                      onRefreshLive={async () => {
+                        const fresh = await sheetsService.getTrainingApplications(true);
+                        if (Array.isArray(fresh)) {
+                          setTrainingApps(fresh.filter(t => isValidTrainingApp(t)));
+                        }
+                      }}
                       onExportExcel={(rows, label) => exportTrainingAttendanceToExcel(rows, label)}
                       onExportPdf={(rows, label) => exportTrainingAttendanceToPDF(rows, label)}
                     />

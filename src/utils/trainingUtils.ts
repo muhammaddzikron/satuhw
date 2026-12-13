@@ -610,15 +610,27 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
 
     const base = { ...sorted[0] };
 
+    const parseTs = (val: any): number => {
+      if (!val) return 0;
+      const ms = Date.parse(String(val));
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
     // Deep merge fields
     const mergedKehadiranObj: Record<string, any> = {};
-    const mergedTasksList: any[] = [];
+    const mergedTasksMap = new Map<string, any>();
     let mergedPreScore: any = undefined;
     let mergedPreData: any = '';
     let mergedPreSubmittedAt: any = '';
+    let bestPreTs = -1;
+    let bestPreAttempt = 0;
+    let bestPreHasAnswers = false;
     let mergedPostScore: any = undefined;
     let mergedPostData: any = '';
     let mergedPostSubmittedAt: any = '';
+    let bestPostTs = -1;
+    let bestPostAttempt = 0;
+    let bestPostHasAnswers = false;
     let bestPhoto = '';
     let bestUserId = '';
     let bestEmail = '';
@@ -651,76 +663,151 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       if (item.statusKelulusan === 'Lulus') bestStatusKelulusan = 'Lulus';
       else if (!bestStatusKelulusan && item.statusKelulusan) bestStatusKelulusan = item.statusKelulusan;
 
-      // Extract Pre Test Score & Data (support all casings and raw data formats)
+      // Extract Pre Test Score & Data — newest submission / higher attempt / richer answers wins
       const rawPre = item.preTestData || (item as any)?.pretestdata || (item as any)?.pre_test_data;
-      const rawPreScore = item.preTestScore !== undefined && item.preTestScore !== null && item.preTestScore !== ''
-        ? Number(item.preTestScore)
-        : (item as any)?.pretestscore !== undefined && (item as any)?.pretestscore !== null && (item as any)?.pretestscore !== ''
-          ? Number((item as any)?.pretestscore)
-          : (item as any)?.pre_test_score !== undefined && (item as any)?.pre_test_score !== null && (item as any)?.pre_test_score !== ''
-            ? Number((item as any)?.pre_test_score)
-            : undefined;
-
-      if (rawPreScore !== undefined && !isNaN(rawPreScore)) {
-        if (mergedPreScore === undefined) mergedPreScore = rawPreScore;
-      }
+      let parsedPreObj: any = null;
       if (rawPre) {
         try {
-          const pObj = typeof rawPre === 'string' ? JSON.parse(rawPre) : rawPre;
-          if (pObj && pObj.score !== undefined && pObj.score !== null && pObj.score !== '' && mergedPreScore === undefined) {
-            mergedPreScore = Number(pObj.score);
-          }
-          if (pObj && typeof pObj === 'object' && (!mergedPreData || typeof mergedPreData !== 'object' || Object.keys(pObj.answers || {}).length > 0)) {
+          parsedPreObj = typeof rawPre === 'string' ? JSON.parse(rawPre) : rawPre;
+        } catch {
+          parsedPreObj = null;
+        }
+      }
+      const rawPreScoreField =
+        item.preTestScore !== undefined && item.preTestScore !== null && item.preTestScore !== ''
+          ? Number(item.preTestScore)
+          : (item as any)?.pretestscore !== undefined && (item as any)?.pretestscore !== null && (item as any)?.pretestscore !== ''
+            ? Number((item as any)?.pretestscore)
+            : (item as any)?.pre_test_score !== undefined && (item as any)?.pre_test_score !== null && (item as any)?.pre_test_score !== ''
+              ? Number((item as any)?.pre_test_score)
+              : undefined;
+      const candPreScore =
+        rawPreScoreField !== undefined && !isNaN(rawPreScoreField)
+          ? rawPreScoreField
+          : parsedPreObj && parsedPreObj.score !== undefined && parsedPreObj.score !== null && parsedPreObj.score !== ''
+            ? Number(parsedPreObj.score)
+            : undefined;
+      const candPreTime =
+        parsedPreObj?.submittedAt ||
+        item.preTestSubmittedAt ||
+        (item as any)?.pretestsubmittedat ||
+        (item as any)?.pre_test_submitted_at ||
+        '';
+      const candPreTs = parseTs(candPreTime);
+      const candPreAttempt = Number(parsedPreObj?.attemptNumber || 0);
+      const candPreHasAnswers = Boolean(
+        parsedPreObj && typeof parsedPreObj.answers === 'object' && Object.keys(parsedPreObj.answers || {}).length > 0
+      );
+
+      if (candPreScore !== undefined && !isNaN(candPreScore)) {
+        const shouldReplacePre =
+          mergedPreScore === undefined ||
+          candPreTs > bestPreTs ||
+          (candPreTs === bestPreTs && candPreAttempt > bestPreAttempt) ||
+          (candPreTs === bestPreTs && candPreAttempt === bestPreAttempt && candPreHasAnswers && !bestPreHasAnswers);
+
+        if (shouldReplacePre) {
+          mergedPreScore = candPreScore;
+          bestPreTs = candPreTs;
+          bestPreAttempt = candPreAttempt;
+          bestPreHasAnswers = candPreHasAnswers;
+          if (candPreTime) mergedPreSubmittedAt = candPreTime;
+          if (rawPre) {
             mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
           }
-        } catch (e) {
-          if (!mergedPreData) mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+        } else if (!mergedPreData && rawPre) {
+          mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
         }
+      } else if (!mergedPreData && rawPre) {
+        mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+        if (!mergedPreSubmittedAt && candPreTime) mergedPreSubmittedAt = candPreTime;
       }
-      const rawPreTime = item.preTestSubmittedAt || (item as any)?.pretestsubmittedat || (item as any)?.pre_test_submitted_at;
-      if (!mergedPreSubmittedAt && rawPreTime) mergedPreSubmittedAt = rawPreTime;
 
-      // Extract Post Test Score & Data (support all casings and raw data formats)
+      // Extract Post Test Score & Data — newest submission / higher attempt / richer answers wins
       const rawPost = item.postTestData || (item as any)?.posttestdata || (item as any)?.post_test_data;
-      const rawPostScore = item.postTestScore !== undefined && item.postTestScore !== null && item.postTestScore !== ''
-        ? Number(item.postTestScore)
-        : (item as any)?.posttestscore !== undefined && (item as any)?.posttestscore !== null && (item as any)?.posttestscore !== ''
-          ? Number((item as any)?.posttestscore)
-          : (item as any)?.post_test_score !== undefined && (item as any)?.post_test_score !== null && (item as any)?.post_test_score !== ''
-            ? Number((item as any)?.post_test_score)
-            : undefined;
-
-      if (rawPostScore !== undefined && !isNaN(rawPostScore)) {
-        if (mergedPostScore === undefined) mergedPostScore = rawPostScore;
-      }
+      let parsedPostObj: any = null;
       if (rawPost) {
         try {
-          const pObj = typeof rawPost === 'string' ? JSON.parse(rawPost) : rawPost;
-          if (pObj && pObj.score !== undefined && pObj.score !== null && pObj.score !== '' && mergedPostScore === undefined) {
-            mergedPostScore = Number(pObj.score);
-          }
-          if (pObj && typeof pObj === 'object' && (!mergedPostData || typeof mergedPostData !== 'object' || Object.keys(pObj.answers || {}).length > 0)) {
-            mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
-          }
-        } catch (e) {
-          if (!mergedPostData) mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+          parsedPostObj = typeof rawPost === 'string' ? JSON.parse(rawPost) : rawPost;
+        } catch {
+          parsedPostObj = null;
         }
       }
-      const rawPostTime = item.postTestSubmittedAt || (item as any)?.posttestsubmittedat || (item as any)?.post_test_submitted_at;
-      if (!mergedPostSubmittedAt && rawPostTime) mergedPostSubmittedAt = rawPostTime;
+      const rawPostScoreField =
+        item.postTestScore !== undefined && item.postTestScore !== null && item.postTestScore !== ''
+          ? Number(item.postTestScore)
+          : (item as any)?.posttestscore !== undefined && (item as any)?.posttestscore !== null && (item as any)?.posttestscore !== ''
+            ? Number((item as any)?.posttestscore)
+            : (item as any)?.post_test_score !== undefined && (item as any)?.post_test_score !== null && (item as any)?.post_test_score !== ''
+              ? Number((item as any)?.post_test_score)
+              : undefined;
+      const candPostScore =
+        rawPostScoreField !== undefined && !isNaN(rawPostScoreField)
+          ? rawPostScoreField
+          : parsedPostObj && parsedPostObj.score !== undefined && parsedPostObj.score !== null && parsedPostObj.score !== ''
+            ? Number(parsedPostObj.score)
+            : undefined;
+      const candPostTime =
+        parsedPostObj?.submittedAt ||
+        item.postTestSubmittedAt ||
+        (item as any)?.posttestsubmittedat ||
+        (item as any)?.post_test_submitted_at ||
+        '';
+      const candPostTs = parseTs(candPostTime);
+      const candPostAttempt = Number(parsedPostObj?.attemptNumber || 0);
+      const candPostHasAnswers = Boolean(
+        parsedPostObj && typeof parsedPostObj.answers === 'object' && Object.keys(parsedPostObj.answers || {}).length > 0
+      );
 
-      // Merge Attendance (Kehadiran)
+      if (candPostScore !== undefined && !isNaN(candPostScore)) {
+        const shouldReplacePost =
+          mergedPostScore === undefined ||
+          candPostTs > bestPostTs ||
+          (candPostTs === bestPostTs && candPostAttempt > bestPostAttempt) ||
+          (candPostTs === bestPostTs && candPostAttempt === bestPostAttempt && candPostHasAnswers && !bestPostHasAnswers);
+
+        if (shouldReplacePost) {
+          mergedPostScore = candPostScore;
+          bestPostTs = candPostTs;
+          bestPostAttempt = candPostAttempt;
+          bestPostHasAnswers = candPostHasAnswers;
+          if (candPostTime) mergedPostSubmittedAt = candPostTime;
+          if (rawPost) {
+            mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+          }
+        } else if (!mergedPostData && rawPost) {
+          mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+        }
+      } else if (!mergedPostData && rawPost) {
+        mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+        if (!mergedPostSubmittedAt && candPostTime) mergedPostSubmittedAt = candPostTime;
+      }
+
+      // Merge Attendance (Kehadiran) — keep newest structured entry per sessionId
       const rawKehadiran = item.kehadiran || (item as any)?.presensi || (item as any)?.attendance;
       if (rawKehadiran) {
         try {
           const kObj = typeof rawKehadiran === 'string' ? JSON.parse(rawKehadiran) : rawKehadiran;
           if (kObj && typeof kObj === 'object') {
-            Object.assign(mergedKehadiranObj, kObj);
+            Object.entries(kObj).forEach(([sessId, entry]) => {
+              const existing = mergedKehadiranObj[sessId];
+              if (!existing) {
+                mergedKehadiranObj[sessId] = entry;
+                return;
+              }
+              const existingTs = typeof existing === 'object' && existing !== null ? parseTs(existing.timestamp) : 0;
+              const nextTs = typeof entry === 'object' && entry !== null ? parseTs((entry as any).timestamp) : 0;
+              const existingIsObj = typeof existing === 'object' && existing !== null;
+              const nextIsObj = typeof entry === 'object' && entry !== null;
+              if (nextTs > existingTs || (nextTs === existingTs && nextIsObj && !existingIsObj)) {
+                mergedKehadiranObj[sessId] = entry;
+              }
+            });
           }
         } catch (e) {}
       }
 
-      // Merge Assignments (Tugas)
+      // Merge Assignments (Tugas & Penugasan Wajib 2) — keep newest updatedAt / submittedAt per key
       const rawTugas = item.tugas || (item as any)?.tasks || (item as any)?.penugasan;
       if (rawTugas) {
         try {
@@ -728,9 +815,18 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
           if (Array.isArray(tArr)) {
             tArr.forEach((t: any) => {
               if (t && (t.title || t.id || t.link || t.materiId)) {
-                const key = t.id || t.materiId || t.title || t.link;
-                if (!mergedTasksList.some(x => (x.id || x.materiId || x.title || x.link) === key)) {
-                  mergedTasksList.push(t);
+                const key = String(t.id || t.materiId || t.title || t.link);
+                const prev = mergedTasksMap.get(key);
+                if (!prev) {
+                  mergedTasksMap.set(key, t);
+                } else {
+                  const prevTs = Math.max(parseTs(prev.updatedAt), parseTs(prev.submittedAt));
+                  const nextTs = Math.max(parseTs(t.updatedAt), parseTs(t.submittedAt));
+                  const prevScore = Number(prev.score ?? prev.nilai ?? 0);
+                  const nextScore = Number(t.score ?? t.nilai ?? 0);
+                  if (nextTs > prevTs || (nextTs === prevTs && nextScore > prevScore)) {
+                    mergedTasksMap.set(key, t);
+                  }
                 }
               }
             });
@@ -738,6 +834,8 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
         } catch (e) {}
       }
     }
+
+    const mergedTasksList = Array.from(mergedTasksMap.values());
 
     const resolvedTempat = (bestTempatLahir || base.tempatLahir || (base as any)?.tempatlahir || '').trim();
     const resolvedTanggal = normalizeDateForInput(bestTanggalLahir || base.tanggalLahir || (base as any)?.tanggallahir || '');
@@ -1335,6 +1433,88 @@ export const getAttendanceStatsForApp = (
   };
 };
 
+export const PENUGASAN_WAJIB_2_IDS = {
+  syiar: 'pw2_syiar',
+  refleksi1: 'pw2_refleksi1',
+  refleksi2: 'pw2_refleksi2',
+  rtl: 'pw2_rtl'
+} as const;
+
+export interface PenugasanWajib2Scores {
+  syiar: number;
+  refleksi1: number;
+  refleksi2: number;
+  rtl: number;
+  overall: number;
+  completedCount: number;
+}
+
+export interface PenugasanWajib2Extract {
+  syiar: any | null;
+  refleksi1: any | null;
+  refleksi2: any | null;
+  rtl: any | null;
+  scores: PenugasanWajib2Scores;
+}
+
+export const extractPenugasanWajib2 = (app: any): PenugasanWajib2Extract => {
+  const tasks = getAppTasksList(app);
+  const findById = (id: string, category: string) =>
+    tasks.find((t: any) => t && (t.id === id || (t.type === 'penugasan_wajib_2' && t.category === category))) || null;
+
+  const syiar = findById(PENUGASAN_WAJIB_2_IDS.syiar, 'syiar');
+  const refleksi1 = findById(PENUGASAN_WAJIB_2_IDS.refleksi1, 'refleksi1');
+  const refleksi2 = findById(PENUGASAN_WAJIB_2_IDS.refleksi2, 'refleksi2');
+  const rtl = findById(PENUGASAN_WAJIB_2_IDS.rtl, 'rtl');
+
+  const computeSyiarScore = (item: any): number => {
+    if (!item) return 0;
+    const d = item.data || {};
+    const done = [Boolean(d.instagram), Boolean(d.tiktok), Boolean(d.youtube)].filter(Boolean).length;
+    if (done === 3) return 100;
+    if (done > 0) return Math.round((done / 3) * 100);
+    return Number(item.score ?? item.nilai ?? 0) || 0;
+  };
+
+  const computeRefleksiScore = (item: any): number => {
+    if (!item) return 0;
+    const d = item.data || {};
+    const filled = [d.q1, d.q2, d.q3, d.q4, d.q5].filter((v) => String(v || '').trim().length > 0).length;
+    if (filled === 5) return 100;
+    return Number(item.score ?? item.nilai ?? 0) || 0;
+  };
+
+  const computeRtlScore = (item: any): number => {
+    if (!item) return 0;
+    const d = item.data || {};
+    const filled = [d.q1, d.q2, d.q3, d.q4, d.pelatihMonitoring].filter((v) => String(v || '').trim().length > 0).length;
+    if (filled === 5) return 100;
+    return Number(item.score ?? item.nilai ?? 0) || 0;
+  };
+
+  const syiarScore = computeSyiarScore(syiar);
+  const refleksi1Score = computeRefleksiScore(refleksi1);
+  const refleksi2Score = computeRefleksiScore(refleksi2);
+  const rtlScore = computeRtlScore(rtl);
+  const overall = Math.round((syiarScore + refleksi1Score + refleksi2Score + rtlScore) / 4);
+  const completedCount = [syiarScore, refleksi1Score, refleksi2Score, rtlScore].filter((s) => s >= 100).length;
+
+  return {
+    syiar,
+    refleksi1,
+    refleksi2,
+    rtl,
+    scores: {
+      syiar: syiarScore,
+      refleksi1: refleksi1Score,
+      refleksi2: refleksi2Score,
+      rtl: rtlScore,
+      overall,
+      completedCount
+    }
+  };
+};
+
 export interface ConsolidatedEvaluationResult {
   attendancePct: number;
   attendanceHadir: number;
@@ -1344,6 +1524,7 @@ export interface ConsolidatedEvaluationResult {
   tasksCount: number;
   totalAssignments: number;
   taskPct: number;
+  pw2Scores: PenugasanWajib2Scores;
   finalScore: number;
   autoStatus: 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'Proses Pelatihan';
   displayStatus: string;
@@ -1360,15 +1541,23 @@ export const computeConsolidatedEvaluation = (
   const preScore = getAppPreTestScore(app);
   const postScore = getAppPostTestScore(app);
   const tasksList = getAppTasksList(app);
-  const tasksCount = tasksList.length;
+  const pw2 = extractPenugasanWajib2(app);
+  const regularTasks = tasksList.filter((t: any) => t && t.type !== 'penugasan_wajib_2');
+  const tasksCount = regularTasks.length + pw2.scores.completedCount;
 
-  const gradedTasks = tasksList.filter((t: any) => t && t.nilai !== undefined && t.nilai !== null && t.nilai !== '');
+  const hasAnyPw2 = Boolean(pw2.syiar || pw2.refleksi1 || pw2.refleksi2 || pw2.rtl);
+  const gradedRegular = regularTasks.filter((t: any) => t && t.nilai !== undefined && t.nilai !== null && t.nilai !== '');
   let taskPct = 0;
-  if (gradedTasks.length > 0) {
-    taskPct = Math.round(gradedTasks.reduce((sum: number, t: any) => sum + Number(t.nilai || 0), 0) / gradedTasks.length);
+  if (hasAnyPw2 && gradedRegular.length > 0) {
+    const regularAvg = Math.round(gradedRegular.reduce((sum: number, t: any) => sum + Number(t.nilai || 0), 0) / gradedRegular.length);
+    taskPct = Math.round((pw2.scores.overall + regularAvg) / 2);
+  } else if (hasAnyPw2) {
+    taskPct = pw2.scores.overall;
+  } else if (gradedRegular.length > 0) {
+    taskPct = Math.round(gradedRegular.reduce((sum: number, t: any) => sum + Number(t.nilai || 0), 0) / gradedRegular.length);
   } else if (assignmentsCount > 0) {
-    taskPct = Math.min(100, Math.round((tasksCount / assignmentsCount) * 100));
-  } else if (tasksCount > 0) {
+    taskPct = Math.min(100, Math.round((regularTasks.length / assignmentsCount) * 100));
+  } else if (regularTasks.length > 0) {
     taskPct = 100;
   }
 
@@ -1409,6 +1598,7 @@ export const computeConsolidatedEvaluation = (
     tasksCount,
     totalAssignments: assignmentsCount,
     taskPct,
+    pw2Scores: pw2.scores,
     finalScore,
     autoStatus,
     displayStatus
