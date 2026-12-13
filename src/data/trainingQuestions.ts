@@ -31,6 +31,7 @@ export interface TestScheduleSettings {
   shuffleOptions?: boolean;
   title?: string;
   description?: string;
+  updatedAt?: string;
 }
 
 export interface TestSubmission {
@@ -817,19 +818,65 @@ export function getTestConfigForTarget(
   testType: 'pre_test' | 'post_test' = 'pre_test'
 ): TestScheduleSettings {
   const fallback = testType === 'post_test' ? DEFAULT_POST_TEST_SETTINGS : DEFAULT_PRE_TEST_SETTINGS;
-  const targetMap = settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object' ? settings.testConfigsByTarget : {};
-  const normalizedTarget = String(targetKey || 'global').trim();
-  const entry = targetMap[normalizedTarget] || targetMap[normalizedTarget.toLowerCase()];
+  const fieldKey = testType === 'post_test' ? 'postTest' : 'preTest';
+  const legacyKey = testType === 'post_test' ? 'postTestSettings' : 'preTestSettings';
 
-  if (entry) {
-    const rawTargetSetting = testType === 'post_test' ? entry.postTest : entry.preTest;
-    if (rawTargetSetting) {
-      return parseTestScheduleSettings(rawTargetSetting, fallback);
+  const safeObj = (val: any): Record<string, any> => {
+    if (!val) return {};
+    if (typeof val === 'string') {
+      try {
+        const p = JSON.parse(val);
+        return p && typeof p === 'object' ? p : {};
+      } catch {
+        return {};
+      }
+    }
+    return typeof val === 'object' ? val : {};
+  };
+
+  const toTs = (cfg: any): number => {
+    if (!cfg || typeof cfg !== 'object' || !cfg.updatedAt) return 0;
+    const ms = new Date(cfg.updatedAt).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  const pickFresher = (...candidates: any[]): any => {
+    const valid = candidates.filter((c) => c && (typeof c === 'object' || typeof c === 'string'));
+    if (valid.length === 0) return null;
+    let best = parseTestScheduleSettings(valid[0], fallback);
+    let bestTs = toTs(best);
+    for (let i = 1; i < valid.length; i++) {
+      const parsed = parseTestScheduleSettings(valid[i], fallback);
+      const ts = toTs(parsed);
+      if (ts > bestTs) {
+        best = parsed;
+        bestTs = ts;
+      }
+    }
+    return best;
+  };
+
+  const targetMap = safeObj(settings?.testConfigsByTarget);
+  const accessMap = safeObj(settings?.testAccessByTarget);
+  const normalizedTarget = String(targetKey || 'global').trim();
+  const lowerTarget = normalizedTarget.toLowerCase();
+
+  if (lowerTarget !== 'global') {
+    const entry = targetMap[normalizedTarget] || targetMap[lowerTarget];
+    const accessEntry = accessMap[normalizedTarget] || accessMap[lowerTarget];
+    const targetCandidate = pickFresher(entry?.[fieldKey], accessEntry?.[fieldKey]);
+    if (targetCandidate) {
+      return targetCandidate;
     }
   }
 
-  const globalLegacy = testType === 'post_test' ? settings?.postTestSettings : settings?.preTestSettings;
-  return parseTestScheduleSettings(globalLegacy, fallback);
+  // Global target (or fallback for activities without custom override):
+  // Compare legacy top-level setting, testAccessByTarget.global, and testConfigsByTarget.global by updatedAt
+  const globalFromLegacy = settings?.[legacyKey];
+  const globalFromAccess = accessMap.global?.[fieldKey];
+  const globalFromTarget = targetMap.global?.[fieldKey];
+  const bestGlobal = pickFresher(globalFromAccess, globalFromLegacy, globalFromTarget);
+  return bestGlobal || { ...fallback };
 }
 
 export function getQuestionsForTarget(

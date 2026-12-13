@@ -59,13 +59,21 @@ import {
 import { useAuthStore } from '../store/useAuthStore';
 import { pickLatestSingletonContent } from '../utils/contentUtils';
 import {
+  buildCompactTestAccessPayload,
   fetchFirestoreTrainingApplications,
   upsertTrainingApplicationToFirestore,
   deleteTrainingApplicationFromFirestore,
   subscribeFirestoreTrainingApplications,
+  saveTrainingTestAccessToFirestore,
+  fetchTrainingTestAccessFromFirestore,
+  subscribeFirestoreTrainingTestAccess,
   saveTrainingSettingsToFirestore,
   fetchTrainingSettingsFromFirestore,
-  subscribeFirestoreTrainingSettings
+  subscribeFirestoreTrainingSettings,
+  fetchFirestoreActivities,
+  upsertActivityToFirestore,
+  deleteActivityFromFirestore,
+  subscribeFirestoreActivities
 } from './trainingRealtimeService';
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
@@ -4687,13 +4695,32 @@ export const sheetsService = {
 
     let remoteSettings: any = null;
     updateApiUrlFromStorage();
-    const [apiRes, firestoreTrainingSettings] = await Promise.all([
+    const [apiRes, firestoreTrainingSettings, firestoreTestAccess] = await Promise.all([
       IS_API_VALID ? fetchSheetsApi('getSettings', {}, 8000).catch(() => null) : Promise.resolve(null),
-      fetchTrainingSettingsFromFirestore().catch(() => null)
+      fetchTrainingSettingsFromFirestore().catch(() => null),
+      fetchTrainingTestAccessFromFirestore().catch(() => null)
     ]);
     if (apiRes && typeof apiRes === 'object') {
       remoteSettings = apiRes;
     }
+
+    const extractTestTs = (src: any): number => {
+      if (!src || typeof src !== 'object') return 0;
+      const tryTs = (val: any): number => {
+        if (!val) return 0;
+        if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+        const ms = new Date(val).getTime();
+        return Number.isFinite(ms) ? ms : 0;
+      };
+      const preObj = safeParse(src.preTestSettings, null);
+      const postObj = safeParse(src.postTestSettings, null);
+      return Math.max(
+        tryTs(src.testSettingsUpdatedAt),
+        tryTs(preObj?.updatedAt),
+        tryTs(postObj?.updatedAt),
+        tryTs(src.updatedAt)
+      );
+    };
 
     const parsed = {
       appName: 'HW App',
@@ -4709,6 +4736,60 @@ export const sheetsService = {
       ...(remoteSettings || {}),
       ...(firestoreTrainingSettings || {})
     };
+
+    // Pick the strictly freshest test access state across Firestore (dedicated doc & sync doc), Sheets, and recent localStorage
+    const testCandidates = [
+      { src: remoteSettings, ts: extractTestTs(remoteSettings), priority: 1 },
+      { src: localParsed, ts: extractTestTs(localParsed), priority: 2 },
+      { src: firestoreTrainingSettings, ts: extractTestTs(firestoreTrainingSettings), priority: 3 },
+      { src: firestoreTestAccess, ts: extractTestTs(firestoreTestAccess), priority: 4 }
+    ].filter((c) => c.src && typeof c.src === 'object' && (c.src.preTestSettings || c.src.postTestSettings || c.src.testAccessByTarget || c.src.testConfigsByTarget));
+
+    testCandidates.sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.priority - a.priority));
+    const freshestTestSource = testCandidates[0]?.src || parsed;
+
+    const mergedTargetConfigs: Record<string, any> = {
+      ...safeParse(parsed.testConfigsByTarget, {}),
+    };
+    const mergedAccessMap: Record<string, any> = {
+      ...safeParse(parsed.testAccessByTarget, {}),
+      ...safeParse(freshestTestSource?.testAccessByTarget, {})
+    };
+    for (const [tKey, accessEntry] of Object.entries(mergedAccessMap)) {
+      if (accessEntry && typeof accessEntry === 'object') {
+        mergedTargetConfigs[tKey] = {
+          ...(mergedTargetConfigs[tKey] || { targetKey: tKey }),
+          ...((accessEntry as any).preTest ? { preTest: parseTestScheduleSettings((accessEntry as any).preTest, DEFAULT_PRE_TEST_SETTINGS) } : {}),
+          ...((accessEntry as any).postTest ? { postTest: parseTestScheduleSettings((accessEntry as any).postTest, DEFAULT_POST_TEST_SETTINGS) } : {})
+        };
+      }
+    }
+
+    const resolvedPreSettings = parseTestScheduleSettings(
+      freshestTestSource?.preTestSettings ?? mergedAccessMap.global?.preTest ?? parsed.preTestSettings,
+      DEFAULT_PRE_TEST_SETTINGS
+    );
+    const resolvedPostSettings = parseTestScheduleSettings(
+      freshestTestSource?.postTestSettings ?? mergedAccessMap.global?.postTest ?? parsed.postTestSettings,
+      DEFAULT_POST_TEST_SETTINGS
+    );
+    mergedTargetConfigs.global = {
+      ...(mergedTargetConfigs.global || { targetKey: 'global' }),
+      preTest: resolvedPreSettings,
+      postTest: resolvedPostSettings
+    };
+    mergedAccessMap.global = {
+      ...(mergedAccessMap.global || {}),
+      preTest: resolvedPreSettings,
+      postTest: resolvedPostSettings
+    };
+    const resolvedTestSettingsUpdatedAt = String(
+      freshestTestSource?.testSettingsUpdatedAt ||
+        resolvedPreSettings.updatedAt ||
+        resolvedPostSettings.updatedAt ||
+        parsed.testSettingsUpdatedAt ||
+        ''
+    );
 
     const localPanduTs = readLocalPanduAdminTs();
     const remotePanduTs = Number(remoteSettings?.panduAdminAccountsUpdatedAt || 0) || 0;
@@ -4759,12 +4840,14 @@ export const sheetsService = {
       trainingLocations: safeParse(parsed.trainingLocations, ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng']),
       trainingDates: safeParse(parsed.trainingDates, ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026']),
       upgradeFees: safeParse(parsed.upgradeFees, DEFAULT_UPGRADE_FEES),
-      preTestSettings: parseTestScheduleSettings(parsed.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
-      postTestSettings: parseTestScheduleSettings(parsed.postTestSettings, DEFAULT_POST_TEST_SETTINGS),
+      preTestSettings: resolvedPreSettings,
+      postTestSettings: resolvedPostSettings,
+      testAccessByTarget: mergedAccessMap,
+      testSettingsUpdatedAt: resolvedTestSettingsUpdatedAt,
       trainingQuestions: safeParse(parsed.trainingQuestions, DEFAULT_50_QUESTIONS),
       preTestQuestions: parsed.preTestQuestions ? safeParse(parsed.preTestQuestions, {}) : undefined,
       postTestQuestions: parsed.postTestQuestions ? safeParse(parsed.postTestQuestions, {}) : undefined,
-      testConfigsByTarget: safeParse(parsed.testConfigsByTarget, {}),
+      testConfigsByTarget: mergedTargetConfigs,
       trainingJenjangs: safeParse(parsed.trainingJenjangs, DEFAULT_JENJANG_CONFIGS),
       trainingCurricula: safeParse(parsed.trainingCurricula, {}),
       trainingTrainerConfigs: safeParse(parsed.trainingTrainerConfigs, {}),
@@ -4796,27 +4879,76 @@ export const sheetsService = {
       } catch {}
     };
 
-    const unsubFirestoreSettings = subscribeFirestoreTrainingSettings((patch) => {
+    const applyRealtimePatch = (patch: Record<string, any>) => {
       try {
         let base: any = {};
         try {
           const stored = localStorage.getItem('hw_settings');
           if (stored) base = JSON.parse(stored);
         } catch {}
+
+        const baseTs = new Date(base?.testSettingsUpdatedAt || 0).getTime() || 0;
+        const patchTs = new Date(patch?.testSettingsUpdatedAt || patch?.updatedAt || 0).getTime() || 0;
+        const usePatchTest = patchTs >= baseTs || !base?.testSettingsUpdatedAt;
+
+        const nextPre = parseTestScheduleSettings(
+          usePatchTest ? (patch.preTestSettings ?? base.preTestSettings) : (base.preTestSettings ?? patch.preTestSettings),
+          DEFAULT_PRE_TEST_SETTINGS
+        );
+        const nextPost = parseTestScheduleSettings(
+          usePatchTest ? (patch.postTestSettings ?? base.postTestSettings) : (base.postTestSettings ?? patch.postTestSettings),
+          DEFAULT_POST_TEST_SETTINGS
+        );
+
+        const nextTargets = {
+          ...(base?.testConfigsByTarget && typeof base.testConfigsByTarget === 'object' ? base.testConfigsByTarget : {}),
+          ...(patch?.testConfigsByTarget && typeof patch.testConfigsByTarget === 'object' ? patch.testConfigsByTarget : {})
+        };
+        const nextAccess = {
+          ...(base?.testAccessByTarget && typeof base.testAccessByTarget === 'object' ? base.testAccessByTarget : {}),
+          ...(usePatchTest && patch?.testAccessByTarget && typeof patch.testAccessByTarget === 'object' ? patch.testAccessByTarget : {})
+        };
+        for (const [tKey, accessEntry] of Object.entries(nextAccess)) {
+          if (accessEntry && typeof accessEntry === 'object') {
+            nextTargets[tKey] = {
+              ...(nextTargets[tKey] || { targetKey: tKey }),
+              ...((accessEntry as any).preTest ? { preTest: parseTestScheduleSettings((accessEntry as any).preTest, DEFAULT_PRE_TEST_SETTINGS) } : {}),
+              ...((accessEntry as any).postTest ? { postTest: parseTestScheduleSettings((accessEntry as any).postTest, DEFAULT_POST_TEST_SETTINGS) } : {})
+            };
+          }
+        }
+        nextTargets.global = {
+          ...(nextTargets.global || { targetKey: 'global' }),
+          preTest: nextPre,
+          postTest: nextPost
+        };
+        nextAccess.global = {
+          ...(nextAccess.global || {}),
+          preTest: nextPre,
+          postTest: nextPost
+        };
+
         const merged = {
           ...base,
           ...patch,
-          preTestSettings: parseTestScheduleSettings(patch.preTestSettings ?? base.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
-          postTestSettings: parseTestScheduleSettings(patch.postTestSettings ?? base.postTestSettings, DEFAULT_POST_TEST_SETTINGS)
+          preTestSettings: nextPre,
+          postTestSettings: nextPost,
+          testAccessByTarget: nextAccess,
+          testConfigsByTarget: nextTargets,
+          testSettingsUpdatedAt: usePatchTest ? (patch.testSettingsUpdatedAt || patch.updatedAt || base.testSettingsUpdatedAt || '') : (base.testSettingsUpdatedAt || '')
         };
         safeStorageSet('hw_settings', merged);
         callback(merged);
       } catch {}
-    });
+    };
+
+    const unsubFirestoreSettings = subscribeFirestoreTrainingSettings(applyRealtimePatch);
+    const unsubFirestoreTestAccess = subscribeFirestoreTrainingTestAccess(applyRealtimePatch);
 
     if (typeof window !== 'undefined') window.addEventListener('hw_settings_updated', handler);
     return () => {
       unsubFirestoreSettings();
+      unsubFirestoreTestAccess();
       if (typeof window !== 'undefined') window.removeEventListener('hw_settings_updated', handler);
     };
   },
@@ -4846,10 +4978,36 @@ export const sheetsService = {
     const preservedPelatihQabilahTs =
       settings?.pelatihQabilahAccountsUpdatedAt || String(readLocalPelatihQabilahTs() || Date.now());
 
+    const nowIso = new Date().toISOString();
+    const normalizedPre = parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS);
+    const normalizedPost = parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS);
+    const testUpdatedAt = String(settings.testSettingsUpdatedAt || normalizedPre.updatedAt || normalizedPost.updatedAt || nowIso);
+
+    const syncedTargets =
+      settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object'
+        ? { ...settings.testConfigsByTarget }
+        : {};
+    syncedTargets.global = {
+      ...(syncedTargets.global || { targetKey: 'global' }),
+      preTest: normalizedPre,
+      postTest: normalizedPost
+    };
+
+    const compactAccess = buildCompactTestAccessPayload({
+      ...settings,
+      preTestSettings: normalizedPre,
+      postTestSettings: normalizedPost,
+      testConfigsByTarget: syncedTargets,
+      testSettingsUpdatedAt: testUpdatedAt
+    });
+
     const normalizedSettings = {
       ...settings,
-      preTestSettings: parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
-      postTestSettings: parseTestScheduleSettings(settings.postTestSettings, DEFAULT_POST_TEST_SETTINGS),
+      preTestSettings: normalizedPre,
+      postTestSettings: normalizedPost,
+      testConfigsByTarget: syncedTargets,
+      testAccessByTarget: compactAccess.testAccessByTarget,
+      testSettingsUpdatedAt: compactAccess.testSettingsUpdatedAt,
       panduAdminAccounts: preservedPanduAdmins,
       panduAdminAccountsUpdatedAt: preservedPanduTs,
       bendaharaAdminAccounts: preservedBendaharaAdmins,
@@ -4860,26 +5018,66 @@ export const sheetsService = {
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);
 
-    // Mirror training settings immediately to Firestore for real-time sync with Peserta
-    saveTrainingSettingsToFirestore(normalizedSettings).catch(() => {});
+    // Await Firestore realtime writes so Pre/Post Test open-close status is guaranteed persisted & broadcast live
+    const firestorePromise = Promise.allSettled([
+      saveTrainingTestAccessToFirestore(normalizedSettings),
+      saveTrainingSettingsToFirestore(normalizedSettings)
+    ]);
 
     updateApiUrlFromStorage();
     if (!IS_API_VALID) {
+      await firestorePromise;
       return { success: true };
     }
 
-    const serializedSettings: any = {};
+    // Put compact, mission-critical keys FIRST and protect against Google Sheets 50,000-character cell limit
+    const MAX_SHEET_CELL_CHARS = 48000;
+    const serializedSettings: Record<string, any> = {
+      testSettingsUpdatedAt: normalizedSettings.testSettingsUpdatedAt,
+      preTestSettings: JSON.stringify(normalizedSettings.preTestSettings),
+      postTestSettings: JSON.stringify(normalizedSettings.postTestSettings),
+      testAccessByTarget: JSON.stringify(normalizedSettings.testAccessByTarget)
+    };
+
     for (const key in normalizedSettings) {
-      if (Array.isArray(normalizedSettings[key]) || (typeof normalizedSettings[key] === 'object' && normalizedSettings[key] !== null)) {
-        serializedSettings[key] = JSON.stringify(normalizedSettings[key]);
+      if (key in serializedSettings) continue;
+      const val = normalizedSettings[key];
+      if (val === undefined) continue;
+      if (Array.isArray(val) || (typeof val === 'object' && val !== null)) {
+        let jsonStr = JSON.stringify(val);
+        if (key === 'testConfigsByTarget' && jsonStr.length > MAX_SHEET_CELL_CHARS) {
+          // Strip duplicated embedded question arrays from testConfigsByTarget for Sheet cell safety (questions live in preTestQuestions/postTestQuestions)
+          const compactTargets: Record<string, any> = {};
+          for (const [tKey, entry] of Object.entries(val as Record<string, any>)) {
+            if (entry && typeof entry === 'object') {
+              compactTargets[tKey] = {
+                targetKey: (entry as any).targetKey || tKey,
+                ...((entry as any).preTest ? { preTest: (entry as any).preTest } : {}),
+                ...((entry as any).postTest ? { postTest: (entry as any).postTest } : {})
+              };
+            }
+          }
+          jsonStr = JSON.stringify(compactTargets);
+        }
+        if (jsonStr.length <= MAX_SHEET_CELL_CHARS) {
+          serializedSettings[key] = jsonStr;
+        }
       } else {
-        serializedSettings[key] = normalizedSettings[key];
+        const strVal = String(val);
+        if (strVal.length <= MAX_SHEET_CELL_CHARS) {
+          serializedSettings[key] = val;
+        }
       }
     }
 
     try {
-      return await this.post({ action: 'saveSettings', settings: serializedSettings });
+      const [, sheetsRes] = await Promise.all([
+        firestorePromise,
+        this.post({ action: 'saveSettings', settings: serializedSettings })
+      ]);
+      return sheetsRes;
     } catch (e) {
+      await firestorePromise;
       console.warn('saveSettings Sheets API error:', e);
       return { success: true };
     }
@@ -5175,8 +5373,64 @@ export const sheetsService = {
         if (stored) callback(sortActivitiesNewestFirst(JSON.parse(stored)));
       } catch {}
     };
+
+    const unsubFirestore = subscribeFirestoreActivities((fsActs) => {
+      if (!Array.isArray(fsActs) || fsActs.length === 0) return;
+      try {
+        let deletedIds: string[] = [];
+        let deletedTitles: string[] = [];
+        try {
+          deletedIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]');
+          deletedTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]');
+        } catch {}
+
+        let currentLocal: any[] = [];
+        try {
+          currentLocal = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+          if (!Array.isArray(currentLocal)) currentLocal = [];
+        } catch {}
+
+        const map = new Map<string, any>();
+        currentLocal.forEach((a) => {
+          if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) {
+            map.set(String(a.id).trim(), a);
+          }
+        });
+
+        fsActs.forEach((fsAct) => {
+          if (!fsAct || !fsAct.id || isActivityDeleted(fsAct, deletedIds, deletedTitles)) return;
+          const actId = String(fsAct.id).trim();
+          const prev = map.get(actId);
+          const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+          const fsTs = fsAct?.updatedAt ? new Date(fsAct.updatedAt).getTime() : 0;
+          if (!prev || fsTs >= prevTs) {
+            map.set(actId, {
+              ...(prev || {}),
+              ...fsAct,
+              id: actId,
+              nomorSuratPiagam: fsAct.nomorSuratPiagam !== undefined ? fsAct.nomorSuratPiagam : (prev?.nomorSuratPiagam || ''),
+              piagamTemplateUrl: fsAct.piagamTemplateUrl !== undefined ? fsAct.piagamTemplateUrl : (prev?.piagamTemplateUrl || '')
+            });
+          } else {
+            map.set(actId, {
+              ...fsAct,
+              ...prev,
+              id: actId,
+              nomorSuratPiagam: prev.nomorSuratPiagam || fsAct.nomorSuratPiagam || '',
+              piagamTemplateUrl: prev.piagamTemplateUrl || fsAct.piagamTemplateUrl || ''
+            });
+          }
+        });
+
+        const merged = sortActivitiesNewestFirst(Array.from(map.values()));
+        safeStorageSet('hw_activities', merged);
+        callback(merged);
+      } catch {}
+    });
+
     if (typeof window !== 'undefined') window.addEventListener('hw_activities_updated', handler);
     return () => {
+      unsubFirestore();
       if (typeof window !== 'undefined') window.removeEventListener('hw_activities_updated', handler);
     };
   },
@@ -5208,140 +5462,189 @@ export const sheetsService = {
       let usedRemoteSheet = false;
 
       updateApiUrlFromStorage();
-      if (IS_API_VALID) {
-        const sheetData = await fetchSheetsApi('getActivities', {}, 9000);
-        if (Array.isArray(sheetData)) {
-          usedRemoteSheet = true;
-          const nowMs = Date.now();
+      const [sheetData, firestoreActs] = await Promise.all([
+        IS_API_VALID ? fetchSheetsApi('getActivities', {}, 9000).catch(() => null) : Promise.resolve(null),
+        fetchFirestoreActivities().catch(() => [])
+      ]);
 
-          sheetData.forEach((sheetAct: any, idx: number) => {
-            if (!sheetAct) return;
-            const sheetTitle = sheetAct.namakegiatan || sheetAct.namaKegiatan || sheetAct.title || sheetAct.jenispelatihan || sheetAct.jenisPelatihan || sheetAct.judul || '';
-            const sheetLoc = sheetAct.lokasipelatihan || sheetAct.lokasiPelatihan || sheetAct.lokasi || sheetAct.location || '';
-            const sheetDate = sheetAct.tanggalpelatihan || sheetAct.tanggalPelatihan || sheetAct.tanggal || sheetAct.startDate || '';
-            const sheetBiaya = sheetAct.biayapelatihan || sheetAct.biayaPelatihan || sheetAct.biaya || 'Gratis';
-            const sheetDesc = sheetAct.deskripsi !== undefined ? sheetAct.deskripsi : (sheetAct.description || '');
-            const sheetCat = sheetAct.kategori || sheetAct.category || 'Silaturahmi';
-            const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
-            const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
-            const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
-            const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
-            const sheetNomorPiagam = sheetAct.nomorsuratpiagam || sheetAct.nomorSuratPiagam || sheetAct.nomorpiagam || sheetAct.nomorPiagam || sheetAct.nosuratpiagam || sheetAct.noSuratPiagam || '';
-            const sheetPiagamTemplate = sheetAct.piagamtemplateurl || sheetAct.piagamTemplateUrl || sheetAct.templatepiagamurl || sheetAct.templatePiagamUrl || sheetAct.linktemplatepiagam || sheetAct.linkTemplatePiagam || '';
-            const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
-            const sheetKonfirmasi = sheetAct.nowhatsapppanitia || sheetAct.noWhatsappPanitia || sheetAct.konfirmasipembayaran || sheetAct.konfirmasiPembayaran || sheetAct.nowakonfirmasi || sheetAct.noWaKonfirmasi || sheetAct.nowa || '';
-            const sheetYoutube = sheetAct.youtubeurl || sheetAct.youtubeUrl || sheetAct.videourl || sheetAct.videoUrl || sheetAct.youtube || sheetAct.linkyoutube || sheetAct.linkYoutube || sheetAct.video || '';
-            const sheetKuota = sheetAct.kuota || sheetAct.quota || sheetAct.kapasitas || 'Terbuka';
-            const sheetPenyelenggara = sheetAct.penyelenggara || sheetAct.panitia || 'Kwartir Wilayah HW Jawa Tengah';
+      const firestoreMap = new Map<string, any>();
+      if (Array.isArray(firestoreActs)) {
+        firestoreActs.forEach((fa: any) => {
+          if (fa && fa.id && !isActivityDeleted(fa, deletedIds, deletedTitles)) {
+            firestoreMap.set(String(fa.id).trim(), fa);
+          }
+        });
+      }
 
-            const rawSheetRegType = (sheetAct.registrationtype || sheetAct.registrationType || sheetAct.jenispendaftaran || sheetAct.jenisPendaftaran || '').toString().toLowerCase().trim();
-            const rawSheetExtLinks = sheetAct.externallinks || sheetAct.externalLinks || sheetAct.linkeksternal || sheetAct.linkEksternal || sheetAct.externalurl || sheetAct.externalUrl || sheetAct.linkpendaftaran || sheetAct.linkPendaftaran || '';
+      if (Array.isArray(sheetData)) {
+        usedRemoteSheet = true;
+        const nowMs = Date.now();
 
-            let parsedSheetLinks: any[] = [];
-            if (Array.isArray(rawSheetExtLinks)) {
-              parsedSheetLinks = rawSheetExtLinks;
-            } else if (typeof rawSheetExtLinks === 'string' && rawSheetExtLinks.trim()) {
-              try {
-                const p = JSON.parse(rawSheetExtLinks);
-                if (Array.isArray(p)) parsedSheetLinks = p;
-                else if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
-              } catch {
-                if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
-              }
+        sheetData.forEach((sheetAct: any, idx: number) => {
+          if (!sheetAct) return;
+          const sheetTitle = sheetAct.namakegiatan || sheetAct.namaKegiatan || sheetAct.title || sheetAct.jenispelatihan || sheetAct.jenisPelatihan || sheetAct.judul || '';
+          const sheetLoc = sheetAct.lokasipelatihan || sheetAct.lokasiPelatihan || sheetAct.lokasi || sheetAct.location || '';
+          const sheetDate = sheetAct.tanggalpelatihan || sheetAct.tanggalPelatihan || sheetAct.tanggal || sheetAct.startDate || '';
+          const sheetBiaya = sheetAct.biayapelatihan || sheetAct.biayaPelatihan || sheetAct.biaya || 'Gratis';
+          const sheetDesc = sheetAct.deskripsi !== undefined ? sheetAct.deskripsi : (sheetAct.description || '');
+          const sheetCat = sheetAct.kategori || sheetAct.category || 'Silaturahmi';
+          const sheetImg = sheetAct.gambarurl || sheetAct.gambarUrl || sheetAct.imageurl || sheetAct.imageUrl || sheetAct.gambar || sheetAct.posterurl || sheetAct.posterUrl || sheetAct.coverimage || sheetAct.coverImage || sheetAct.banner || '';
+          const sheetSongUrl = sheetAct.themesongurl || sheetAct.themeSongUrl || sheetAct.themesong || sheetAct.themeSong || '';
+          const sheetSongTitle = sheetAct.themesongtitle || sheetAct.themeSongTitle || sheetAct.themesongname || sheetAct.themeSongName || '';
+          const sheetProposal = sheetAct.proposalurl || sheetAct.proposalUrl || sheetAct.proposal || sheetAct.linkproposal || sheetAct.linkProposal || '';
+          const sheetNomorPiagam = String(sheetAct.nomorsuratpiagam || sheetAct.nomorSuratPiagam || sheetAct.nomorpiagam || sheetAct.nomorPiagam || sheetAct.nosuratpiagam || sheetAct.noSuratPiagam || '').trim();
+          const sheetPiagamTemplate = String(sheetAct.piagamtemplateurl || sheetAct.piagamTemplateUrl || sheetAct.templatepiagamurl || sheetAct.templatePiagamUrl || sheetAct.linktemplatepiagam || sheetAct.linkTemplatePiagam || '').trim();
+          const sheetRekening = sheetAct.rekeningpembayaran || sheetAct.rekeningPembayaran || sheetAct.rekeningpembiayaan || sheetAct.rekeningPembiayaan || sheetAct.nomorrekening || sheetAct.nomorRekening || sheetAct.rekening || '';
+          const sheetKonfirmasi = sheetAct.nowhatsapppanitia || sheetAct.noWhatsappPanitia || sheetAct.konfirmasipembayaran || sheetAct.konfirmasiPembayaran || sheetAct.nowakonfirmasi || sheetAct.noWaKonfirmasi || sheetAct.nowa || '';
+          const sheetYoutube = sheetAct.youtubeurl || sheetAct.youtubeUrl || sheetAct.videourl || sheetAct.videoUrl || sheetAct.youtube || sheetAct.linkyoutube || sheetAct.linkYoutube || sheetAct.video || '';
+          const sheetKuota = sheetAct.kuota || sheetAct.quota || sheetAct.kapasitas || 'Terbuka';
+          const sheetPenyelenggara = sheetAct.penyelenggara || sheetAct.panitia || 'Kwartir Wilayah HW Jawa Tengah';
+
+          const rawSheetRegType = (sheetAct.registrationtype || sheetAct.registrationType || sheetAct.jenispendaftaran || sheetAct.jenisPendaftaran || '').toString().toLowerCase().trim();
+          const rawSheetExtLinks = sheetAct.externallinks || sheetAct.externalLinks || sheetAct.linkeksternal || sheetAct.linkEksternal || sheetAct.externalurl || sheetAct.externalUrl || sheetAct.linkpendaftaran || sheetAct.linkPendaftaran || '';
+
+          let parsedSheetLinks: any[] = [];
+          if (Array.isArray(rawSheetExtLinks)) {
+            parsedSheetLinks = rawSheetExtLinks;
+          } else if (typeof rawSheetExtLinks === 'string' && rawSheetExtLinks.trim()) {
+            try {
+              const p = JSON.parse(rawSheetExtLinks);
+              if (Array.isArray(p)) parsedSheetLinks = p;
+              else if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
+            } catch {
+              if (rawSheetExtLinks.startsWith('http')) parsedSheetLinks = [{ id: '1', label: 'Formulir Pendaftaran', url: rawSheetExtLinks.trim() }];
             }
+          }
 
-            if (!sheetTitle && !sheetLoc && !sheetDate) return;
+          if (!sheetTitle && !sheetLoc && !sheetDate) return;
 
-            const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || `keg-sheet-${idx}`).toString().trim();
-            const localAct = localMap.get(actId);
-            const rawReg =
-              rawSheetRegType === 'external' || rawSheetRegType === 'eksternal'
-                ? 'external'
-                : rawSheetRegType === 'internal'
-                ? 'internal'
-                : parsedSheetLinks.length > 0
-                ? 'external'
-                : localAct?.registrationType || 'internal';
-            const extL = rawReg === 'external' ? (parsedSheetLinks.length > 0 ? parsedSheetLinks : localAct?.externalLinks || []) : [];
+          const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || `keg-sheet-${idx}`).toString().trim();
+          const localAct = localMap.get(actId);
+          const fsAct = firestoreMap.get(actId);
+          const bestOverlay = (() => {
+            const lTs = localAct?.updatedAt ? new Date(localAct.updatedAt).getTime() : 0;
+            const fTs = fsAct?.updatedAt ? new Date(fsAct.updatedAt).getTime() : 0;
+            if (fsAct && fTs >= lTs) return fsAct;
+            return localAct || fsAct || null;
+          })();
 
-            const localTime = localAct?.updatedAt ? new Date(localAct.updatedAt).getTime() : 0;
-            const sheetTime = sheetAct.updatedAt || sheetAct.updatedat ? new Date(sheetAct.updatedAt || sheetAct.updatedat).getTime() : 0;
-            // Prefer local only if local edit is genuinely fresher (within a recent window or strictly newer timestamp)
-            const preferLocal = Boolean(
-              localAct &&
-              localTime > 0 &&
-              ((sheetTime > 0 && localTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - localTime < 60000))
-            );
+          const rawReg =
+            rawSheetRegType === 'external' || rawSheetRegType === 'eksternal'
+              ? 'external'
+              : rawSheetRegType === 'internal'
+              ? 'internal'
+              : parsedSheetLinks.length > 0
+              ? 'external'
+              : bestOverlay?.registrationType || 'internal';
+          const extL = rawReg === 'external' ? (parsedSheetLinks.length > 0 ? parsedSheetLinks : bestOverlay?.externalLinks || []) : [];
 
-            const normalizedSheetAct = {
-              ...(localAct || {}),
-              ...sheetAct,
-              ...(preferLocal ? localAct : {}),
-              id: actId,
-              namaKegiatan: (preferLocal ? localAct?.namaKegiatan : sheetTitle) || sheetTitle || localAct?.namaKegiatan || '',
-              title: (preferLocal ? localAct?.title : sheetTitle) || sheetTitle || localAct?.title || '',
-              lokasi: (preferLocal ? localAct?.lokasi : sheetLoc) ?? '',
-              location: (preferLocal ? localAct?.location : sheetLoc) ?? '',
-              lokasiPelatihan: (preferLocal ? localAct?.lokasiPelatihan : sheetLoc) ?? '',
-              tanggal: (preferLocal ? localAct?.tanggal : sheetDate) ?? '',
-              startDate: (preferLocal ? localAct?.startDate : sheetDate) ?? '',
-              tanggalPelatihan: (preferLocal ? localAct?.tanggalPelatihan : sheetDate) ?? '',
-              biaya: (preferLocal ? localAct?.biaya : sheetBiaya) || 'Gratis',
-              biayaPelatihan: (preferLocal ? localAct?.biayaPelatihan : sheetBiaya) || 'Gratis',
-              kuota: (preferLocal ? localAct?.kuota : sheetKuota) || 'Terbuka',
-              penyelenggara: (preferLocal ? localAct?.penyelenggara : sheetPenyelenggara) || 'Kwartir Wilayah HW Jawa Tengah',
-              deskripsi: preferLocal ? (localAct?.deskripsi ?? '') : sheetDesc,
-              description: preferLocal ? (localAct?.description ?? '') : sheetDesc,
-              kategori: (preferLocal ? localAct?.kategori : sheetCat) || 'Silaturahmi',
-              category: (preferLocal ? localAct?.category : sheetCat) || 'Silaturahmi',
-              gambarUrl: pickValidImageUrl(preferLocal ? localAct?.gambarUrl : sheetImg, preferLocal ? sheetImg : localAct?.gambarUrl),
-              imageUrl: pickValidImageUrl(preferLocal ? localAct?.imageUrl : sheetImg, preferLocal ? sheetImg : localAct?.imageUrl),
-              youtubeUrl: preferLocal ? (localAct?.youtubeUrl ?? '') : sheetYoutube,
-              videoUrl: preferLocal ? (localAct?.videoUrl ?? '') : sheetYoutube,
-              themeSongUrl: preferLocal ? (localAct?.themeSongUrl ?? '') : sheetSongUrl,
-              themeSongTitle: preferLocal ? (localAct?.themeSongTitle ?? '') : sheetSongTitle,
-              proposalUrl: preferLocal ? (localAct?.proposalUrl ?? '') : sheetProposal,
-              nomorSuratPiagam: preferLocal ? (localAct?.nomorSuratPiagam ?? '') : (sheetNomorPiagam || localAct?.nomorSuratPiagam || ''),
-              piagamTemplateUrl: preferLocal ? (localAct?.piagamTemplateUrl ?? '') : (sheetPiagamTemplate || localAct?.piagamTemplateUrl || ''),
-              rekeningPembayaran: (preferLocal ? localAct?.rekeningPembayaran : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              rekeningPembiayaan: (preferLocal ? localAct?.rekeningPembiayaan : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-              noWhatsappPanitia: (preferLocal ? localAct?.noWhatsappPanitia : sheetKonfirmasi) || '089688754000',
-              konfirmasiPembayaran: (preferLocal ? localAct?.konfirmasiPembayaran : sheetKonfirmasi) || '089688754000',
-              registrationType: preferLocal ? (localAct?.registrationType || rawReg) : rawReg,
-              jenisPendaftaran: (preferLocal ? (localAct?.registrationType || rawReg) : rawReg) === 'external' ? 'eksternal' : 'internal',
-              externalLinks: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
-              linkEksternal: preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL,
-              externalUrl: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
-              linkPendaftaran: (preferLocal && Array.isArray(localAct?.externalLinks) ? localAct.externalLinks : extL)[0]?.url || '',
-              status: preferLocal ? (localAct?.status || sheetAct.status || 'Buka') : (sheetAct.status || 'Buka'),
-              updatedAt: preferLocal ? (localAct?.updatedAt || sheetAct.updatedAt || '') : (sheetAct.updatedAt || sheetAct.updatedat || localAct?.updatedAt || '')
-            };
+          const overlayTime = bestOverlay?.updatedAt ? new Date(bestOverlay.updatedAt).getTime() : 0;
+          const sheetTime = sheetAct.updatedAt || sheetAct.updatedat ? new Date(sheetAct.updatedAt || sheetAct.updatedat).getTime() : 0;
+          const preferOverlay = Boolean(
+            bestOverlay &&
+            overlayTime > 0 &&
+            ((sheetTime > 0 && overlayTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - overlayTime < 60000))
+          );
 
-            if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
-              map.set(actId, normalizedSheetAct);
+          const fsNomorPiagam = String(fsAct?.nomorSuratPiagam ?? fsAct?.nomorPiagam ?? fsAct?.noSuratPiagam ?? '').trim();
+          const fsPiagamTemplate = String(fsAct?.piagamTemplateUrl ?? fsAct?.templatePiagamUrl ?? fsAct?.linkTemplatePiagam ?? '').trim();
+          const localNomorPiagam = String(localAct?.nomorSuratPiagam ?? localAct?.nomorPiagam ?? localAct?.noSuratPiagam ?? '').trim();
+          const localPiagamTemplate = String(localAct?.piagamTemplateUrl ?? localAct?.templatePiagamUrl ?? localAct?.linkTemplatePiagam ?? '').trim();
+
+          const resolvedNomorPiagam = preferOverlay
+            ? String(bestOverlay?.nomorSuratPiagam ?? '').trim()
+            : (sheetNomorPiagam || fsNomorPiagam || localNomorPiagam || '');
+          const resolvedPiagamTemplate = preferOverlay
+            ? String(bestOverlay?.piagamTemplateUrl ?? '').trim()
+            : (sheetPiagamTemplate || fsPiagamTemplate || localPiagamTemplate || '');
+
+          const normalizedSheetAct = {
+            ...(bestOverlay || {}),
+            ...sheetAct,
+            ...(preferOverlay ? bestOverlay : {}),
+            id: actId,
+            namaKegiatan: (preferOverlay ? bestOverlay?.namaKegiatan : sheetTitle) || sheetTitle || bestOverlay?.namaKegiatan || '',
+            title: (preferOverlay ? bestOverlay?.title : sheetTitle) || sheetTitle || bestOverlay?.title || '',
+            lokasi: (preferOverlay ? bestOverlay?.lokasi : sheetLoc) ?? '',
+            location: (preferOverlay ? bestOverlay?.location : sheetLoc) ?? '',
+            lokasiPelatihan: (preferOverlay ? bestOverlay?.lokasiPelatihan : sheetLoc) ?? '',
+            tanggal: (preferOverlay ? bestOverlay?.tanggal : sheetDate) ?? '',
+            startDate: (preferOverlay ? bestOverlay?.startDate : sheetDate) ?? '',
+            tanggalPelatihan: (preferOverlay ? bestOverlay?.tanggalPelatihan : sheetDate) ?? '',
+            biaya: (preferOverlay ? bestOverlay?.biaya : sheetBiaya) || 'Gratis',
+            biayaPelatihan: (preferOverlay ? bestOverlay?.biayaPelatihan : sheetBiaya) || 'Gratis',
+            kuota: (preferOverlay ? bestOverlay?.kuota : sheetKuota) || 'Terbuka',
+            penyelenggara: (preferOverlay ? bestOverlay?.penyelenggara : sheetPenyelenggara) || 'Kwartir Wilayah HW Jawa Tengah',
+            deskripsi: preferOverlay ? (bestOverlay?.deskripsi ?? '') : sheetDesc,
+            description: preferOverlay ? (bestOverlay?.description ?? '') : sheetDesc,
+            kategori: (preferOverlay ? bestOverlay?.kategori : sheetCat) || 'Silaturahmi',
+            category: (preferOverlay ? bestOverlay?.category : sheetCat) || 'Silaturahmi',
+            gambarUrl: pickValidImageUrl(preferOverlay ? bestOverlay?.gambarUrl : sheetImg, preferOverlay ? sheetImg : bestOverlay?.gambarUrl),
+            imageUrl: pickValidImageUrl(preferOverlay ? bestOverlay?.imageUrl : sheetImg, preferOverlay ? sheetImg : bestOverlay?.imageUrl),
+            youtubeUrl: preferOverlay ? (bestOverlay?.youtubeUrl ?? '') : sheetYoutube,
+            videoUrl: preferOverlay ? (bestOverlay?.videoUrl ?? '') : sheetYoutube,
+            themeSongUrl: preferOverlay ? (bestOverlay?.themeSongUrl ?? '') : sheetSongUrl,
+            themeSongTitle: preferOverlay ? (bestOverlay?.themeSongTitle ?? '') : sheetSongTitle,
+            proposalUrl: preferOverlay ? (bestOverlay?.proposalUrl ?? '') : sheetProposal,
+            nomorSuratPiagam: resolvedNomorPiagam,
+            nomorPiagam: resolvedNomorPiagam,
+            noSuratPiagam: resolvedNomorPiagam,
+            piagamTemplateUrl: resolvedPiagamTemplate,
+            templatePiagamUrl: resolvedPiagamTemplate,
+            linkTemplatePiagam: resolvedPiagamTemplate,
+            rekeningPembayaran: (preferOverlay ? bestOverlay?.rekeningPembayaran : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+            rekeningPembiayaan: (preferOverlay ? bestOverlay?.rekeningPembiayaan : sheetRekening) || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+            noWhatsappPanitia: (preferOverlay ? bestOverlay?.noWhatsappPanitia : sheetKonfirmasi) || '089688754000',
+            konfirmasiPembayaran: (preferOverlay ? bestOverlay?.konfirmasiPembayaran : sheetKonfirmasi) || '089688754000',
+            registrationType: preferOverlay ? (bestOverlay?.registrationType || rawReg) : rawReg,
+            jenisPendaftaran: (preferOverlay ? (bestOverlay?.registrationType || rawReg) : rawReg) === 'external' ? 'eksternal' : 'internal',
+            externalLinks: preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL,
+            linkEksternal: preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL,
+            externalUrl: (preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL)[0]?.url || '',
+            linkPendaftaran: (preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL)[0]?.url || '',
+            status: preferOverlay ? (bestOverlay?.status || sheetAct.status || 'Buka') : (sheetAct.status || 'Buka'),
+            updatedAt: preferOverlay ? (bestOverlay?.updatedAt || sheetAct.updatedAt || '') : (sheetAct.updatedAt || sheetAct.updatedat || bestOverlay?.updatedAt || '')
+          };
+
+          if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
+            map.set(actId, normalizedSheetAct);
+          }
+        });
+
+        // Include activities newly saved in Firestore that have not yet appeared in Spreadsheet response
+        firestoreMap.forEach((fsItem, fsId) => {
+          if (!map.has(fsId)) {
+            const fsTs = fsItem?.updatedAt ? new Date(fsItem.updatedAt).getTime() : 0;
+            if (fsTs > 0 && nowMs - fsTs < 60000) {
+              map.set(fsId, fsItem);
             }
-          });
+          }
+        });
 
-          // Preserve brand-new local writes saved within the last 15 seconds while in-flight to Spreadsheet,
-          // but allow deletions made on Spreadsheet from other devices to reflect immediately.
-          localMap.forEach((locItem, locId) => {
-            if (!map.has(locId)) {
-              const locTs = locItem?.updatedAt ? new Date(locItem.updatedAt).getTime() : 0;
-              if (locTs > 0 && nowMs - locTs < 15000) {
-                map.set(locId, locItem);
-              }
+        // Preserve brand-new local writes saved within the last 15 seconds while in-flight to Spreadsheet
+        localMap.forEach((locItem, locId) => {
+          if (!map.has(locId)) {
+            const locTs = locItem?.updatedAt ? new Date(locItem.updatedAt).getTime() : 0;
+            if (locTs > 0 && nowMs - locTs < 15000) {
+              map.set(locId, locItem);
             }
-          });
-        }
+          }
+        });
       }
 
       if (!usedRemoteSheet) {
-        if (localMap.size === 0) {
+        if (firestoreMap.size > 0) {
+          firestoreMap.forEach((val, key) => map.set(key, val));
+        }
+        if (localMap.size > 0) {
+          localMap.forEach((val, key) => {
+            if (!map.has(key)) map.set(key, val);
+          });
+        }
+        if (map.size === 0) {
           DEFAULT_ACTIVITIES.forEach(a => {
             if (!isActivityDeleted(a, deletedIds, deletedTitles)) map.set(a.id, a);
           });
-        } else {
-          localMap.forEach((val, key) => map.set(key, val));
         }
       }
 
@@ -5351,7 +5654,16 @@ export const sheetsService = {
         if (existingIdx >= 0) {
           const itemTime = new Date(item.updatedAt || item.createdAt || 0).getTime();
           const exTime = new Date(deduped[existingIdx].updatedAt || deduped[existingIdx].createdAt || 0).getTime();
-          deduped[existingIdx] = itemTime >= exTime ? { ...deduped[existingIdx], ...item } : { ...item, ...deduped[existingIdx] };
+          const mergedItem = itemTime >= exTime ? { ...deduped[existingIdx], ...item } : { ...item, ...deduped[existingIdx] };
+          if (!mergedItem.nomorSuratPiagam) {
+            mergedItem.nomorSuratPiagam = item.nomorSuratPiagam || deduped[existingIdx].nomorSuratPiagam || '';
+            mergedItem.nomorPiagam = mergedItem.nomorSuratPiagam;
+            mergedItem.noSuratPiagam = mergedItem.nomorSuratPiagam;
+          }
+          if (!mergedItem.piagamTemplateUrl) {
+            mergedItem.piagamTemplateUrl = item.piagamTemplateUrl || deduped[existingIdx].piagamTemplateUrl || '';
+          }
+          deduped[existingIdx] = mergedItem;
         } else {
           deduped.push(item);
         }
@@ -5496,6 +5808,9 @@ export const sheetsService = {
 
     emitEvent('hw_activities_updated');
 
+    // Mirror activity (including nomorSuratPiagam & piagamTemplateUrl) to Firestore in realtime
+    const firestoreActivityPromise = upsertActivityToFirestore(normalizedPayload).catch(() => false);
+
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       const sheetPayload = {
@@ -5506,11 +5821,17 @@ export const sheetsService = {
         linkEksternal: JSON.stringify(cleanedLinks)
       };
       try {
-        await this.post({ action: 'saveActivity', ...sheetPayload });
+        await Promise.all([
+          firestoreActivityPromise,
+          this.post({ action: 'saveActivity', ...sheetPayload })
+        ]);
         clearSheetsCache('activities');
       } catch (e) {
+        await firestoreActivityPromise;
         console.warn('saveActivity Sheets warning:', e);
       }
+    } else {
+      await firestoreActivityPromise;
     }
 
     return normalizedPayload;
@@ -5564,19 +5885,27 @@ export const sheetsService = {
 
     emitEvent('hw_activities_updated');
 
+    const firestoreDeletePromise = deleteActivityFromFirestore(cleanId).catch(() => false);
+
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await this.post({
-          action: 'deleteActivity',
-          id: cleanId,
-          title: resolvedTitle,
-          namaKegiatan: resolvedTitle
-        });
+        await Promise.all([
+          firestoreDeletePromise,
+          this.post({
+            action: 'deleteActivity',
+            id: cleanId,
+            title: resolvedTitle,
+            namaKegiatan: resolvedTitle
+          })
+        ]);
         clearSheetsCache('activities');
       } catch (e) {
+        await firestoreDeletePromise;
         console.warn('deleteActivity Sheets warning:', e);
       }
+    } else {
+      await firestoreDeletePromise;
     }
     return true;
   },

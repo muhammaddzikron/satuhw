@@ -141,6 +141,10 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
     preQs: TestQuestion[],
     postQs: TestQuestion[]
   ) => {
+    const nowIso = new Date().toISOString();
+    const stampedPre: TestScheduleSettings = { ...preCfg, updatedAt: nowIso };
+    const stampedPost: TestScheduleSettings = { ...postCfg, updatedAt: nowIso };
+
     const existingTargetMap =
       settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object'
         ? { ...settings.testConfigsByTarget }
@@ -148,41 +152,55 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
 
     existingTargetMap[selectedTarget] = {
       targetKey: selectedTarget,
-      preTest: preCfg,
-      postTest: postCfg,
+      preTest: stampedPre,
+      postTest: stampedPost,
       preTestQuestions: preQs,
       postTestQuestions: postQs
+    };
+
+    const existingAccessMap =
+      settings?.testAccessByTarget && typeof settings.testAccessByTarget === 'object'
+        ? { ...settings.testAccessByTarget }
+        : {};
+    existingAccessMap[selectedTarget] = {
+      preTest: stampedPre,
+      postTest: stampedPost
     };
 
     if (selectedTarget === 'global') {
       return {
         ...settings,
-        preTestSettings: preCfg,
-        postTestSettings: postCfg,
+        preTestSettings: stampedPre,
+        postTestSettings: stampedPost,
         preTestQuestions: preQs,
         postTestQuestions: postQs,
         trainingQuestions: preQs,
-        testConfigsByTarget: existingTargetMap
+        testConfigsByTarget: existingTargetMap,
+        testAccessByTarget: existingAccessMap,
+        testSettingsUpdatedAt: nowIso
       };
     }
 
     return {
       ...settings,
-      testConfigsByTarget: existingTargetMap
+      testConfigsByTarget: existingTargetMap,
+      testAccessByTarget: existingAccessMap,
+      testSettingsUpdatedAt: nowIso
     };
   };
 
   const handleQuickToggleAccess = async (testType: 'pre_test' | 'post_test', newIsOpen: boolean) => {
     setQuickSavingType(testType);
     try {
+      const nowIso = new Date().toISOString();
       const nextStatus: TestLifecycleStatus = newIsOpen ? 'Open' : 'Closed';
       const nextPre =
         testType === 'pre_test'
-          ? { ...localPreSettings, isOpen: newIsOpen, mode: 'manual' as const, lifecycleStatus: nextStatus }
+          ? { ...localPreSettings, isOpen: newIsOpen, mode: 'manual' as const, lifecycleStatus: nextStatus, updatedAt: nowIso }
           : localPreSettings;
       const nextPost =
         testType === 'post_test'
-          ? { ...localPostSettings, isOpen: newIsOpen, mode: 'manual' as const, lifecycleStatus: nextStatus }
+          ? { ...localPostSettings, isOpen: newIsOpen, mode: 'manual' as const, lifecycleStatus: nextStatus, updatedAt: nowIso }
           : localPostSettings;
 
       if (testType === 'pre_test') setLocalPreSettings(nextPre);
@@ -192,7 +210,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
       await onSaveSettings(payload);
       notify(
         'success',
-        `${testType === 'pre_test' ? 'Pre Test' : 'Post Test'} berhasil ${newIsOpen ? 'dibuka' : 'ditutup'}.`
+        `${testType === 'pre_test' ? 'Pre Test' : 'Post Test'} berhasil ${newIsOpen ? 'dibuka' : 'ditutup'} & tersimpan realtime.`
       );
     } catch (err: any) {
       notify('error', 'Gagal mengubah status akses: ' + (err?.message || err));
@@ -211,7 +229,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
         localPostQuestions
       );
       await onSaveSettings(payload);
-      notify('success', 'Konfigurasi jadwal, aturan ujian, dan bank soal berhasil disimpan.');
+      notify('success', 'Konfigurasi jadwal, aturan ujian, dan bank soal berhasil disimpan realtime.');
     } catch (err: any) {
       notify('error', 'Gagal menyimpan pengaturan ujian: ' + (err?.message || err));
     } finally {

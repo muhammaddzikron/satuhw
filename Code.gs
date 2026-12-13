@@ -603,18 +603,27 @@ function getSheet(name) {
 
 function ensureHeaders(sheetName, requiredHeaders) {
   var sheet = getSheet(sheetName);
-  var range = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn()));
-  var currentHeaders = range.getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var lastCol = Math.max(1, sheet.getLastColumn());
+  var range = sheet.getRange(1, 1, 1, lastCol);
+  var rawHeaders = range.getValues()[0];
+  var currentNormHeaders = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
-  
+
   var modified = false;
+  var nextCol = lastCol;
   requiredHeaders.forEach(function(header) {
-    if (currentHeaders.indexOf(header.toLowerCase()) === -1) {
-      sheet.getRange(1, sheet.getLastColumn() + 1).setValue(header);
+    var normTarget = header.toString().trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (currentNormHeaders.indexOf(normTarget) === -1) {
+      nextCol += 1;
+      sheet.getRange(1, nextCol).setValue(header);
+      currentNormHeaders.push(normTarget);
       modified = true;
     }
   });
+  if (modified) {
+    SpreadsheetApp.flush();
+  }
   return modified;
 }
 
@@ -2848,12 +2857,34 @@ function handleSaveSettings(settings) {
   var sheet = getSheet('Settings');
   var rows = sheet.getDataRange().getValues();
   var updatedSettings = {};
-  
+  var skippedOversizedKeys = [];
+
+  var rowMap = {};
+  for (var r = 1; r < rows.length; r++) {
+    var existingKey = rows[r][0] !== undefined && rows[r][0] !== null ? String(rows[r][0]).trim() : '';
+    if (existingKey && rowMap[existingKey] === undefined) {
+      rowMap[existingKey] = r + 1;
+    }
+  }
+
   var friendlyNames = {};
-  
-  for (var key in settings) {
+  var priorityKeys = ['testSettingsUpdatedAt', 'preTestSettings', 'postTestSettings', 'testAccessByTarget'];
+  var allKeys = Object.keys(settings || {});
+  var orderedKeys = [];
+  priorityKeys.forEach(function(pk) {
+    if (allKeys.indexOf(pk) !== -1) orderedKeys.push(pk);
+  });
+  allKeys.forEach(function(k) {
+    if (orderedKeys.indexOf(k) === -1) orderedKeys.push(k);
+  });
+
+  var MAX_CELL_CHARS = 49000;
+
+  for (var idx = 0; idx < orderedKeys.length; idx++) {
+    var key = orderedKeys[idx];
     var value = settings[key];
-    
+    if (value === undefined) continue;
+
     // Check if value is a base64 image
     if (isBase64DataUrl(value)) {
       try {
@@ -2864,42 +2895,81 @@ function handleSaveSettings(settings) {
         else if (mimeType === 'image/gif') extension = '.gif';
         else if (mimeType === 'image/webp') extension = '.webp';
         else if (mimeType === 'image/svg+xml') extension = '.svg';
-        
+
         var timezone = "GMT+7";
         try {
           var ss = SPREADSHEET_ID ? SpreadsheetApp.openById(SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
           timezone = ss.getSpreadsheetTimeZone();
         } catch(e) {}
-        
+
         var timestamp = Utilities.formatDate(new Date(), timezone, "yyyyMMdd-HHmmss");
         var fileName = baseName + "_" + timestamp + extension;
         var subFolder = 'Pengaturan';
-        
-        // Upload to Drive folder and get shareable direct link
+
         var driveUrl = uploadBase64ToDrive(value, fileName, subFolder);
-        value = driveUrl; // Replace base64 string with Drive URL
+        value = driveUrl;
       } catch (err) {
         return responseError("Gagal mengunggah " + key + " ke Google Drive: " + err.toString());
       }
     } else if (typeof value === 'string') {
       value = sanitizeJsonImagesToDrive(value, key);
-    }
-    
-    updatedSettings[key] = value;
-    
-    var found = false;
-    for (var i = 1; i < rows.length; i++) {
-      if (rows[i][0] == key) {
-        sheet.getRange(i + 1, 2).setValue(value);
-        found = true;
-        break;
+    } else if (value !== null && typeof value === 'object') {
+      try {
+        value = JSON.stringify(value);
+      } catch (serErr) {
+        continue;
       }
     }
-    if (!found) {
-      sheet.appendRow([key, value]);
+
+    // Protect against Google Sheets 50,000-character per-cell limit
+    if (typeof value === 'string' && value.length > MAX_CELL_CHARS) {
+      if (key === 'testConfigsByTarget') {
+        try {
+          var parsedMap = JSON.parse(value);
+          var compactMap = {};
+          for (var tk in parsedMap) {
+            if (!parsedMap.hasOwnProperty(tk)) continue;
+            var entry = parsedMap[tk];
+            if (entry && typeof entry === 'object') {
+              compactMap[tk] = {
+                preTest: entry.preTest,
+                postTest: entry.postTest,
+                updatedAt: entry.updatedAt || new Date().toISOString()
+              };
+            }
+          }
+          var compactStr = JSON.stringify(compactMap);
+          if (compactStr.length <= MAX_CELL_CHARS) {
+            value = compactStr;
+          } else {
+            skippedOversizedKeys.push(key);
+            continue;
+          }
+        } catch (compactErr) {
+          skippedOversizedKeys.push(key);
+          continue;
+        }
+      } else {
+        skippedOversizedKeys.push(key);
+        continue;
+      }
+    }
+
+    try {
+      updatedSettings[key] = value;
+      if (rowMap[key] !== undefined) {
+        sheet.getRange(rowMap[key], 2).setValue(value);
+      } else {
+        sheet.appendRow([key, value]);
+        rowMap[key] = sheet.getLastRow();
+      }
+    } catch (cellErr) {
+      skippedOversizedKeys.push(key);
     }
   }
-  return responseOk({ success: true, settings: updatedSettings });
+
+  SpreadsheetApp.flush();
+  return responseOk({ success: true, settings: updatedSettings, skippedOversizedKeys: skippedOversizedKeys });
 }
 
 function handleBackupNow() {
@@ -3979,8 +4049,8 @@ function handleGetActivities() {
             penyelenggara: getRobustValue(row, ['penyelenggara', 'panitia', 'Penyelenggara', 'Panitia']) || 'Kwartir Wilayah HW Jawa Tengah',
             kuota: getRobustValue(row, ['kuota', 'quota', 'Kuota', 'Kapasitas']) || '',
             proposalUrl: getRobustValue(row, ['proposalUrl', 'proposalurl', 'proposal', 'linkProposal', 'linkproposal', 'Proposal']) || '',
-            nomorSuratPiagam: getRobustValue(row, ['nomorSuratPiagam', 'nomorsuratpiagam', 'nomorPiagam', 'nomorpiagam', 'noSuratPiagam', 'nosuratpiagam', 'Nomor Surat Piagam']) || '',
-            piagamTemplateUrl: getRobustValue(row, ['piagamTemplateUrl', 'piagamtemplateurl', 'templatePiagamUrl', 'templatepiagamurl', 'linkTemplatePiagam', 'linktemplatepiagam', 'Link Master Template']) || '',
+            nomorSuratPiagam: getRobustValue(row, ['nomorSuratPiagam', 'nomorsuratpiagam', 'nomor_surat_piagam', 'nomorPiagam', 'nomorpiagam', 'noSuratPiagam', 'nosuratpiagam', 'Nomor Surat Piagam', 'No Surat Piagam', 'Nomor Piagam']) || '',
+            piagamTemplateUrl: getRobustValue(row, ['piagamTemplateUrl', 'piagamtemplateurl', 'piagam_template_url', 'templatePiagamUrl', 'templatepiagamurl', 'linkTemplatePiagam', 'linktemplatepiagam', 'Link Master Template', 'Link Sumber Master Template Piagam', 'Template Piagam']) || '',
             rekeningPembayaran: getRobustValue(row, ['rekeningPembayaran', 'rekeningpembayaran', 'rekeningPembiayaan', 'rekeningpembiayaan', 'rekening', 'Rekening', 'nomorRekening', 'nomorrekening', 'noRekening']) || '',
             noWhatsappPanitia: waVal,
             konfirmasiPembayaran: waVal,
@@ -4060,106 +4130,107 @@ function handleSaveActivity(data) {
 
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
+    var normHeader = header.replace(/[\s_-]+/g, '');
     var val = undefined;
-    if (header === 'id') {
+    if (normHeader === 'id') {
       val = actId;
     }
-    else if (header === 'namakegiatan' || header === 'title' || header === 'judul') {
+    else if (normHeader === 'namakegiatan' || normHeader === 'title' || normHeader === 'judul') {
       val = pickDefined(['namaKegiatan', 'title', 'jenisPelatihan'], existing ? (existing.namakegiatan || existing.namaKegiatan || existing.title || existing.judul || existing.jenispelatihan || '') : '');
     }
-    else if (header === 'jenispelatihan') {
+    else if (normHeader === 'jenispelatihan') {
       val = pickDefined(['jenisPelatihan', 'namaKegiatan', 'title'], existing ? (existing.jenispelatihan || existing.jenisPelatihan || existing.namakegiatan || '') : '');
     }
-    else if (header === 'jenjanggolongan') {
+    else if (normHeader === 'jenjanggolongan') {
       val = pickDefined(['jenjangGolongan'], existing ? (existing.jenjanggolongan || existing.jenjangGolongan || '') : '');
     }
-    else if (header === 'kualifikasipelatih') {
+    else if (normHeader === 'kualifikasipelatih') {
       val = pickDefined(['kualifikasiPelatih'], existing ? (existing.kualifikasipelatih || existing.kualifikasiPelatih || '') : '');
     }
-    else if (header === 'persyaratan') {
+    else if (normHeader === 'persyaratan') {
       val = pickDefined(['persyaratan'], existing ? (existing.persyaratan || '') : '');
     }
-    else if (header === 'registrationtype' || header === 'jenispendaftaran') {
+    else if (normHeader === 'registrationtype' || normHeader === 'jenispendaftaran') {
       val = pickDefined(['registrationType', 'jenisPendaftaran'], existing ? (existing.registrationtype || existing.registrationType || existing.jenispendaftaran || 'internal') : 'internal');
     }
-    else if (header === 'externallinks' || header === 'linkeksternal') {
+    else if (normHeader === 'externallinks' || normHeader === 'linkeksternal') {
       var el = pickDefined(['externalLinks', 'linkEksternal'], existing ? (existing.externallinks || existing.externalLinks || existing.linkeksternal || '[]') : '[]');
       val = typeof el === 'object' ? JSON.stringify(el) : el;
     }
-    else if (header === 'ispelatihan') {
+    else if (normHeader === 'ispelatihan') {
       if (data.isPelatihan !== undefined) val = data.isPelatihan ? "true" : "false";
       else val = existing ? (existing.ispelatihan !== undefined ? existing.ispelatihan : (existing.isPelatihan !== undefined ? existing.isPelatihan : "")) : "";
     }
-    else if (header === 'lokasipelatihan' || header === 'lokasi' || header === 'location' || header === 'tempat') {
+    else if (normHeader === 'lokasipelatihan' || normHeader === 'lokasi' || normHeader === 'location' || normHeader === 'tempat') {
       val = pickDefined(['lokasi', 'lokasiPelatihan', 'location'], existing ? (existing.lokasipelatihan || existing.lokasiPelatihan || existing.lokasi || existing.location || existing.tempat || '') : '');
     }
-    else if (header === 'tanggalpelatihan' || header === 'tanggal' || header === 'startdate' || header === 'waktu') {
+    else if (normHeader === 'tanggalpelatihan' || normHeader === 'tanggal' || normHeader === 'startdate' || normHeader === 'waktu') {
       val = pickDefined(['tanggal', 'tanggalPelatihan', 'startDate'], existing ? (existing.tanggalpelatihan || existing.tanggalPelatihan || existing.tanggal || existing.startDate || existing.waktu || '') : '');
     }
-    else if (header === 'status') {
+    else if (normHeader === 'status') {
       val = pickDefined(['status'], existing ? (existing.status || 'Buka') : 'Buka');
     }
-    else if (header === 'pelatih') {
+    else if (normHeader === 'pelatih') {
       var p = pickDefined(['pelatih'], existing ? (existing.pelatih || []) : []);
       val = typeof p === 'object' ? JSON.stringify(p) : p;
     }
-    else if (header === 'asistenpelatih') {
+    else if (normHeader === 'asistenpelatih') {
       var ap = pickDefined(['asistenPelatih'], existing ? (existing.asistenpelatih || existing.asistenPelatih || []) : []);
       val = typeof ap === 'object' ? JSON.stringify(ap) : ap;
     }
-    else if (header === 'pelatihgolongan') {
+    else if (normHeader === 'pelatihgolongan') {
       val = pickDefined(['pelatihGolongan'], existing ? (existing.pelatihgolongan || existing.pelatihGolongan || '') : '');
     }
-    else if (header === 'golongananggota') {
+    else if (normHeader === 'golongananggota') {
       val = pickDefined(['golonganAnggota'], existing ? (existing.golongananggota || existing.golonganAnggota || '') : '');
     }
-    else if (header === 'deskripsi' || header === 'description' || header === 'keterangan') {
+    else if (normHeader === 'deskripsi' || normHeader === 'description' || normHeader === 'keterangan') {
       val = pickDefined(['deskripsi', 'description'], existing ? (existing.deskripsi || existing.description || existing.keterangan || '') : '');
     }
-    else if (header === 'biayapelatihan' || header === 'biaya' || header === 'infaq') {
+    else if (normHeader === 'biayapelatihan' || normHeader === 'biaya' || normHeader === 'infaq') {
       val = pickDefined(['biaya', 'biayaPelatihan', 'infaq'], existing ? (existing.biayapelatihan || existing.biaya || existing.infaq || 'Gratis') : 'Gratis');
     }
-    else if (header === 'proposalurl' || header === 'proposal' || header === 'linkproposal') {
+    else if (normHeader === 'proposalurl' || normHeader === 'proposal' || normHeader === 'linkproposal') {
       val = pickDefined(['proposalUrl', 'proposal', 'linkProposal'], existing ? (existing.proposalurl || existing.proposalUrl || existing.proposal || existing.linkproposal || '') : '');
     }
-    else if (header === 'nomorsuratpiagam' || header === 'nomorpiagam' || header === 'nosuratpiagam') {
-      val = pickDefined(['nomorSuratPiagam', 'nomorPiagam', 'noSuratPiagam'], existing ? (existing.nomorsuratpiagam || existing.nomorSuratPiagam || existing.nomorpiagam || existing.nosuratpiagam || '') : '');
+    else if (normHeader === 'nomorsuratpiagam' || normHeader === 'nomorpiagam' || normHeader === 'nosuratpiagam') {
+      val = pickDefined(['nomorSuratPiagam', 'nomorPiagam', 'noSuratPiagam'], existing ? (getRobustValue(existing, ['nomorSuratPiagam', 'nomorsuratpiagam', 'nomor_surat_piagam', 'nomorPiagam', 'noSuratPiagam', 'Nomor Surat Piagam', 'No Surat Piagam']) || '') : '');
     }
-    else if (header === 'piagamtemplateurl' || header === 'templatepiagamurl' || header === 'linktemplatepiagam') {
-      val = pickDefined(['piagamTemplateUrl', 'templatePiagamUrl', 'linkTemplatePiagam'], existing ? (existing.piagamtemplateurl || existing.piagamTemplateUrl || existing.templatepiagamurl || existing.linktemplatepiagam || '') : '');
+    else if (normHeader === 'piagamtemplateurl' || normHeader === 'templatepiagamurl' || normHeader === 'linktemplatepiagam' || normHeader === 'linkmastertemplate' || normHeader === 'linksumbermastertemplatepiagam' || normHeader === 'templatepiagam') {
+      val = pickDefined(['piagamTemplateUrl', 'templatePiagamUrl', 'linkTemplatePiagam'], existing ? (getRobustValue(existing, ['piagamTemplateUrl', 'piagamtemplateurl', 'piagam_template_url', 'templatePiagamUrl', 'linkTemplatePiagam', 'Link Master Template', 'Link Sumber Master Template Piagam']) || '') : '');
     }
-    else if (header === 'rekeningpembayaran' || header === 'rekeningpembiayaan' || header === 'rekening' || header === 'nomorrekening' || header === 'norekening') {
+    else if (normHeader === 'rekeningpembayaran' || normHeader === 'rekeningpembiayaan' || normHeader === 'rekening' || normHeader === 'nomorrekening' || normHeader === 'norekening') {
       val = pickDefined(['rekeningPembayaran', 'rekeningPembiayaan', 'nomorRekening'], existing ? (existing.rekeningpembayaran || existing.rekeningPembayaran || existing.rekeningpembiayaan || existing.rekening || existing.nomorrekening || '') : '');
     }
-    else if (header === 'nowhatsapppanitia' || header === 'konfirmasipembayaran' || header === 'nokonfirmasi' || header === 'nowakonfirmasi' || header === 'nowapanitia' || header === 'kontakpanitia' || header === 'nowa' || header === 'nohppanitia') {
+    else if (normHeader === 'nowhatsapppanitia' || normHeader === 'konfirmasipembayaran' || normHeader === 'nokonfirmasi' || normHeader === 'nowakonfirmasi' || normHeader === 'nowapanitia' || normHeader === 'kontakpanitia' || normHeader === 'nowa' || normHeader === 'nohppanitia') {
       val = pickDefined(['noWhatsappPanitia', 'konfirmasiPembayaran', 'noKonfirmasi', 'noWaKonfirmasi', 'noWaPanitia'], existing ? (existing.nowhatsapppanitia || existing.noWhatsappPanitia || existing.konfirmasipembayaran || existing.nowakonfirmasi || existing.nokonfirmasi || '') : '');
     }
-    else if (header === 'themesongurl' || header === 'themesong' || header === 'laguurl' || header === 'lagu' || header === 'audiourl') {
+    else if (normHeader === 'themesongurl' || normHeader === 'themesong' || normHeader === 'laguurl' || normHeader === 'lagu' || normHeader === 'audiourl') {
       val = pickDefined(['themeSongUrl', 'themeSong', 'audioUrl', 'laguUrl', 'lagu'], existing ? (existing.themesongurl || existing.themeSongUrl || existing.themesong || existing.laguurl || existing.audiourl || existing.lagu || '') : '');
     }
-    else if (header === 'themesongtitle' || header === 'themesongname' || header === 'judullagu' || header === 'lagutitle') {
+    else if (normHeader === 'themesongtitle' || normHeader === 'themesongname' || normHeader === 'judullagu' || normHeader === 'lagutitle') {
       val = pickDefined(['themeSongTitle', 'themeSongName', 'judulLagu', 'laguTitle'], existing ? (existing.themesongtitle || existing.themeSongTitle || existing.themesongname || existing.judullagu || existing.lagutitle || '') : '');
     }
-    else if (header === 'youtubeurl' || header === 'youtube' || header === 'videourl' || header === 'video' || header === 'linkyoutube') {
+    else if (normHeader === 'youtubeurl' || normHeader === 'youtube' || normHeader === 'videourl' || normHeader === 'video' || normHeader === 'linkyoutube') {
       val = pickDefined(['youtubeUrl', 'videoUrl', 'youtube', 'linkYoutube'], existing ? (existing.youtubeurl || existing.youtubeUrl || existing.videourl || existing.youtube || existing.linkyoutube || '') : '');
     }
-    else if (header.indexOf('gambar') !== -1 || header.indexOf('image') !== -1 || header.indexOf('poster') !== -1 || header.indexOf('cover') !== -1 || header.indexOf('banner') !== -1 || header.indexOf('foto') !== -1) {
+    else if (normHeader.indexOf('gambar') !== -1 || normHeader.indexOf('image') !== -1 || normHeader.indexOf('poster') !== -1 || normHeader.indexOf('cover') !== -1 || normHeader.indexOf('banner') !== -1 || normHeader.indexOf('foto') !== -1) {
       var rawActImg = pickDefined(['gambarUrl', 'imageUrl', 'gambar', 'posterUrl', 'coverImage'], existing ? (existing.gambarurl || existing.gambarUrl || existing.imageurl || existing.gambar || existing.posterurl || existing.coverimage || '') : '');
       val = ensureDriveUrlIfBase64(rawActImg, "Kegiatan", data.namaKegiatan || data.title || "poster", "Kegiatan");
     }
-    else if (header === 'penyelenggara' || header === 'panitia') {
+    else if (normHeader === 'penyelenggara' || normHeader === 'panitia') {
       val = pickDefined(['penyelenggara'], existing ? (existing.penyelenggara || existing.panitia || '') : '');
     }
-    else if (header === 'kuota' || header === 'quota' || header === 'kapasitas') {
+    else if (normHeader === 'kuota' || normHeader === 'quota' || normHeader === 'kapasitas') {
       val = pickDefined(['kuota'], existing ? (existing.kuota || existing.quota || existing.kapasitas || '') : '');
     }
-    else if (header === 'kategori' || header === 'category') {
+    else if (normHeader === 'kategori' || normHeader === 'category') {
       val = pickDefined(['kategori', 'category'], existing ? (existing.kategori || existing.category || '') : '');
     }
-    else if (header === 'createdat') {
+    else if (normHeader === 'createdat') {
       val = data.createdAt !== undefined && data.createdAt !== "" ? data.createdAt : (existing && (existing.createdat || existing.createdAt) ? (existing.createdat || existing.createdAt) : nowIso);
     }
-    else if (header === 'updatedat') {
+    else if (normHeader === 'updatedat') {
       val = nowIso;
     }
 
@@ -4171,6 +4242,7 @@ function handleSaveActivity(data) {
   } else {
     sheet.appendRow(rowData);
   }
+  SpreadsheetApp.flush();
 
   // Remove any stale duplicate copy in secondary activity sheets so edits never show stale clones
   try {

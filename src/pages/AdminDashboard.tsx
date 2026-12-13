@@ -3214,7 +3214,14 @@ export default function AdminDashboard() {
           ...(Array.isArray(detail.panduAdminAccounts) ? { panduAdminAccounts: detail.panduAdminAccounts } : {}),
           ...(detail.panduAdminAccountsUpdatedAt ? { panduAdminAccountsUpdatedAt: detail.panduAdminAccountsUpdatedAt } : {}),
           ...(Array.isArray(detail.bendaharaAdminAccounts) ? { bendaharaAdminAccounts: detail.bendaharaAdminAccounts } : {}),
-          ...(detail.bendaharaAdminAccountsUpdatedAt ? { bendaharaAdminAccountsUpdatedAt: detail.bendaharaAdminAccountsUpdatedAt } : {})
+          ...(detail.bendaharaAdminAccountsUpdatedAt ? { bendaharaAdminAccountsUpdatedAt: detail.bendaharaAdminAccountsUpdatedAt } : {}),
+          ...(detail.preTestSettings ? { preTestSettings: detail.preTestSettings } : {}),
+          ...(detail.postTestSettings ? { postTestSettings: detail.postTestSettings } : {}),
+          ...(detail.testAccessByTarget ? { testAccessByTarget: detail.testAccessByTarget } : {}),
+          ...(detail.testConfigsByTarget ? { testConfigsByTarget: detail.testConfigsByTarget } : {}),
+          ...(detail.testSettingsUpdatedAt ? { testSettingsUpdatedAt: detail.testSettingsUpdatedAt } : {}),
+          ...(detail.preTestQuestions ? { preTestQuestions: detail.preTestQuestions } : {}),
+          ...(detail.postTestQuestions ? { postTestQuestions: detail.postTestQuestions } : {})
         }));
       } else {
         const localPandu = readLocalPanduAdminAccounts();
@@ -3223,6 +3230,20 @@ export default function AdminDashboard() {
       }
     };
     window.addEventListener('hw_settings_updated', handleSettingsUpdated);
+
+    const unsubSettings = sheetsService.subscribeToSettings((freshSettings: any) => {
+      if (freshSettings && typeof freshSettings === 'object') {
+        setSettings(prev => ({
+          ...prev,
+          ...freshSettings,
+          ...(freshSettings.preTestSettings ? { preTestSettings: freshSettings.preTestSettings } : {}),
+          ...(freshSettings.postTestSettings ? { postTestSettings: freshSettings.postTestSettings } : {}),
+          ...(freshSettings.testAccessByTarget ? { testAccessByTarget: freshSettings.testAccessByTarget } : {}),
+          ...(freshSettings.testConfigsByTarget ? { testConfigsByTarget: freshSettings.testConfigsByTarget } : {}),
+          ...(freshSettings.testSettingsUpdatedAt ? { testSettingsUpdatedAt: freshSettings.testSettingsUpdatedAt } : {})
+        }));
+      }
+    });
 
     const unsubContents = sheetsService.subscribeToContents((freshContents: Content[]) => {
       if (Array.isArray(freshContents)) {
@@ -3252,6 +3273,7 @@ export default function AdminDashboard() {
     return () => {
       window.removeEventListener('training_applications_updated', handleTrainingUpdated);
       window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
+      unsubSettings();
       unsubMembers();
       unsubCategories();
       unsubActivities();

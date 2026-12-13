@@ -194,7 +194,12 @@
         "ktaSekretarisNbm": { "type": "string" },
         "ktaKotaPenerbit": { "type": "string" },
         "ktaTandaTanganKetua": { "type": "string" },
-        "ktaTandaTanganSekretaris": { "type": "string" }
+        "ktaTandaTanganSekretaris": { "type": "string" },
+        "preTestSettings": { "type": "object" },
+        "postTestSettings": { "type": "object" },
+        "testAccessByTarget": { "type": "object" },
+        "testSettingsUpdatedAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
       },
       "required": ["id"]
     },
@@ -215,7 +220,12 @@
         "biaya": { "type": "string" },
         "kuota": { "type": "string" },
         "imageUrl": { "type": "string" },
-        "status": { "type": "string" }
+        "status": { "type": "string" },
+        "nomorSuratPiagam": { "type": "string" },
+        "piagamTemplateUrl": { "type": "string" },
+        "proposalUrl": { "type": "string" },
+        "penyelenggara": { "type": "string" },
+        "updatedAt": { "type": "string" }
       },
       "required": ["id"]
     },

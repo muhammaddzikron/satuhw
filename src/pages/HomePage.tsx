@@ -60,7 +60,8 @@ import {
   Facebook,
   Twitter,
   Send,
-  Store
+  Store,
+  IdCard
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -82,6 +83,7 @@ import { formatAudioUrl, isGoogleDriveUrl, getGoogleDriveAudioCandidates } from 
 import { mergeAndNormalizePlaylist, isPlaylistSectionName } from '../utils/playlistUtils';
 import { HomeArticlesSection } from '../components/articles/HomeArticlesSection';
 import { MemberAttendanceNotificationBanner } from '../components/qr/MemberAttendanceNotificationBanner';
+import { DigitalMemberCardModal } from '../components/qr/DigitalMemberCardModal';
 import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
@@ -182,6 +184,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const { user, isAuthenticated } = useAuthStore();
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [isDigitalCardOpen, setIsDigitalCardOpen] = useState(false);
   
   // Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -1486,32 +1489,47 @@ export default function HomePage() {
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.26),transparent_55%)]" />
         </div>
 
-        <div className="relative z-20 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
-          <div className="lg:col-span-7 space-y-2">
-            <p className="text-xs font-semibold text-emerald-100 tracking-wide">
-              Kwartir Wilayah Hizbul Wathan Jawa Tengah
-            </p>
-            <h2 className="text-xl sm:text-2xl lg:text-[28px] font-display font-bold text-white tracking-tight text-balance leading-tight">
-              {isAuthenticated
-                ? `Assalamu'alaikum, ${user?.namaLengkap || 'Anggota'}`
-                : "Assalamu'alaikum, Sahabat HW"}
-            </h2>
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm text-sky-100/90">
-              <span>{formatDate(currentTime)}</span>
+        <div className="relative z-20 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between gap-3.5">
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-emerald-100 tracking-wide">
+                Kwartir Wilayah Hizbul Wathan Jawa Tengah
+              </p>
+              <h2 className="text-xl sm:text-2xl lg:text-[28px] font-display font-bold text-white tracking-tight text-balance leading-tight">
+                {isAuthenticated
+                  ? `Assalamu'alaikum, ${user?.namaLengkap || 'Anggota'}`
+                  : "Assalamu'alaikum, Sahabat HW"}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 border border-white/25 text-xs font-semibold text-white whitespace-nowrap backdrop-blur-sm">
+                <Calendar size={14} className="text-emerald-200 shrink-0" />
+                <span>{formatDate(currentTime)}</span>
+              </div>
               {isAuthenticated && (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-medium text-white capitalize">{user?.role || 'Anggota'}</span>
-                  <span aria-hidden="true">·</span>
-                  <Link to="/profile" className="font-medium text-emerald-100 hover:text-white hover:underline inline-flex items-center gap-0.5">
-                    Perbarui Profil <ChevronRight size={13} />
+                  <Link
+                    to="/profile"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors whitespace-nowrap backdrop-blur-sm"
+                  >
+                    <UserIcon size={14} className="text-emerald-200 shrink-0" />
+                    <span>Edit Profil</span>
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => setIsDigitalCardOpen(true)}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
+                  >
+                    <IdCard size={15} className="text-amber-200 shrink-0" />
+                    <span>Kartu Anggota</span>
+                  </button>
                 </>
               )}
             </div>
           </div>
 
-          <div className="lg:col-span-5 space-y-3">
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3">
             {/* Search Bar */}
             <div className="relative">
               <form onSubmit={(e) => e.preventDefault()} className="relative">
@@ -2919,6 +2937,19 @@ export default function HomePage() {
           );
         })()}
       </AnimatePresence>
+
+      {/* Modal Pop-up Kartu Anggota Digital HW Jateng */}
+      {isAuthenticated && (
+        <DigitalMemberCardModal
+          isOpen={isDigitalCardOpen}
+          onClose={() => setIsDigitalCardOpen(false)}
+          user={user}
+          onRequestEditKta={() => {
+            setIsDigitalCardOpen(false);
+            navigate('/profile');
+          }}
+        />
+      )}
     </div>
   );
 }

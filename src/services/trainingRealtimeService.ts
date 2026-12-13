@@ -14,6 +14,8 @@ import { db, OperationType, handleFirestoreError } from '../lib/firebase';
 const TRAINING_APPS_COLLECTION = 'training_applications';
 const SETTINGS_COLLECTION = 'settings';
 const TRAINING_SYNC_DOC_ID = 'training_sync';
+const TRAINING_TEST_ACCESS_DOC_ID = 'training_test_access';
+const ACTIVITIES_COLLECTION = 'hw_activities';
 
 const TRAINING_SETTINGS_SYNC_KEYS = [
   'trainingTypes',
@@ -22,6 +24,8 @@ const TRAINING_SETTINGS_SYNC_KEYS = [
   'trainingDates',
   'preTestSettings',
   'postTestSettings',
+  'testAccessByTarget',
+  'testSettingsUpdatedAt',
   'trainingQuestions',
   'preTestQuestions',
   'postTestQuestions',
@@ -44,8 +48,13 @@ function sanitizeForFirestore<T>(input: T): T {
     const out: Record<string, any> = {};
     for (const [key, val] of Object.entries(input as Record<string, any>)) {
       if (val === undefined || typeof val === 'function') continue;
-      // Avoid storing giant inline base64 photos (> 120KB) directly inside training doc so we stay well below 1MB limit
-      if (key === 'photo' && typeof val === 'string' && val.startsWith('data:image/') && val.length > 120000) {
+      // Avoid storing giant inline base64 images (> 120KB) directly inside Firestore docs (1MB limit)
+      if (
+        (key === 'photo' || key === 'gambarUrl' || key === 'imageUrl' || key === 'gambar' || key === 'posterUrl' || key === 'coverImage') &&
+        typeof val === 'string' &&
+        val.startsWith('data:image/') &&
+        val.length > 120000
+      ) {
         continue;
       }
       out[key] = sanitizeForFirestore(val);
@@ -55,10 +64,70 @@ function sanitizeForFirestore<T>(input: T): T {
   return input;
 }
 
-function normalizeDocId(rawId: string | number): string {
+function normalizeDocId(rawId: string | number, prefix = 'training'): string {
   const cleaned = String(rawId || '').trim().replace(/[\/#?%]+/g, '_');
-  return cleaned || `training-${Date.now()}`;
+  return cleaned || `${prefix}-${Date.now()}`;
 }
+
+/**
+ * Extracts compact test access/schedule configuration (WITHOUT large question arrays)
+ * so both Firestore and Google Sheets can persist Pre Test / Post Test open-close states reliably.
+ */
+export function buildCompactTestAccessPayload(settingsObj: any): {
+  preTestSettings?: any;
+  postTestSettings?: any;
+  testAccessByTarget: Record<string, { preTest?: any; postTest?: any }>;
+  testSettingsUpdatedAt: string;
+} {
+  const nowIso = String(settingsObj?.testSettingsUpdatedAt || new Date().toISOString());
+  const accessMap: Record<string, { preTest?: any; postTest?: any }> = {};
+
+  const existingAccess =
+    settingsObj?.testAccessByTarget && typeof settingsObj.testAccessByTarget === 'object'
+      ? settingsObj.testAccessByTarget
+      : {};
+  for (const [k, v] of Object.entries(existingAccess)) {
+    if (v && typeof v === 'object') {
+      accessMap[k] = {
+        ...((v as any).preTest ? { preTest: (v as any).preTest } : {}),
+        ...((v as any).postTest ? { postTest: (v as any).postTest } : {}),
+      };
+    }
+  }
+
+  const targetMap =
+    settingsObj?.testConfigsByTarget && typeof settingsObj.testConfigsByTarget === 'object'
+      ? settingsObj.testConfigsByTarget
+      : {};
+  for (const [k, v] of Object.entries(targetMap)) {
+    if (v && typeof v === 'object') {
+      accessMap[k] = {
+        ...(accessMap[k] || {}),
+        ...((v as any).preTest ? { preTest: (v as any).preTest } : {}),
+        ...((v as any).postTest ? { postTest: (v as any).postTest } : {}),
+      };
+    }
+  }
+
+  if (settingsObj?.preTestSettings || settingsObj?.postTestSettings) {
+    accessMap.global = {
+      ...(accessMap.global || {}),
+      ...(settingsObj.preTestSettings ? { preTest: settingsObj.preTestSettings } : {}),
+      ...(settingsObj.postTestSettings ? { postTest: settingsObj.postTestSettings } : {}),
+    };
+  }
+
+  return {
+    ...(settingsObj?.preTestSettings ? { preTestSettings: settingsObj.preTestSettings } : {}),
+    ...(settingsObj?.postTestSettings ? { postTestSettings: settingsObj.postTestSettings } : {}),
+    testAccessByTarget: accessMap,
+    testSettingsUpdatedAt: nowIso,
+  };
+}
+
+// ============================================================================
+// TRAINING APPLICATIONS REALTIME (Firestore)
+// ============================================================================
 
 export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
   const path = TRAINING_APPS_COLLECTION;
@@ -79,7 +148,7 @@ export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
 
 export async function upsertTrainingApplicationToFirestore(appData: any): Promise<boolean> {
   if (!appData) return false;
-  const docId = normalizeDocId(appData.id || `training-${Date.now()}`);
+  const docId = normalizeDocId(appData.id || `training-${Date.now()}`, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
   try {
     const payload = sanitizeForFirestore({
@@ -99,7 +168,7 @@ export async function upsertTrainingApplicationToFirestore(appData: any): Promis
 }
 
 export async function deleteTrainingApplicationFromFirestore(id: string | number): Promise<boolean> {
-  const docId = normalizeDocId(id);
+  const docId = normalizeDocId(id, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, TRAINING_APPS_COLLECTION, docId));
@@ -141,27 +210,117 @@ export function subscribeFirestoreTrainingApplications(
   }
 }
 
+// ============================================================================
+// PRE TEST & POST TEST ACCESS REALTIME (Dedicated compact Firestore doc)
+// ============================================================================
+
+export async function saveTrainingTestAccessToFirestore(settingsObj: any): Promise<boolean> {
+  if (!settingsObj || typeof settingsObj !== 'object') return false;
+  const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
+  try {
+    const compact = buildCompactTestAccessPayload(settingsObj);
+    const payload = sanitizeForFirestore({
+      id: TRAINING_TEST_ACCESS_DOC_ID,
+      ...compact,
+      updatedAt: compact.testSettingsUpdatedAt,
+    });
+    await setDoc(doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID), payload, { merge: true });
+    return true;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      return false;
+    }
+  }
+}
+
+export async function fetchTrainingTestAccessFromFirestore(): Promise<Record<string, any> | null> {
+  const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID));
+    if (!snap.exists()) return null;
+    return snap.data() as Record<string, any>;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.GET, path);
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function subscribeFirestoreTrainingTestAccess(
+  onData: (accessPatch: Record<string, any>) => void
+): () => void {
+  const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
+  try {
+    const unsubscribe = onSnapshot(
+      doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Record<string, any>;
+          if (data && typeof data === 'object') {
+            onData(data);
+          }
+        }
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, path);
+        } catch {
+          // Handled and logged via structured FirestoreErrorInfo
+        }
+      }
+    );
+    return unsubscribe;
+  } catch {
+    return () => {};
+  }
+}
+
+// ============================================================================
+// TRAINING SETTINGS REALTIME (Firestore)
+// ============================================================================
+
 export async function saveTrainingSettingsToFirestore(settingsObj: any): Promise<boolean> {
   if (!settingsObj || typeof settingsObj !== 'object') return false;
   const path = `${SETTINGS_COLLECTION}/${TRAINING_SYNC_DOC_ID}`;
   try {
+    const compactAccess = buildCompactTestAccessPayload(settingsObj);
     const subset: Record<string, any> = {
       id: TRAINING_SYNC_DOC_ID,
       updatedAt: new Date().toISOString(),
+      testAccessByTarget: compactAccess.testAccessByTarget,
+      testSettingsUpdatedAt: compactAccess.testSettingsUpdatedAt,
     };
     for (const key of TRAINING_SETTINGS_SYNC_KEYS) {
       if (settingsObj[key] !== undefined) {
         subset[key] = settingsObj[key];
       }
     }
-    // Keep doc safely under Firestore 1MB limit by serializing large question arrays as JSON strings if needed
+
+    // Keep doc safely under Firestore 1MB limit while ALWAYS preserving pre/post test open-close statuses
     const payload = sanitizeForFirestore(subset);
-    const approxBytes = JSON.stringify(payload).length;
-    if (approxBytes > 850000) {
+    if (JSON.stringify(payload).length > 750000) {
       delete payload.trainingQuestions;
       delete payload.preTestQuestions;
       delete payload.postTestQuestions;
     }
+    if (JSON.stringify(payload).length > 750000 && payload.testConfigsByTarget && typeof payload.testConfigsByTarget === 'object') {
+      const strippedTargets: Record<string, any> = {};
+      for (const [k, entry] of Object.entries(payload.testConfigsByTarget)) {
+        if (entry && typeof entry === 'object') {
+          strippedTargets[k] = {
+            targetKey: (entry as any).targetKey || k,
+            ...((entry as any).preTest ? { preTest: (entry as any).preTest } : {}),
+            ...((entry as any).postTest ? { postTest: (entry as any).postTest } : {}),
+          };
+        }
+      }
+      payload.testConfigsByTarget = strippedTargets;
+    }
+
     await setDoc(doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID), payload, { merge: true });
     return true;
   } catch (error) {
@@ -206,6 +365,93 @@ export function subscribeFirestoreTrainingSettings(
       (error) => {
         try {
           handleFirestoreError(error, OperationType.GET, path);
+        } catch {
+          // Handled and logged via structured FirestoreErrorInfo
+        }
+      }
+    );
+    return unsubscribe;
+  } catch {
+    return () => {};
+  }
+}
+
+// ============================================================================
+// ACTIVITIES (AGENDA KEGIATAN) REALTIME SYNC (Firestore `hw_activities`)
+// ============================================================================
+
+export async function fetchFirestoreActivities(): Promise<any[]> {
+  const path = ACTIVITIES_COLLECTION;
+  try {
+    const q = query(collection(db, path), limit(300));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
+      .filter((item: any) => item && item.status !== 'deleted');
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch {
+      return [];
+    }
+  }
+}
+
+export async function upsertActivityToFirestore(activityData: any): Promise<boolean> {
+  if (!activityData) return false;
+  const docId = normalizeDocId(activityData.id || `act-${Date.now()}`, 'act');
+  const path = `${ACTIVITIES_COLLECTION}/${docId}`;
+  try {
+    const payload = sanitizeForFirestore({
+      ...activityData,
+      id: String(activityData.id || docId),
+      nomorSuratPiagam: String(activityData.nomorSuratPiagam ?? activityData.nomorPiagam ?? activityData.noSuratPiagam ?? '').trim(),
+      piagamTemplateUrl: String(activityData.piagamTemplateUrl ?? activityData.templatePiagamUrl ?? activityData.linkTemplatePiagam ?? '').trim(),
+      updatedAt: activityData.updatedAt || new Date().toISOString(),
+    });
+    await setDoc(doc(db, ACTIVITIES_COLLECTION, docId), payload, { merge: true });
+    return true;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } catch {
+      return false;
+    }
+  }
+}
+
+export async function deleteActivityFromFirestore(id: string | number): Promise<boolean> {
+  const docId = normalizeDocId(id, 'act');
+  const path = `${ACTIVITIES_COLLECTION}/${docId}`;
+  try {
+    await deleteDoc(doc(db, ACTIVITIES_COLLECTION, docId));
+    return true;
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    } catch {
+      return false;
+    }
+  }
+}
+
+export function subscribeFirestoreActivities(
+  onData: (activities: any[]) => void
+): () => void {
+  const path = ACTIVITIES_COLLECTION;
+  try {
+    const q = query(collection(db, path), limit(300));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const docs = snapshot.docs
+          .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
+          .filter((item: any) => item && item.status !== 'deleted');
+        onData(docs);
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.LIST, path);
         } catch {
           // Handled and logged via structured FirestoreErrorInfo
         }
