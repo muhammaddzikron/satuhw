@@ -848,7 +848,7 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
             <div>
               <h3 className="text-sm font-bold text-slate-900">Pengaturan Pelatih &amp; Asisten Pelatih</h3>
               <p className="text-xs text-slate-500">
-                Terhubung langsung ke master Anggota: Pelatih Utama (Jaya Matahari 1) dan Asisten Pelatih (Jaya Melati 2)
+                Terhubung langsung ke master Anggota: Pelatih Utama (khusus role Jaya Matahari 1) dan Asisten Pelatih (role Jaya Melati 2, tanpa Jaya Matahari 1)
               </p>
             </div>
             <select

@@ -190,38 +190,68 @@ export const isJayaMatahariMember = (m: any): boolean => {
 };
 
 /**
- * Checks if a member has Jaya Matahari 1 qualification / role (Jari 1, jayamatahari1)
+ * Extracts raw role tokens strictly from member role / access fields
+ * (roles, role, activeRole, hakAkses) — never from pelatihan history or golongan.
+ */
+const extractMemberRoleTokens = (m: any): string[] => {
+  if (!m) return [];
+  const sources = [m.roles, m.role, m.activeRole, m.hakAkses];
+  const tokens: string[] = [];
+
+  const pushVal = (val: any) => {
+    if (!val) return;
+    if (Array.isArray(val)) {
+      val.forEach(pushVal);
+      return;
+    }
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return;
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) {
+            parsed.forEach(pushVal);
+            return;
+          }
+        } catch {}
+      }
+      trimmed.split(/[,;|/]+/).forEach((part) => {
+        const clean = part.trim().toLowerCase();
+        if (clean) tokens.push(clean);
+      });
+      return;
+    }
+    const str = String(val).trim().toLowerCase();
+    if (str) tokens.push(str);
+  };
+
+  sources.forEach(pushVal);
+  return tokens;
+};
+
+/**
+ * Checks if a member has Jaya Matahari 1 role (Jari 1, jaya_matahari_1)
+ * strictly from role/hakAkses fields (excludes Jari 2 / pelatihan history).
  */
 export const isJayaMatahari1Member = (m: any): boolean => {
   if (!m) return false;
-  const exactCodes = ['jari1', 'jayamatahari1', 'jaya_matahari_1', 'jm3', 'jmt1', 'jari2', 'jayamatahari2', 'jaya_matahari_2'];
-  const phrases = ['jaya matahari 1', 'jaya_matahari_1', 'jari 1', 'jayamatahari 1', 'jaya rintisan 1', 'matahari 1', 'jaya matahari 2', 'jari 2', 'matahari 2'];
-  const checkValue = (val: any): boolean => {
-    if (!val) return false;
-    if (Array.isArray(val)) return val.some(v => checkValue(v));
-    if (typeof val === 'string') {
-      const lower = val.toLowerCase().trim();
-      if (lower.startsWith('[') && lower.endsWith(']')) {
-        try {
-          const parsed = JSON.parse(val);
-          if (Array.isArray(parsed)) return parsed.some(v => checkValue(v));
-        } catch (e) {}
-      }
-      if (exactCodes.includes(lower)) return true;
-      return phrases.some(p => lower.includes(p));
+  const tokens = extractMemberRoleTokens(m);
+  return tokens.some((tok) => {
+    const cleanSpace = tok.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const compact = cleanSpace.replace(/\s+/g, '');
+    if (
+      compact === 'jari1' ||
+      compact === 'jayamatahari1' ||
+      compact === 'jayarintisan1'
+    ) {
+      return true;
     }
-    return false;
-  };
-  return (
-    checkValue(m.role) ||
-    checkValue(m.roles) ||
-    checkValue(m.activeRole) ||
-    checkValue(m.golonganPelatih) ||
-    checkValue(m.pelatihan) ||
-    checkValue(m.golongan) ||
-    checkValue(m.tingkat) ||
-    checkValue(m.tingkatan)
-  );
+    if (/\b(?:jaya\s*matahari|jari|jaya\s*rintisan)\s*(?:1|i)\b/i.test(cleanSpace)) {
+      return true;
+    }
+    return normalizeTrainingKey(tok) === 'jari1';
+  });
 };
 
 /**
@@ -248,38 +278,27 @@ export const isJayaMelati1Member = (m: any): boolean => {
 };
 
 /**
- * Checks if a member has Jaya Melati 2 qualification / role (Jati 2, jayamelati2)
+ * Checks if a member has Jaya Melati 2 role (Jati 2, jaya_melati_2)
+ * strictly from role/hakAkses fields (never from pelatihan/golongan).
  */
 export const isJayaMelati2Member = (m: any): boolean => {
   if (!m) return false;
-  const exactCodes = ['jati2', 'jayamelati2', 'jaya_melati_2', 'jm2'];
-  const phrases = ['jaya melati 2', 'jaya_melati_2', 'jati 2', 'jayamelati 2', 'melati 2', 'jm 2'];
-  const checkValue = (val: any): boolean => {
-    if (!val) return false;
-    if (Array.isArray(val)) return val.some(v => checkValue(v));
-    if (typeof val === 'string') {
-      const lower = val.toLowerCase().trim();
-      if (lower.startsWith('[') && lower.endsWith(']')) {
-        try {
-          const parsed = JSON.parse(val);
-          if (Array.isArray(parsed)) return parsed.some(v => checkValue(v));
-        } catch (e) {}
-      }
-      if (exactCodes.includes(lower)) return true;
-      return phrases.some(p => lower.includes(p));
+  const tokens = extractMemberRoleTokens(m);
+  return tokens.some((tok) => {
+    const cleanSpace = tok.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const compact = cleanSpace.replace(/\s+/g, '');
+    if (
+      compact === 'jati2' ||
+      compact === 'jayamelati2' ||
+      compact === 'jm2'
+    ) {
+      return true;
     }
-    return false;
-  };
-  return (
-    checkValue(m.role) ||
-    checkValue(m.roles) ||
-    checkValue(m.activeRole) ||
-    checkValue(m.golonganPelatih) ||
-    checkValue(m.pelatihan) ||
-    checkValue(m.golongan) ||
-    checkValue(m.tingkat) ||
-    checkValue(m.tingkatan)
-  );
+    if (/\b(?:jaya\s*melati|jati|jm)\s*(?:2|ii)\b/i.test(cleanSpace)) {
+      return true;
+    }
+    return normalizeTrainingKey(tok) === 'jati2';
+  });
 };
 
 /**

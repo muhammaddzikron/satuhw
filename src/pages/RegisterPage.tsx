@@ -13,7 +13,8 @@ import {
   Sparkles,
   Check,
   ArrowLeft,
-  ShieldCheck
+  ShieldCheck,
+  CreditCard
 } from 'lucide-react';
 import { sheetsService } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
@@ -71,6 +72,10 @@ export default function RegisterPage() {
     setValidationError('');
     
     if (currentStep === 1) {
+      if (!formData.noKta.trim()) {
+        setValidationError('Nomor KTA HW Jateng wajib diisi. Jika belum memiliki KTA, silakan buat melalui https://kta.hwjateng.org');
+        return false;
+      }
       if (!formData.namaLengkap.trim()) {
         setValidationError('Nama lengkap wajib diisi');
         return false;
@@ -299,6 +304,44 @@ export default function RegisterPage() {
                   </h3>
                   
                   <div className="space-y-4 bg-white p-5 rounded-[2rem] border border-gray-100 shadow-sm">
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-teal-50/90 to-emerald-50/70 border-2 border-emerald-400 shadow-xs space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <label
+                          htmlFor="register-noKta"
+                          className="text-[11px] font-black text-emerald-900 uppercase tracking-wider flex items-center gap-1.5"
+                        >
+                          <CreditCard size={14} className="text-emerald-700 shrink-0" />
+                          Nomor KTA HW Jateng <span className="text-rose-600">*</span>
+                        </label>
+                        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-700 text-white">
+                          Wajib Diisi
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <CreditCard className="absolute left-3.5 top-3.5 text-emerald-600" size={16} />
+                        <input
+                          id="register-noKta"
+                          name="noKta"
+                          value={formData.noKta || ''}
+                          onChange={handleChange}
+                          placeholder="Contoh: 11.33.0001 (Wajib diisi)"
+                          required
+                          className="w-full bg-white border-2 border-emerald-300 rounded-xl p-3.5 pl-11 text-xs font-mono font-bold text-emerald-950 placeholder:text-emerald-700/50 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/15 outline-none transition-all"
+                        />
+                      </div>
+                      <p className="text-[11px] text-emerald-950 bg-white/90 border border-emerald-200 rounded-xl px-3 py-2 leading-relaxed">
+                        Belum mempunyai KTA HW Jateng? Silakan membuat terlebih dahulu melalui link:{' '}
+                        <a
+                          href="https://kta.hwjateng.org"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-black text-emerald-700 underline hover:text-emerald-900"
+                        >
+                          https://kta.hwjateng.org
+                        </a>
+                      </p>
+                    </div>
+
                     <div className="space-y-1">
                       <label className="text-[10px] font-black text-gray-400 ml-1 uppercase tracking-wider">Nama Lengkap Sesuai KTP/Ijazah</label>
                       <div className="relative">
@@ -359,28 +402,6 @@ export default function RegisterPage() {
                           className="w-full bg-gray-50 border-none rounded-2xl p-3.5 pl-11 text-xs font-semibold focus:ring-2 focus:ring-hw-green/20 outline-none" 
                         />
                       </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-gray-400 ml-1 uppercase tracking-wider">Nomor KTA HW Jateng</label>
-                      <input 
-                        name="noKta" 
-                        value={formData.noKta || ''} 
-                        onChange={handleChange} 
-                        placeholder="Contoh: 11.33.0001 (Kosongkan jika belum punya)" 
-                        className="w-full bg-gray-50 border-none rounded-2xl p-3.5 text-xs font-mono font-bold text-gray-800 focus:ring-2 focus:ring-hw-green/20 outline-none" 
-                      />
-                      <p className="text-[11px] text-teal-800 bg-teal-50/70 border border-teal-100 rounded-xl px-3 py-2 leading-relaxed">
-                        Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
-                        <a
-                          href="https://kta.hwjateng.org"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-black text-teal-700 underline hover:text-teal-900"
-                        >
-                          https://kta.hwjateng.org
-                        </a>
-                      </p>
                     </div>
 
                     <div className="space-y-1">

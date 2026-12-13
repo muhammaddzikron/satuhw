@@ -1126,7 +1126,7 @@ export default function AdminDashboard() {
     gambarUrl: ''
   });
 
-  // Deteksi otomatis anggota ber-role Jaya Matahari 1 (untuk Tim Pelatih) & Jaya Melati 2 (untuk Asisten Pelatih)
+  // Deteksi otomatis anggota ber-role Jaya Matahari 1 (untuk Tim Pelatih) & Jaya Melati 2 tanpa role Jaya Matahari 1 (untuk Asisten Pelatih)
   const detectedJayaMatahari1Members = useMemo(() => {
     const seen = new Set<string>();
     return members.filter(m => {
@@ -1142,6 +1142,7 @@ export default function AdminDashboard() {
     const seen = new Set<string>();
     return members.filter(m => {
       if (!isJayaMelati2Member(m)) return false;
+      if (isJayaMatahari1Member(m)) return false;
       const name = (m.namaLengkap || m.nama || '').trim();
       if (!name || seen.has(name.toLowerCase())) return false;
       seen.add(name.toLowerCase());
@@ -11823,7 +11824,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         type="text"
                         value={trainerSearchQuery}
                         onChange={(e) => setTrainerSearchQuery(e.target.value)}
-                        placeholder="Cari nama pelatih JM 1 / Kwarda..."
+                        placeholder="Cari nama pelatih Jari 1 / Kwarda..."
                         className="w-full pl-8 pr-7 py-1.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-emerald-400/20 focus:border-emerald-500 outline-none"
                       />
                       {trainerSearchQuery && (
@@ -11997,10 +11998,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   </div>
 
                   <p className="text-[10px] text-gray-500 leading-tight">
-                    Hanya anggota yang terdaftar dengan role <strong>Jaya Melati 2 (Jati 2)</strong> yang dapat dipilih sebagai Asisten Pelatih / Pendamping.
+                    Hanya anggota yang terdaftar dengan role <strong>Jaya Melati 2 (Jati 2)</strong> yang dapat dipilih sebagai Asisten Pelatih / Pendamping (role Jaya Matahari 1 tidak masuk di sini).
                   </p>
 
-                  {/* Input Pencarian Pendamping JM 2 */}
+                  {/* Input Pencarian Pendamping Jati 2 */}
                   {detectedJayaMelati2Members.length > 0 && (
                     <div className="relative">
                       <Search size={12} className="text-gray-400 absolute left-2.5 top-2.5" />
@@ -12008,7 +12009,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         type="text"
                         value={assistantSearchQuery}
                         onChange={(e) => setAssistantSearchQuery(e.target.value)}
-                        placeholder="Cari nama pendamping JM 2 / Kwarda..."
+                        placeholder="Cari nama pendamping Jati 2 / Kwarda..."
                         className="w-full pl-8 pr-7 py-1.5 bg-white border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-blue-400/20 focus:border-blue-500 outline-none"
                       />
                       {assistantSearchQuery && (
