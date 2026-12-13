@@ -117,7 +117,19 @@
         "preTestSubmittedAt": { "type": "string" },
         "postTestScore": { "type": "number" },
         "postTestData": { "type": "string" },
-        "postTestSubmittedAt": { "type": "string" }
+        "postTestSubmittedAt": { "type": "string" },
+        "activityId": { "type": "string" },
+        "jenisPelatihan": { "type": "string" },
+        "noKta": { "type": "string" },
+        "nomorKta": { "type": "string" },
+        "nbm": { "type": "string" },
+        "pelatihGolongan": { "type": "string" },
+        "biayaPelatihan": { "type": "string" },
+        "rekeningPembiayaan": { "type": "string" },
+        "statusPembayaran": { "type": "string" },
+        "validasiPiagam": { "type": "boolean" },
+        "validasiPiagamAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
       },
       "required": ["id", "nama"]
     },

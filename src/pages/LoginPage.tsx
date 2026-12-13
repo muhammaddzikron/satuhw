@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, startTransition } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { 
@@ -82,12 +82,23 @@ export default function LoginPage() {
     fetchSettings();
   }, []);
 
+  // Allow the browser to paint the loading state immediately before running heavy auth/cache work (prevents INP blocking)
+  const yieldToPaint = () =>
+    new Promise<void>((resolve) => {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => setTimeout(resolve, 0));
+      } else {
+        setTimeout(resolve, 0);
+      }
+    });
+
   const handleCheckEmailStatus = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = checkEmailInput.trim().toLowerCase();
     if (!cleanEmail) return;
 
     setIsCheckingEmail(true);
+    await yieldToPaint();
     try {
       const members = await sheetsService.getMembers();
       const found = members.find((m: any) => 
@@ -122,6 +133,7 @@ export default function LoginPage() {
   const handleLoginDirect = async (loginEmail: string, loginPass: string) => {
     setIsLoading(true);
     setError('');
+    await yieldToPaint();
     
     try {
       const { user, token } = await sheetsService.login(loginEmail, loginPass);
@@ -129,13 +141,15 @@ export default function LoginPage() {
       const redirectUrl = (location.state as any)?.redirectTo;
       const activityState = (location.state as any)?.activity;
 
-      if (isAdminPortalUser(user)) {
-        navigate('/admin');
-      } else if (redirectUrl && !String(redirectUrl).startsWith('/admin')) {
-        navigate(redirectUrl, { state: { activity: activityState } });
-      } else {
-        navigate('/');
-      }
+      startTransition(() => {
+        if (isAdminPortalUser(user)) {
+          navigate('/admin');
+        } else if (redirectUrl && !String(redirectUrl).startsWith('/admin')) {
+          navigate(redirectUrl, { state: { activity: activityState } });
+        } else {
+          navigate('/');
+        }
+      });
     } catch (err: any) {
       setError(err.message || 'Login gagal. Periksa kembali email dan password.');
     } finally {
@@ -167,6 +181,7 @@ export default function LoginPage() {
     setPasswordUpdateNotice(null);
     setNewPassInput('');
     setConfirmNewPassInput('');
+    await yieldToPaint();
 
     try {
       const res = await sheetsService.verifyForgotPassword(cleanEmail, resetPhone.trim());

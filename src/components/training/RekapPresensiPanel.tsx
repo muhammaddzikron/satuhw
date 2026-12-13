@@ -42,7 +42,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
       : DEFAULT_JENJANG_CONFIGS;
   }, [settings?.trainingJenjangs]);
 
-  const [selectedJenjang, setSelectedJenjang] = useState<string>('jati1');
+  const [selectedJenjang, setSelectedJenjang] = useState<string>('semua');
   const [selectedActivity, setSelectedActivity] = useState<string>('Semua');
   const [statusFilter, setStatusFilter] = useState<'Semua' | 'memenuhi' | 'kurang'>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,6 +52,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
 
   const activitiesForJenjang = useMemo(() => {
     const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    if (selectedJenjang === 'semua') return acts.filter((a: any) => a && a.namaKegiatan);
     return acts.filter((a: any) => {
       if (!a) return false;
       const key = resolveJenjangKey(a.jenisPelatihan || a.namaKegiatan, acts);
@@ -60,7 +61,12 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   }, [settings?.trainingActivities, selectedJenjang]);
 
   const activeCurriculum = useMemo(() => {
-    const targetInput = selectedActivity !== 'Semua' ? selectedActivity : selectedJenjang;
+    const targetInput =
+      selectedActivity !== 'Semua'
+        ? selectedActivity
+        : selectedJenjang === 'semua'
+          ? 'jati1'
+          : selectedJenjang;
     return resolveProgramAndCurriculum(settings, targetInput);
   }, [settings, selectedJenjang, selectedActivity]);
 
@@ -71,13 +77,15 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
     return trainingApps
       .filter((app) => {
         const st = String(app.status || '').toLowerCase();
-        if (st !== 'approved' && st !== 'aktif' && st !== 'terverifikasi') return false;
+        if (st !== 'approved' && st !== 'aktif' && st !== 'terverifikasi' && st !== 'disetujui') return false;
 
-        const appJenjang = resolveJenjangKey(
-          app.jenisPelatihan || app.pelatihanAkanDiikuti || app.tingkatan || app.activityId,
-          acts
-        );
-        if (appJenjang !== selectedJenjang) return false;
+        if (selectedJenjang !== 'semua') {
+          const appJenjang = resolveJenjangKey(
+            app.jenisPelatihan || app.pelatihanAkanDiikuti || app.tingkatan || app.activityId,
+            acts
+          );
+          if (appJenjang !== selectedJenjang) return false;
+        }
 
         if (selectedActivity !== 'Semua' && String(app.pelatihanAkanDiikuti || '') !== selectedActivity) {
           return false;
@@ -87,15 +95,21 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
           const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
           const kwarda = String(app.asalDaerah || '').toLowerCase();
           const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
-          if (!nama.includes(q) && !kwarda.includes(q) && !kta.includes(q)) return false;
+          const prog = String(app.pelatihanAkanDiikuti || '').toLowerCase();
+          if (!nama.includes(q) && !kwarda.includes(q) && !kta.includes(q) && !prog.includes(q)) return false;
         }
         return true;
       })
       .map((app) => {
-        const stats = getAttendanceStatsForApp(app, activeCurriculum.sessions);
-        const meetsMin = stats.percentage >= activeCurriculum.minAttendancePercent;
+        const rowCurriculum = resolveProgramAndCurriculum(
+          settings,
+          app.activityId || app.pelatihanAkanDiikuti || app.jenisPelatihan || app.tingkatan || 'jati1'
+        );
+        const stats = getAttendanceStatsForApp(app, rowCurriculum.sessions);
+        const meetsMin = stats.percentage >= rowCurriculum.minAttendancePercent;
         return {
           app,
+          curriculum: rowCurriculum,
           stats,
           meetsMin
         };
@@ -105,7 +119,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
         if (statusFilter === 'kurang') return !row.meetsMin;
         return true;
       });
-  }, [trainingApps, settings, selectedJenjang, selectedActivity, searchQuery, activeCurriculum, statusFilter]);
+  }, [trainingApps, settings, selectedJenjang, selectedActivity, searchQuery, statusFilter]);
 
   const summaryKpi = useMemo(() => {
     const total = approvedParticipants.length;
@@ -157,9 +171,11 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">Rekap Presensi Peserta Per Jenjang</h3>
+            <h3 className="text-sm font-bold text-slate-900">Rekap Presensi Peserta Pelatihan (Realtime)</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kurikulum aktif: <span className="font-semibold text-slate-800">{activeCurriculum.subtitle} ({activeCurriculum.id})</span> · {activeCurriculum.sessions.length} Sesi Materi · Min. Syarat {activeCurriculum.minAttendancePercent}%
+              {selectedJenjang === 'semua'
+                ? 'Menampilkan seluruh peserta aktif dengan kurikulum masing-masing program pelatihan · Bobot Evaluasi Piagam: 25%'
+                : <>Kurikulum aktif: <span className="font-semibold text-slate-800">{activeCurriculum.subtitle} ({activeCurriculum.id})</span> · {activeCurriculum.sessions.length} Sesi Materi · Min. Syarat {activeCurriculum.minAttendancePercent}%</>}
             </p>
           </div>
 
@@ -184,14 +200,14 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             )}
             <button
               type="button"
-              onClick={() => onExportExcel(approvedParticipants.map((r) => r.app), activeCurriculum.subtitle)}
+              onClick={() => onExportExcel(approvedParticipants.map((r) => r.app), selectedJenjang === 'semua' ? 'Semua Jenjang' : activeCurriculum.subtitle)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Presensi
             </button>
             <button
               type="button"
-              onClick={() => onExportPdf(approvedParticipants.map((r) => r.app), activeCurriculum.subtitle)}
+              onClick={() => onExportPdf(approvedParticipants.map((r) => r.app), selectedJenjang === 'semua' ? 'Semua Jenjang' : activeCurriculum.subtitle)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText size={14} className="text-rose-600" /> Export PDF Presensi
@@ -201,6 +217,21 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
 
         {/* Jenjang Selector Tabs */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedJenjang('semua');
+              setSelectedActivity('Semua');
+              setDetailAppId(null);
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              selectedJenjang === 'semua'
+                ? 'bg-emerald-700 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            Semua Jenjang
+          </button>
           {jenjangList.map((j: any) => {
             const normId = normalizeTrainingKey(j.id || j.code || j.name) || j.id;
             const active = selectedJenjang === normId;
@@ -243,7 +274,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             onChange={(e) => setSelectedActivity(e.target.value)}
             className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
-            <option value="Semua">Semua Kegiatan ({activeCurriculum.id})</option>
+            <option value="Semua">Semua Program Pelatihan</option>
             {activitiesForJenjang.map((a: any) => (
               <option key={a.id} value={a.namaKegiatan}>{a.namaKegiatan}</option>
             ))}
@@ -264,7 +295,9 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-slate-500">Peserta Aktif ({activeCurriculum.id})</div>
+          <div className="text-[11px] font-medium text-slate-500">
+            Peserta Aktif ({selectedJenjang === 'semua' ? 'Semua' : activeCurriculum.id})
+          </div>
           <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{summaryKpi.total}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
@@ -383,7 +416,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                     Presensi Per Materi — {detailRow.app.nama || detailRow.app.namaLengkap}
                   </h4>
                   <p className="text-xs text-slate-500 tabular-nums">
-                    Kurikulum {activeCurriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
+                    Kurikulum {detailRow.curriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
                   </p>
                 </div>
               </div>

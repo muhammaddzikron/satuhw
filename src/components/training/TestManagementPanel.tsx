@@ -2,7 +2,7 @@ import React, { useState, useMemo, useRef } from 'react';
 import {
   Settings, Clock, Calendar, CheckCircle2, XCircle, Trash2, Plus, RotateCcw,
   Save, BookOpen, AlertCircle, FileText, ChevronDown, ChevronUp, Search, Sparkles,
-  Award, Eye, Upload, Download, AlertTriangle, X
+  Award, Eye, Upload, Download, AlertTriangle, X, RefreshCw
 } from 'lucide-react';
 import {
   TestQuestion,
@@ -21,7 +21,7 @@ import {
   ParsedQuestionExcelResult
 } from '../../utils/trainingExcelUtils';
 import { QuestionType, TestLifecycleStatus } from '../../types';
-import { getAppPreTestScore, getAppPostTestScore } from '../../utils/trainingUtils';
+import { getAppPreTestScore, getAppPostTestScore, EVALUATION_WEIGHTS } from '../../utils/trainingUtils';
 import { sheetsService } from '../../services/sheetsService';
 
 interface TestManagementPanelProps {
@@ -31,6 +31,7 @@ interface TestManagementPanelProps {
   onViewTestApp?: (app: any) => void;
   onGenerateSamplePreTest?: () => void;
   onSyncSubmissions?: () => void;
+  onRefreshLive?: () => Promise<void>;
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
 }
 
@@ -39,11 +40,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   onSaveSettings,
   applications = [],
   onViewTestApp,
+  onRefreshLive,
   showToast
 }) => {
   const [selectedTarget, setSelectedTarget] = useState<string>('global');
   const [activeTestTab, setActiveTestTab] = useState<'pre_test' | 'post_test' | 'rekap'>('pre_test');
   const [isSaving, setIsSaving] = useState(false);
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
   const [quickSavingType, setQuickSavingType] = useState<'pre_test' | 'post_test' | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
@@ -340,9 +343,9 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
               <BookOpen size={20} />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Pengaturan Pre Test &amp; Post Test Pelatihan</h3>
+              <h3 className="text-sm font-bold text-slate-900">Penugasan Wajib 1 · Pengaturan &amp; Rekap Pre Test &amp; Post Test</h3>
               <p className="text-xs text-slate-500">
-                Kelola status ujian, jadwal otomatis, KKM, acak soal, bank soal manual, dan import Excel (.xlsx)
+                Kelola status ujian realtime, jadwal otomatis, KKM, acak soal, bank soal Excel, dan rekap hasil peserta (Bobot Piagam: Pre {EVALUATION_WEIGHTS.preTest}% + Post {EVALUATION_WEIGHTS.postTest}% = {EVALUATION_WEIGHTS.pw1Total}%)
               </p>
             </div>
           </div>
@@ -506,6 +509,24 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 />
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                {onRefreshLive && (
+                  <button
+                    type="button"
+                    disabled={isRefreshingLive}
+                    onClick={async () => {
+                      setIsRefreshingLive(true);
+                      try {
+                        await onRefreshLive();
+                      } finally {
+                        setIsRefreshingLive(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw size={13} className={isRefreshingLive ? 'animate-spin' : ''} />
+                    {isRefreshingLive ? 'Sync...' : 'Refresh Live'}
+                  </button>
+                )}
                 {[
                   { id: 'all', label: `Semua (${validApps.length})` },
                   { id: 'done_pre', label: `Pre Test (${preScores.length})` },
@@ -531,16 +552,17 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
                     <th className="py-2.5 px-3">Peserta</th>
-                    <th className="py-2.5 px-3">Pelatihan &amp; Kwarda</th>
-                    <th className="py-2.5 px-3 text-center">Pre Test</th>
-                    <th className="py-2.5 px-3 text-center">Post Test</th>
+                    <th className="py-2.5 px-3">Program Pelatihan &amp; Kwarda</th>
+                    <th className="py-2.5 px-3 text-center">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</th>
+                    <th className="py-2.5 px-3 text-center">Post Test ({EVALUATION_WEIGHTS.postTest}%)</th>
+                    <th className="py-2.5 px-3 text-center">Skor PW1</th>
                     <th className="py-2.5 px-3 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-500">
+                      <td colSpan={6} className="py-8 text-center text-slate-500">
                         Tidak ada data ujian peserta.
                       </td>
                     </tr>
@@ -548,15 +570,45 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     filtered.map((app) => {
                       const pre = getAppPreTestScore(app);
                       const post = getAppPostTestScore(app);
+                      const pw1Score = Math.round(
+                        ((pre ?? 0) * EVALUATION_WEIGHTS.preTest + (post ?? 0) * EVALUATION_WEIGHTS.postTest) /
+                          EVALUATION_WEIGHTS.pw1Total
+                      );
+                      const postKkm = localPostSettings.passingScore || 70;
                       return (
                         <tr key={app.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-3 font-semibold text-slate-900">{app.nama || app.namaLengkap}</td>
-                          <td className="py-2.5 px-3 text-slate-600">{app.pelatihanAkanDiikuti} · {app.asalDaerah || '-'}</td>
-                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
-                            {pre !== null ? `${pre}` : '-'}
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-slate-900">{app.nama || app.namaLengkap}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600">
+                            <div className="font-medium text-slate-800">{app.pelatihanAkanDiikuti}</div>
+                            <div className="text-[11px] text-slate-500">{app.asalDaerah || '-'}</div>
                           </td>
                           <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
-                            {post !== null ? `${post}` : '-'}
+                            {pre !== null ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">{pre}</span>
+                            ) : (
+                              <span className="text-slate-400">Belum</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
+                            {post !== null ? (
+                              <span className={`px-2 py-0.5 rounded border ${
+                                post >= postKkm
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}>
+                                {post}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Belum</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-bold text-slate-900">
+                            {pw1Score}%
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             {onViewTestApp && (

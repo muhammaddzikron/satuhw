@@ -58,6 +58,15 @@ import {
 } from '../utils/authRoles';
 import { useAuthStore } from '../store/useAuthStore';
 import { pickLatestSingletonContent } from '../utils/contentUtils';
+import {
+  fetchFirestoreTrainingApplications,
+  upsertTrainingApplicationToFirestore,
+  deleteTrainingApplicationFromFirestore,
+  subscribeFirestoreTrainingApplications,
+  saveTrainingSettingsToFirestore,
+  fetchTrainingSettingsFromFirestore,
+  subscribeFirestoreTrainingSettings
+} from './trainingRealtimeService';
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
@@ -713,34 +722,36 @@ export const sheetsService = {
           if (!isRemoteAdmin && !finalUser.isVerified) {
             throw new Error('Akun Anda belum diaktifkan oleh Admin / Super Admin. Silakan tunggu aktivasi.');
           }
-          try {
-            const stored = localStorage.getItem('mock_members');
-            let parsed = stored ? JSON.parse(stored) : [];
-            if (!Array.isArray(parsed)) parsed = [];
-            const idx = parsed.findIndex(
-              (m: any) =>
-                (finalUser.id && m.id === finalUser.id) ||
-                (finalUser.email && m.email?.toLowerCase() === finalUser.email.toLowerCase())
-            );
-            if (idx >= 0) {
-              const cachedMember = { ...parsed[idx] };
-              if (
-                finalUser.role !== 'admin' &&
-                finalUser.role !== 'admin_pandu' &&
-                finalUser.role !== 'admin_bendahara' &&
-                finalUser.role !== 'superadmin' &&
-                finalUser.role !== 'diklat' &&
-                finalUser.role !== 'admin_diklat'
-              ) {
-                delete (cachedMember as any).adminType;
+          const userToCache = finalUser;
+          setTimeout(() => {
+            try {
+              const stored = localStorage.getItem('mock_members');
+              let parsed = stored ? JSON.parse(stored) : [];
+              if (!Array.isArray(parsed)) parsed = [];
+              const idx = parsed.findIndex(
+                (m: any) =>
+                  (userToCache.id && m.id === userToCache.id) ||
+                  (userToCache.email && m.email?.toLowerCase() === userToCache.email.toLowerCase())
+              );
+              if (idx >= 0) {
+                const cachedMember = { ...parsed[idx] };
+                if (
+                  userToCache.role !== 'admin' &&
+                  userToCache.role !== 'admin_pandu' &&
+                  userToCache.role !== 'admin_bendahara' &&
+                  userToCache.role !== 'superadmin' &&
+                  userToCache.role !== 'diklat' &&
+                  userToCache.role !== 'admin_diklat'
+                ) {
+                  delete (cachedMember as any).adminType;
+                }
+                parsed[idx] = { ...cachedMember, ...userToCache };
+              } else {
+                parsed.push(userToCache);
               }
-              finalUser = { ...cachedMember, ...finalUser };
-              parsed[idx] = finalUser;
-            } else {
-              parsed.push(finalUser);
-            }
-            safeStorageSet('mock_members', parsed);
-          } catch {}
+              safeStorageSet('mock_members', parsed);
+            } catch {}
+          }, 0);
           return { token: res.token || `sheets-token-${finalUser.id}`, user: finalUser };
         }
       } catch (err: any) {
@@ -3067,15 +3078,18 @@ export const sheetsService = {
       let combined: any[] = [...localStored];
 
       updateApiUrlFromStorage();
-      if (IS_API_VALID) {
-        const remote = await fetchSheetsApi('getTrainingApplications', {}, 10000);
-        let remoteList: any[] = [];
-        if (Array.isArray(remote)) remoteList = remote;
-        else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
-        else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
-        if (remoteList.length > 0) {
-          combined = [...localStored, ...remoteList];
-        }
+      const [remote, firestoreList] = await Promise.all([
+        IS_API_VALID ? fetchSheetsApi('getTrainingApplications', {}, 10000).catch(() => null) : Promise.resolve(null),
+        fetchFirestoreTrainingApplications().catch(() => [])
+      ]);
+
+      let remoteList: any[] = [];
+      if (Array.isArray(remote)) remoteList = remote;
+      else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
+      else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
+
+      if (remoteList.length > 0 || (Array.isArray(firestoreList) && firestoreList.length > 0)) {
+        combined = [...localStored, ...remoteList, ...(Array.isArray(firestoreList) ? firestoreList : [])];
       }
 
       if (combined.length === 0 && Array.isArray((INITIAL_SPREADSHEET_DATA as any).training) && (INITIAL_SPREADSHEET_DATA as any).training.length > 0) {
@@ -3096,13 +3110,24 @@ export const sheetsService = {
   },
 
   subscribeToTrainingApplications(callback: (apps: any[]) => void): () => void {
+    const readDeletedIds = (): string[] => {
+      try {
+        const dStr = localStorage.getItem('hw_deleted_training_ids');
+        if (dStr) return JSON.parse(dStr).map(String);
+      } catch {}
+      return [];
+    };
+
     const emitFromLocal = () => {
       try {
         const stored = localStorage.getItem('training_applications');
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
-            const consolidated = consolidateTrainingApplications(parsed);
+            const deletedIds = readDeletedIds();
+            const consolidated = consolidateTrainingApplications(
+              parsed.filter((t: any) => t && !deletedIds.includes(String(t.id)))
+            );
             MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
             callback(consolidated);
           }
@@ -3115,6 +3140,30 @@ export const sheetsService = {
     this.getTrainingApplications(false).then(fresh => {
       if (fresh) callback(fresh);
     }).catch(() => {});
+
+    // Real-time Firestore listener so Peserta & Admin stay synced instantaneously across devices
+    const unsubFirestore = subscribeFirestoreTrainingApplications((firestoreApps: any[]) => {
+      if (!Array.isArray(firestoreApps) || firestoreApps.length === 0) return;
+      try {
+        const deletedIds = readDeletedIds();
+        let localStored: any[] = [];
+        try {
+          const stored = localStorage.getItem('training_applications');
+          if (stored) {
+            const parsed = JSON.parse(stored);
+            if (Array.isArray(parsed)) localStored = parsed;
+          }
+        } catch {}
+
+        const combined = [...localStored, ...firestoreApps].filter(
+          (t: any) => t && !deletedIds.includes(String(t.id))
+        );
+        const consolidated = consolidateTrainingApplications(combined);
+        safeStorageSet('training_applications', consolidated);
+        MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+        callback(consolidated);
+      } catch {}
+    });
 
     const storageHandler = (e: StorageEvent) => {
       if (e.key === 'training_applications') {
@@ -3134,6 +3183,7 @@ export const sheetsService = {
       } catch {}
     }
     return () => {
+      unsubFirestore();
       if (typeof window !== 'undefined') {
         window.removeEventListener('training_applications_updated', emitFromLocal);
         window.removeEventListener('storage', storageHandler);
@@ -3175,13 +3225,26 @@ export const sheetsService = {
       preTestSubmittedAt: appData.preTestSubmittedAt || existingApp?.preTestSubmittedAt || '',
       postTestScore: appData.postTestScore !== undefined ? appData.postTestScore : existingApp?.postTestScore,
       postTestData: appData.postTestData || existingApp?.postTestData || '',
-      postTestSubmittedAt: appData.postTestSubmittedAt || existingApp?.postTestSubmittedAt || ''
+      postTestSubmittedAt: appData.postTestSubmittedAt || existingApp?.postTestSubmittedAt || '',
+      updatedAt: new Date().toISOString()
     });
 
     const filtered = existingList.filter(x => x && String(x.id) !== String(newApp.id));
     filtered.unshift(newApp);
-    safeStorageSet('training_applications', consolidateTrainingApplications(filtered));
+    const consolidated = consolidateTrainingApplications(filtered);
+    safeStorageSet('training_applications', consolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hw_training_sync');
+        bc.postMessage({ type: 'application_saved', id: newApp.id, ts: Date.now() });
+        bc.close();
+      }
+    } catch {}
+
+    // Mirror immediately to Firestore for real-time cross-device sync
+    upsertTrainingApplicationToFirestore(newApp).catch(() => {});
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3379,6 +3442,7 @@ export const sheetsService = {
       }
     } catch {}
     emitEvent('training_applications_updated');
+    deleteTrainingApplicationFromFirestore(cleanId).catch(() => {});
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3410,11 +3474,14 @@ export const sheetsService = {
     const idx = list.findIndex((t: any) => String(t.id) === String(id));
     let updated: any = null;
     if (idx >= 0) {
-      list[idx] = { ...list[idx], status, ...(remark !== undefined ? { remark } : {}) };
+      list[idx] = { ...list[idx], status, ...(remark !== undefined ? { remark } : {}), updatedAt: new Date().toISOString() };
       updated = list[idx];
       safeStorageSet('training_applications', list);
     }
     emitEvent('training_applications_updated');
+    if (updated) {
+      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    }
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3615,10 +3682,10 @@ export const sheetsService = {
 
     let updated: any = null;
     if (foundIdx >= 0) {
-      list[foundIdx] = { ...list[foundIdx], kehadiran: kehadiranStr };
+      list[foundIdx] = { ...list[foundIdx], kehadiran: kehadiranStr, updatedAt: new Date().toISOString() };
       updated = list[foundIdx];
     } else if (extraAppInfo) {
-      updated = cleanData({ ...extraAppInfo, id: appId || `training-${Date.now()}`, kehadiran: kehadiranStr });
+      updated = cleanData({ ...extraAppInfo, id: appId || `training-${Date.now()}`, kehadiran: kehadiranStr, updatedAt: new Date().toISOString() });
       list.unshift(updated);
     }
 
@@ -3633,6 +3700,10 @@ export const sheetsService = {
         bc.close();
       }
     } catch {}
+
+    if (updated) {
+      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    }
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3655,11 +3726,19 @@ export const sheetsService = {
     extraAppInfo?: any
   ): Promise<any> {
     const appId = String(id || '').trim();
-    const updates: any = {};
+    const updates: any = { updatedAt: new Date().toISOString() };
     if (tugasStr !== undefined) updates.tugas = tugasStr;
     if (nilaiStr !== undefined) updates.nilai = nilaiStr;
     if (remarkStr !== undefined) updates.remark = remarkStr;
-    if (statusKelulusanStr !== undefined) updates.statusKelulusan = statusKelulusanStr;
+    if (statusKelulusanStr !== undefined) {
+      updates.statusKelulusan = statusKelulusanStr;
+      if (statusKelulusanStr === 'Lulus') {
+        updates.validasiPiagam = true;
+        updates.validasiPiagamAt = new Date().toISOString();
+      } else if (statusKelulusanStr === 'Tidak Lulus' || statusKelulusanStr === 'Proses Pelatihan') {
+        updates.validasiPiagam = false;
+      }
+    }
 
     let list: any[] = [];
     try {
@@ -3699,6 +3778,10 @@ export const sheetsService = {
       }
     } catch {}
 
+    if (updated) {
+      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    }
+
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
@@ -3712,6 +3795,92 @@ export const sheetsService = {
         });
       } catch (e) {
         console.warn('updateAssignmentGrade Sheets warning:', e);
+      }
+    }
+
+    return { success: true, application: updated };
+  },
+
+  async updatePiagamValidation(
+    appOrId: any,
+    isValidated: boolean,
+    computedFinalScore?: number
+  ): Promise<any> {
+    const appObj = typeof appOrId === 'object' && appOrId !== null ? appOrId : null;
+    const appId = String(appObj?.id || appOrId || '').trim();
+    if (!appId) return { success: false };
+
+    const nextStatus = isValidated ? 'Lulus' : 'Proses Pelatihan';
+    const nowIso = new Date().toISOString();
+    const nilaiStr =
+      appObj?.nilai !== undefined && appObj?.nilai !== null && String(appObj.nilai).trim() !== ''
+        ? String(appObj.nilai)
+        : computedFinalScore !== undefined
+          ? `${computedFinalScore}%`
+          : undefined;
+
+    let list: any[] = [];
+    try {
+      const stored = localStorage.getItem('training_applications');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) list = [...parsed];
+      }
+    } catch {}
+    if (list.length === 0) {
+      list = await this.getTrainingApplications();
+    }
+
+    let idx = list.findIndex(t => t && String(t.id) === appId);
+    if (idx === -1 && appObj) {
+      idx = list.findIndex(t => t && isSameTrainingParticipant(t, appObj));
+    }
+
+    const patch: Record<string, any> = {
+      validasiPiagam: isValidated,
+      validasiPiagamAt: isValidated ? nowIso : '',
+      statusKelulusan: nextStatus,
+      ...(nilaiStr !== undefined ? { nilai: nilaiStr } : {}),
+      updatedAt: nowIso
+    };
+
+    let updated: any = null;
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], ...patch };
+      updated = list[idx];
+    } else if (appObj) {
+      updated = cleanData({ ...appObj, id: appId, ...patch });
+      list.unshift(updated);
+    }
+
+    const consolidated = consolidateTrainingApplications(list);
+    safeStorageSet('training_applications', consolidated);
+    MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+    emitEvent('training_applications_updated');
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hw_training_sync');
+        bc.postMessage({ type: 'piagam_updated', id: updated?.id || appId, isValidated, ts: Date.now() });
+        bc.close();
+      }
+    } catch {}
+
+    if (updated) {
+      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    }
+
+    updateApiUrlFromStorage();
+    if (IS_API_VALID) {
+      try {
+        await this.post({
+          action: 'updateGrade',
+          id: updated?.id || appId,
+          nilai: updated?.nilai || nilaiStr || '',
+          remark: updated?.remark || '',
+          statusKelulusan: nextStatus
+        });
+      } catch (e) {
+        console.warn('updatePiagamValidation Sheets warning:', e);
       }
     }
 
@@ -3756,8 +3925,8 @@ export const sheetsService = {
 
     const testFields =
       testType === 'pretest'
-        ? { preTestScore: score, preTestData: serializedData, preTestSubmittedAt: submittedAt }
-        : { postTestScore: score, postTestData: serializedData, postTestSubmittedAt: submittedAt };
+        ? { preTestScore: score, preTestData: serializedData, preTestSubmittedAt: submittedAt, updatedAt: new Date().toISOString() }
+        : { postTestScore: score, postTestData: serializedData, postTestSubmittedAt: submittedAt, updatedAt: new Date().toISOString() };
 
     let updated: any = null;
     if (idx >= 0) {
@@ -3786,6 +3955,10 @@ export const sheetsService = {
         bc.close();
       }
     } catch {}
+
+    if (updated) {
+      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+    }
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -4514,11 +4687,12 @@ export const sheetsService = {
 
     let remoteSettings: any = null;
     updateApiUrlFromStorage();
-    if (IS_API_VALID) {
-      const apiRes = await fetchSheetsApi('getSettings', {}, 8000);
-      if (apiRes && typeof apiRes === 'object') {
-        remoteSettings = apiRes;
-      }
+    const [apiRes, firestoreTrainingSettings] = await Promise.all([
+      IS_API_VALID ? fetchSheetsApi('getSettings', {}, 8000).catch(() => null) : Promise.resolve(null),
+      fetchTrainingSettingsFromFirestore().catch(() => null)
+    ]);
+    if (apiRes && typeof apiRes === 'object') {
+      remoteSettings = apiRes;
     }
 
     const parsed = {
@@ -4532,7 +4706,8 @@ export const sheetsService = {
       trainingDates: ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026'],
       upgradeFees: DEFAULT_UPGRADE_FEES,
       ...(localParsed || {}),
-      ...(remoteSettings || {})
+      ...(remoteSettings || {}),
+      ...(firestoreTrainingSettings || {})
     };
 
     const localPanduTs = readLocalPanduAdminTs();
@@ -4620,8 +4795,28 @@ export const sheetsService = {
         if (stored) callback(JSON.parse(stored));
       } catch {}
     };
+
+    const unsubFirestoreSettings = subscribeFirestoreTrainingSettings((patch) => {
+      try {
+        let base: any = {};
+        try {
+          const stored = localStorage.getItem('hw_settings');
+          if (stored) base = JSON.parse(stored);
+        } catch {}
+        const merged = {
+          ...base,
+          ...patch,
+          preTestSettings: parseTestScheduleSettings(patch.preTestSettings ?? base.preTestSettings, DEFAULT_PRE_TEST_SETTINGS),
+          postTestSettings: parseTestScheduleSettings(patch.postTestSettings ?? base.postTestSettings, DEFAULT_POST_TEST_SETTINGS)
+        };
+        safeStorageSet('hw_settings', merged);
+        callback(merged);
+      } catch {}
+    });
+
     if (typeof window !== 'undefined') window.addEventListener('hw_settings_updated', handler);
     return () => {
+      unsubFirestoreSettings();
       if (typeof window !== 'undefined') window.removeEventListener('hw_settings_updated', handler);
     };
   },
@@ -4664,6 +4859,9 @@ export const sheetsService = {
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);
+
+    // Mirror training settings immediately to Firestore for real-time sync with Peserta
+    saveTrainingSettingsToFirestore(normalizedSettings).catch(() => {});
 
     updateApiUrlFromStorage();
     if (!IS_API_VALID) {

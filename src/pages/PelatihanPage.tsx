@@ -58,7 +58,9 @@ import {
   normalizeParticipantName,
   recordStructuredAttendance,
   extractAttendanceStatus,
-  extractPenugasanWajib2
+  extractPenugasanWajib2,
+  computeConsolidatedEvaluation,
+  EVALUATION_WEIGHTS
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -836,12 +838,12 @@ export default function PelatihanPage() {
       }
 
       const updatedTasksStr = JSON.stringify(updatedTasks);
-      await sheetsService.submitAssignment(currentApp.id, updatedTasksStr);
-      const updatedUserApp = { ...currentApp, tugas: updatedTasksStr };
+      const updatedUserApp = { ...currentApp, tugas: updatedTasksStr, updatedAt: new Date().toISOString() };
+      await sheetsService.submitAssignment(currentApp.id, updatedTasksStr, updatedUserApp);
       setUserApp(updatedUserApp);
       setApplications(prev => prev.map(app => app.id === currentApp.id ? updatedUserApp : app));
       window.dispatchEvent(new Event('training_applications_updated'));
-      showPortalBanner('success', 'Tugas berhasil dikumpulkan dan disimpan!');
+      showPortalBanner('success', 'Tugas berhasil dikumpulkan dan tersimpan realtime ke dasbor admin!');
       setTaskTitle('');
       setTaskMateriId('');
       setTaskLink('');
@@ -1790,12 +1792,26 @@ export default function PelatihanPage() {
                         </div>
 
                         <div className="my-2 min-w-0">
-                          <div className="text-base sm:text-lg font-black text-amber-950 font-display tracking-tight leading-tight truncate">
-                            {userApp?.statusKelulusan || 'Proses Pelatihan'}
-                          </div>
-                          <p className="text-[11px] sm:text-xs font-semibold text-amber-900/90 mt-1 leading-snug truncate">
-                            {userApp?.nilai ? `Predikat: ${userApp.nilai}` : 'Akumulasi Presensi & Ujian'}
-                          </p>
+                          {(() => {
+                            const postKkm = Number(getTestConfigForTarget(trainingSettings, activeTargetKey, 'post_test').passingScore ?? resolvedProgramMeta.defaultKkm ?? 70);
+                            const liveEval = computeConsolidatedEvaluation(
+                              userApp,
+                              program.sessions,
+                              program.assignments.length,
+                              postKkm,
+                              resolvedProgramMeta.minAttendancePercent
+                            );
+                            return (
+                              <>
+                                <div className="text-base sm:text-lg font-black text-amber-950 font-display tracking-tight leading-tight truncate">
+                                  {liveEval.displayStatus}
+                                </div>
+                                <p className="text-[11px] sm:text-xs font-semibold text-amber-900/90 mt-1 leading-snug truncate tabular-nums">
+                                  Skor Akhir: {liveEval.finalScore}% · PW2: {liveEval.pw2Pct}%
+                                </p>
+                              </>
+                            );
+                          })()}
                         </div>
 
                         <div className="pt-2 mt-auto border-t border-amber-200/70 flex items-center justify-between gap-1 text-[11px] font-bold min-w-0">
@@ -1811,18 +1827,21 @@ export default function PelatihanPage() {
                 );
               })()}
 
-              {/* Portal Navigation Tabs: 4 Pure Participant Menus */}
+              {/* Portal Navigation Tabs: 5 Pure Participant Menus */}
               {(() => {
                 const attendanceMap = parseAttendance(userApp);
-                const totalCurriculumSessions = program.sessions.length;
-                const attendedSessionsCount = program.sessions.filter((ses) => {
-                  const st = getAttendanceStatus(attendanceMap, ses.id);
-                  return st === 'hadir';
-                }).length;
-                const attendancePercentage = totalCurriculumSessions > 0 
-                  ? Math.round((attendedSessionsCount / totalCurriculumSessions) * 100) 
-                  : 0;
-                const isPiagamValidated = userApp && (userApp.statusKelulusan === 'Lulus' || userApp.validasiPiagam === true);
+                const postKkm = Number(getTestConfigForTarget(trainingSettings, activeTargetKey, 'post_test').passingScore ?? resolvedProgramMeta.defaultKkm ?? 70);
+                const evalSummary = computeConsolidatedEvaluation(
+                  userApp,
+                  program.sessions,
+                  program.assignments.length,
+                  postKkm,
+                  resolvedProgramMeta.minAttendancePercent
+                );
+                const totalCurriculumSessions = evalSummary.totalSessions;
+                const attendedSessionsCount = evalSummary.attendanceHadir;
+                const attendancePercentage = evalSummary.attendancePct;
+                const isPiagamValidated = evalSummary.isPiagamValidated;
                 const pw2Summary = extractPenugasanWajib2(userApp);
 
                 return (
@@ -1833,16 +1852,16 @@ export default function PelatihanPage() {
                           Menu & Fitur Portal Peserta Pelatihan
                         </span>
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                          5 Menu Pelatihan
+                          5 Menu Pelatihan · Sinkron Realtime
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                         {[
                           { id: 'materi', title: '1. Materi Pelatihan', sub: 'Modul & PDF Ajar', icon: BookOpen, color: 'bg-emerald-600' },
                           { id: 'presensi', title: '2. Presensi', sub: `Kehadiran: ${attendancePercentage}%`, icon: CheckCircle2, color: 'bg-teal-600' },
-                          { id: 'tugas', title: '3. Penugasan Wajib 1', sub: 'Pre/Post Test & Tugas', icon: FileText, color: 'bg-blue-600' },
+                          { id: 'tugas', title: '3. Penugasan Wajib 1', sub: `Pre/Post Test (${evalSummary.pw1Pct}%)`, icon: FileText, color: 'bg-blue-600' },
                           { id: 'tugas2', title: '4. Penugasan Wajib 2', sub: `Syiar, Refleksi & RTL (${pw2Summary.scores.overall}%)`, icon: ClipboardList, color: 'bg-indigo-600' },
-                          { id: 'piagam', title: '5. Piagam Pelatihan', sub: isPiagamValidated ? 'Sudah Terbit ✓' : 'Menunggu Validasi', icon: Award, color: 'bg-amber-600' }
+                          { id: 'piagam', title: '5. Piagam Pelatihan', sub: isPiagamValidated ? `Terbit ✓ (${evalSummary.finalScore}%)` : `Progres: ${evalSummary.finalScore}%`, icon: Award, color: 'bg-amber-600' }
                         ].map((tab) => {
                           const Icon = tab.icon;
                           const isActive = activeTab === tab.id;
@@ -2922,149 +2941,234 @@ export default function PelatihanPage() {
                         );
                       })()}
 
-                      {/* 5. PIAGAM PELATIHAN (JIKA SUDAH DIVALIDASI OLEH ADMIN) TAB */}
+                      {/* 5. PIAGAM PELATIHAN (SINKRON REALTIME DENGAN ADMIN) TAB */}
                       {activeTab === 'piagam' && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (
                             /* ACTIVE CERTIFICATE FOR VALIDATED PARTICIPANTS */
                             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                               <div className="lg:col-span-4 space-y-4">
-                              <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm text-left">
-                                <div className="flex items-center gap-2 text-emerald-600 mb-1">
-                                  <Sparkles size={18} />
-                                  <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                                    Piagam Keikutsertaan & Kelulusan Resmi Terverifikasi
-                                  </h4>
-                                </div>
-                                <p className="text-xs text-gray-500 leading-relaxed">
-                                  Selamat! Status kepesertaan Anda telah divalidasi dan dinyatakan <strong>LULUS</strong> oleh Tim Pelatih & Admin Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
-                                </p>
-                              </div>
-
-                              {/* Download Certificate Action */}
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => window.print()}
-                                  className="bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white text-xs font-black uppercase tracking-wider py-3.5 px-6 rounded-2xl flex-1 shadow-md hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                                >
-                                  <Download size={16} /> Cetak / Unduh Piagam Digital
-                                </button>
-                              </div>
-                            </div>
-                            <div className="lg:col-span-8">
-                              {/* Certificate View Graphic */}
-                              <div className="bg-amber-50/80 border-2 border-amber-300 rounded-3xl p-6 sm:p-8 relative overflow-hidden shadow-lg flex flex-col items-center justify-center text-center space-y-4 font-serif">
-                                <div className="absolute inset-2 border-2 border-dashed border-amber-400/40 rounded-[1.2rem] pointer-events-none" />
-
-                                <img 
-                                  src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png" 
-                                  alt="Logo HW" 
-                                  className="h-16 w-auto drop-shadow-md relative z-10" 
-                                />
-
-                                <div className="space-y-1 relative z-10 font-sans">
-                                  <h3 className="text-sm font-black uppercase tracking-widest text-amber-900">
-                                    PIAGAM PENGHARGAAN
-                                  </h3>
-                                  <p className="text-[9px] text-amber-800 font-bold tracking-wider">
-                                    Nomor: HW-JATENG/{selectedLevel.toUpperCase()}/{userApp.id.toUpperCase()}/{new Date().getFullYear()}
+                                <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm text-left space-y-3">
+                                  <div className="flex items-center gap-2 text-emerald-600">
+                                    <Sparkles size={18} />
+                                    <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
+                                      Piagam Keikutsertaan & Kelulusan Resmi Terverifikasi
+                                    </h4>
+                                  </div>
+                                  <p className="text-xs text-gray-500 leading-relaxed">
+                                    Selamat! Status kepesertaan Anda telah divalidasi dan dinyatakan <strong>LULUS</strong> oleh Tim Pelatih & Admin Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
                                   </p>
-                                </div>
-
-                                <div className="space-y-1 relative z-10">
-                                  <p className="text-xs text-gray-600 italic">Diberikan Kepada Peserta:</p>
-                                  <h4 className="text-lg font-black text-gray-900 uppercase tracking-wide border-b-2 border-amber-400 pb-1 px-8 inline-block font-sans">
-                                    {userApp.nama || user?.namaLengkap}
-                                  </h4>
-                                </div>
-
-                                <p className="text-xs text-gray-700 leading-relaxed max-w-md px-2 italic font-sans">
-                                  Atas ketekunan, partisipasi aktif, dan kelulusan pada kegiatan pelatihan resmi <strong className="not-italic text-amber-900">{selectedActivity.namaKegiatan}</strong> yang diselenggarakan oleh Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dengan Nilai Evaluasi: <strong className="not-italic text-amber-900">{userApp.nilai || 'A'}</strong>.
-                                </p>
-
-                                <div className="grid grid-cols-2 gap-8 pt-4 w-full text-[9px] font-sans text-gray-700 relative z-10">
-                                  <div className="space-y-3">
-                                    <p className="leading-none">Ketua Kwarwil HW Jateng,</p>
-                                    <div className="h-6 flex items-center justify-center">
-                                      <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase">Taufiq ✓</span>
+                                  <div className="pt-2 border-t border-emerald-100 space-y-2 text-xs">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-gray-600">Presensi ({EVALUATION_WEIGHTS.attendance}%)</span>
+                                      <span className="font-bold text-emerald-800 tabular-nums">{attendancePercentage}% ({attendedSessionsCount}/{totalCurriculumSessions})</span>
                                     </div>
-                                    <p className="font-bold underline uppercase">Taufiq</p>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-gray-600">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</span>
+                                      <span className="font-bold text-gray-900 tabular-nums">{evalSummary.preScore ?? '-'}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-gray-600">Post Test ({EVALUATION_WEIGHTS.postTest}%)</span>
+                                      <span className="font-bold text-gray-900 tabular-nums">{evalSummary.postScore ?? '-'}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-gray-600">Penugasan Wajib 2 ({EVALUATION_WEIGHTS.pw2}%)</span>
+                                      <span className="font-bold text-emerald-800 tabular-nums">{evalSummary.pw2Pct}% ({evalSummary.pw2Scores.completedCount}/4)</span>
+                                    </div>
+                                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                                      <span className="font-black text-gray-800">Total Nilai Akhir</span>
+                                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black tabular-nums">{evalSummary.finalScore}%</span>
+                                    </div>
                                   </div>
-                                  <div className="space-y-3">
-                                    <p className="leading-none">Sekretaris Kwarwil HW Jateng,</p>
-                                    <div className="h-6 flex items-center justify-center">
-                                      <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase font-mono">Dzikron ✓</span>
+                                </div>
+
+                                {/* Download Certificate Action */}
+                                <div className="flex gap-2">
+                                  <button
+                                    onClick={() => window.print()}
+                                    className="bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white text-xs font-black uppercase tracking-wider py-3.5 px-6 rounded-2xl flex-1 shadow-md hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                  >
+                                    <Download size={16} /> Cetak / Unduh Piagam Digital
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="lg:col-span-8">
+                                {/* Certificate View Graphic */}
+                                <div className="bg-amber-50/80 border-2 border-amber-300 rounded-3xl p-6 sm:p-8 relative overflow-hidden shadow-lg flex flex-col items-center justify-center text-center space-y-4 font-serif">
+                                  <div className="absolute inset-2 border-2 border-dashed border-amber-400/40 rounded-[1.2rem] pointer-events-none" />
+
+                                  <img 
+                                    src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png" 
+                                    alt="Logo HW" 
+                                    className="h-16 w-auto drop-shadow-md relative z-10" 
+                                  />
+
+                                  <div className="space-y-1 relative z-10 font-sans">
+                                    <h3 className="text-sm font-black uppercase tracking-widest text-amber-900">
+                                      PIAGAM PENGHARGAAN
+                                    </h3>
+                                    <p className="text-[9px] text-amber-800 font-bold tracking-wider">
+                                      Nomor: HW-JATENG/{selectedLevel.toUpperCase()}/{String(userApp?.id || '0000').slice(-6).toUpperCase()}/{new Date().getFullYear()}
+                                    </p>
+                                  </div>
+
+                                  <div className="space-y-1 relative z-10">
+                                    <p className="text-xs text-gray-600 italic">Diberikan Kepada Peserta:</p>
+                                    <h4 className="text-lg font-black text-gray-900 uppercase tracking-wide border-b-2 border-amber-400 pb-1 px-8 inline-block font-sans">
+                                      {userApp?.nama || user?.namaLengkap}
+                                    </h4>
+                                  </div>
+
+                                  <p className="text-xs text-gray-700 leading-relaxed max-w-md px-2 italic font-sans">
+                                    Atas ketekunan, partisipasi aktif, dan kelulusan pada kegiatan pelatihan resmi <strong className="not-italic text-amber-900">{userApp?.pelatihanAkanDiikuti || selectedActivity.namaKegiatan}</strong> yang diselenggarakan oleh Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dengan Nilai Evaluasi Akhir: <strong className="not-italic text-amber-900">{evalSummary.finalScore}% ({evalSummary.displayStatus})</strong>.
+                                  </p>
+
+                                  <div className="grid grid-cols-2 gap-8 pt-4 w-full text-[9px] font-sans text-gray-700 relative z-10">
+                                    <div className="space-y-3">
+                                      <p className="leading-none">Ketua Kwarwil HW Jateng,</p>
+                                      <div className="h-6 flex items-center justify-center">
+                                        <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase">Taufiq ✓</span>
+                                      </div>
+                                      <p className="font-bold underline uppercase">Taufiq</p>
                                     </div>
-                                    <p className="font-bold underline uppercase">M. Dzikron</p>
+                                    <div className="space-y-3">
+                                      <p className="leading-none">Sekretaris Kwarwil HW Jateng,</p>
+                                      <div className="h-6 flex items-center justify-center">
+                                        <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase font-mono">Dzikron ✓</span>
+                                      </div>
+                                      <p className="font-bold underline uppercase">M. Dzikron</p>
+                                    </div>
                                   </div>
                                 </div>
                               </div>
-                            </div>
                             </div>
                           ) : (
                             /* LOCKED PIAGAM NOTICE IF NOT VALIDATED BY ADMIN YET */
-                            <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm text-center space-y-4 py-10">
+                            <div className="bg-white p-6 sm:p-8 rounded-3xl border border-gray-100 shadow-sm text-center space-y-5 py-8">
                               <div className="w-14 h-14 bg-amber-50 rounded-2xl flex items-center justify-center mx-auto border border-amber-200">
                                 <Lock size={28} className="text-amber-600" />
                               </div>
-                              <div className="space-y-1 max-w-md mx-auto">
+                              <div className="space-y-1 max-w-lg mx-auto">
                                 <h5 className="text-sm font-black text-gray-800">
                                   Piagam Pelatihan Menunggu Validasi Admin
                                 </h5>
                                 <p className="text-xs text-gray-500 leading-relaxed">
-                                  Piagam kelulusan resmi hanya dapat diunduh jika status kepesertaan Anda telah <strong>divalidasi dan dinyatakan LULUS</strong> oleh Tim Pelatih & Admin Kwartir Wilayah HW Jawa Tengah setelah menyelesaikan seluruh rangkaian materi kurikulum, presensi, pre-test, post-test, dan penugasan.
+                                  Piagam kelulusan resmi otomatis terbuka secara realtime begitu seluruh persyaratan selesai dan <strong>divalidasi oleh Tim Pelatih & Admin Kwarwil HW Jawa Tengah</strong>.
+                                </p>
+                              </div>
+
+                              {/* Total Akumulasi Prosentase Piagam (100% Synced with Admin) */}
+                              <div className="max-w-lg mx-auto bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 text-left space-y-2">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-black text-emerald-950 uppercase tracking-wider">
+                                    Akumulasi Prosentase Evaluasi Piagam
+                                  </span>
+                                  <span className="font-black text-emerald-800 text-sm tabular-nums">
+                                    {evalSummary.finalScore}% / 100%
+                                  </span>
+                                </div>
+                                <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-emerald-200">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-emerald-600 to-teal-500 rounded-full transition-all duration-500"
+                                    style={{ width: `${Math.min(100, evalSummary.finalScore)}%` }}
+                                  />
+                                </div>
+                                <p className="text-[11px] text-emerald-800/90">
+                                  Bobot: Presensi {EVALUATION_WEIGHTS.attendance}% + Pre Test {EVALUATION_WEIGHTS.preTest}% + Post Test {EVALUATION_WEIGHTS.postTest}% + Penugasan Wajib 2 {EVALUATION_WEIGHTS.pw2}% = 100%
                                 </p>
                               </div>
 
                               {/* Checklist Persyaratan Kelulusan */}
-                              <div className="max-w-md mx-auto bg-gray-50 rounded-2xl p-4 border border-slate-200 text-left space-y-2.5 text-xs">
+                              <div className="max-w-lg mx-auto bg-gray-50 rounded-2xl p-4 border border-slate-200 text-left space-y-2.5 text-xs">
                                 <span className="text-[10px] font-black text-gray-500 uppercase tracking-wider block">
-                                  Status Persyaratan Kelulusan:
+                                  Rincian Komponen & Persyaratan Kelulusan (Sinkron Dasbor Admin):
                                 </span>
-                                
-                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100">
-                                  <span className="text-gray-700 font-medium">1. Presensi Kurikulum ({attendancePercentage}%)</span>
-                                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                    attendancePercentage >= 80 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+
+                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100 gap-2">
+                                  <div>
+                                    <span className="text-gray-800 font-semibold block">
+                                      1. Presensi Kurikulum (Bobot {EVALUATION_WEIGHTS.attendance}%)
+                                    </span>
+                                    <span className="text-[11px] text-gray-500">
+                                      Minimal kehadiran {evalSummary.minAttendancePct}% · Tercatat {attendedSessionsCount}/{totalCurriculumSessions} Sesi
+                                    </span>
+                                  </div>
+                                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${
+                                    attendancePercentage >= evalSummary.minAttendancePct ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                                   }`}>
-                                    {attendedSessionsCount}/{totalCurriculumSessions} Sesi
+                                    {attendancePercentage}%
                                   </span>
                                 </div>
 
-                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100">
-                                  <span className="text-gray-700 font-medium">2. Penugasan Pre Test</span>
-                                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                    userApp?.preTestScore !== undefined && userApp?.preTestScore !== null && userApp?.preTestScore !== ''
+                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100 gap-2">
+                                  <div>
+                                    <span className="text-gray-800 font-semibold block">
+                                      2. Penugasan Wajib 1 · Pre Test (Bobot {EVALUATION_WEIGHTS.preTest}%)
+                                    </span>
+                                    <span className="text-[11px] text-gray-500">Ujian awal pemahaman materi pelatihan</span>
+                                  </div>
+                                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${
+                                    evalSummary.preScore !== null
                                       ? 'bg-emerald-100 text-emerald-800'
                                       : 'bg-gray-100 text-gray-600'
                                   }`}>
-                                    {userApp?.preTestScore !== undefined && userApp?.preTestScore !== null && userApp?.preTestScore !== ''
-                                      ? `Selesai (${userApp.preTestScore})`
-                                      : 'Belum Selesai'}
+                                    {evalSummary.preScore !== null ? `Skor ${evalSummary.preScore}` : 'Belum Selesai'}
                                   </span>
                                 </div>
 
-                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100">
-                                  <span className="text-gray-700 font-medium">3. Penugasan Post Test</span>
-                                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                    userApp?.postTestScore !== undefined && userApp?.postTestScore !== null && userApp?.postTestScore !== ''
+                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100 gap-2">
+                                  <div>
+                                    <span className="text-gray-800 font-semibold block">
+                                      3. Penugasan Wajib 1 · Post Test (Bobot {EVALUATION_WEIGHTS.postTest}%)
+                                    </span>
+                                    <span className="text-[11px] text-gray-500">Target KKM kelulusan minimal ≥ {evalSummary.kkm}</span>
+                                  </div>
+                                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${
+                                    evalSummary.postScore !== null && evalSummary.postScore >= evalSummary.kkm
                                       ? 'bg-emerald-100 text-emerald-800'
-                                      : 'bg-gray-100 text-gray-600'
+                                      : evalSummary.postScore !== null
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-gray-100 text-gray-600'
                                   }`}>
-                                    {userApp?.postTestScore !== undefined && userApp?.postTestScore !== null && userApp?.postTestScore !== ''
-                                      ? `Selesai (${userApp.postTestScore})`
-                                      : 'Belum Selesai'}
+                                    {evalSummary.postScore !== null ? `Skor ${evalSummary.postScore}` : 'Belum Selesai'}
                                   </span>
                                 </div>
 
-                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100">
-                                  <span className="text-gray-700 font-medium">4. Validasi Kelulusan Admin</span>
-                                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
-                                    userApp?.statusKelulusan === 'Lulus'
-                                      ? 'bg-emerald-500 text-white'
+                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100 gap-2">
+                                  <div>
+                                    <span className="text-gray-800 font-semibold block">
+                                      4. Penugasan Wajib 2 (Bobot {EVALUATION_WEIGHTS.pw2}%)
+                                    </span>
+                                    <span className="text-[11px] text-gray-500">
+                                      Syiar ({evalSummary.pw2Scores.syiar}%) · Refleksi 1 ({evalSummary.pw2Scores.refleksi1}%) · Refleksi 2 ({evalSummary.pw2Scores.refleksi2}%) · RTL ({evalSummary.pw2Scores.rtl}%)
+                                    </span>
+                                  </div>
+                                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${
+                                    evalSummary.pw2Pct >= 100
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : evalSummary.pw2Pct > 0
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-gray-100 text-gray-600'
+                                  }`}>
+                                    {evalSummary.pw2Pct}% ({evalSummary.pw2Scores.completedCount}/4)
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-100 gap-2">
+                                  <div>
+                                    <span className="text-gray-800 font-semibold block">
+                                      5. Validasi Kelulusan & Penerbitan Piagam Admin
+                                    </span>
+                                    <span className="text-[11px] text-gray-500">
+                                      Otomatis tersinkron saat Admin menekan tombol Terbitkan Piagam
+                                    </span>
+                                  </div>
+                                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-lg shrink-0 ${
+                                    evalSummary.displayStatus === 'Lulus'
+                                      ? 'bg-emerald-600 text-white'
                                       : 'bg-amber-100 text-amber-800'
                                   }`}>
-                                    {userApp?.statusKelulusan || 'Sedang Proses'}
+                                    {evalSummary.displayStatus}
                                   </span>
                                 </div>
                               </div>

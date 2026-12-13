@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, FileSpreadsheet, FileText, Award, Eye, Edit3, CheckCircle2
+  Search, FileSpreadsheet, FileText, Award, Eye, Edit3, CheckCircle2, RefreshCw, ShieldCheck, ShieldOff
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
@@ -10,6 +10,7 @@ import {
 import { getTestConfigForTarget } from '../../data/trainingQuestions';
 import {
   computeConsolidatedEvaluation,
+  EVALUATION_WEIGHTS,
   normalizeTrainingKey
 } from '../../utils/trainingUtils';
 
@@ -20,6 +21,8 @@ interface RekapEvaluasiPanelProps {
   onOpenSubmissionViewer: (app: any) => void;
   onOpenGradingModal: (app: any) => void;
   onOpenPiagamModal: (app: any) => void;
+  onTogglePiagamValidation?: (app: any, nextValidated: boolean, finalScore: number) => Promise<void>;
+  onRefreshLive?: () => Promise<void>;
   onExportExcel: (rows: any[]) => void;
   onExportPdf: (rows: any[]) => void;
 }
@@ -31,6 +34,8 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
   onOpenSubmissionViewer,
   onOpenGradingModal,
   onOpenPiagamModal,
+  onTogglePiagamValidation,
+  onRefreshLive,
   onExportExcel,
   onExportPdf
 }) => {
@@ -38,6 +43,8 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
   const [filterJenjang, setFilterJenjang] = useState('Semua');
   const [filterActivity, setFilterActivity] = useState('Semua');
   const [filterStatus, setFilterStatus] = useState('Semua');
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [togglingPiagamId, setTogglingPiagamId] = useState<string | null>(null);
 
   const jenjangList = useMemo(() => {
     return Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
@@ -63,7 +70,7 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
     return trainingApps
       .filter((app) => {
         const st = String(app.status || '').toLowerCase();
-        return st === 'approved' || st === 'aktif' || st === 'terverifikasi';
+        return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
       })
       .map((app) => {
         const jenjangKey = resolveJenjangKey(
@@ -108,11 +115,11 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
   const kpi = useMemo(() => {
     const total = evaluatedRows.length;
     const lulus = evaluatedRows.filter((r) => r.evalData.displayStatus === 'Lulus').length;
-    const bersyarat = evaluatedRows.filter((r) => r.evalData.displayStatus === 'Lulus Bersyarat').length;
+    const piagamTerbit = evaluatedRows.filter((r) => r.evalData.isPiagamValidated).length;
     const avgFinal = total > 0
       ? Math.round(evaluatedRows.reduce((s, r) => s + r.evalData.finalScore, 0) / total)
       : 0;
-    return { total, lulus, bersyarat, avgFinal };
+    return { total, lulus, piagamTerbit, avgFinal };
   }, [evaluatedRows]);
 
   const resolveMemberPhoto = (app: any) => {
@@ -124,7 +131,36 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 text-left">
+      {/* Formula Banner (100% Synced with Peserta Portal) */}
+      <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs">
+        <div className="text-emerald-900">
+          <span className="font-bold">Bobot Evaluasi &amp; Piagam (Sinkron Admin &amp; Peserta = 100%):</span>{' '}
+          Presensi <span className="font-bold">{EVALUATION_WEIGHTS.attendance}%</span> · Pre Test{' '}
+          <span className="font-bold">{EVALUATION_WEIGHTS.preTest}%</span> · Post Test{' '}
+          <span className="font-bold">{EVALUATION_WEIGHTS.postTest}%</span> · Penugasan Wajib 2 (Syiar, Refleksi 1 &amp; 2, RTL){' '}
+          <span className="font-bold">{EVALUATION_WEIGHTS.pw2}%</span>
+        </div>
+        {onRefreshLive && (
+          <button
+            type="button"
+            disabled={isRefreshingLive}
+            onClick={async () => {
+              setIsRefreshingLive(true);
+              try {
+                await onRefreshLive();
+              } finally {
+                setIsRefreshingLive(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={isRefreshingLive ? 'animate-spin' : ''} />
+            {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
+          </button>
+        )}
+      </div>
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
@@ -132,16 +168,16 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
           <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{kpi.total}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-slate-500">Lulus Penuh</div>
+          <div className="text-[11px] font-medium text-slate-500">Lulus Pelatihan</div>
           <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">{kpi.lulus}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
-          <div className="text-[11px] font-medium text-slate-500">Lulus Bersyarat</div>
-          <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">{kpi.bersyarat}</div>
+          <div className="text-[11px] font-medium text-slate-500">Piagam Tervalidasi</div>
+          <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">{kpi.piagamTerbit}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
           <div className="text-[11px] font-medium text-slate-500">Rata-rata Nilai Akhir</div>
-          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{kpi.avgFinal}</div>
+          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{kpi.avgFinal}%</div>
         </div>
       </div>
 
@@ -195,7 +231,7 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
             onChange={(e) => setFilterActivity(e.target.value)}
             className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
-            <option value="Semua">Semua Kegiatan Pelatihan</option>
+            <option value="Semua">Semua Program Pelatihan</option>
             {activityOptions.map((act) => (
               <option key={act} value={act}>{act}</option>
             ))}
@@ -222,13 +258,13 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                 <th className="py-3 px-4">Peserta</th>
-                <th className="py-3 px-4">Jenjang &amp; Pelatihan</th>
-                <th className="py-3 px-4 text-center">Pre Test</th>
-                <th className="py-3 px-4 text-center">Post Test</th>
-                <th className="py-3 px-4 text-center">Presensi</th>
-                <th className="py-3 px-4 text-center">Tugas</th>
-                <th className="py-3 px-4 text-center">Nilai Akhir</th>
-                <th className="py-3 px-4">Kelulusan</th>
+                <th className="py-3 px-3">Program Pelatihan</th>
+                <th className="py-3 px-2.5 text-center">Presensi ({EVALUATION_WEIGHTS.attendance}%)</th>
+                <th className="py-3 px-2.5 text-center">Pre ({EVALUATION_WEIGHTS.preTest}%)</th>
+                <th className="py-3 px-2.5 text-center">Post ({EVALUATION_WEIGHTS.postTest}%)</th>
+                <th className="py-3 px-2.5 text-center">PW2 ({EVALUATION_WEIGHTS.pw2}%)</th>
+                <th className="py-3 px-3 text-center">Nilai Akhir</th>
+                <th className="py-3 px-3">Kelulusan &amp; Piagam</th>
                 <th className="py-3 px-4 text-right">Aksi</th>
               </tr>
             </thead>
@@ -244,7 +280,8 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
                   const photo = resolveMemberPhoto(app);
                   const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
                   const st = evalData.displayStatus;
-                  const canPiagam = st === 'Lulus' || st === 'Lulus Bersyarat';
+                  const piagamUnlocked = evalData.isPiagamValidated;
+                  const isBusy = togglingPiagamId === String(app.id);
 
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
@@ -255,50 +292,88 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
                           </div>
                           <div>
                             <div className="font-semibold text-slate-900">{nama}</div>
-                            <div className="text-[11px] text-slate-500">{app.asalDaerah || '-'}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'} · {app.asalDaerah || '-'}
+                            </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-800 max-w-[180px] truncate">{app.pelatihanAkanDiikuti}</div>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-800 max-w-[170px] truncate" title={app.pelatihanAkanDiikuti}>
+                          {app.pelatihanAkanDiikuti}
+                        </div>
                         <div className="text-[11px] text-slate-500">{curriculum.subtitle}</div>
                       </td>
-                      <td className="py-3 px-4 text-center font-mono font-semibold tabular-nums text-slate-800">
+                      <td className="py-3 px-2.5 text-center font-mono tabular-nums">
+                        <div className="font-semibold text-slate-800">{evalData.attendancePct}%</div>
+                        <div className="text-[10px] font-sans text-slate-500">
+                          {evalData.attendanceHadir}/{evalData.totalSessions}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-slate-800">
                         {evalData.preScore !== null ? evalData.preScore : '-'}
                       </td>
-                      <td className="py-3 px-4 text-center font-mono font-semibold tabular-nums text-slate-800">
+                      <td className="py-3 px-2.5 text-center font-mono font-semibold tabular-nums text-slate-800">
                         {evalData.postScore !== null ? evalData.postScore : '-'}
                       </td>
-                      <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-700">
-                        {evalData.attendancePct}%
-                      </td>
-                      <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-700">
+                      <td className="py-3 px-2.5 text-center font-mono tabular-nums text-slate-700">
                         <div className="font-semibold text-slate-800">{evalData.taskPct}%</div>
-                        {evalData.pw2Scores && (
-                          <div className="text-[10px] font-sans text-slate-500" title={`Syiar: ${evalData.pw2Scores.syiar}% · Ref1: ${evalData.pw2Scores.refleksi1}% · Ref2: ${evalData.pw2Scores.refleksi2}% · RTL: ${evalData.pw2Scores.rtl}%`}>
-                            PW2: {evalData.pw2Scores.completedCount}/4
-                          </div>
-                        )}
+                        <div
+                          className="text-[10px] font-sans text-slate-500"
+                          title={`Syiar: ${evalData.pw2Scores.syiar}% · Ref1: ${evalData.pw2Scores.refleksi1}% · Ref2: ${evalData.pw2Scores.refleksi2}% · RTL: ${evalData.pw2Scores.rtl}%`}
+                        >
+                          PW2: {evalData.pw2Scores.completedCount}/4
+                        </div>
                       </td>
-                      <td className="py-3 px-4 text-center font-mono font-bold tabular-nums text-slate-900">
-                        {evalData.finalScore}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
-                          st === 'Lulus'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : st === 'Lulus Bersyarat'
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                              : st === 'Tidak Lulus'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-slate-100 text-slate-600'
-                        }`}>
-                          {st === 'Lulus' && <CheckCircle2 size={11} />}
-                          {st}
+                      <td className="py-3 px-3 text-center">
+                        <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-100 font-mono font-bold tabular-nums text-slate-900">
+                          {evalData.finalScore}%
                         </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex flex-col gap-1 items-start">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                            st === 'Lulus'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : st === 'Lulus Bersyarat'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : st === 'Tidak Lulus'
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-slate-100 text-slate-600'
+                          }`}>
+                            {st === 'Lulus' && <CheckCircle2 size={11} />}
+                            {st}
+                          </span>
+                          <span className={`text-[10px] font-semibold ${piagamUnlocked ? 'text-amber-700' : 'text-slate-400'}`}>
+                            {piagamUnlocked ? 'Piagam: Terbit ✓' : 'Piagam: Belum Terbit'}
+                          </span>
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-end gap-1">
+                          {onTogglePiagamValidation && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setTogglingPiagamId(String(app.id));
+                                try {
+                                  await onTogglePiagamValidation(app, !piagamUnlocked, evalData.finalScore);
+                                } finally {
+                                  setTogglingPiagamId(null);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                                piagamUnlocked
+                                  ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                              }`}
+                              title={piagamUnlocked ? 'Batalkan validasi Piagam peserta' : 'Validasi & Terbitkan Piagam peserta secara realtime'}
+                            >
+                              {piagamUnlocked ? <ShieldOff size={12} /> : <ShieldCheck size={12} />}
+                              {isBusy ? '...' : piagamUnlocked ? 'Tarik Piagam' : 'Terbitkan'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onOpenSubmissionViewer(app)}
@@ -319,11 +394,11 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
                             type="button"
                             onClick={() => onOpenPiagamModal(app)}
                             className={`p-1.5 rounded-lg cursor-pointer ${
-                              canPiagam
+                              piagamUnlocked
                                 ? 'text-amber-600 hover:bg-amber-50'
-                                : 'text-slate-300 hover:text-slate-500'
+                                : 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'
                             }`}
-                            title={canPiagam ? 'Lihat & Cetak Piagam' : 'Piagam tersedia setelah Lulus'}
+                            title="Lihat & Cetak Piagam"
                           >
                             <Award size={14} />
                           </button>

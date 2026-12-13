@@ -600,8 +600,17 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
 
   // Merge each cluster into a single consolidated record
   return clusters.map(cluster => {
-    // Priority ordering for base object (prefer approved/terverifikasi with photo/id/preTestScore)
+    const parseTs = (val: any): number => {
+      if (!val) return 0;
+      const ms = Date.parse(String(val));
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    // Priority ordering for base object (prefer newest updatedAt, then approved/terverifikasi with richer data)
     const sorted = [...cluster].sort((a, b) => {
+      const tsA = parseTs(a.updatedAt || a.validasiPiagamAt || a.createdAt || a.tanggalDaftar);
+      const tsB = parseTs(b.updatedAt || b.validasiPiagamAt || b.createdAt || b.tanggalDaftar);
+      if (tsB !== tsA) return tsB - tsA;
       const scoreStatus = (s: string) => (s === 'approved' || s === 'terverifikasi' || s === 'disetujui') ? 3 : s === 'pending' ? 2 : 1;
       const sa = scoreStatus(a.status) + (a.photo ? 1 : 0) + (a.preTestScore !== undefined ? 1 : 0) + (a.postTestScore !== undefined ? 1 : 0);
       const sb = scoreStatus(b.status) + (b.photo ? 1 : 0) + (b.preTestScore !== undefined ? 1 : 0) + (b.postTestScore !== undefined ? 1 : 0);
@@ -609,12 +618,6 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     });
 
     const base = { ...sorted[0] };
-
-    const parseTs = (val: any): number => {
-      if (!val) return 0;
-      const ms = Date.parse(String(val));
-      return Number.isFinite(ms) ? ms : 0;
-    };
 
     // Deep merge fields
     const mergedKehadiranObj: Record<string, any> = {};
@@ -636,32 +639,87 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     let bestEmail = '';
     let bestNoWa = '';
     let bestNbm = '';
+    let bestNoKta = '';
     let bestAsalDaerah = '';
     let bestTempatLahir = '';
     let bestTanggalLahir = '';
     let bestJenisKelamin = '';
     let bestQabilah = '';
+    let bestActivityId = '';
+    let bestJenisPelatihan = '';
+    let bestPelatihGolongan = '';
+    let bestStatusPembayaran = '';
     let bestNilai = '';
+    let bestNilaiTs = -1;
     let bestRemark = '';
+    let bestRemarkTs = -1;
     let bestStatusKelulusan = '';
+    let bestStatusKelulusanTs = -1;
+    let bestValidasiPiagam: boolean | undefined = undefined;
+    let bestValidasiPiagamAt = '';
+    let bestValidasiPiagamTs = -1;
+    let newestUpdatedAt = '';
+    let newestUpdatedTs = -1;
 
     for (const item of cluster) {
+      const itemTs = parseTs(item.updatedAt || item.validasiPiagamAt || item.createdAt || item.tanggalDaftar);
+      if (itemTs > newestUpdatedTs && (item.updatedAt || item.validasiPiagamAt)) {
+        newestUpdatedTs = itemTs;
+        newestUpdatedAt = String(item.updatedAt || item.validasiPiagamAt);
+      }
+
       if (!bestPhoto && item.photo) bestPhoto = item.photo;
       if (!bestUserId && item.userId) bestUserId = item.userId;
       if (!bestEmail && item.email && item.email.includes('@')) bestEmail = item.email;
       if (!bestNoWa && (item.noWa || item.noHp)) bestNoWa = item.noWa || item.noHp;
-      if (!bestNbm && item.nbm) bestNbm = item.nbm;
+      if (!bestNbm && (item.nbm || item.noKta || item.nomorKta)) bestNbm = item.nbm || item.noKta || item.nomorKta;
+      if (!bestNoKta && (item.noKta || item.nomorKta || item.nbm)) bestNoKta = item.noKta || item.nomorKta || item.nbm;
       if (!bestAsalDaerah && item.asalDaerah) bestAsalDaerah = item.asalDaerah;
       if (!bestTempatLahir && (item.tempatLahir || (item as any)?.tempatlahir)) bestTempatLahir = item.tempatLahir || (item as any)?.tempatlahir;
       if (!bestTanggalLahir && (item.tanggalLahir || (item as any)?.tanggallahir)) bestTanggalLahir = item.tanggalLahir || (item as any)?.tanggallahir;
       if (!bestJenisKelamin && item.jenisKelamin) bestJenisKelamin = item.jenisKelamin;
       if (!bestQabilah && item.qabilah) bestQabilah = item.qabilah;
-      if (!bestNilai && item.nilai) bestNilai = item.nilai;
-      if (!bestRemark && item.remark) bestRemark = item.remark;
+      if (!bestActivityId && item.activityId) bestActivityId = item.activityId;
+      if (!bestJenisPelatihan && item.jenisPelatihan) bestJenisPelatihan = item.jenisPelatihan;
+      if (!bestPelatihGolongan && item.pelatihGolongan) bestPelatihGolongan = item.pelatihGolongan;
+      if (!bestStatusPembayaran && item.statusPembayaran) bestStatusPembayaran = item.statusPembayaran;
 
-      // Kelulusan priority
-      if (item.statusKelulusan === 'Lulus') bestStatusKelulusan = 'Lulus';
-      else if (!bestStatusKelulusan && item.statusKelulusan) bestStatusKelulusan = item.statusKelulusan;
+      // Latest nilai, remark, statusKelulusan, and validasiPiagam win by updatedAt timestamp
+      if (item.nilai !== undefined && item.nilai !== null && item.nilai !== '') {
+        if (!bestNilai || itemTs >= bestNilaiTs) {
+          bestNilai = item.nilai;
+          bestNilaiTs = itemTs;
+        }
+      }
+      if (item.remark) {
+        if (!bestRemark || itemTs >= bestRemarkTs) {
+          bestRemark = item.remark;
+          bestRemarkTs = itemTs;
+        }
+      }
+      if (item.statusKelulusan) {
+        if (
+          !bestStatusKelulusan ||
+          itemTs > bestStatusKelulusanTs ||
+          (itemTs === bestStatusKelulusanTs && item.statusKelulusan === 'Lulus')
+        ) {
+          bestStatusKelulusan = item.statusKelulusan;
+          bestStatusKelulusanTs = itemTs;
+        }
+      }
+      if (item.validasiPiagam !== undefined && item.validasiPiagam !== null && item.validasiPiagam !== '') {
+        const valTs = parseTs(item.validasiPiagamAt || item.updatedAt);
+        const boolVal = item.validasiPiagam === true || item.validasiPiagam === 'true';
+        if (
+          bestValidasiPiagam === undefined ||
+          valTs > bestValidasiPiagamTs ||
+          (valTs === bestValidasiPiagamTs && boolVal)
+        ) {
+          bestValidasiPiagam = boolVal;
+          bestValidasiPiagamTs = valTs;
+          if (item.validasiPiagamAt) bestValidasiPiagamAt = String(item.validasiPiagamAt);
+        }
+      }
 
       // Extract Pre Test Score & Data — newest submission / higher attempt / richer answers wins
       const rawPre = item.preTestData || (item as any)?.pretestdata || (item as any)?.pre_test_data;
@@ -869,10 +927,19 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
       jenisKelamin: bestJenisKelamin || base.jenisKelamin || 'L',
       qabilah: bestQabilah || base.qabilah || '',
       nbm: bestNbm || base.nbm || '',
+      noKta: bestNoKta || base.noKta || base.nomorKta || bestNbm || base.nbm || '',
+      nomorKta: bestNoKta || base.nomorKta || base.noKta || bestNbm || base.nbm || '',
+      activityId: bestActivityId || base.activityId || '',
+      jenisPelatihan: bestJenisPelatihan || base.jenisPelatihan || base.tingkatan || 'Jaya Melati 1',
+      pelatihGolongan: bestPelatihGolongan || base.pelatihGolongan || '',
+      statusPembayaran: bestStatusPembayaran || base.statusPembayaran || '',
       asalDaerah: bestAsalDaerah || base.asalDaerah || 'Jawa Tengah',
-      nilai: bestNilai || base.nilai || '',
+      nilai: bestNilai !== '' ? bestNilai : (base.nilai ?? ''),
       remark: bestRemark || base.remark || '',
       statusKelulusan: bestStatusKelulusan || base.statusKelulusan || 'Proses Pelatihan',
+      validasiPiagam: bestValidasiPiagam !== undefined ? bestValidasiPiagam : base.validasiPiagam,
+      validasiPiagamAt: bestValidasiPiagamAt || base.validasiPiagamAt || '',
+      updatedAt: newestUpdatedAt || base.updatedAt || '',
       preTestScore: mergedPreScore !== undefined ? mergedPreScore : base.preTestScore,
       preTestData: mergedPreData || base.preTestData || (mergedPreScore !== undefined ? JSON.stringify({ testType: 'pre_test', score: mergedPreScore, answers: {}, submittedAt: mergedPreSubmittedAt || 'Selesai' }) : ''),
       preTestSubmittedAt: mergedPreSubmittedAt || base.preTestSubmittedAt || '',
@@ -1395,6 +1462,30 @@ export interface AttendanceStatsResult {
   sessionStatuses: { sessionId: string; title: string; status: 'hadir' | 'izin' | 'absen' | null; entry: any }[];
 }
 
+export const findAttendanceEntryForSession = (
+  attMap: Record<string, any>,
+  sessionId: string,
+  sessionIndex?: number
+): any => {
+  if (!attMap || typeof attMap !== 'object') return undefined;
+  if (attMap[sessionId] !== undefined) return attMap[sessionId];
+  const m = String(sessionId || '').match(/(\d+)$/);
+  const numStr = m ? m[1] : (sessionIndex !== undefined ? String(sessionIndex + 1) : '');
+  if (numStr) {
+    const fallbackKeys = [
+      `Sesi ${numStr}`,
+      `sesi_${numStr}`,
+      `Materi ${numStr}`,
+      `materi_${numStr}`,
+      numStr
+    ];
+    for (const k of fallbackKeys) {
+      if (attMap[k] !== undefined) return attMap[k];
+    }
+  }
+  return undefined;
+};
+
 export const getAttendanceStatsForApp = (
   app: any,
   sessions: { id: string; title: string }[]
@@ -1404,8 +1495,8 @@ export const getAttendanceStatsForApp = (
   let izinCount = 0;
   let absenCount = 0;
 
-  const sessionStatuses = sessions.map((s) => {
-    const entry = attMap[s.id];
+  const sessionStatuses = sessions.map((s, idx) => {
+    const entry = findAttendanceEntryForSession(attMap, s.id, idx);
     const status = extractAttendanceStatus(entry);
     if (status === 'hadir') hadirCount++;
     else if (status === 'izin') izinCount++;
@@ -1521,14 +1612,36 @@ export interface ConsolidatedEvaluationResult {
   totalSessions: number;
   preScore: number | null;
   postScore: number | null;
+  pw1Pct: number;
+  pw2Pct: number;
   tasksCount: number;
   totalAssignments: number;
   taskPct: number;
   pw2Scores: PenugasanWajib2Scores;
+  calculatedScore: number;
   finalScore: number;
+  kkm: number;
+  minAttendancePct: number;
+  weights: {
+    attendance: number;
+    preTest: number;
+    postTest: number;
+    pw1Total: number;
+    pw2: number;
+  };
+  meetsAllPiagamCriteria: boolean;
+  isPiagamValidated: boolean;
   autoStatus: 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'Proses Pelatihan';
   displayStatus: string;
 }
+
+export const EVALUATION_WEIGHTS = {
+  attendance: 25,
+  preTest: 15,
+  postTest: 35,
+  pw1Total: 50,
+  pw2: 25
+} as const;
 
 export const computeConsolidatedEvaluation = (
   app: any,
@@ -1561,33 +1674,53 @@ export const computeConsolidatedEvaluation = (
     taskPct = 100;
   }
 
-  // Weighted final score: Attendance 25%, Pre Test 10%, Post Test 45%, Tasks 20%
+  // Unified 100% Weighted Formula (identical on Admin & Peserta):
+  // - Presensi Pelatihan: 25%
+  // - Penugasan Wajib 1: Pre Test 15% + Post Test 35% (= 50%)
+  // - Penugasan Wajib 2 (Syiar, Refleksi 1, Refleksi 2, RTL) / Tugas: 25%
   const activePost = postScore !== null ? postScore : 0;
   const activePre = preScore !== null ? preScore : 0;
-  const calculated = Math.round(
-    att.percentage * 0.25 +
-    activePre * 0.1 +
-    activePost * 0.45 +
-    taskPct * 0.2
+  const pw1Pct = Math.round((activePre * EVALUATION_WEIGHTS.preTest + activePost * EVALUATION_WEIGHTS.postTest) / EVALUATION_WEIGHTS.pw1Total);
+  const calculatedScore = Math.round(
+    att.percentage * (EVALUATION_WEIGHTS.attendance / 100) +
+    activePre * (EVALUATION_WEIGHTS.preTest / 100) +
+    activePost * (EVALUATION_WEIGHTS.postTest / 100) +
+    taskPct * (EVALUATION_WEIGHTS.pw2 / 100)
   );
 
   const explicitNum = app?.nilai !== undefined && app?.nilai !== null && app?.nilai !== '' && !isNaN(Number(app.nilai))
     ? Number(app.nilai)
     : null;
-  const finalScore = explicitNum !== null ? explicitNum : calculated;
+  const finalScore = explicitNum !== null ? explicitNum : calculatedScore;
+
+  const meetsAllPiagamCriteria =
+    att.percentage >= minAttendancePct &&
+    preScore !== null &&
+    postScore !== null &&
+    postScore >= kkm &&
+    pw2.scores.overall >= 100;
 
   let autoStatus: 'Lulus' | 'Lulus Bersyarat' | 'Tidak Lulus' | 'Proses Pelatihan' = 'Proses Pelatihan';
   if (postScore !== null || explicitNum !== null) {
-    if (finalScore >= kkm && att.percentage >= minAttendancePct) {
+    if (finalScore >= kkm && att.percentage >= minAttendancePct && pw2.scores.overall >= 100) {
       autoStatus = 'Lulus';
-    } else if (finalScore >= Math.max(55, kkm - 10)) {
+    } else if (finalScore >= Math.max(55, kkm - 10) && att.percentage >= Math.max(50, minAttendancePct - 20)) {
       autoStatus = 'Lulus Bersyarat';
     } else {
       autoStatus = 'Tidak Lulus';
     }
   }
 
-  const displayStatus = app?.statusKelulusan || autoStatus;
+  const rawValidasi = app?.validasiPiagam;
+  const isPiagamValidated =
+    rawValidasi === false || rawValidasi === 'false'
+      ? false
+      : Boolean(rawValidasi === true || rawValidasi === 'true' || app?.statusKelulusan === 'Lulus');
+
+  const displayStatus =
+    rawValidasi === true || rawValidasi === 'true'
+      ? 'Lulus'
+      : (app?.statusKelulusan || autoStatus);
 
   return {
     attendancePct: att.percentage,
@@ -1595,11 +1728,19 @@ export const computeConsolidatedEvaluation = (
     totalSessions: att.totalSessions,
     preScore,
     postScore,
+    pw1Pct,
+    pw2Pct: pw2.scores.overall,
     tasksCount,
     totalAssignments: assignmentsCount,
     taskPct,
     pw2Scores: pw2.scores,
+    calculatedScore,
     finalScore,
+    kkm,
+    minAttendancePct,
+    weights: { ...EVALUATION_WEIGHTS },
+    meetsAllPiagamCriteria,
+    isPiagamValidated,
     autoStatus,
     displayStatus
   };

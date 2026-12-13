@@ -41,9 +41,10 @@ import {
   recordStructuredAttendance,
   getAttendanceStatsForApp,
   computeConsolidatedEvaluation,
+  EVALUATION_WEIGHTS,
   extractAttendanceStatus
 } from '../utils/trainingUtils';
-import { DEFAULT_50_QUESTIONS, getQuestionsForTarget } from '../data/trainingQuestions';
+import { DEFAULT_50_QUESTIONS, getQuestionsForTarget, getTestConfigForTarget } from '../data/trainingQuestions';
 import { 
   getReadNotificationIds, 
   markNotificationAsRead, 
@@ -294,6 +295,7 @@ import { TestSubmissionViewerModal } from '../components/training/TestSubmission
 import { DataPesertaPelatihanPanel } from '../components/training/DataPesertaPelatihanPanel';
 import { RekapPresensiPanel } from '../components/training/RekapPresensiPanel';
 import { RekapEvaluasiPanel } from '../components/training/RekapEvaluasiPanel';
+import { AdminPenugasanWajib2Panel } from '../components/training/AdminPenugasanWajib2Panel';
 import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
 import {
   SOSMED_PLATFORM_OPTIONS,
@@ -1002,7 +1004,7 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'evaluasi'>(() =>
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'evaluasi'>(() =>
     searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta'
   );
 
@@ -1038,7 +1040,9 @@ export default function AdminDashboard() {
     qabilah: '',
     pendidikan: '',
     photo: '',
-    pelatihanAkanDiikuti: 'Jati 1',
+    pelatihanAkanDiikuti: '',
+    activityId: '',
+    jenisPelatihan: '',
     pelatihGolongan: 'Tunas Athfal',
     golonganAnggota: 'Pengenal',
     lokasiPelatihan: '',
@@ -1280,18 +1284,64 @@ export default function AdminDashboard() {
     return options;
   };
 
+  // Strictly returns ONLY actual created Program Pelatihan (e.g., "Jaya Melati 1 Kwarda HW Kota Semarang")
+  const getCreatedTrainingProgramOptions = () => {
+    const options: {
+      id: string;
+      name: string;
+      label: string;
+      act: any;
+      jenisPelatihan: string;
+      location: string;
+      date: string;
+      fee: string;
+      rekening: string;
+    }[] = [];
+    const seenKeys = new Set<string>();
+
+    (allTrainingActivitiesList || []).forEach((act: any) => {
+      if (!act) return;
+      const name = String(act.namaKegiatan || '').trim();
+      if (!name) return;
+      const dedupKey = `${String(act.id || '').trim()}::${name.toLowerCase()}`;
+      if (seenKeys.has(dedupKey)) return;
+      seenKeys.add(dedupKey);
+
+      const loc = String(act.lokasiPelatihan || act.lokasi || '').trim();
+      const dt = String(act.tanggalPelatihan || act.tanggal || '').trim();
+      const fee = String(act.biayaPelatihan || act.biaya || '').trim();
+      const rekening = String(act.rekeningPembiayaan || act.rekeningPembayaran || '').trim();
+      const jenis = String(act.jenisPelatihan || act.tingkatan || '').trim();
+
+      options.push({
+        id: String(act.id || name),
+        name,
+        label: `${name}${loc ? ` • ${loc}` : ''}${dt ? ` • ${dt}` : ''}`,
+        act,
+        jenisPelatihan: jenis,
+        location: loc,
+        date: dt,
+        fee,
+        rekening
+      });
+    });
+
+    return options;
+  };
+
   const handleAddParticipantTrainingChange = (val: string) => {
-    const activeActs = allTrainingActivitiesList.length > 0 ? allTrainingActivitiesList : (settings.trainingActivities || []);
-    const matchingAct = activeActs.find((a: any) => 
-      a.id === val || a.namaKegiatan === val || a.jenisPelatihan === val || (a.namaKegiatan && a.namaKegiatan.toLowerCase().trim() === val.toLowerCase().trim())
-    ) || (activitiesList || []).find((a: any) => 
-      a.id === val || a.namaKegiatan === val || a.jenisPelatihan === val
+    const createdOptions = getCreatedTrainingProgramOptions();
+    const matchedOpt = createdOptions.find(
+      (opt) => opt.name === val || opt.id === val || opt.name.toLowerCase().trim() === val.toLowerCase().trim()
     );
+    const matchingAct = matchedOpt?.act;
 
     if (matchingAct) {
       setAddParticipantForm(prev => ({
         ...prev,
-        pelatihanAkanDiikuti: matchingAct.namaKegiatan || matchingAct.jenisPelatihan || val,
+        activityId: String(matchingAct.id || ''),
+        jenisPelatihan: matchingAct.jenisPelatihan || matchingAct.tingkatan || '',
+        pelatihanAkanDiikuti: matchingAct.namaKegiatan || val,
         lokasiPelatihan: matchingAct.lokasiPelatihan || matchingAct.lokasi || (settings.trainingLocations || [])[0] || 'Pusdiklat HW Jateng',
         tanggalPelatihan: matchingAct.tanggalPelatihan || matchingAct.tanggal || (settings.trainingDates || [])[0] || 'Jadwal Reguler',
         biayaPelatihan: matchingAct.biayaPelatihan || matchingAct.biaya || 'Rp 50.000',
@@ -1300,6 +1350,7 @@ export default function AdminDashboard() {
     } else {
       setAddParticipantForm(prev => ({
         ...prev,
+        activityId: '',
         pelatihanAkanDiikuti: val,
         lokasiPelatihan: prev.lokasiPelatihan || (settings.trainingLocations || [])[0] || 'Pusdiklat HW Jateng',
         tanggalPelatihan: prev.tanggalPelatihan || (settings.trainingDates || [])[0] || 'Jadwal Reguler',
@@ -1309,29 +1360,27 @@ export default function AdminDashboard() {
   };
 
   const handleEditParticipantTrainingChange = (val: string) => {
-    const activeActs = allTrainingActivitiesList.length > 0 ? allTrainingActivitiesList : (settings.trainingActivities || []);
-    const matchingAct = activeActs.find((a: any) => 
-      a.id === val || a.namaKegiatan === val || a.jenisPelatihan === val || (a.namaKegiatan && a.namaKegiatan.toLowerCase().trim() === val.toLowerCase().trim())
-    ) || (activitiesList || []).find((a: any) => 
-      a.id === val || a.namaKegiatan === val || a.jenisPelatihan === val
+    const createdOptions = getCreatedTrainingProgramOptions();
+    const matchedOpt = createdOptions.find(
+      (opt) => opt.name === val || opt.id === val || opt.name.toLowerCase().trim() === val.toLowerCase().trim()
     );
+    const matchingAct = matchedOpt?.act;
 
     if (matchingAct) {
       setEditingTrainingApp((prev: any) => ({
         ...prev,
-        pelatihanAkanDiikuti: matchingAct.namaKegiatan || matchingAct.jenisPelatihan || val,
-        lokasiPelatihan: matchingAct.lokasiPelatihan || matchingAct.lokasi || 'Kwarda HW Solo',
-        tanggalPelatihan: matchingAct.tanggalPelatihan || matchingAct.tanggal || '22 - 23 Agustus dan 11 - 13 September 2026',
+        activityId: String(matchingAct.id || prev?.activityId || ''),
+        jenisPelatihan: matchingAct.jenisPelatihan || matchingAct.tingkatan || prev?.jenisPelatihan || '',
+        pelatihanAkanDiikuti: matchingAct.namaKegiatan || val,
+        lokasiPelatihan: matchingAct.lokasiPelatihan || matchingAct.lokasi || prev?.lokasiPelatihan || '',
+        tanggalPelatihan: matchingAct.tanggalPelatihan || matchingAct.tanggal || prev?.tanggalPelatihan || '',
         biayaPelatihan: matchingAct.biayaPelatihan || matchingAct.biaya || prev?.biayaPelatihan || 'Rp 550.000',
-        rekeningPembiayaan: matchingAct.rekeningPembiayaan || matchingAct.rekeningPembayaran || prev?.rekeningPembiayaan || 'BNI 0282085562 a.n. Laily Purnamawati'
+        rekeningPembiayaan: matchingAct.rekeningPembiayaan || matchingAct.rekeningPembayaran || prev?.rekeningPembiayaan || ''
       }));
     } else {
       setEditingTrainingApp((prev: any) => ({
         ...prev,
-        pelatihanAkanDiikuti: val,
-        lokasiPelatihan: prev?.lokasiPelatihan || 'Kwarda HW Solo',
-        tanggalPelatihan: prev?.tanggalPelatihan || '22 - 23 Agustus dan 11 - 13 September 2026',
-        biayaPelatihan: prev?.biayaPelatihan || 'Rp 550.000'
+        pelatihanAkanDiikuti: val
       }));
     }
   };
@@ -1382,7 +1431,7 @@ export default function AdminDashboard() {
       return;
     }
 
-    const finalNbm = addParticipantForm.nbm || member?.nbm || (member as any)?.noNbm || '';
+    const finalNbm = addParticipantForm.nbm || member?.noKta || (member as any)?.nomorKta || member?.nbm || (member as any)?.noNbm || '';
     const finalTempatLahir = addParticipantForm.tempatLahir || member?.tempatLahir || '';
     const finalTanggalLahir = addParticipantForm.tanggalLahir || member?.tanggalLahir || '';
     const finalJkRaw = addParticipantForm.jenisKelamin || member?.jenisKelamin || 'L';
@@ -1392,6 +1441,17 @@ export default function AdminDashboard() {
     const finalQabilah = addParticipantForm.qabilah || member?.qabilah || '';
     const finalNoWa = addParticipantForm.noWa || member?.noHp || '';
     const finalEmail = addParticipantForm.email || member?.email || '';
+
+    const createdProgramOptions = getCreatedTrainingProgramOptions();
+    const chosenProgramName = (addParticipantForm.pelatihanAkanDiikuti || '').trim();
+    const matchedProgram =
+      createdProgramOptions.find((opt) => opt.name === chosenProgramName || opt.id === addParticipantForm.activityId) ||
+      createdProgramOptions[0];
+
+    if (!matchedProgram && !chosenProgramName) {
+      showToast('error', 'Silakan buat dan pilih Program Pelatihan terlebih dahulu.');
+      return;
+    }
 
     try {
       setIsSubmittingAddParticipant(true);
@@ -1407,14 +1467,16 @@ export default function AdminDashboard() {
         email: finalEmail,
         sosmed: member?.sosmed || '',
         golonganAnggota: addParticipantForm.golonganAnggota || member?.golongan || 'Pengenal',
-        tingkatan: addParticipantForm.golonganAnggota || member?.golongan || 'Pengenal',
+        tingkatan: matchedProgram?.jenisPelatihan || addParticipantForm.jenisPelatihan || addParticipantForm.golonganAnggota || member?.golongan || 'Jaya Melati 1',
         pelatihGolongan: addParticipantForm.pelatihGolongan || addParticipantPelatihGolongan,
         asalDaerah: finalAsalDaerah,
-        pelatihanAkanDiikuti: addParticipantForm.pelatihanAkanDiikuti || addParticipantLevel,
-        lokasiPelatihan: addParticipantForm.lokasiPelatihan || addParticipantLokasi || (Array.isArray(settings.trainingLocations) && settings.trainingLocations[0]) || 'Pusdiklat HW Jateng',
-        tanggalPelatihan: addParticipantForm.tanggalPelatihan || addParticipantTanggal || (Array.isArray(settings.trainingDates) && settings.trainingDates[0]) || 'Jadwal Reguler',
-        biayaPelatihan: addParticipantForm.biayaPelatihan || 'Rp 50.000',
-        rekeningPembiayaan: addParticipantForm.rekeningPembiayaan || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
+        activityId: matchedProgram?.id || addParticipantForm.activityId || '',
+        jenisPelatihan: matchedProgram?.jenisPelatihan || addParticipantForm.jenisPelatihan || '',
+        pelatihanAkanDiikuti: matchedProgram?.name || chosenProgramName,
+        lokasiPelatihan: addParticipantForm.lokasiPelatihan || matchedProgram?.location || addParticipantLokasi || 'Pusdiklat HW Jateng',
+        tanggalPelatihan: addParticipantForm.tanggalPelatihan || matchedProgram?.date || addParticipantTanggal || 'Jadwal Reguler',
+        biayaPelatihan: addParticipantForm.biayaPelatihan || matchedProgram?.fee || 'Rp 50.000',
+        rekeningPembiayaan: addParticipantForm.rekeningPembiayaan || matchedProgram?.rekening || 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
         tempatLahir: finalTempatLahir,
         tanggalLahir: finalTanggalLahir,
         jenisKelamin: finalJenisKelamin,
@@ -2734,21 +2796,35 @@ export default function AdminDashboard() {
       settings.assignedTasks?.filter(
         (t: any) => getNormalizedLevelKey(t.level) === resolved.jenjangKey || t.level === app?.pelatihanAkanDiikuti
       ) || [];
+    const postCfg = getTestConfigForTarget(
+      settings,
+      app?.activityId || resolved.jenjangKey || 'global',
+      'post_test'
+    );
+    const kkm = postCfg?.passingScore || resolved.defaultKkm || 70;
     const summary = computeConsolidatedEvaluation(
       app,
       resolved.sessions,
       assignedTasksForLevel.length,
-      resolved.defaultKkm,
+      kkm,
       resolved.minAttendancePercent
     );
 
     return {
       attendancePercentage: summary.attendancePct,
-      assignmentPercentage: summary.postScore ?? summary.attendancePct,
+      assignmentPercentage: summary.taskPct,
       preTestScore: summary.preScore,
       postTestScore: summary.postScore,
+      pw1Percentage: summary.pw1Pct,
+      pw2Percentage: summary.pw2Pct,
+      pw2Scores: summary.pw2Scores,
       finalPercentage: summary.finalScore,
+      calculatedScore: summary.calculatedScore,
       calculatedStatus: summary.displayStatus,
+      isPiagamValidated: summary.isPiagamValidated,
+      meetsAllPiagamCriteria: summary.meetsAllPiagamCriteria,
+      kkm: summary.kkm,
+      minAttendancePct: summary.minAttendancePct,
       totalSessions: summary.totalSessions,
       attendedSessions: summary.attendanceHadir,
       totalAssignedTasks: assignedTasksForLevel.length,
@@ -2759,45 +2835,82 @@ export default function AdminDashboard() {
   const handleOpenGradingModal = (app: any) => {
     setSelectedTrainingApp(app);
     const calc = getCalculatedGrading(app);
-    setGradeInput(app.nilai || `${calc.finalPercentage}%`);
+    setGradeInput(app.nilai !== undefined && app.nilai !== null && app.nilai !== '' ? String(app.nilai) : `${calc.finalPercentage}`);
     const preText = calc.preTestScore !== null ? `Pre-Test: ${calc.preTestScore}, ` : '';
     const postText = calc.postTestScore !== null ? `Post-Test: ${calc.postTestScore}, ` : '';
-    setRemarkInput(app.remark || `${preText}${postText}Presensi: ${calc.attendancePercentage}% (${calc.attendedSessions}/${calc.totalSessions} Sesi), Tugas: ${calc.assignmentPercentage}% (${calc.submittedAssignedCount}/${calc.totalAssignedTasks} Tugas)`);
+    setRemarkInput(
+      app.remark ||
+        `${preText}${postText}Presensi: ${calc.attendancePercentage}% (${calc.attendedSessions}/${calc.totalSessions} Sesi), Penugasan Wajib 2: ${calc.pw2Percentage}% (${calc.pw2Scores.completedCount}/4)`
+    );
     setGraduationStatusInput(app.statusKelulusan || calc.calculatedStatus);
     setIsGradingModalOpen(true);
+  };
+
+  const handleTogglePiagamValidation = async (app: any, nextValidated: boolean, finalScore?: number) => {
+    if (!app?.id) return;
+    const nowIso = new Date().toISOString();
+    const numericScore =
+      finalScore !== undefined && !isNaN(Number(finalScore))
+        ? String(Math.round(Number(finalScore)))
+        : String(getCalculatedGrading(app).finalPercentage);
+
+    const optimisticPatch = {
+      ...app,
+      validasiPiagam: nextValidated,
+      validasiPiagamAt: nextValidated ? nowIso : '',
+      statusKelulusan: nextValidated ? 'Lulus' : (app.statusKelulusan === 'Lulus' ? 'Proses Pelatihan' : app.statusKelulusan || 'Proses Pelatihan'),
+      nilai: app.nilai !== undefined && app.nilai !== null && app.nilai !== '' ? app.nilai : numericScore,
+      updatedAt: nowIso
+    };
+
+    setTrainingApps((prev) => prev.map((a) => (String(a.id) === String(app.id) ? optimisticPatch : a)));
+    setPiagamParticipant((prev: any) => (prev && String(prev.id) === String(app.id) ? optimisticPatch : prev));
+
+    try {
+      await sheetsService.updatePiagamValidation(optimisticPatch, nextValidated, Number(numericScore));
+      showToast(
+        'success',
+        nextValidated
+          ? `Piagam "${app.nama || app.namaLengkap}" berhasil divalidasi & diterbitkan realtime ke portal peserta!`
+          : `Validasi Piagam "${app.nama || app.namaLengkap}" dibatalkan.`
+      );
+    } catch (err: any) {
+      showToast('error', 'Gagal menyinkronkan validasi Piagam: ' + (err?.message || 'Cek koneksi'));
+    }
   };
 
   const handleSaveGradeAndRemark = async () => {
     if (!selectedTrainingApp) return;
     try {
       const appId = selectedTrainingApp.id;
-      const targetGrade = gradeInput;
+      const targetGrade = String(gradeInput || '').replace(/%/g, '').trim();
       const targetRemark = remarkInput;
       const targetGradStatus = graduationStatusInput || selectedTrainingApp.statusKelulusan || 'Lulus';
+      const nowIso = new Date().toISOString();
+      const isLulus = targetGradStatus === 'Lulus';
 
       // Optimistic update
       setTrainingApps(prev => prev.map(a => String(a.id) === String(appId) ? {
         ...a,
         nilai: targetGrade,
         remark: targetRemark,
-        statusKelulusan: targetGradStatus
+        statusKelulusan: targetGradStatus,
+        validasiPiagam: isLulus,
+        validasiPiagamAt: isLulus ? (a.validasiPiagamAt || nowIso) : '',
+        updatedAt: nowIso
       } : a));
 
       setIsGradingModalOpen(false);
       setSelectedTrainingApp(null);
-      showToast('success', 'Nilai & ulasan penugasan berhasil disimpan!');
+      showToast('success', 'Nilai, kelulusan & status Piagam berhasil disimpan dan disinkronkan realtime!');
 
       // Background save
       (async () => {
-        setBackgroundProcessingText('Menyimpan nilai & ulasan...');
+        setBackgroundProcessingText('Menyimpan nilai & menyinkronkan Piagam...');
         try {
-          await sheetsService.updateGrade(appId, { 
-            grade: targetGrade, 
-            remark: targetRemark,
-            statusKelulusan: targetGradStatus
-          });
-          const updated = await sheetsService.getTrainingApplications();
-          if (updated) setTrainingApps(updated);
+          await sheetsService.updateAssignmentGrade(appId, targetGrade, targetRemark, targetGradStatus);
+          const updated = await sheetsService.getTrainingApplications(true);
+          if (Array.isArray(updated)) setTrainingApps(updated.filter(t => isValidTrainingApp(t)));
         } finally {
           setBackgroundProcessingText(null);
         }
@@ -8372,15 +8485,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     {[
                       { id: 'peserta', num: '1.', label: 'Data Peserta Pelatihan' },
                       { id: 'presensi', num: '2.', label: 'Rekap Presensi Peserta' },
-                      { id: 'ujian', num: '3.', label: 'Pre Test & Post Test' },
-                      { id: 'evaluasi', num: '4.', label: 'Rekap Hasil Evaluasi' }
+                      { id: 'ujian', num: '3.', label: 'Penugasan Wajib 1 (Pre/Post Test)' },
+                      { id: 'tugas2', num: '4.', label: 'Penugasan Wajib 2 (Syiar, Refleksi & RTL)' },
+                      { id: 'evaluasi', num: '5.', label: 'Rekap Evaluasi & Piagam' }
                     ].map((sub) => (
                       <button
                         key={sub.id}
                         type="button"
                         onClick={() => setTrainingSubTab(sub.id as any)}
                         className={cn(
-                          "w-full sm:w-auto px-2.5 sm:px-4 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-all border",
+                          "w-full sm:w-auto px-2.5 sm:px-3.5 py-2.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-semibold leading-snug text-left sm:text-center flex items-start sm:items-center gap-1 sm:gap-1.5 sm:whitespace-nowrap cursor-pointer transition-all border",
                           trainingSubTab === sub.id
                             ? "bg-emerald-700 text-white border-emerald-700 shadow-xs"
                             : "bg-white text-slate-700 border-slate-200/80 hover:border-emerald-300 hover:text-emerald-800 hover:bg-emerald-50/40"
@@ -8401,10 +8515,41 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       settings={settings}
                       onOpenAddModal={() => {
                         setAddParticipantMode('select');
+                        const createdOptions = getCreatedTrainingProgramOptions();
+                        const defaultProg = createdOptions[0];
+                        setAddParticipantForm((prev) => ({
+                          ...prev,
+                          activityId: defaultProg?.id || '',
+                          jenisPelatihan: defaultProg?.jenisPelatihan || '',
+                          pelatihanAkanDiikuti: defaultProg?.name || '',
+                          lokasiPelatihan: defaultProg?.location || '',
+                          tanggalPelatihan: defaultProg?.date || '',
+                          biayaPelatihan: defaultProg?.fee || prev.biayaPelatihan,
+                          rekeningPembiayaan: defaultProg?.rekening || prev.rekeningPembiayaan
+                        }));
                         setIsAddParticipantModalOpen(true);
                       }}
                       onOpenEditModal={(app) => {
-                        setEditingTrainingApp(app);
+                        const linkedMember =
+                          (app.userId && trainingMemberLookupMap.get(`id:${app.userId}`)) ||
+                          (app.email && trainingMemberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`)) ||
+                          null;
+                        setEditingTrainingApp({
+                          ...app,
+                          nama: app.nama || app.namaLengkap || linkedMember?.namaLengkap || '',
+                          namaLengkap: app.namaLengkap || app.nama || linkedMember?.namaLengkap || '',
+                          noKta: app.noKta || app.nomorKta || app.nbm || linkedMember?.noKta || (linkedMember as any)?.nbm || '',
+                          nomorKta: app.nomorKta || app.noKta || app.nbm || linkedMember?.noKta || (linkedMember as any)?.nbm || '',
+                          nbm: app.nbm || app.noKta || app.nomorKta || linkedMember?.noKta || (linkedMember as any)?.nbm || '',
+                          email: app.email || linkedMember?.email || '',
+                          noWa: app.noWa || app.noHp || linkedMember?.noHp || '',
+                          tempatLahir: app.tempatLahir || linkedMember?.tempatLahir || '',
+                          tanggalLahir: app.tanggalLahir || linkedMember?.tanggalLahir || '',
+                          jenisKelamin: app.jenisKelamin || linkedMember?.jenisKelamin || 'L',
+                          asalDaerah: app.asalDaerah || linkedMember?.asalKwarda || '',
+                          qabilah: app.qabilah || linkedMember?.qabilah || '',
+                          pelatihGolongan: app.pelatihGolongan || linkedMember?.golongan || 'Tunas Athfal'
+                        });
                         setIsEditTrainingModalOpen(true);
                       }}
                       onApprove={(app) => handleApproveTraining(app.id)}
@@ -8532,11 +8677,32 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       settings={settings}
                       applications={trainingApps}
                       onViewTestApp={(app) => setViewingTestApp(app)}
+                      onRefreshLive={async () => {
+                        const fresh = await sheetsService.getTrainingApplications(true);
+                        if (Array.isArray(fresh)) {
+                          setTrainingApps(fresh.filter(t => isValidTrainingApp(t)));
+                        }
+                      }}
                       onSaveSettings={async (updatedSettings) => {
                         await sheetsService.saveSettings(updatedSettings);
                         setSettings(updatedSettings);
                       }}
                       showToast={showToast}
+                    />
+                  )}
+
+                  {trainingSubTab === 'tugas2' && (
+                    <AdminPenugasanWajib2Panel
+                      trainingApps={trainingApps}
+                      memberLookupMap={trainingMemberLookupMap}
+                      settings={settings}
+                      onRefreshLive={async () => {
+                        const fresh = await sheetsService.getTrainingApplications(true);
+                        if (Array.isArray(fresh)) {
+                          setTrainingApps(fresh.filter(t => isValidTrainingApp(t)));
+                        }
+                      }}
+                      onOpenSubmissionViewer={(app) => setViewingTestApp(app)}
                     />
                   )}
 
@@ -8550,6 +8716,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       onOpenPiagamModal={(app) => {
                         setPiagamParticipant(app);
                         setIsPiagamModalOpen(true);
+                      }}
+                      onTogglePiagamValidation={(app, nextValidated, finalScore) =>
+                        handleTogglePiagamValidation(app, nextValidated, finalScore)
+                      }
+                      onRefreshLive={async () => {
+                        const fresh = await sheetsService.getTrainingApplications(true);
+                        if (Array.isArray(fresh)) {
+                          setTrainingApps(fresh.filter(t => isValidTrainingApp(t)));
+                        }
                       }}
                       onExportExcel={(rows) => exportTrainingGraduationToExcel(rows)}
                       onExportPdf={(rows) => exportTrainingGraduationToPDF(rows)}
@@ -9560,149 +9735,177 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       {/* ========================================================================= */}
 
       {/* 1. TEST SUBMISSION VIEWER MODAL */}
-      {viewingTestApp && (
-        <TestSubmissionViewerModal
-          isOpen={true}
-          onClose={() => setViewingTestApp(null)}
-          application={viewingTestApp}
-          settings={settings}
-          questions={getQuestionsForTarget(
-            settings,
-            viewingTestApp.activityId || viewingTestApp.pelatihanAkanDiikuti || viewingTestApp.jenisPelatihan || 'global',
-            'pre_test'
-          )}
-          onUpdateApplication={(updatedApp) => {
-            setTrainingApps(prev => {
-              const updated = prev.map(a => a.id === updatedApp.id ? updatedApp : a);
-              safeStorageSet('training_applications', consolidateTrainingApplications(updated));
-              return updated;
-            });
-            setViewingTestApp(updatedApp);
-          }}
-        />
-      )}
+      {viewingTestApp && (() => {
+        const liveViewingApp =
+          trainingApps.find((a) => String(a.id) === String(viewingTestApp.id)) || viewingTestApp;
+        return (
+          <TestSubmissionViewerModal
+            isOpen={true}
+            onClose={() => setViewingTestApp(null)}
+            application={liveViewingApp}
+            settings={settings}
+            questions={getQuestionsForTarget(
+              settings,
+              liveViewingApp.activityId || liveViewingApp.pelatihanAkanDiikuti || liveViewingApp.jenisPelatihan || 'global',
+              'pre_test'
+            )}
+            onUpdateApplication={(updatedApp) => {
+              setTrainingApps(prev => {
+                const updated = prev.map(a => a.id === updatedApp.id ? updatedApp : a);
+                safeStorageSet('training_applications', consolidateTrainingApplications(updated));
+                return updated;
+              });
+              setViewingTestApp(updatedApp);
+            }}
+          />
+        );
+      })()}
 
       {/* 1.5 PIAGAM CERTIFICATE PREVIEW & PRINT MODAL */}
-      {isPiagamModalOpen && piagamParticipant && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 space-y-5 my-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Award size={18} className="text-emerald-700" />
-                  Pratinjau Piagam Penghargaan Pelatihan
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Dokumen resmi kelulusan Kwartir Wilayah Hizbul Wathan Jawa Tengah
-                </p>
+      {isPiagamModalOpen && piagamParticipant && (() => {
+        const livePiagamApp =
+          trainingApps.find((a) => String(a.id) === String(piagamParticipant.id)) || piagamParticipant;
+        const evalSummary = getCalculatedGrading(livePiagamApp);
+        const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(livePiagamApp.id || '0000').slice(-4).toUpperCase()}`;
+        const progTitle = livePiagamApp.pelatihanAkanDiikuti || livePiagamApp.jenisPelatihan || 'Pelatihan Kepanduan Hizbul Wathan';
+        const gradStatus = evalSummary.calculatedStatus;
+        const piagamUnlocked = evalSummary.isPiagamValidated;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 space-y-5 my-8">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Award size={18} className="text-emerald-700" />
+                    Pratinjau &amp; Validasi Piagam Pelatihan
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Dokumen resmi kelulusan Kwartir Wilayah Hizbul Wathan Jawa Tengah (Sinkron Realtime)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPiagamModalOpen(false);
+                    setPiagamParticipant(null);
+                  }}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPiagamModalOpen(false);
-                  setPiagamParticipant(null);
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            {(() => {
-              const evalSummary = getCalculatedGrading(piagamParticipant);
-              const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(piagamParticipant.id || '0000').slice(-4).toUpperCase()}`;
-              const progTitle = piagamParticipant.pelatihanAkanDiikuti || piagamParticipant.jenisPelatihan || 'Pelatihan Kepanduan Hizbul Wathan';
-              const gradStatus = piagamParticipant.statusKelulusan || evalSummary.calculatedStatus;
-              return (
-                <div className="border-2 border-emerald-800/30 rounded-xl p-6 sm:p-8 bg-slate-50/50 space-y-5 text-center">
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-700">
-                      Gerakan Kepanduan Hizbul Wathan · Kwartir Wilayah Jawa Tengah
-                    </div>
-                    <h4 className="text-2xl font-display font-bold text-slate-900 tracking-tight">
-                      PIAGAM KELULUSAN
-                    </h4>
-                    <div className="text-xs font-mono text-slate-500">No. Seri: {serialNo}</div>
+              <div className="border-2 border-emerald-800/30 rounded-xl p-6 sm:p-8 bg-slate-50/50 space-y-5 text-center">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-widest text-emerald-700">
+                    Gerakan Kepanduan Hizbul Wathan · Kwartir Wilayah Jawa Tengah
                   </div>
+                  <h4 className="text-2xl font-display font-bold text-slate-900 tracking-tight">
+                    PIAGAM KELULUSAN
+                  </h4>
+                  <div className="text-xs font-mono text-slate-500">No. Seri: {serialNo}</div>
+                </div>
 
-                  <div className="space-y-2 py-2">
-                    <div className="text-xs text-slate-500">Diberikan kepada:</div>
-                    <div className="text-xl font-bold text-slate-900">
-                      {piagamParticipant.nama || piagamParticipant.namaLengkap || '-'}
-                    </div>
-                    <div className="text-xs text-slate-600">
-                      KTA HW Jateng: <span className="font-mono font-semibold">{piagamParticipant.noKta || piagamParticipant.nomorKta || piagamParticipant.nbm || '-'}</span> · Kwarda:{' '}
-                      <span className="font-semibold">{piagamParticipant.asalDaerah || '-'}</span>
-                      {piagamParticipant.qabilah ? ` · Qabilah: ${piagamParticipant.qabilah}` : ''}
-                    </div>
+                <div className="space-y-2 py-2">
+                  <div className="text-xs text-slate-500">Diberikan kepada:</div>
+                  <div className="text-xl font-bold text-slate-900">
+                    {livePiagamApp.nama || livePiagamApp.namaLengkap || '-'}
                   </div>
-
-                  <div className="max-w-lg mx-auto text-xs text-slate-700 leading-relaxed">
-                    Telah mengikuti dan menyelesaikan seluruh rangkaian{' '}
-                    <span className="font-bold text-slate-900">{progTitle}</span>{' '}
-                    {piagamParticipant.lokasiPelatihan ? `di ${piagamParticipant.lokasiPelatihan} ` : ''}
-                    {piagamParticipant.tanggalPelatihan ? `pada ${piagamParticipant.tanggalPelatihan} ` : ''}
-                    dengan hasil <span className="font-bold text-emerald-800">{gradStatus}</span> (Nilai Akhir:{' '}
-                    <span className="font-mono font-bold tabular-nums">{piagamParticipant.nilai || evalSummary.finalPercentage}</span>).
+                  <div className="text-xs text-slate-600">
+                    KTA HW Jateng: <span className="font-mono font-semibold">{livePiagamApp.noKta || livePiagamApp.nomorKta || livePiagamApp.nbm || '-'}</span> · Kwarda:{' '}
+                    <span className="font-semibold">{livePiagamApp.asalDaerah || '-'}</span>
+                    {livePiagamApp.qabilah ? ` · Qabilah: ${livePiagamApp.qabilah}` : ''}
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2 text-[11px]">
-                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-slate-500">Presensi</div>
-                      <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.attendancePercentage}%</div>
-                    </div>
-                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-slate-500">Pre / Post</div>
-                      <div className="font-bold text-slate-900 tabular-nums mt-0.5">
-                        {evalSummary.preTestScore ?? '-'} / {evalSummary.postTestScore ?? '-'}
-                      </div>
-                    </div>
-                    <div className="bg-white border border-slate-200 rounded-lg p-2.5">
-                      <div className="text-slate-500">Status</div>
-                      <div className="font-bold text-emerald-700 mt-0.5">{gradStatus}</div>
-                    </div>
+                <div className="max-w-lg mx-auto text-xs text-slate-700 leading-relaxed">
+                  Telah mengikuti dan menyelesaikan seluruh rangkaian{' '}
+                  <span className="font-bold text-slate-900">{progTitle}</span>{' '}
+                  {livePiagamApp.lokasiPelatihan ? `di ${livePiagamApp.lokasiPelatihan} ` : ''}
+                  {livePiagamApp.tanggalPelatihan ? `pada ${livePiagamApp.tanggalPelatihan} ` : ''}
+                  dengan hasil <span className="font-bold text-emerald-800">{gradStatus}</span> (Nilai Akhir:{' '}
+                  <span className="font-mono font-bold tabular-nums">{evalSummary.finalPercentage}%</span>).
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-xl mx-auto pt-2 text-[11px]">
+                  <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                    <div className="text-slate-500">Presensi ({EVALUATION_WEIGHTS.attendance}%)</div>
+                    <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.attendancePercentage}%</div>
+                    <div className="text-[10px] text-slate-400">{evalSummary.attendedSessions}/{evalSummary.totalSessions} Sesi</div>
                   </div>
+                  <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                    <div className="text-slate-500">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</div>
+                    <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.preTestScore ?? '-'}</div>
+                    <div className="text-[10px] text-slate-400">PW1 Awal</div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                    <div className="text-slate-500">Post Test ({EVALUATION_WEIGHTS.postTest}%)</div>
+                    <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.postTestScore ?? '-'}</div>
+                    <div className="text-[10px] text-slate-400">KKM {evalSummary.kkm}</div>
+                  </div>
+                  <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                    <div className="text-slate-500">PW2 ({EVALUATION_WEIGHTS.pw2}%)</div>
+                    <div className="font-bold text-slate-900 tabular-nums mt-0.5">{evalSummary.pw2Percentage}%</div>
+                    <div className="text-[10px] text-slate-400">{evalSummary.pw2Scores.completedCount}/4 Selesai</div>
+                  </div>
+                </div>
 
-                  <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-left text-[11px] text-slate-600">
-                    <div>
-                      <div className="font-semibold text-slate-800">Semarang, {formatIndonesianDate(piagamParticipant.updatedAt, true)}</div>
-                      <div>Kwartir Wilayah HW Jawa Tengah</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-bold text-slate-900">Ketua Kwarwil HW Jateng</div>
-                      <div className="text-slate-500 mt-3">Tertanda secara elektronik</div>
+                <div className="pt-4 border-t border-slate-200 flex items-center justify-between text-left text-[11px] text-slate-600">
+                  <div>
+                    <div className="font-semibold text-slate-800">Semarang, {formatIndonesianDate(livePiagamApp.validasiPiagamAt || livePiagamApp.updatedAt, true)}</div>
+                    <div>Kwartir Wilayah HW Jawa Tengah</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-slate-900">Ketua Kwarwil HW Jateng</div>
+                    <div className="text-slate-500 mt-3">
+                      {piagamUnlocked ? 'Tervalidasi & Tertanda Elektronik' : 'Menunggu Validasi Admin'}
                     </div>
                   </div>
                 </div>
-              );
-            })()}
+              </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPiagamModalOpen(false);
-                  setPiagamParticipant(null);
-                }}
-                className="px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && typeof window.print === 'function') {
-                    window.print();
-                  }
-                }}
-                className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
-              >
-                Cetak Piagam
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => handleTogglePiagamValidation(livePiagamApp, !piagamUnlocked, evalSummary.finalPercentage)}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                    piagamUnlocked
+                      ? 'bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100'
+                      : 'bg-amber-600 hover:bg-amber-700 text-white'
+                  }`}
+                >
+                  {piagamUnlocked ? 'Batalkan Validasi Piagam' : 'Validasi & Terbitkan Piagam ke Peserta'}
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPiagamModalOpen(false);
+                      setPiagamParticipant(null);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== 'undefined' && typeof window.print === 'function') {
+                        window.print();
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Cetak Piagam
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 1.6 WHATSAPP TAGIHAN / KONFIRMASI PREVIEW MODAL */}
       {waTagihanApp && (() => {
@@ -9958,21 +10161,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Program / Jenjang Pelatihan</label>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Program Pelatihan</label>
                   <select
                     value={addParticipantForm.pelatihanAkanDiikuti}
                     onChange={(e) => handleAddParticipantTrainingChange(e.target.value)}
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
                   >
-                    {getAvailableTrainingOptions().map((opt) => (
-                      <option key={opt.id} value={opt.name}>{opt.label}</option>
-                    ))}
-                    {(Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
-                      ? settings.trainingJenjangs
-                      : DEFAULT_JENJANG_CONFIGS
-                    ).map((j: any) => (
-                      <option key={`j-${j.id}`} value={j.code}>{j.name} ({j.code})</option>
-                    ))}
+                    {getCreatedTrainingProgramOptions().length === 0 ? (
+                      <option value="">Belum ada Program Pelatihan yang dibuat</option>
+                    ) : (
+                      getCreatedTrainingProgramOptions().map((opt) => (
+                        <option key={opt.id} value={opt.name}>{opt.label}</option>
+                      ))
+                    )}
                   </select>
                 </div>
                 <div>
@@ -10013,91 +10214,221 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       )}
 
       {/* 4. EDIT TRAINING APPLICATION MODAL */}
-      {isEditTrainingModalOpen && editingTrainingApp && (
+      {isEditTrainingModalOpen && editingTrainingApp && (() => {
+        const createdPrograms = getCreatedTrainingProgramOptions();
+        const currentProgName = String(editingTrainingApp.pelatihanAkanDiikuti || '').trim();
+        const hasCurrentInCreated = createdPrograms.some(
+          (opt) => opt.name.toLowerCase() === currentProgName.toLowerCase()
+        );
+
+        return (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <form onSubmit={handleSaveEditTraining} className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8">
+          <form onSubmit={handleSaveEditTraining} className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-gray-100 space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-              <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
-                <Pencil size={18} className="text-emerald-700" />
-                Edit Data Peserta Pelatihan
-              </h3>
+              <div>
+                <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
+                  <Pencil size={18} className="text-emerald-700" />
+                  Edit Data Peserta Pelatihan
+                </h3>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Perbarui data diri peserta, program pelatihan yang diikuti, dan hasil evaluasi
+                </p>
+              </div>
               <button type="button" onClick={() => setIsEditTrainingModalOpen(false)} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 cursor-pointer">
                 <X size={18} />
               </button>
             </div>
 
-            <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Nama Peserta</label>
-                <input
-                  type="text"
-                  value={editingTrainingApp.nama || editingTrainingApp.namaLengkap || ''}
-                  onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, nama: e.target.value, namaLengkap: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
-                  <input
-                    type="text"
-                    value={editingTrainingApp.noKta || editingTrainingApp.nomorKta || editingTrainingApp.nbm || ''}
-                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value, nbm: e.target.value }))}
-                    placeholder="Contoh: 11.33.0001"
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">No WhatsApp</label>
-                  <input
-                    type="text"
-                    value={editingTrainingApp.noWa || ''}
-                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, noWa: e.target.value }))}
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Nilai Pre-Test</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={editingTrainingApp.preTestScore ?? ''}
-                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, preTestScore: e.target.value }))}
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                    placeholder="0-100"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Nilai Post-Test</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={editingTrainingApp.postTestScore ?? ''}
-                    onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, postTestScore: e.target.value }))}
-                    className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
-                    placeholder="0-100"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Status Kelulusan</label>
+            <div className="space-y-4 max-h-[65vh] overflow-y-auto pr-1">
+              {/* Program Pelatihan yang Diikuti */}
+              <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                <label className="text-xs font-black text-emerald-900 block uppercase tracking-wider">
+                  Program Pelatihan yang Diikuti
+                </label>
                 <select
-                  value={editingTrainingApp.statusKelulusan || 'Lulus'}
-                  onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, statusKelulusan: e.target.value }))}
-                  className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                  value={currentProgName}
+                  onChange={(e) => handleEditParticipantTrainingChange(e.target.value)}
+                  className="w-full p-2.5 bg-white border border-emerald-300 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20"
                 >
-                  <option value="Lulus">Lulus</option>
-                  <option value="Lulus Bersyarat">Lulus Bersyarat</option>
-                  <option value="Tidak Lulus">Tidak Lulus</option>
-                  <option value="Proses">Proses</option>
+                  {!hasCurrentInCreated && currentProgName && (
+                    <option value={currentProgName}>{currentProgName} (Program Terdaftar)</option>
+                  )}
+                  {createdPrograms.length === 0 ? (
+                    !currentProgName ? <option value="">Belum ada Program Pelatihan yang dibuat</option> : null
+                  ) : (
+                    createdPrograms.map((opt) => (
+                      <option key={opt.id} value={opt.name}>{opt.label}</option>
+                    ))
+                  )}
                 </select>
+                {(editingTrainingApp.lokasiPelatihan || editingTrainingApp.tanggalPelatihan) && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-emerald-800 font-medium pt-0.5">
+                    {editingTrainingApp.lokasiPelatihan && (
+                      <span>Lokasi: <strong>{editingTrainingApp.lokasiPelatihan}</strong></span>
+                    )}
+                    {editingTrainingApp.tanggalPelatihan && (
+                      <span>Tanggal: <strong>{editingTrainingApp.tanggalPelatihan}</strong></span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Data Diri Peserta */}
+              <div className="space-y-3">
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1">
+                  Data Diri Peserta
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Nama Lengkap</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.nama || editingTrainingApp.namaLengkap || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, nama: e.target.value, namaLengkap: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Nomor KTA HW Jateng</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.noKta || editingTrainingApp.nomorKta || editingTrainingApp.nbm || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, noKta: e.target.value, nomorKta: e.target.value, nbm: e.target.value }))}
+                      placeholder="Contoh: 11.33.0001"
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Email</label>
+                    <input
+                      type="email"
+                      value={editingTrainingApp.email || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, email: e.target.value }))}
+                      placeholder="email@example.com"
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">No WhatsApp</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.noWa || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, noWa: e.target.value, noHp: e.target.value }))}
+                      placeholder="0812..."
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Tempat Lahir</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.tempatLahir || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, tempatLahir: e.target.value }))}
+                      placeholder="Kota/Kabupaten lahir"
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Tanggal Lahir</label>
+                    <input
+                      type="date"
+                      value={editingTrainingApp.tanggalLahir || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, tanggalLahir: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Jenis Kelamin</label>
+                    <select
+                      value={editingTrainingApp.jenisKelamin === 'P' || editingTrainingApp.jenisKelamin === 'Perempuan' ? 'P' : 'L'}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, jenisKelamin: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                    >
+                      <option value="L">Laki-laki</option>
+                      <option value="P">Perempuan</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Golongan Pelatih</label>
+                    <select
+                      value={editingTrainingApp.pelatihGolongan || 'Tunas Athfal'}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, pelatihGolongan: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                    >
+                      <option value="Tunas Athfal">Tunas Athfal</option>
+                      <option value="Pengenal">Pengenal</option>
+                      <option value="Penghela">Penghela</option>
+                      <option value="Penuntun">Penuntun</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Asal Kwarda / Daerah</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.asalDaerah || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, asalDaerah: e.target.value }))}
+                      placeholder="Contoh: Kwarda Kota Semarang"
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Qabilah / Pangkalan</label>
+                    <input
+                      type="text"
+                      value={editingTrainingApp.qabilah || ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, qabilah: e.target.value }))}
+                      placeholder="Nama Qabilah / Sekolah / PTMA"
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Evaluasi & Kelulusan */}
+              <div className="space-y-2.5 pt-1">
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1">
+                  Nilai &amp; Status Kelulusan
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Nilai Pre-Test</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={editingTrainingApp.preTestScore ?? ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, preTestScore: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs tabular-nums"
+                      placeholder="0-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Nilai Post-Test</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={editingTrainingApp.postTestScore ?? ''}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, postTestScore: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs tabular-nums"
+                      placeholder="0-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-gray-700 block mb-1">Status Kelulusan</label>
+                    <select
+                      value={editingTrainingApp.statusKelulusan || 'Proses Pelatihan'}
+                      onChange={(e) => setEditingTrainingApp((prev: any) => ({ ...prev, statusKelulusan: e.target.value }))}
+                      className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
+                    >
+                      <option value="Proses Pelatihan">Proses Pelatihan</option>
+                      <option value="Lulus">Lulus</option>
+                      <option value="Lulus Bersyarat">Lulus Bersyarat</option>
+                      <option value="Tidak Lulus">Tidak Lulus</option>
+                    </select>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -10118,7 +10449,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             </div>
           </form>
         </div>
-      )}
+        );
+      })()}
 
       {/* 5. EDIT ACTIVITY PARTICIPANT MODAL */}
       {/* 5A. ADD ACTIVITY PARTICIPANT MODAL (WITH REGISTERED MEMBER REFERENCE) */}

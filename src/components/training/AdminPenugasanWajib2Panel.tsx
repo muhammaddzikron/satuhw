@@ -1,0 +1,521 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck
+} from 'lucide-react';
+import { extractPenugasanWajib2 } from '../../utils/trainingUtils';
+
+interface AdminPenugasanWajib2PanelProps {
+  trainingApps: any[];
+  memberLookupMap: Map<string, any>;
+  settings: any;
+  onRefreshLive?: () => Promise<void>;
+  onOpenSubmissionViewer?: (app: any) => void;
+}
+
+const REFLEKSI_LABELS = [
+  '1. Kegiatan yang diikuti pada hari ini',
+  '2. Hal yang paling berkesan dari kegiatan hari ini',
+  '3. Kesulitan/kendala yang dialami & cara mengatasinya',
+  '4. Pelajaran atau nilai yang dapat diambil hari ini',
+  '5. Hal yang akan diperbaiki/ditingkatkan untuk kegiatan selanjutnya'
+];
+
+const RTL_LABELS = [
+  '1. Langkah yang akan dilakukan setelah mengikuti pelatihan ini',
+  '2. Potensi dan dukungan yang mempermudah RTL',
+  '3. Perkiraan hambatan yang menghadang RTL (Internal / Eksternal)',
+  '4. Kegiatan kongkrit yang akan diadakan sebagai RTL'
+];
+
+export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps> = ({
+  trainingApps,
+  memberLookupMap,
+  settings,
+  onRefreshLive,
+  onOpenSubmissionViewer
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterActivity, setFilterActivity] = useState('Semua');
+  const [filterCompletion, setFilterCompletion] = useState<'Semua' | 'lengkap' | 'proses' | 'belum'>('Semua');
+  const [detailAppId, setDetailAppId] = useState<string | null>(null);
+  const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+
+  const activityOptions = useMemo(() => {
+    const set = new Set<string>();
+    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    acts.forEach((a: any) => {
+      if (a?.namaKegiatan) set.add(String(a.namaKegiatan));
+    });
+    trainingApps.forEach((app) => {
+      if (app?.pelatihanAkanDiikuti) set.add(String(app.pelatihanAkanDiikuti));
+    });
+    return Array.from(set);
+  }, [settings?.trainingActivities, trainingApps]);
+
+  const rows = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return trainingApps
+      .filter((app) => {
+        const st = String(app?.status || '').toLowerCase();
+        return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
+      })
+      .map((app) => {
+        const pw2 = extractPenugasanWajib2(app);
+        return { app, pw2 };
+      })
+      .filter(({ app, pw2 }) => {
+        if (filterActivity !== 'Semua' && String(app.pelatihanAkanDiikuti || '') !== filterActivity) {
+          return false;
+        }
+        if (filterCompletion === 'lengkap' && pw2.scores.overall < 100) return false;
+        if (filterCompletion === 'proses' && (pw2.scores.overall === 0 || pw2.scores.overall >= 100)) return false;
+        if (filterCompletion === 'belum' && pw2.scores.overall > 0) return false;
+
+        if (q) {
+          const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
+          const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
+          const kwarda = String(app.asalDaerah || '').toLowerCase();
+          const prog = String(app.pelatihanAkanDiikuti || '').toLowerCase();
+          if (!nama.includes(q) && !kta.includes(q) && !kwarda.includes(q) && !prog.includes(q)) return false;
+        }
+        return true;
+      });
+  }, [trainingApps, filterActivity, filterCompletion, searchQuery]);
+
+  const kpi = useMemo(() => {
+    const total = rows.length;
+    const syiarDone = rows.filter((r) => r.pw2.scores.syiar >= 100).length;
+    const ref1Done = rows.filter((r) => r.pw2.scores.refleksi1 >= 100).length;
+    const ref2Done = rows.filter((r) => r.pw2.scores.refleksi2 >= 100).length;
+    const rtlDone = rows.filter((r) => r.pw2.scores.rtl >= 100).length;
+    const fullDone = rows.filter((r) => r.pw2.scores.overall >= 100).length;
+    const avgPct = total > 0
+      ? Math.round(rows.reduce((sum, r) => sum + r.pw2.scores.overall, 0) / total)
+      : 0;
+    return { total, syiarDone, ref1Done, ref2Done, rtlDone, fullDone, avgPct };
+  }, [rows]);
+
+  const detailRow = useMemo(() => {
+    if (!detailAppId) return null;
+    const found = trainingApps.find((a) => String(a.id) === String(detailAppId));
+    if (!found) return null;
+    return { app: found, pw2: extractPenugasanWajib2(found) };
+  }, [trainingApps, detailAppId]);
+
+  const resolveMemberPhoto = (app: any) => {
+    if (app?.photo) return app.photo;
+    if (app?.userId && memberLookupMap.has(`id:${app.userId}`)) {
+      return memberLookupMap.get(`id:${app.userId}`)?.photo || '';
+    }
+    if (app?.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
+      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`)?.photo || '';
+    }
+    return '';
+  };
+
+  const renderScoreBadge = (score: number, subLabel?: string) => (
+    <div className="inline-flex flex-col items-center gap-0.5">
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums border ${
+          score >= 100
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : score > 0
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-slate-50 text-slate-500 border-slate-200'
+        }`}
+      >
+        {score >= 100 ? <CheckCircle2 size={11} /> : <Clock size={11} />}
+        {score}%
+      </span>
+      {subLabel && (
+        <span className="text-[10px] text-slate-500 max-w-[120px] truncate" title={subLabel}>
+          {subLabel}
+        </span>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4 text-left">
+      {/* Header & Controls */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Rekap Penugasan Wajib 2 (Syiar, Refleksi 1, Refleksi 2 &amp; RTL)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pantau penyelesaian Syiar media sosial HW Jateng, Refleksi Harian, dan Rencana Tindak Lanjut peserta secara realtime (Bobot Evaluasi Piagam: 25%).
+            </p>
+          </div>
+          {onRefreshLive && (
+            <button
+              type="button"
+              disabled={isRefreshingLive}
+              onClick={async () => {
+                setIsRefreshingLive(true);
+                try {
+                  await onRefreshLive();
+                } finally {
+                  setIsRefreshingLive(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
+              {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100">
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama peserta, Nomor KTA HW Jateng, Kwarda..."
+              className="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+            />
+          </div>
+
+          <select
+            value={filterActivity}
+            onChange={(e) => setFilterActivity(e.target.value)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Program Pelatihan</option>
+            {activityOptions.map((act) => (
+              <option key={act} value={act}>{act}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterCompletion}
+            onChange={(e) => setFilterCompletion(e.target.value as any)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Status Kelengkapan</option>
+            <option value="lengkap">Lengkap 100% (4/4)</option>
+            <option value="proses">Sedang Dikerjakan (1–99%)</option>
+            <option value="belum">Belum Mulai (0%)</option>
+          </select>
+        </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">Peserta Aktif</div>
+          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{kpi.total}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">1. Syiar (100%)</div>
+          <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">{kpi.syiarDone}/{kpi.total}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">2. Refleksi 1</div>
+          <div className="text-xl font-bold text-teal-700 mt-1 tabular-nums">{kpi.ref1Done}/{kpi.total}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">3. Refleksi 2</div>
+          <div className="text-xl font-bold text-cyan-700 mt-1 tabular-nums">{kpi.ref2Done}/{kpi.total}</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-medium text-slate-500">4. RTL (100%)</div>
+          <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">{kpi.rtlDone}/{kpi.total}</div>
+        </div>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[11px] font-semibold text-emerald-800">Rata-rata PW2</div>
+          <div className="text-xl font-bold text-emerald-900 mt-1 tabular-nums">{kpi.avgPct}%</div>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-4">Peserta</th>
+                <th className="py-3 px-4">Program Pelatihan</th>
+                <th className="py-3 px-3 text-center">1. Syiar</th>
+                <th className="py-3 px-3 text-center">2. Refleksi 1</th>
+                <th className="py-3 px-3 text-center">3. Refleksi 2</th>
+                <th className="py-3 px-3 text-center">4. RTL</th>
+                <th className="py-3 px-4">Skor Total PW2</th>
+                <th className="py-3 px-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                    Belum ada peserta aktif yang sesuai filter Penugasan Wajib 2.
+                  </td>
+                </tr>
+              ) : (
+                rows.map(({ app, pw2 }) => {
+                  const photo = resolveMemberPhoto(app);
+                  const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
+                  const syiarData = pw2.syiar?.data || {};
+                  const syiarChips = [
+                    syiarData.instagram ? 'IG' : '',
+                    syiarData.tiktok ? 'TT' : '',
+                    syiarData.youtube ? 'YT' : ''
+                  ].filter(Boolean).join('·') || 'Belum';
+
+                  const ref1Time = pw2.refleksi1?.data?.tanggal
+                    ? `${pw2.refleksi1.data.tanggal}${pw2.refleksi1.data.jam ? ` ${pw2.refleksi1.data.jam}` : ''}`
+                    : '';
+                  const ref2Time = pw2.refleksi2?.data?.tanggal
+                    ? `${pw2.refleksi2.data.tanggal}${pw2.refleksi2.data.jam ? ` ${pw2.refleksi2.data.jam}` : ''}`
+                    : '';
+                  const rtlMentor = pw2.rtl?.data?.pelatihMonitoring || '';
+
+                  return (
+                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                            {photo ? <img src={photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0)}
+                          </div>
+                          <div>
+                            <div className="font-semibold text-slate-900">{nama}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'} · {app.asalDaerah || '-'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-800 max-w-[190px] truncate" title={app.pelatihanAkanDiikuti}>
+                          {app.pelatihanAkanDiikuti || '-'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Selesai: {pw2.scores.completedCount}/4 item
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {renderScoreBadge(pw2.scores.syiar, syiarChips)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {renderScoreBadge(pw2.scores.refleksi1, ref1Time)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {renderScoreBadge(pw2.scores.refleksi2, ref2Time)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {renderScoreBadge(pw2.scores.rtl, rtlMentor ? `Monitor: ${rtlMentor}` : '')}
+                      </td>
+                      <td className="py-3 px-4 min-w-[140px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                pw2.scores.overall >= 100
+                                  ? 'bg-emerald-600'
+                                  : pw2.scores.overall > 0
+                                    ? 'bg-amber-500'
+                                    : 'bg-slate-300'
+                              }`}
+                              style={{ width: `${Math.min(100, pw2.scores.overall)}%` }}
+                            />
+                          </div>
+                          <span className="font-bold text-slate-900 tabular-nums w-10 text-right">
+                            {pw2.scores.overall}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDetailAppId(app.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Eye size={13} /> Lihat Jawaban
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Live Detail Modal */}
+      {detailRow && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden text-left">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-emerald-50/50">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  Detail Penugasan Wajib 2 — {detailRow.app.nama || detailRow.app.namaLengkap}
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {detailRow.app.pelatihanAkanDiikuti} · Skor Total PW2:{' '}
+                  <span className="font-bold text-emerald-700">{detailRow.pw2.scores.overall}%</span> ({detailRow.pw2.scores.completedCount}/4 Lengkap)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailAppId(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* 1. Syiar */}
+              <div className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Share2 size={15} className="text-emerald-700" /> 1. Syiar Media Sosial HW Jateng
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                    detailRow.pw2.scores.syiar >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    Skor: {detailRow.pw2.scores.syiar}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  {[
+                    { key: 'instagram', label: 'Instagram (@hwjateng)' },
+                    { key: 'tiktok', label: 'TikTok (@hwjateng)' },
+                    { key: 'youtube', label: 'YouTube (@hwjateng)' }
+                  ].map((item) => {
+                    const checked = Boolean(detailRow.pw2.syiar?.data?.[item.key]);
+                    return (
+                      <div
+                        key={item.key}
+                        className={`px-3 py-2 rounded-lg border flex items-center justify-between ${
+                          checked ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-slate-50 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        <span className="font-medium">{item.label}</span>
+                        <span className="font-bold">{checked ? 'Sudah ✓' : 'Belum'}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Refleksi 1 & 3. Refleksi 2 */}
+              {[
+                { title: '2. Refleksi 1', item: detailRow.pw2.refleksi1, score: detailRow.pw2.scores.refleksi1, icon: BookOpen },
+                { title: '3. Refleksi 2', item: detailRow.pw2.refleksi2, score: detailRow.pw2.scores.refleksi2, icon: ClipboardCheck }
+              ].map(({ title, item, score, icon: Icon }) => (
+                <div key={title} className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                      <Icon size={15} className="text-teal-700" /> {title}
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      {item?.data?.tanggal && (
+                        <span className="text-slate-500 tabular-nums">
+                          {item.data.tanggal}{item.data.jam ? ` · ${item.data.jam}` : ''}
+                        </span>
+                      )}
+                      <span className={`px-2 py-0.5 rounded-md font-bold ${
+                        score >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        Skor: {score}%
+                      </span>
+                    </div>
+                  </div>
+                  {item?.data ? (
+                    <div className="space-y-2 text-xs">
+                      {REFLEKSI_LABELS.map((label, idx) => {
+                        const val = item.data[`q${idx + 1}`];
+                        return (
+                          <div key={label} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="text-[11px] font-semibold text-slate-600">{label}</div>
+                            <div className="text-slate-900 mt-1 whitespace-pre-wrap">{val || '-'}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 italic">Peserta belum mengisi {title}.</div>
+                  )}
+                </div>
+              ))}
+
+              {/* 4. RTL */}
+              <div className="border border-slate-200 rounded-xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Compass size={15} className="text-amber-700" /> 4. Rencana Tindak Lanjut (RTL)
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                    detailRow.pw2.scores.rtl >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    Skor: {detailRow.pw2.scores.rtl}%
+                  </span>
+                </div>
+                {detailRow.pw2.rtl?.data ? (
+                  <div className="space-y-2 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                        <div className="text-[11px] font-semibold text-emerald-800">Penyelenggara Pelatihan</div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
+                          {detailRow.pw2.rtl.data.penyelenggara || detailRow.app.pelatihanAkanDiikuti || '-'}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200">
+                        <div className="text-[11px] font-semibold text-amber-800 flex items-center gap-1">
+                          <UserCheck size={12} /> Pelatih Pemantau / Monitoring RTL
+                        </div>
+                        <div className="font-semibold text-slate-900 mt-0.5">
+                          {detailRow.pw2.rtl.data.pelatihMonitoring || '-'}
+                        </div>
+                      </div>
+                    </div>
+                    {RTL_LABELS.map((label, idx) => {
+                      const val = detailRow.pw2.rtl.data[`q${idx + 1}`];
+                      return (
+                        <div key={label} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                          <div className="text-[11px] font-semibold text-slate-600">{label}</div>
+                          <div className="text-slate-900 mt-1 whitespace-pre-wrap">{val || '-'}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500 italic">Peserta belum mengisi Rencana Tindak Lanjut (RTL).</div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+              {onOpenSubmissionViewer ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetApp = detailRow.app;
+                    setDetailAppId(null);
+                    onOpenSubmissionViewer(targetApp);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Buka Rekap Lengkap Peserta (Ujian + Tugas)
+                </button>
+              ) : <div />}
+              <button
+                type="button"
+                onClick={() => setDetailAppId(null)}
+                className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
