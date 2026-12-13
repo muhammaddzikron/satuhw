@@ -1615,7 +1615,7 @@ export default function PelatihanPage() {
                     <p className="text-xs text-gray-400 font-bold uppercase tracking-widest">Memuat kegiatan pelatihan...</p>
                   </div>
                 ) : trainingActivities.filter(act => act.status !== 'Tutup').length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  <div className="space-y-4">
                     {trainingActivities
                       .filter(act => act.status !== 'Tutup')
                       .map((act) => {
@@ -1623,138 +1623,131 @@ export default function PelatihanPage() {
                         const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
                         const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
                         const img = cleanRawImg ? (getDriveDirectLink(cleanRawImg) || cleanRawImg) : '';
+                        const title = act.namaKegiatan || act.jenisPelatihan || 'Pelatihan HW Jawa Tengah';
+                        const tingkatan = act.jenisPelatihan || 'Jaya Melati';
+                        const loc = act.lokasiPelatihan || 'Pusdiklat HW Jateng';
+                        const date = act.tanggalPelatihan || 'Jadwal Reguler Kwarwil HW';
+                        const desc = act.deskripsi || 'Pelatihan Kepemimpinan & Penguatan Kompetensi Pembina Pandu Hizbul Wathan Jawa Tengah';
 
                         return (
-                          <div 
+                          <div
                             key={act.id}
-                            className={`p-5 rounded-3xl border transition-all space-y-3.5 relative overflow-hidden flex flex-col justify-between ${
-                              isVerified 
-                                ? 'bg-gradient-to-br from-emerald-50/90 via-white to-teal-50/50 border-emerald-200 shadow-md' 
-                                : 'bg-white hover:border-teal-300 hover:shadow-md border-slate-200/80 shadow-2xs'
-                            }`}
+                            className={cn(
+                              "bg-white rounded-2xl border transition-colors overflow-hidden flex flex-col sm:flex-row",
+                              isVerified
+                                ? "border-emerald-300 bg-gradient-to-br from-emerald-50/40 via-white to-teal-50/30 shadow-xs"
+                                : "border-slate-200/80 hover:border-emerald-300 shadow-2xs"
+                            )}
                           >
-                            {/* Thumbnail / Poster */}
-                            <div className="h-44 w-full rounded-2xl overflow-hidden bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 relative -mt-1 shadow-inner flex items-center justify-center">
-                              {img ? (
-                                <img 
-                                  src={getCorsSafeUrl(img, act.id) || img} 
-                                  alt={act.namaKegiatan} 
+                            {/* Left Poster Image (matching Beranda card proportions) */}
+                            {img ? (
+                              <div className="aspect-[16/9] w-full sm:w-[43%] sm:aspect-auto sm:min-h-[240px] bg-slate-100 overflow-hidden shrink-0">
+                                <img
+                                  src={getCorsSafeUrl(img, act.id) || img}
+                                  alt={title}
                                   loading="lazy"
                                   decoding="async"
                                   referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover" 
+                                  className="w-full h-full object-cover"
                                   onError={(e) => {
                                     (e.target as HTMLImageElement).style.display = 'none';
                                   }}
                                 />
-                              ) : (
-                                <div className="flex flex-col items-center gap-2 text-white/85">
-                                  <GraduationCap size={32} />
-                                  <span className="text-[11px] font-bold uppercase tracking-wider">{act.jenisPelatihan || 'Pelatihan HW'}</span>
-                                </div>
-                              )}
-                              <div className="absolute top-3 left-3 bg-black/65 backdrop-blur-md text-white text-[9.5px] font-black uppercase tracking-widest px-3 py-1 rounded-xl border border-white/20 shadow-xs">
-                                {act.jenisPelatihan || 'Pelatihan HW'}
                               </div>
-                              <span className="absolute top-3 right-3 text-[9.5px] font-black uppercase tracking-wider px-3 py-1 rounded-xl shadow-md backdrop-blur-xs bg-emerald-600 text-white">
-                                Pendaftaran Buka
-                              </span>
-                            </div>
-
-                            {isVerified && (
-                              <div className="flex items-center justify-end">
-                                <span className="text-[9.5px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
-                                  <CheckCircle2 size={12} /> Peserta Terverifikasi
+                            ) : (
+                              <div className="aspect-[16/9] w-full sm:w-[43%] sm:aspect-auto sm:min-h-[240px] bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-800 flex flex-col items-center justify-center gap-2 p-6 shrink-0 text-white">
+                                <GraduationCap size={38} className="text-amber-300" />
+                                <span className="text-xs font-bold uppercase tracking-wider text-emerald-50/90 text-center">
+                                  {tingkatan}
                                 </span>
                               </div>
                             )}
 
-                            {/* Activity Title */}
-                            <div>
-                              <h4 className="font-display font-black text-gray-850 text-base leading-snug">
-                                {act.namaKegiatan}
-                              </h4>
-                              {act.deskripsi && (
-                                <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                                  {act.deskripsi}
+                            {/* Right Content Panel */}
+                            <div className="flex-1 min-w-0 p-5 sm:p-6 flex flex-col justify-between gap-4 text-left">
+                              <div className="space-y-2.5">
+                                {/* Eyebrow: Jenjang · Status */}
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5 text-xs sm:text-[13px] text-slate-500">
+                                    <span className="font-semibold text-amber-700">{tingkatan}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-medium text-slate-500">{act.status || 'Buka'}</span>
+                                  </div>
+
+                                  {isVerified && (
+                                    <span className="text-[10px] font-black bg-emerald-500 text-white px-3 py-1 rounded-full uppercase tracking-wider shadow-xs inline-flex items-center gap-1">
+                                      <CheckCircle2 size={12} /> Peserta Terverifikasi
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Title */}
+                                <h4 className="font-display font-bold text-slate-900 text-base sm:text-xl leading-snug">
+                                  {title}
+                                </h4>
+
+                                {/* Maksud & Tujuan (Deskripsi) */}
+                                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                                  {desc}
                                 </p>
+
+                                {/* Lokasi & Tanggal Pelaksanaan (Full, tidak terpotong) */}
+                                <div className="space-y-1.5 pt-1 text-xs sm:text-[13px] text-slate-600 font-medium">
+                                  <div className="flex items-start gap-2">
+                                    <MapPin size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                                    <span className="leading-snug">{loc}</span>
+                                  </div>
+                                  <div className="flex items-start gap-2">
+                                    <Calendar size={15} className="text-emerald-700 shrink-0 mt-0.5" />
+                                    <span className="leading-snug">{date}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Status & Tagihan Details for Pending Member */}
+                              {userApplication && !isVerified && (
+                                <div className="bg-amber-50/90 p-4 rounded-2xl border border-amber-200/80 text-xs text-amber-900 space-y-2.5">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-black text-[10px] uppercase tracking-wider text-amber-800 flex items-center gap-1">
+                                      <CreditCard size={13} className="text-amber-700" />
+                                      <span>Tagihan &amp; Status Pendaftaran Anda</span>
+                                    </span>
+                                    <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full ${
+                                      userApplication.status === 'pending' ? 'bg-amber-200 text-amber-900 border border-amber-300' : 'bg-red-200 text-red-900'
+                                    }`}>
+                                      {userApplication.status === 'pending' ? 'Menunggu Verifikasi Admin' : 'Ditolak'}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-amber-800 leading-relaxed">
+                                    Pendaftaran dikirim pada <strong>{new Date(userApplication.tanggalAjuan || Date.now()).toLocaleDateString('id-ID')}</strong>. Silakan lakukan transfer pembiayaan untuk memverifikasi kepesertaan Anda:
+                                  </p>
+                                  <div className="bg-white p-3 rounded-xl border border-amber-200 space-y-1 text-gray-800">
+                                    <div className="flex justify-between gap-2 text-[11px]">
+                                      <span className="text-gray-500 font-medium">Biaya Pelatihan:</span>
+                                      <span className="font-black text-emerald-700">{userApplication.biayaPelatihan || act.biayaPelatihan || 'Rp 50.000'}</span>
+                                    </div>
+                                    <div className="flex justify-between gap-2 text-[11px] pt-1 border-t border-gray-100">
+                                      <span className="text-gray-500 font-medium">Rekening Tujuan:</span>
+                                      <span className="font-bold text-gray-900 text-right">{userApplication.rekeningPembiayaan || act.rekeningPembiayaan || 'Bank BSI 7307427448 a.n. Kwarwil HW Jateng'}</span>
+                                    </div>
+                                  </div>
+                                  <a
+                                    href={`https://wa.me/${String(userApplication.noWhatsappPanitia || act.noWhatsappPanitia || '089688754000').replace(/[^0-9]/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(`Assalamu'alaikum Panitia, saya ${userApplication.nama || user?.namaLengkap} telah mendaftar pelatihan ${title}. Berikut bukti konfirmasi transfer pembiayaan (${userApplication.biayaPelatihan || act.biayaPelatihan || 'Rp 50.000'}). Mohon konfirmasinya. Terima kasih.`)}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center justify-center gap-2 w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer"
+                                  >
+                                    <MessageCircle size={15} />
+                                    <span>Konfirmasi Transfer via WhatsApp Panitia ({userApplication.noWhatsappPanitia || act.noWhatsappPanitia || '089688754000'})</span>
+                                  </a>
+                                </div>
                               )}
-                            </div>
 
-                            {/* Location, Date, Cost & Account Metadata */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600 font-medium">
-                              <div className="flex items-center gap-2 bg-gray-50/80 px-3 py-2 rounded-xl border border-gray-100">
-                                <MapPin size={14} className="text-hw-green shrink-0" />
-                                <span className="truncate">{act.lokasiPelatihan || 'Lokasi Pusdiklat HW'}</span>
-                              </div>
-                              <div className="flex items-center gap-2 bg-gray-50/80 px-3 py-2 rounded-xl border border-gray-100">
-                                <Calendar size={14} className="text-hw-green shrink-0" />
-                                <span className="truncate">{act.tanggalPelatihan || 'Jadwal Reguler Kwarwil HW'}</span>
-                              </div>
-                              <div className="flex items-center gap-2 bg-emerald-50/60 px-3 py-2 rounded-xl border border-emerald-100 text-emerald-900">
-                                <span className="text-xs font-bold">💰 Biaya:</span>
-                                <span className="font-extrabold text-emerald-950">{act.biayaPelatihan || 'Rp 50.000'}</span>
-                              </div>
-                              <div className="flex items-center gap-2 bg-emerald-50/60 px-3 py-2 rounded-xl border border-emerald-100 text-emerald-900">
-                                <span className="text-xs font-bold">🏦 Rekening:</span>
-                                <span className="truncate text-[11px] font-mono">{act.rekeningPembiayaan || 'Bank BSI 7307427448'}</span>
-                              </div>
-                            </div>
-
-                            {/* Status & Tagihan Details for Member */}
-                            {userApplication && !isVerified && (
-                              <div className="bg-amber-50/90 p-4 rounded-2xl border border-amber-200/80 text-xs text-amber-900 space-y-2.5 shadow-xs">
-                                <div className="flex items-center justify-between">
-                                  <span className="font-black text-[10px] uppercase tracking-wider text-amber-800 flex items-center gap-1">
-                                    <CreditCard size={13} className="text-amber-700" />
-                                    <span>Tagihan & Status Pendaftaran Anda</span>
-                                  </span>
-                                  <span className={`text-[9px] font-black uppercase px-2.5 py-0.5 rounded-full ${
-                                    userApplication.status === 'pending' ? 'bg-amber-200 text-amber-900 border border-amber-300' : 'bg-red-200 text-red-900'
-                                  }`}>
-                                    {userApplication.status === 'pending' ? 'Menunggu Verifikasi Admin' : 'Ditolak'}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-amber-800 leading-relaxed">
-                                  Pendaftaran dikirim pada <strong>{new Date(userApplication.tanggalAjuan || Date.now()).toLocaleDateString('id-ID')}</strong>. Silahkan lakukan transfer pembiayaan untuk memverifikasi kepesertaan Anda:
-                                </p>
-                                
-                                <div className="bg-white p-3 rounded-xl border border-amber-200 space-y-1 text-gray-800">
-                                  <div className="flex justify-between text-[11px]">
-                                    <span className="text-gray-500 font-medium">Biaya Pelatihan:</span>
-                                    <span className="font-black text-emerald-700">{userApplication.biayaPelatihan || act.biayaPelatihan || 'Rp 50.000'}</span>
-                                  </div>
-                                  <div className="flex justify-between text-[11px] pt-1 border-t border-gray-100">
-                                    <span className="text-gray-500 font-medium">Rekening Tujuan:</span>
-                                    <span className="font-bold text-gray-900 text-right">{userApplication.rekeningPembiayaan || act.rekeningPembiayaan || 'Bank BSI 7307427448 a.n. Kwarwil HW Jateng'}</span>
-                                  </div>
-                                </div>
-
-                                <a
-                                  href={`https://wa.me/${String(userApplication.noWhatsappPanitia || act.noWhatsappPanitia || '089688754000').replace(/[^0-9]/g, '').replace(/^0/, '62')}?text=${encodeURIComponent(`Assalamu'alaikum Panitia, saya ${userApplication.nama || user?.namaLengkap} telah mendaftar pelatihan ${act.namaKegiatan}. Berikut bukti konfirmasi transfer pembiayaan (${userApplication.biayaPelatihan || act.biayaPelatihan || 'Rp 50.000'}). Mohon konfirmasinya. Terima kasih.`)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex items-center justify-center gap-2 w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer"
-                                >
-                                  <MessageCircle size={15} />
-                                  <span>Konfirmasi Transfer via WhatsApp Panitia ({userApplication.noWhatsappPanitia || act.noWhatsappPanitia || '089688754000'})</span>
-                                </a>
-                              </div>
-                            )}
-
-                            {/* Action Buttons */}
-                            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100">
-                              <div className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                                {isVerified
-                                  ? 'Akses Dasbor Pelatihan Terbuka'
-                                  : userApplication
-                                    ? 'Pendaftaran Sedang Diproses'
-                                    : 'Formulir Pendaftaran Peserta'}
-                              </div>
-
-                              <div className="flex gap-2">
+                              {/* Full-width Action CTA (matching Beranda button style) */}
+                              <div className="pt-1">
                                 {isVerified ? (
                                   <button
+                                    type="button"
                                     onClick={() => {
                                       setViewOtherTrainings(false);
                                       setSelectedActivity(act);
@@ -1764,24 +1757,26 @@ export default function PelatihanPage() {
                                       }
                                       setActiveTab('materi');
                                     }}
-                                    className="px-5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center gap-2 uppercase tracking-wider transition-all shadow-md hover:scale-[1.02] cursor-pointer"
+                                    className="w-full px-5 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                                   >
+                                    <GraduationCap size={16} />
                                     <span>Buka Dasbor Pelatihan Saya</span>
-                                    <ChevronRight size={16} />
+                                    <ChevronRight size={15} />
                                   </button>
                                 ) : userApplication ? (
-                                  <span className="px-4 py-2.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl font-black text-xs flex items-center gap-1.5 uppercase tracking-wider">
-                                    <Clock size={14} />
-                                    <span>Menunggu Verifikasi</span>
-                                  </span>
+                                  <div className="w-full px-5 py-3 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
+                                    <Clock size={16} />
+                                    <span>Menunggu Verifikasi Admin</span>
+                                  </div>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => openRegisterModal(act)}
-                                    className="px-5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl font-black text-xs flex items-center gap-1.5 uppercase tracking-wider transition-all shadow-xs hover:scale-[1.02] cursor-pointer"
+                                    className="w-full px-5 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
                                   >
-                                    <span>Daftar</span>
-                                    <ChevronRight size={14} />
+                                    <GraduationCap size={16} />
+                                    <span>Daftar Pelatihan</span>
+                                    <ChevronRight size={15} />
                                   </button>
                                 )}
                               </div>
