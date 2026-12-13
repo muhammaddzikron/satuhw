@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  IdCard,
   Loader2,
   QrCode,
   RefreshCw,
+  RotateCw,
   ShieldAlert,
   ShieldCheck,
   X
@@ -18,7 +20,8 @@ import { qrAttendanceService } from '../../services/qrAttendanceService';
 import {
   downloadDigitalCardPdf,
   downloadDigitalCardPng,
-  renderDigitalCardDataUrl
+  renderDigitalCardPairDataUrls,
+  type DigitalCardSide
 } from '../../utils/memberCardExporter';
 
 interface DigitalMemberCardModalProps {
@@ -38,8 +41,10 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
   const [cardStatus, setCardStatus] = useState<QrCardStatus>('BELUM_AKTIF');
   const [statusMessage, setStatusMessage] = useState('');
   const [record, setRecord] = useState<MemberQrRecord | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string>('');
-  const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
+  const [activeSide, setActiveSide] = useState<DigitalCardSide>('front');
+  const [frontPreviewUrl, setFrontPreviewUrl] = useState<string>('');
+  const [backPreviewUrl, setBackPreviewUrl] = useState<string>('');
+  const [exporting, setExporting] = useState<'png-front' | 'png-back' | 'pdf' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -54,14 +59,17 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
       setStatusMessage(res.message);
       setRecord(res.record);
       if (res.status === 'AKTIF' && res.record) {
-        const dataUrl = await renderDigitalCardDataUrl(res.record);
-        setPreviewUrl(dataUrl);
+        const { frontUrl, backUrl } = await renderDigitalCardPairDataUrls(res.record, user.photo);
+        setFrontPreviewUrl(frontUrl);
+        setBackPreviewUrl(backUrl);
       } else {
-        setPreviewUrl('');
+        setFrontPreviewUrl('');
+        setBackPreviewUrl('');
       }
     } catch (err: any) {
       setError(err?.message || 'Gagal memuat Kartu Anggota Digital.');
-      setPreviewUrl('');
+      setFrontPreviewUrl('');
+      setBackPreviewUrl('');
     } finally {
       setLoading(false);
     }
@@ -69,16 +77,19 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveSide('front');
     void loadCard();
-  }, [isOpen, user?.id, user?.noKta, user?.namaLengkap, user?.asalKwarda, user?.qabilah]);
+  }, [isOpen, user?.id, user?.noKta, user?.namaLengkap, user?.asalKwarda, user?.qabilah, user?.photo]);
 
-  const handleDownloadPng = async () => {
+  const handleDownloadPng = async (side: DigitalCardSide) => {
     if (!record || cardStatus !== 'AKTIF') return;
-    setExporting('png');
+    setExporting(side === 'front' ? 'png-front' : 'png-back');
     setFeedback(null);
+    setError(null);
     try {
-      const filename = await downloadDigitalCardPng(record);
-      setFeedback(`Kartu PNG resolusi tinggi berhasil diunduh (${filename}).`);
+      const filename = await downloadDigitalCardPng(record, side, user?.photo);
+      const label = side === 'front' ? 'Kartu Depan' : 'Kartu Belakang (QR)';
+      setFeedback(`${label} PNG resolusi tinggi berhasil diunduh (${filename}).`);
     } catch (err: any) {
       setError(err?.message || 'Gagal mengunduh PNG.');
     } finally {
@@ -90,9 +101,10 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
     if (!record || cardStatus !== 'AKTIF') return;
     setExporting('pdf');
     setFeedback(null);
+    setError(null);
     try {
-      const filename = await downloadDigitalCardPdf(record);
-      setFeedback(`Kartu PDF siap cetak berhasil diunduh (${filename}).`);
+      const filename = await downloadDigitalCardPdf(record, user?.photo);
+      setFeedback(`Kartu PDF 2 sisi (Depan & Belakang) berhasil diunduh (${filename}).`);
     } catch (err: any) {
       setError(err?.message || 'Gagal mengunduh PDF.');
     } finally {
@@ -101,6 +113,8 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
   };
 
   if (!isOpen || typeof document === 'undefined') return null;
+
+  const activePreviewUrl = activeSide === 'front' ? frontPreviewUrl : backPreviewUrl;
 
   const statusBadge =
     cardStatus === 'AKTIF'
@@ -130,14 +144,14 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
       aria-label="Kartu Anggota Digital HW Jawa Tengah"
     >
       <div
-        className="bg-white rounded-[2rem] max-w-2xl w-full shadow-2xl border border-slate-200/80 overflow-hidden my-auto"
+        className="bg-white rounded-[2rem] max-w-3xl w-full shadow-2xl border border-slate-200/80 overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-emerald-900 via-teal-800 to-sky-900 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <QrCode size={20} className="text-emerald-200" />
+              <IdCard size={20} className="text-emerald-200" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -150,7 +164,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-emerald-100/85 truncate">
-                Identitas resmi &amp; QR Code presensi kegiatan SATU HW Jawa Tengah
+                Tampilan Depan (Identitas &amp; Foto) &amp; Belakang (QR Code Presensi) SATU HW Jawa Tengah
               </p>
             </div>
           </div>
@@ -169,7 +183,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
           {loading ? (
             <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-500">
               <Loader2 size={32} className="animate-spin text-emerald-600" />
-              <p className="text-xs font-bold">Menyiapkan Kartu Anggota Digital &amp; QR Code...</p>
+              <p className="text-xs font-bold">Menyiapkan Kartu Anggota Digital (Depan &amp; Belakang)...</p>
             </div>
           ) : error ? (
             <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 space-y-3 text-center">
@@ -240,14 +254,60 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-              {/* Live 3:5 High-Resolution Digital Card Preview */}
-              <div className="md:col-span-7 flex flex-col items-center">
-                <div className="w-full max-w-[320px] rounded-[1.75rem] overflow-hidden shadow-2xl ring-1 ring-slate-900/10 bg-emerald-950">
-                  {previewUrl ? (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              {/* Live 3:5 High-Resolution Digital Card Preview with Front/Back Switcher */}
+              <div className="md:col-span-7 flex flex-col items-center gap-3">
+                {/* Front / Back Segmented Switcher */}
+                <div
+                  className="w-full max-w-[320px] grid grid-cols-2 p-1 rounded-2xl bg-slate-100 border border-slate-200/80"
+                  role="tablist"
+                  aria-label="Sisi Kartu Anggota Digital"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSide === 'front'}
+                    onClick={() => setActiveSide('front')}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      activeSide === 'front'
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <IdCard size={14} />
+                    <span>Kartu Depan</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSide === 'back'}
+                    onClick={() => setActiveSide('back')}
+                    className={`py-2 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                      activeSide === 'back'
+                        ? 'bg-emerald-700 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <QrCode size={14} />
+                    <span>Kartu Belakang</span>
+                  </button>
+                </div>
+
+                {/* Card Preview Container (click to flip side) */}
+                <button
+                  type="button"
+                  onClick={() => setActiveSide((prev) => (prev === 'front' ? 'back' : 'front'))}
+                  title="Klik untuk membalik kartu (Depan / Belakang)"
+                  className="group relative w-full max-w-[320px] rounded-[1.75rem] overflow-hidden shadow-2xl ring-1 ring-slate-900/10 bg-emerald-950 cursor-pointer transition-transform duration-200 hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                >
+                  {activePreviewUrl ? (
                     <img
-                      src={previewUrl}
-                      alt={`Kartu Anggota Digital ${record?.memberName || ''}`}
+                      src={activePreviewUrl}
+                      alt={
+                        activeSide === 'front'
+                          ? `Kartu Anggota Digital Depan ${record?.memberName || ''}`
+                          : `Kartu Anggota Digital Belakang QR ${record?.memberName || ''}`
+                      }
                       className="w-full h-auto block select-none"
                     />
                   ) : (
@@ -255,7 +315,18 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                       Merender kartu...
                     </div>
                   )}
-                </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSide((prev) => (prev === 'front' ? 'back' : 'front'))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  <RotateCw size={13} />
+                  <span>
+                    {activeSide === 'front' ? 'Lihat Kartu Belakang (QR Code)' : 'Lihat Kartu Depan (Identitas & Foto)'}
+                  </span>
+                </button>
               </div>
 
               {/* Actions & Security Info */}
@@ -266,7 +337,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                     <span>Kartu Digital Terverifikasi</span>
                   </div>
                   <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    QR Code unik Anda terhubung langsung dengan Nomor KTA <strong>{record?.ktaNumber}</strong> dan dapat dipindai oleh panitia pada seluruh kegiatan resmi HW Jawa Tengah.
+                    Nomor KTA <strong className="tabular-nums">{record?.ktaNumber}</strong> dilengkapi sisi depan (identitas &amp; foto resmi) dan sisi belakang (QR Code presensi kegiatan resmi HW Jawa Tengah).
                   </p>
                 </div>
 
@@ -281,11 +352,21 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                   <button
                     type="button"
                     disabled={exporting !== null || !record}
-                    onClick={handleDownloadPng}
+                    onClick={() => handleDownloadPng('front')}
                     className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
                   >
-                    {exporting === 'png' ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
-                    <span>Download PNG (HD)</span>
+                    {exporting === 'png-front' ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                    <span>Download PNG Kartu Depan</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={exporting !== null || !record}
+                    onClick={() => handleDownloadPng('back')}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-emerald-50 border border-emerald-300 disabled:opacity-60 text-emerald-900 text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    {exporting === 'png-back' ? <Loader2 size={16} className="animate-spin" /> : <QrCode size={16} className="text-emerald-700" />}
+                    <span>Download PNG Kartu Belakang (QR)</span>
                   </button>
 
                   <button
@@ -295,7 +376,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                     className="w-full py-3.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
                   >
                     {exporting === 'pdf' ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />}
-                    <span>Download PDF Siap Cetak</span>
+                    <span>Download PDF Siap Cetak (2 Sisi)</span>
                   </button>
 
                   <button
@@ -311,7 +392,7 @@ export const DigitalMemberCardModal: React.FC<DigitalMemberCardModalProps> = ({
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1">
                   <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Keamanan QR</p>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    QR Code menggunakan token acak terenkripsi tanpa menyimpan password atau email pribadi. Jangan bagikan tangkapan layar QR ke pihak tidak berwenang.
+                    QR Code pada kartu belakang menggunakan token acak terenkripsi tanpa menyimpan password atau email pribadi. Jangan bagikan tangkapan layar QR ke pihak tidak berwenang.
                   </p>
                 </div>
               </div>

@@ -10314,6 +10314,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
                   >
                     <option value="Tunas Athfal">Tunas Athfal</option>
+                    <option value="Athfal">Athfal</option>
                     <option value="Pengenal">Pengenal</option>
                     <option value="Penghela">Penghela</option>
                     <option value="Penuntun">Penuntun</option>
@@ -10487,6 +10488,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       className="w-full p-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold"
                     >
                       <option value="Tunas Athfal">Tunas Athfal</option>
+                      <option value="Athfal">Athfal</option>
                       <option value="Pengenal">Pengenal</option>
                       <option value="Penghela">Penghela</option>
                       <option value="Penuntun">Penuntun</option>
@@ -11421,10 +11423,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       onChange={(e) => setFormData((f: any) => ({ ...f, golonganPelatih: e.target.value }))}
                       className="w-full p-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:ring-2 focus:ring-emerald-300 outline-none"
                     >
-                      <option value="Athfal">Tingkat Athfal</option>
-                      <option value="Pengenal">Tingkat Pengenal</option>
-                      <option value="Penghela">Tingkat Penghela</option>
-                      <option value="Penuntun">Tingkat Penuntun</option>
+                      <option value="Tunas Athfal">Tunas Athfal</option>
+                      <option value="Athfal">Athfal</option>
+                      <option value="Pengenal">Pengenal</option>
+                      <option value="Penghela">Penghela</option>
+                      <option value="Penuntun">Penuntun</option>
                     </select>
                   </div>
                 </div>
