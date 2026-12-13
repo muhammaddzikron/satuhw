@@ -69,7 +69,10 @@ import { sheetsService } from '../services/sheetsService';
 import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
-import { getAssignedTrainingActivitiesForUser } from '../utils/trainingUtils';
+import {
+  getAssignedTrainingActivitiesForUser,
+  isLegacySoloOrPlainJayaMelati1Activity
+} from '../utils/trainingUtils';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import {
   parseSosmedList,
@@ -366,7 +369,7 @@ export default function HomePage() {
     try {
       const stored = JSON.parse(localStorage.getItem('hw_training_activities') || '[]');
       if (Array.isArray(stored)) {
-        return stored.filter(isOnlyTrainingActivity);
+        return stored.filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a));
       }
     } catch {}
     return [];
@@ -535,7 +538,7 @@ export default function HomePage() {
           : typeof sData.trainingActivities === 'string'
             ? JSON.parse(sData.trainingActivities || '[]')
             : [];
-        const cleanActs = acts.filter(isOnlyTrainingActivity);
+        const cleanActs = acts.filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a));
         setTrainingActivities(cleanActs);
         setTimeout(() => {
           try { localStorage.setItem('hw_training_activities', JSON.stringify(cleanActs)); } catch (e) {}
@@ -590,12 +593,12 @@ export default function HomePage() {
   const activeTrainings = React.useMemo(() => {
     const map = new Map<string, any>();
     (trainingActivities || []).forEach((act: any) => {
-      if (act && act.id && isOnlyTrainingActivity(act)) {
+      if (act && act.id && isOnlyTrainingActivity(act) && !isLegacySoloOrPlainJayaMelati1Activity(act)) {
         map.set(act.id, act);
       }
     });
     (activitiesList || []).forEach((act: any) => {
-      if (!act || !act.id || !isOnlyTrainingActivity(act)) return;
+      if (!act || !act.id || !isOnlyTrainingActivity(act) || isLegacySoloOrPlainJayaMelati1Activity(act)) return;
       if (map.has(act.id)) {
         const prev = map.get(act.id) || {};
         const merged = { ...prev, ...act };
@@ -614,7 +617,13 @@ export default function HomePage() {
         map.set(act.id, act);
       }
     });
-    return Array.from(map.values()).filter(act => isOnlyTrainingActivity(act) && String(act.status || '').trim().toLowerCase() !== 'tutup' && String(act.status || '').trim().toLowerCase() !== 'selesai');
+    return Array.from(map.values()).filter(
+      act =>
+        isOnlyTrainingActivity(act) &&
+        !isLegacySoloOrPlainJayaMelati1Activity(act) &&
+        String(act.status || '').trim().toLowerCase() !== 'tutup' &&
+        String(act.status || '').trim().toLowerCase() !== 'selesai'
+    );
   }, [trainingActivities, activitiesList]);
 
   useEffect(() => {

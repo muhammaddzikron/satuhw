@@ -62,7 +62,8 @@ import {
   extractPenugasanWajib2,
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS,
-  getAssignedTrainingActivitiesForUser
+  getAssignedTrainingActivitiesForUser,
+  isLegacySoloOrPlainJayaMelati1Activity
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -185,29 +186,37 @@ export default function PelatihanPage() {
         if (settingsData && settingsData.trainingActivities !== undefined) {
           const acts = (Array.isArray(settingsData.trainingActivities)
             ? settingsData.trainingActivities
-            : JSON.parse(settingsData.trainingActivities || '[]')).filter(isOnlyTrainingActivity);
-          acts.forEach(a => { if (a && a.id) map.set(a.id, a); });
+            : JSON.parse(settingsData.trainingActivities || '[]')).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
+          acts.forEach((a: any) => { if (a && a.id) map.set(a.id, a); });
         }
         if (Array.isArray(generalActs)) {
-          generalActs.filter(isOnlyTrainingActivity).forEach(a => {
-            if (a && a.id) {
-              if (map.has(a.id)) {
-                const prev = map.get(a.id);
-                const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
-                const nextTs = a?.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-                const merged = prevTs > nextTs ? { ...a, ...prev } : { ...prev, ...a };
-                if (prevTs === nextTs || (!prevTs && !nextTs)) {
-                  merged.proposalUrl = String(a.proposalUrl || prev.proposalUrl || a.linkProposal || prev.linkProposal || a.proposal || prev.proposal || '').trim();
-                  merged.jadwalUrl = String(a.jadwalUrl || prev.jadwalUrl || a.jadwalPelatihanUrl || prev.jadwalPelatihanUrl || a.linkJadwal || prev.linkJadwal || '').trim();
+          generalActs
+            .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+            .forEach((a: any) => {
+              if (a && a.id) {
+                if (map.has(a.id)) {
+                  const prev = map.get(a.id);
+                  const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
+                  const nextTs = a?.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+                  const merged = prevTs > nextTs ? { ...a, ...prev } : { ...prev, ...a };
+                  if (prevTs === nextTs || (!prevTs && !nextTs)) {
+                    merged.proposalUrl = String(a.proposalUrl || prev.proposalUrl || a.linkProposal || prev.linkProposal || a.proposal || prev.proposal || '').trim();
+                    merged.jadwalUrl = String(a.jadwalUrl || prev.jadwalUrl || a.jadwalPelatihanUrl || prev.jadwalPelatihanUrl || a.linkJadwal || prev.linkJadwal || '').trim();
+                  }
+                  map.set(a.id, merged);
+                } else {
+                  map.set(a.id, a);
                 }
-                map.set(a.id, merged);
-              } else {
-                map.set(a.id, a);
               }
-            }
-          });
+            });
         }
-        setTrainingActivities(Array.from(map.values()).filter(isOnlyTrainingActivity));
+        setTrainingActivities(
+          Array.from(map.values()).filter(
+            (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+          )
+        );
       } catch (err) {
         console.error('Failed to fetch settings for activities:', err);
       }
@@ -319,16 +328,22 @@ export default function PelatihanPage() {
         try {
           const acts = (Array.isArray(settingsData.trainingActivities)
             ? settingsData.trainingActivities
-            : JSON.parse(settingsData.trainingActivities || '[]')).filter(isOnlyTrainingActivity);
+            : JSON.parse(settingsData.trainingActivities || '[]')).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
           setTrainingActivities(prev => {
             const map = new Map<string, any>();
-            (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
+            (prev || [])
+              .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+              .forEach(a => { if (a && a.id) map.set(a.id, a); });
             acts.forEach((a: any) => {
               if (a && a.id) {
                 map.set(a.id, map.has(a.id) ? { ...map.get(a.id), ...a } : a);
               }
             });
-            return Array.from(map.values()).filter(isOnlyTrainingActivity);
+            return Array.from(map.values()).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
           });
         } catch (e) {}
       }
@@ -338,13 +353,17 @@ export default function PelatihanPage() {
       if (!isMounted || !acts || acts.length === 0) return;
       setTrainingActivities(prev => {
         const map = new Map<string, any>();
-        (prev || []).filter(isOnlyTrainingActivity).forEach(a => { if (a && a.id) map.set(a.id, a); });
+        (prev || [])
+          .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+          .forEach(a => { if (a && a.id) map.set(a.id, a); });
         acts.forEach((a: any) => {
-          if (a && a.id && isOnlyTrainingActivity(a)) {
+          if (a && a.id && isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
             map.set(a.id, map.has(a.id) ? { ...(map.get(a.id) || {}), ...a } : a);
           }
         });
-        return Array.from(map.values()).filter(isOnlyTrainingActivity);
+        return Array.from(map.values()).filter(
+          (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+        );
       });
     });
 

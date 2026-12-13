@@ -11,7 +11,9 @@ import { getTestConfigForTarget } from '../../data/trainingQuestions';
 import {
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS,
-  normalizeTrainingKey
+  normalizeTrainingKey,
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant
 } from '../../utils/trainingUtils';
 
 interface RekapEvaluasiPanelProps {
@@ -55,20 +57,28 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
   const activityOptions = useMemo(() => {
     const set = new Set<string>();
     (settings?.trainingActivities || []).forEach((a: any) => {
-      if (a?.namaKegiatan) set.add(a.namaKegiatan);
+      if (a?.namaKegiatan && !isLegacySoloOrPlainJayaMelati1Activity(a)) set.add(a.namaKegiatan);
     });
     trainingApps.forEach((app) => {
-      if (app.pelatihanAkanDiikuti) set.add(app.pelatihanAkanDiikuti);
+      if (
+        app.pelatihanAkanDiikuti &&
+        !isLegacySoloTrainingParticipant(app) &&
+        !isLegacySoloOrPlainJayaMelati1Activity(app.pelatihanAkanDiikuti)
+      ) {
+        set.add(app.pelatihanAkanDiikuti);
+      }
     });
     return Array.from(set);
   }, [settings?.trainingActivities, trainingApps]);
 
   const evaluatedRows = useMemo(() => {
-    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    const acts = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
+      .filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
     const q = searchQuery.toLowerCase().trim();
 
     return trainingApps
       .filter((app) => {
+        if (isLegacySoloTrainingParticipant(app)) return false;
         const st = String(app.status || '').toLowerCase();
         return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
       })

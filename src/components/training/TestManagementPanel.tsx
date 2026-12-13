@@ -21,7 +21,13 @@ import {
   ParsedQuestionExcelResult
 } from '../../utils/trainingExcelUtils';
 import { QuestionType, TestLifecycleStatus } from '../../types';
-import { getAppPreTestScore, getAppPostTestScore, EVALUATION_WEIGHTS, doesTrainingAppMatchActivity } from '../../utils/trainingUtils';
+import {
+  getAppPreTestScore,
+  getAppPostTestScore,
+  EVALUATION_WEIGHTS,
+  doesTrainingAppMatchActivity,
+  isLegacySoloOrPlainJayaMelati1Activity
+} from '../../utils/trainingUtils';
 import {
   exportPw1ExamRecapExcel,
   exportPw1ExamRecapPdf,
@@ -94,7 +100,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
       : [{ key: 'global', label: 'Global (Default Semua Pelatihan)' }];
     const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
     acts.forEach((a: any) => {
-      if (a?.id && a?.namaKegiatan) {
+      if (a?.id && a?.namaKegiatan && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
         opts.push({ key: a.id, label: `Kegiatan: ${a.namaKegiatan}` });
       }
     });

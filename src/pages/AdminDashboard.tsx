@@ -290,7 +290,10 @@ import { CopyAccountButton } from '../components/CopyAccountButton';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { CODE_GS_CONTENT as codeGsText } from '../services/codeGsText';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
-import { DEFAULT_JM1_SOLO_ACTIVITY } from '../utils/trainingUtils';
+import {
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant
+} from '../utils/trainingUtils';
 import { uploadImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
 import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 import { exportRowsToXlsx } from '../utils/trainingExcelUtils';
@@ -485,7 +488,9 @@ export default function AdminDashboard() {
           ...cached,
           gSheetApiUrl: base.gSheetApiUrl,
           trainingTypes: Array.isArray(cached.trainingTypes) ? cached.trainingTypes : base.trainingTypes,
-          trainingActivities: (Array.isArray(cached.trainingActivities) ? cached.trainingActivities : []).filter(isOnlyTrainingActivity),
+          trainingActivities: (Array.isArray(cached.trainingActivities) ? cached.trainingActivities : []).filter(
+            (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+          ),
           trainingLocations: Array.isArray(cached.trainingLocations) ? cached.trainingLocations : base.trainingLocations,
           trainingDates: Array.isArray(cached.trainingDates) ? cached.trainingDates : base.trainingDates,
           assignedTasks: Array.isArray(cached.assignedTasks) ? cached.assignedTasks : base.assignedTasks
@@ -1238,19 +1243,25 @@ export default function AdminDashboard() {
 
   const allTrainingActivitiesList = useMemo(() => {
     const map = new Map<string, any>();
-    (settings.trainingActivities || []).filter(isOnlyTrainingActivity).forEach((a: any) => {
-      if (a && a.id) map.set(a.id, a);
-    });
-    (activitiesList || []).filter(isOnlyTrainingActivity).forEach((a: any) => {
-      if (a && a.id) {
-        if (map.has(a.id)) {
-          map.set(a.id, { ...map.get(a.id), ...a });
-        } else {
-          map.set(a.id, a);
+    (settings.trainingActivities || [])
+      .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+      .forEach((a: any) => {
+        if (a && a.id) map.set(a.id, a);
+      });
+    (activitiesList || [])
+      .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+      .forEach((a: any) => {
+        if (a && a.id) {
+          if (map.has(a.id)) {
+            map.set(a.id, { ...map.get(a.id), ...a });
+          } else {
+            map.set(a.id, a);
+          }
         }
-      }
-    });
-    return Array.from(map.values()).filter(isOnlyTrainingActivity);
+      });
+    return Array.from(map.values()).filter(
+      (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+    );
   }, [settings.trainingActivities, activitiesList]);
 
   const scopedTrainingActivities = useMemo(() => {
@@ -1918,26 +1929,24 @@ export default function AdminDashboard() {
   const handleSetAllToActivity = async (targetAct?: any) => {
     const acts = allTrainingActivitiesList || [];
     let act = targetAct;
-    if (!act) {
-      act = acts.find((a: any) =>
-        (a?.jenisPelatihan && a.jenisPelatihan.toLowerCase().includes('jaya melati 1')) ||
-        (a?.namaKegiatan && a.namaKegiatan.toLowerCase().includes('jaya melati 1'))
-      );
-    }
-
     if (!act && acts.length > 0) {
       act = acts[0];
     }
 
-    const activityName = act?.namaKegiatan || act?.jenisPelatihan || 'Pelatihan Jaya Melati 1 Solo';
-    const activityJenis = act?.jenisPelatihan || 'Jaya Melati 1';
-    const activityLokasi = act?.lokasiPelatihan || act?.lokasi || 'Kwarda HW Solo';
-    const activityTanggal = act?.tanggalPelatihan || act?.tanggal || '22 - 23 Agustus dan 11 - 13 September 2026';
-    const activityBiaya = act?.biayaPelatihan || act?.biaya || 'Rp 550.000';
-    const activityRekening = act?.rekeningPembiayaan || act?.rekeningPembayaran || 'BNI 0282085562 a.n. Laily Purnamawati';
-    const activityPelatih = act?.namaPelatih || act?.pelatih || 'Muhammad Dzikron, Eni Winarti, Wahyu Dewayanto, Dwi Suparwanto, Agus Dwi Setiawan, Puryadi';
-    const activityAsisten = act?.asistenPelatih || 'Retiana Maharani';
-    const activityId = act?.id || 'act-jm1-solo';
+    if (!act || isLegacySoloOrPlainJayaMelati1Activity(act)) {
+      showToast('error', 'Belum ada Program Pelatihan aktif yang dapat ditugaskan.');
+      return;
+    }
+
+    const activityName = act.namaKegiatan || act.jenisPelatihan || '';
+    const activityJenis = act.jenisPelatihan || 'Jaya Melati 1';
+    const activityLokasi = act.lokasiPelatihan || act.lokasi || '';
+    const activityTanggal = act.tanggalPelatihan || act.tanggal || '';
+    const activityBiaya = act.biayaPelatihan || act.biaya || '';
+    const activityRekening = act.rekeningPembiayaan || act.rekeningPembayaran || '';
+    const activityPelatih = act.namaPelatih || act.pelatih || '';
+    const activityAsisten = act.asistenPelatih || '';
+    const activityId = act.id || '';
 
     try {
       setLoading(true);
@@ -1961,7 +1970,7 @@ export default function AdminDashboard() {
         pelatih: activityPelatih,
         asistenPelatih: activityAsisten,
         status: 'Buka',
-        deskripsi: act?.deskripsi || 'Pelatihan Jaya Melati 1 Kwarda HW Solo'
+        deskripsi: act.deskripsi || ''
       };
 
       // Optimistic update
@@ -1975,8 +1984,8 @@ export default function AdminDashboard() {
         ...prev,
         trainingActivities: [payload],
         trainingTypes: [activityJenis],
-        trainingLocations: [activityLokasi],
-        trainingDates: [activityTanggal]
+        trainingLocations: activityLokasi ? [activityLokasi] : [],
+        trainingDates: activityTanggal ? [activityTanggal] : []
       }));
 
       const res = await sheetsService.bulkSetAllTrainingParticipantsToActivity(payload);
@@ -1997,14 +2006,6 @@ export default function AdminDashboard() {
       setLoading(false);
       setBackgroundProcessingText(null);
     }
-  };
-
-  const handleSetAllToJayaMelati1Solo = async () => {
-    const jm1Act = (allTrainingActivitiesList || []).find((a: any) => 
-      (a?.jenisPelatihan && a.jenisPelatihan.toLowerCase().includes('jaya melati 1')) ||
-      (a?.namaKegiatan && a.namaKegiatan.toLowerCase().includes('jaya melati 1'))
-    );
-    return handleSetAllToActivity(jm1Act);
   };
 
   const handleSyncAndGenerateTrainingSubmissions = async () => {
@@ -2096,25 +2097,6 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleRestoreSolo70Participants = async () => {
-    const confirmRestore = window.confirm(
-      "Kembalikan data Pelatihan di Solo sejumlah 76 peserta resmi (Jaya Melati 1 Solo) dan hapus data pelatihan lainnya?"
-    );
-    if (!confirmRestore) return;
-
-    setBackgroundProcessingText("Memulihkan 76 peserta resmi Pelatihan Jaya Melati 1 Solo...");
-    try {
-      const res = await sheetsService.restoreSolo70TrainingParticipants();
-      const updatedApps = await sheetsService.getTrainingApplications(true);
-      setTrainingApps(updatedApps);
-      showToast("success", `Berhasil mengembalikan ${res.count || updatedApps.length} data peserta Pelatihan Jaya Melati 1 Solo!`);
-    } catch (err: any) {
-      console.error("Restore error:", err);
-      showToast("error", "Gagal memulihkan data peserta Solo: " + (err?.message || err));
-    } finally {
-      setBackgroundProcessingText(null);
-    }
-  };
 
   const handleSaveSchedule = async (appId: string) => {
     try {
@@ -3095,6 +3077,7 @@ export default function AdminDashboard() {
 
   const isValidTrainingApp = (t: any) => {
     if (!t) return false;
+    if (isLegacySoloTrainingParticipant(t)) return false;
     const name = (t?.nama || t?.namaLengkap || '').trim();
     const email = (t?.email || '').toLowerCase().trim();
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
@@ -3157,13 +3140,16 @@ export default function AdminDashboard() {
     }).catch(e => console.warn('getMembers error:', e))
       .finally(() => setIsMembersSyncing(false));
 
+    // Purge legacy "Pelatihan Jaya Melati 1 Solo" & plain "Jaya Melati 1" cache, Firestore, and Sheets before live sync
+    sheetsService.purgeLegacySoloAndPlainJm1TrainingData().catch(() => {});
+
     sheetsService.getTrainingApplications().then(trainings => {
       if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
     }).catch(e => console.warn('getTrainingApplications error:', e));
 
     Promise.allSettled([
       sheetsService.getActivities().then(activities => {
-        if (activities) setActivitiesList(activities || []);
+        if (activities) setActivitiesList((activities || []).filter((a: any) => !isLegacySoloOrPlainJayaMelati1Activity(a)));
       }).catch(e => console.warn('getActivities error:', e)),
       sheetsService.getSettings().then(settingsData => {
         if (settingsData) {
@@ -3172,7 +3158,9 @@ export default function AdminDashboard() {
             ...settingsData,
             gSheetApiUrl: prev.gSheetApiUrl,
             trainingTypes: Array.isArray(settingsData.trainingTypes) ? settingsData.trainingTypes : ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'],
-            trainingActivities: (Array.isArray(settingsData.trainingActivities) ? settingsData.trainingActivities : []).filter(isOnlyTrainingActivity),
+            trainingActivities: (Array.isArray(settingsData.trainingActivities) ? settingsData.trainingActivities : []).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            ),
             trainingLocations: Array.isArray(settingsData.trainingLocations) ? settingsData.trainingLocations : [],
             trainingDates: Array.isArray(settingsData.trainingDates) ? settingsData.trainingDates : [],
             assignedTasks: Array.isArray(settingsData.assignedTasks) 
@@ -3226,13 +3214,16 @@ export default function AdminDashboard() {
     });
 
     const unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
-      setActivitiesList(acts || []);
-      if (Array.isArray(acts) && acts.length > 0) {
-        const trainActs = acts.filter(isOnlyTrainingActivity);
+      const safeActs = (acts || []).filter((a: any) => !isLegacySoloOrPlainJayaMelati1Activity(a));
+      setActivitiesList(safeActs);
+      if (safeActs.length > 0) {
+        const trainActs = safeActs.filter(isOnlyTrainingActivity);
         if (trainActs.length > 0) {
           setSettings(prev => {
             const m = new Map<string, any>();
-            (prev.trainingActivities || []).filter(isOnlyTrainingActivity).forEach((a: any) => { if (a && a.id) m.set(a.id, a); });
+            (prev.trainingActivities || [])
+              .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+              .forEach((a: any) => { if (a && a.id) m.set(a.id, a); });
             trainActs.forEach((a: any) => {
               if (a && a.id) {
                 if (m.has(a.id)) {
@@ -3242,7 +3233,9 @@ export default function AdminDashboard() {
                 }
               }
             });
-            const allActs = Array.from(m.values()).filter(isOnlyTrainingActivity);
+            const allActs = Array.from(m.values()).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
             const locs = Array.isArray(prev.trainingLocations) ? [...prev.trainingLocations] : [];
             const dts = Array.isArray(prev.trainingDates) ? [...prev.trainingDates] : [];
             allActs.forEach((a: any) => {
@@ -3305,7 +3298,13 @@ export default function AdminDashboard() {
           ...(detail.testSettingsUpdatedAt ? { testSettingsUpdatedAt: detail.testSettingsUpdatedAt } : {}),
           ...(detail.preTestQuestions ? { preTestQuestions: detail.preTestQuestions } : {}),
           ...(detail.postTestQuestions ? { postTestQuestions: detail.postTestQuestions } : {}),
-          ...(Array.isArray(detail.trainingActivities) ? { trainingActivities: detail.trainingActivities.filter(isOnlyTrainingActivity) } : {}),
+          ...(Array.isArray(detail.trainingActivities)
+            ? {
+                trainingActivities: detail.trainingActivities.filter(
+                  (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+                )
+              }
+            : {}),
           ...(detail.trainingTrainerConfigs ? { trainingTrainerConfigs: detail.trainingTrainerConfigs } : {})
         }));
       } else {

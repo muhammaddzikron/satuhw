@@ -9,7 +9,9 @@ import {
 } from '../../data/trainingData';
 import {
   getAttendanceStatsForApp,
-  normalizeTrainingKey
+  normalizeTrainingKey,
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant
 } from '../../utils/trainingUtils';
 import {
   exportAttendanceSummaryExcel,
@@ -57,7 +59,8 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
 
   const activitiesForJenjang = useMemo(() => {
-    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    const acts = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
+      .filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
     if (selectedJenjang === 'semua') return acts.filter((a: any) => a && a.namaKegiatan);
     return acts.filter((a: any) => {
       if (!a) return false;
@@ -77,11 +80,13 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   }, [settings, selectedJenjang, selectedActivity]);
 
   const approvedParticipants = useMemo(() => {
-    const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+    const acts = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
+      .filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
     const q = searchQuery.toLowerCase().trim();
 
     return trainingApps
       .filter((app) => {
+        if (isLegacySoloTrainingParticipant(app)) return false;
         const st = String(app.status || '').toLowerCase();
         if (st !== 'approved' && st !== 'aktif' && st !== 'terverifikasi' && st !== 'disetujui') return false;
 

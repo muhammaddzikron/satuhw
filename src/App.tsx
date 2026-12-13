@@ -695,6 +695,9 @@ export default function App() {
       }
     } catch (e) {}
 
+    // Purge legacy "Pelatihan Jaya Melati 1 Solo" & plain "Jaya Melati 1" cache, Firestore, and Sheets once per browser
+    sheetsService.purgeLegacySoloAndPlainJm1TrainingData().catch(() => {});
+
     return () => {
       if (warmTimer !== undefined) {
         window.clearTimeout(warmTimer);

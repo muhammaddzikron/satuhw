@@ -2,7 +2,11 @@ import React, { useState, useMemo } from 'react';
 import {
   Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText
 } from 'lucide-react';
-import { extractPenugasanWajib2 } from '../../utils/trainingUtils';
+import {
+  extractPenugasanWajib2,
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant
+} from '../../utils/trainingUtils';
 import {
   exportPw2RecapExcel,
   exportPw2RecapPdf,
@@ -52,10 +56,16 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
     const set = new Set<string>();
     const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
     acts.forEach((a: any) => {
-      if (a?.namaKegiatan) set.add(String(a.namaKegiatan));
+      if (a?.namaKegiatan && !isLegacySoloOrPlainJayaMelati1Activity(a)) set.add(String(a.namaKegiatan));
     });
     trainingApps.forEach((app) => {
-      if (app?.pelatihanAkanDiikuti) set.add(String(app.pelatihanAkanDiikuti));
+      if (
+        app?.pelatihanAkanDiikuti &&
+        !isLegacySoloTrainingParticipant(app) &&
+        !isLegacySoloOrPlainJayaMelati1Activity(app.pelatihanAkanDiikuti)
+      ) {
+        set.add(String(app.pelatihanAkanDiikuti));
+      }
     });
     return Array.from(set);
   }, [settings?.trainingActivities, trainingApps]);
@@ -64,6 +74,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
     const q = searchQuery.toLowerCase().trim();
     return trainingApps
       .filter((app) => {
+        if (isLegacySoloTrainingParticipant(app)) return false;
         const st = String(app?.status || '').toLowerCase();
         return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
       })

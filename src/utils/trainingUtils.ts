@@ -971,12 +971,12 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     return {
       ...base,
       status: normStatus,
-      pelatihanAkanDiikuti: base.pelatihanAkanDiikuti || 'Pelatihan Jaya Melati 1 Solo',
-      tingkatan: base.tingkatan || 'Jaya Melati 1',
-      lokasiPelatihan: base.lokasiPelatihan || 'Kwarda HW Solo',
-      tanggalPelatihan: base.tanggalPelatihan || '22 - 23 Agustus dan 11 - 13 September 2026',
-      biayaPelatihan: base.biayaPelatihan || 'Rp 550.000',
-      rekeningPembiayaan: base.rekeningPembiayaan || 'BNI 0282085562 a.n. Laily Purnamawati',
+      pelatihanAkanDiikuti: base.pelatihanAkanDiikuti || '',
+      tingkatan: base.tingkatan || base.jenisPelatihan || 'Jaya Melati 1',
+      lokasiPelatihan: base.lokasiPelatihan || '',
+      tanggalPelatihan: base.tanggalPelatihan || '',
+      biayaPelatihan: base.biayaPelatihan || '',
+      rekeningPembiayaan: base.rekeningPembiayaan || '',
       photo: bestPhoto || base.photo || '',
       userId: bestUserId || base.userId,
       email: bestEmail || base.email,
@@ -2384,4 +2384,192 @@ export const purgeDeletedTrainingLocalCaches = (victims: any[] = []): void => {
     } catch {}
   }
 };
+
+export const isLegacySoloTrainingActivity = (actOrName: any): boolean => {
+  if (!actOrName) return false;
+  const isObj = typeof actOrName === 'object';
+  const id = isObj ? String(actOrName.id || '').toLowerCase().trim() : '';
+  const name = (
+    isObj
+      ? String(
+          actOrName.namaKegiatan ||
+            actOrName.namaPelatihan ||
+            actOrName.title ||
+            actOrName.pelatihanAkanDiikuti ||
+            actOrName.kategori ||
+            ''
+        )
+      : String(actOrName)
+  )
+    .toLowerCase()
+    .trim();
+  const loc = isObj
+    ? String(actOrName.lokasiPelatihan || actOrName.lokasi || actOrName.location || '')
+        .toLowerCase()
+        .trim()
+    : '';
+  if (id === 'act-jm1-solo') return true;
+  if (name.includes('jaya melati 1 solo') || name.includes('jm1 solo')) return true;
+  if (loc === 'kwarda hw solo' && !name.includes('semarang')) return true;
+  return false;
+};
+
+export const isPlainJayaMelati1Activity = (actOrName: any): boolean => {
+  if (!actOrName) return false;
+  const isObj = typeof actOrName === 'object';
+  const id = isObj ? String(actOrName.id || '').toLowerCase().trim() : '';
+  if (id === 'act-jati1-default') return true;
+  const name = (
+    isObj
+      ? String(
+          actOrName.namaKegiatan ||
+            actOrName.namaPelatihan ||
+            actOrName.title ||
+            actOrName.pelatihanAkanDiikuti ||
+            ''
+        )
+      : String(actOrName)
+  )
+    .toLowerCase()
+    .trim();
+  return (
+    name === 'jaya melati 1' ||
+    name === 'pelatihan jaya melati 1' ||
+    name === 'jati 1' ||
+    name === 'jati1'
+  );
+};
+
+export const isLegacySoloOrPlainJayaMelati1Activity = (actOrName: any): boolean => {
+  return isLegacySoloTrainingActivity(actOrName) || isPlainJayaMelati1Activity(actOrName);
+};
+
+export const isLegacySoloTrainingParticipant = (app: any): boolean => {
+  if (!app || typeof app !== 'object') return false;
+  const id = String(app.id || '').toLowerCase().trim();
+  const actId = String(app.activityId || app.activity_id || app.kegiatanId || '')
+    .toLowerCase()
+    .trim();
+  const prog = String(app.pelatihanAkanDiikuti || app.namaKegiatan || '')
+    .toLowerCase()
+    .trim();
+  const loc = String(app.lokasiPelatihan || app.lokasi || '')
+    .toLowerCase()
+    .trim();
+  const rem = String(app.remark || '').toLowerCase().trim();
+
+  if (id.startsWith('train-jm1-solo')) return true;
+  if (actId === 'act-jm1-solo') return true;
+  if (prog.includes('jaya melati 1 solo') || prog.includes('jm1 solo')) return true;
+  if (loc === 'kwarda hw solo' && !prog.includes('semarang')) return true;
+  if (rem.includes('jaya melati 1 kwarda hw solo')) return true;
+  return false;
+};
+
+export const isPlainJayaMelati1OrphanParticipant = (
+  app: any,
+  activeActivities: any[] = []
+): boolean => {
+  if (!app || typeof app !== 'object') return false;
+  const prog = String(app.pelatihanAkanDiikuti || app.namaKegiatan || '')
+    .toLowerCase()
+    .trim();
+  if (!isPlainJayaMelati1Activity(prog)) return false;
+
+  const actId = String(app.activityId || app.activity_id || app.kegiatanId || '').trim();
+  const loc = String(app.lokasiPelatihan || app.lokasi || '')
+    .toLowerCase()
+    .trim();
+  const nonLegacyActs = (Array.isArray(activeActivities) ? activeActivities : []).filter(
+    (a) => a && !isLegacySoloOrPlainJayaMelati1Activity(a)
+  );
+  const matchesRealActivity = nonLegacyActs.some((a) => {
+    const aId = String(a.id || '').trim();
+    const aLoc = String(a.lokasiPelatihan || a.lokasi || '')
+      .toLowerCase()
+      .trim();
+    if (actId && aId && actId === aId) return true;
+    if (loc && aLoc && (loc === aLoc || aLoc.includes(loc) || loc.includes(aLoc))) return true;
+    return false;
+  });
+  return !matchesRealActivity;
+};
+
+export const normalizeParticipantProgramWithActivities = (
+  app: any,
+  activeActivities: any[] = []
+): any => {
+  if (!app || typeof app !== 'object') return app;
+  const prog = String(app.pelatihanAkanDiikuti || '').trim();
+  if (!isPlainJayaMelati1Activity(prog)) return app;
+
+  const nonLegacyActs = (Array.isArray(activeActivities) ? activeActivities : []).filter(
+    (a) => a && !isLegacySoloOrPlainJayaMelati1Activity(a)
+  );
+  const actId = String(app.activityId || app.activity_id || app.kegiatanId || '').trim();
+  const loc = String(app.lokasiPelatihan || app.lokasi || '')
+    .toLowerCase()
+    .trim();
+  const matched = nonLegacyActs.find((a) => {
+    const aId = String(a.id || '').trim();
+    const aLoc = String(a.lokasiPelatihan || a.lokasi || '')
+      .toLowerCase()
+      .trim();
+    if (actId && aId && actId === aId) return true;
+    if (loc && aLoc && (loc === aLoc || aLoc.includes(loc) || loc.includes(aLoc))) return true;
+    return false;
+  });
+  if (matched && matched.namaKegiatan) {
+    return {
+      ...app,
+      activityId: matched.id || app.activityId,
+      pelatihanAkanDiikuti: matched.namaKegiatan,
+      namaKegiatan: matched.namaKegiatan
+    };
+  }
+  return app;
+};
+
+export const sanitizeTrainingSettingsObject = (settingsObj: any): any => {
+  if (!settingsObj || typeof settingsObj !== 'object') return settingsObj;
+  const next: any = { ...settingsObj };
+
+  if (Array.isArray(next.trainingActivities)) {
+    next.trainingActivities = next.trainingActivities.filter(
+      (a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a)
+    );
+  }
+  if (Array.isArray(next.trainingLocations)) {
+    next.trainingLocations = next.trainingLocations.filter(
+      (loc: any) => String(loc || '').trim().toLowerCase() !== 'kwarda hw solo'
+    );
+  }
+  if (Array.isArray(next.trainingDates)) {
+    next.trainingDates = next.trainingDates.filter(
+      (dt: any) =>
+        String(dt || '').trim().toLowerCase() !== '22 - 23 agustus dan 11 - 13 september 2026'
+    );
+  }
+
+  const removeTargetKeys = ['act-jm1-solo', 'act-jati1-default', 'Pelatihan Jaya Melati 1 Solo', 'Jaya Melati 1'];
+  for (const mapKey of ['trainingTrainerConfigs', 'trainingPaymentConfigs', 'testConfigsByTarget', 'testAccessByTarget']) {
+    if (next[mapKey] && typeof next[mapKey] === 'object' && !Array.isArray(next[mapKey])) {
+      const cleanedMap: Record<string, any> = {};
+      for (const [k, v] of Object.entries(next[mapKey])) {
+        const kLow = k.toLowerCase().trim();
+        if (
+          removeTargetKeys.some((rk) => rk.toLowerCase() === kLow) ||
+          kLow.includes('jaya melati 1 solo')
+        ) {
+          continue;
+        }
+        cleanedMap[k] = v;
+      }
+      next[mapKey] = cleanedMap;
+    }
+  }
+
+  return next;
+};
+
 

@@ -27,7 +27,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { sheetsService } from '../services/sheetsService';
 import { isOnlyTrainingActivity } from '../utils/activityUtils';
-import { DEFAULT_TRAINING_TYPES } from '../utils/trainingUtils';
+import { DEFAULT_TRAINING_TYPES, isLegacySoloOrPlainJayaMelati1Activity } from '../utils/trainingUtils';
 import { DEFAULT_JENJANG_CONFIGS, resolveJenjangKey } from '../data/trainingData';
 
 export default function DaftarPelatihanPage() {
@@ -106,7 +106,7 @@ export default function DaftarPelatihanPage() {
             ? s.trainingActivities
             : typeof s.trainingActivities === 'string'
               ? JSON.parse(s.trainingActivities || '[]')
-              : []).filter(isOnlyTrainingActivity);
+              : []).filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a));
           types = Array.isArray(s.trainingTypes)
             ? s.trainingTypes
             : typeof s.trainingTypes === 'string'
@@ -117,17 +117,21 @@ export default function DaftarPelatihanPage() {
         const map = new Map<string, any>();
         activities.forEach(a => { if (a && a.id) map.set(a.id, a); });
         if (Array.isArray(generalActs)) {
-          generalActs.filter(isOnlyTrainingActivity).forEach(a => {
-            if (a && a.id) {
-              if (map.has(a.id)) {
-                map.set(a.id, { ...map.get(a.id), ...a });
-              } else {
-                map.set(a.id, a);
+          generalActs
+            .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+            .forEach(a => {
+              if (a && a.id) {
+                if (map.has(a.id)) {
+                  map.set(a.id, { ...map.get(a.id), ...a });
+                } else {
+                  map.set(a.id, a);
+                }
               }
-            }
-          });
+            });
         }
-        const mergedActivities = Array.from(map.values()).filter(isOnlyTrainingActivity);
+        const mergedActivities = Array.from(map.values()).filter(
+          (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+        );
         mergedActivities.forEach((a: any) => {
           const loc = a.lokasiPelatihan || a.lokasi || a.location;
           if (loc && !locations.includes(loc)) locations.push(loc);
@@ -157,11 +161,13 @@ export default function DaftarPelatihanPage() {
             ? newSettings.trainingActivities
             : typeof newSettings.trainingActivities === 'string'
               ? JSON.parse(newSettings.trainingActivities || '[]')
-              : []).filter(isOnlyTrainingActivity);
+              : []).filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a));
           setSettings(prev => {
             const m = new Map<string, any>();
-            (prev.trainingActivities || []).filter(isOnlyTrainingActivity).forEach((a: any) => { if (a && a.id) m.set(a.id, a); });
-            acts.forEach(a => {
+            (prev.trainingActivities || [])
+              .filter((a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+              .forEach((a: any) => { if (a && a.id) m.set(a.id, a); });
+            acts.forEach((a: any) => {
               if (a && a.id) {
                 if (m.has(a.id)) {
                   m.set(a.id, { ...m.get(a.id), ...a });
@@ -170,7 +176,9 @@ export default function DaftarPelatihanPage() {
                 }
               }
             });
-            const allActs = Array.from(m.values()).filter(isOnlyTrainingActivity);
+            const allActs = Array.from(m.values()).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
             return {
               ...prev,
               ...newSettings,
@@ -182,11 +190,13 @@ export default function DaftarPelatihanPage() {
         unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
           if (!acts || acts.length === 0) return;
           setSettings(prev => {
-            const currentActs = (Array.isArray(prev.trainingActivities) ? [...prev.trainingActivities] : []).filter(isOnlyTrainingActivity);
+            const currentActs = (Array.isArray(prev.trainingActivities) ? [...prev.trainingActivities] : []).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
             const m = new Map<string, any>();
             currentActs.forEach(a => { if (a && a.id) m.set(a.id, a); });
             acts.forEach(a => {
-              if (a && a.id && isOnlyTrainingActivity(a)) {
+              if (a && a.id && isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
                 if (m.has(a.id)) {
                   const prevAct = m.get(a.id) || {};
                   const merged = { ...prevAct, ...a };
@@ -206,7 +216,9 @@ export default function DaftarPelatihanPage() {
                 }
               }
             });
-            const allActs = Array.from(m.values()).filter(isOnlyTrainingActivity);
+            const allActs = Array.from(m.values()).filter(
+              (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
+            );
             const locs = Array.isArray(prev.trainingLocations) ? [...prev.trainingLocations] : [];
             const dts = Array.isArray(prev.trainingDates) ? [...prev.trainingDates] : [];
             allActs.forEach((a: any) => {

@@ -3,7 +3,11 @@ import {
   Search, Plus, FileSpreadsheet, FileText, CheckCircle2, Clock, XCircle,
   Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft
 } from 'lucide-react';
-import { normalizeTrainingKey } from '../../utils/trainingUtils';
+import {
+  normalizeTrainingKey,
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant
+} from '../../utils/trainingUtils';
 import { buildWhatsappUrl } from '../../utils/profilPengurusUtils';
 import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
 import { SmartAvatarImg } from '../common/SmartAvatarImg';
@@ -108,16 +112,40 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
     return m ? m[1] : String(new Date().getFullYear());
   };
 
+  const visibleTrainingApps = useMemo(() => {
+    const activeActs = Array.isArray(settings?.trainingActivities)
+      ? settings.trainingActivities.filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a))
+      : [];
+    return trainingApps.filter((app) => {
+      if (isLegacySoloTrainingParticipant(app)) return false;
+      const prog = String(app?.pelatihanAkanDiikuti || '').trim();
+      if (isLegacySoloOrPlainJayaMelati1Activity(prog)) {
+        const actId = String(app?.activityId || '').trim();
+        const loc = String(app?.lokasiPelatihan || app?.lokasi || '').toLowerCase().trim();
+        return activeActs.some((a: any) => {
+          const aId = String(a.id || '').trim();
+          const aLoc = String(a.lokasiPelatihan || a.lokasi || '').toLowerCase().trim();
+          return (actId && aId && actId === aId) || (loc && aLoc && (aLoc.includes(loc) || loc.includes(aLoc)));
+        });
+      }
+      return true;
+    });
+  }, [trainingApps, settings?.trainingActivities]);
+
   const activityOptions = useMemo(() => {
     const set = new Set<string>();
     (settings?.trainingActivities || []).forEach((a: any) => {
-      if (a?.namaKegiatan) set.add(a.namaKegiatan);
+      if (a?.namaKegiatan && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
+        set.add(a.namaKegiatan);
+      }
     });
-    trainingApps.forEach((app) => {
-      if (app.pelatihanAkanDiikuti) set.add(app.pelatihanAkanDiikuti);
+    visibleTrainingApps.forEach((app) => {
+      if (app.pelatihanAkanDiikuti && !isLegacySoloOrPlainJayaMelati1Activity(app.pelatihanAkanDiikuti)) {
+        set.add(app.pelatihanAkanDiikuti);
+      }
     });
     return Array.from(set);
-  }, [settings?.trainingActivities, trainingApps]);
+  }, [settings?.trainingActivities, visibleTrainingApps]);
 
   const jenjangOptions = useMemo(() => {
     const list = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
@@ -128,23 +156,23 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
 
   const yearOptions = useMemo(() => {
     const set = new Set<string>();
-    trainingApps.forEach((app) => set.add(getYearOfApp(app)));
+    visibleTrainingApps.forEach((app) => set.add(getYearOfApp(app)));
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [trainingApps]);
+  }, [visibleTrainingApps]);
 
   const kwardaOptions = useMemo(() => {
     const set = new Set<string>();
-    trainingApps.forEach((app) => {
+    visibleTrainingApps.forEach((app) => {
       const m = resolveMember(app);
       const kw = String(app.asalDaerah || m?.asalKwarda || '').trim();
       if (kw) set.add(kw);
     });
     return Array.from(set).sort();
-  }, [trainingApps, memberLookupMap]);
+  }, [visibleTrainingApps, memberLookupMap]);
 
   const filteredApps = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return trainingApps.filter((app) => {
+    return visibleTrainingApps.filter((app) => {
       const m = resolveMember(app);
       const nama = String(m?.namaLengkap || app.nama || app.namaLengkap || '').toLowerCase();
       const kta = String(app.noKta || app.nomorKta || app.nbm || m?.noKta || m?.nbm || '').toLowerCase();
@@ -175,7 +203,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       if (filterKwarda !== 'Semua' && kwarda !== filterKwarda) return false;
       return true;
     });
-  }, [trainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterPayment, filterStatus, filterKwarda, memberLookupMap, settings]);
+  }, [visibleTrainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterPayment, filterStatus, filterKwarda, memberLookupMap, settings]);
 
   const stats = useMemo(() => {
     const total = filteredApps.length;
@@ -208,14 +236,14 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   };
 
   const validSelectedIds = useMemo(() => {
-    const existing = new Set(trainingApps.map(a => String(a.id)));
+    const existing = new Set(visibleTrainingApps.map(a => String(a.id)));
     return selectedIds.filter(id => existing.has(id));
-  }, [selectedIds, trainingApps]);
+  }, [selectedIds, visibleTrainingApps]);
 
   const selectedApps = useMemo(() => {
     const set = new Set(validSelectedIds);
-    return trainingApps.filter(a => set.has(String(a.id)));
-  }, [trainingApps, validSelectedIds]);
+    return visibleTrainingApps.filter(a => set.has(String(a.id)));
+  }, [visibleTrainingApps, validSelectedIds]);
 
   const allPageSelected =
     paginatedRows.length > 0 && paginatedRows.every(row => validSelectedIds.includes(String(row.id)));
@@ -234,7 +262,9 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   };
 
   const availableTrainingActivities = useMemo(() => {
-    return Array.isArray(settings?.trainingActivities) ? settings.trainingActivities.filter((a: any) => a && (a.id || a.namaKegiatan)) : [];
+    return Array.isArray(settings?.trainingActivities)
+      ? settings.trainingActivities.filter((a: any) => a && (a.id || a.namaKegiatan) && !isLegacySoloOrPlainJayaMelati1Activity(a))
+      : [];
   }, [settings?.trainingActivities]);
 
   const runBulkAction = async (fn: () => Promise<void>, clearSelection = true) => {

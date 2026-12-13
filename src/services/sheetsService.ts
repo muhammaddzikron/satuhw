@@ -20,7 +20,13 @@ import {
   doesTrainingRecordMatchMember,
   isTrainingRecordBlockedByTombstone,
   computeMemberAfterTrainingDeletion,
-  purgeDeletedTrainingLocalCaches
+  purgeDeletedTrainingLocalCaches,
+  isLegacySoloTrainingActivity,
+  isLegacySoloOrPlainJayaMelati1Activity,
+  isLegacySoloTrainingParticipant,
+  isPlainJayaMelati1OrphanParticipant,
+  normalizeParticipantProgramWithActivities,
+  sanitizeTrainingSettingsObject
 } from '../utils/trainingUtils';
 import {
   isOnlyTrainingActivity,
@@ -607,12 +613,52 @@ export const initMockData = () => {
   }
 
   if (!localStorage.getItem('training_applications_initialized') || !localStorage.getItem('training_applications')) {
-    const initialTrainings = Array.isArray((INITIAL_SPREADSHEET_DATA as any).training)
-      ? (INITIAL_SPREADSHEET_DATA as any).training
-      : [];
-    safeStorageSet('training_applications', initialTrainings);
+    safeStorageSet('training_applications', []);
     safeStorageSet('training_applications_initialized', 'true');
   }
+
+  // Synchronously strip legacy Solo & plain "Jaya Melati 1" cache entries from localStorage on startup
+  try {
+    const rawSettings = localStorage.getItem('hw_settings');
+    const parsedSettings = rawSettings ? JSON.parse(rawSettings) : null;
+    const rawActs = localStorage.getItem('hw_activities');
+    const parsedActs = rawActs ? JSON.parse(rawActs) : [];
+    const nonLegacyActs = [
+      ...(Array.isArray(parsedSettings?.trainingActivities) ? parsedSettings.trainingActivities : []),
+      ...(Array.isArray(parsedActs) ? parsedActs : [])
+    ].filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
+
+    if (parsedSettings && typeof parsedSettings === 'object') {
+      safeStorageSet('hw_settings', sanitizeTrainingSettingsObject(parsedSettings));
+    }
+    if (Array.isArray(parsedActs)) {
+      safeStorageSet(
+        'hw_activities',
+        parsedActs.filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a))
+      );
+    }
+
+    const delActIds: string[] = (() => {
+      try { return JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]').map(String); } catch { return []; }
+    })();
+    safeStorageSet('hw_deleted_activities', Array.from(new Set([...delActIds, 'act-jm1-solo', 'act-jati1-default'])));
+
+    const delActTitles: string[] = (() => {
+      try { return JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]').map(String); } catch { return []; }
+    })();
+    safeStorageSet('hw_deleted_activity_titles', Array.from(new Set([...delActTitles, 'Pelatihan Jaya Melati 1 Solo', 'Jaya Melati 1'])));
+
+    const rawTrain = localStorage.getItem('training_applications');
+    if (rawTrain) {
+      const parsedTrain = JSON.parse(rawTrain);
+      if (Array.isArray(parsedTrain)) {
+        const cleanedTrain = parsedTrain
+          .filter((t: any) => t && !isLegacySoloTrainingParticipant(t) && !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs))
+          .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs));
+        safeStorageSet('training_applications', cleanedTrain);
+      }
+    }
+  } catch {}
 };
 
 initMockData();
@@ -3123,8 +3169,30 @@ export const sheetsService = {
       }
     };
 
+    const readNonLegacyActs = (): any[] => {
+      try {
+        const s = JSON.parse(localStorage.getItem('hw_settings') || '{}');
+        const a = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+        return [
+          ...(Array.isArray(s?.trainingActivities) ? s.trainingActivities : []),
+          ...(Array.isArray(a) ? a : [])
+        ].filter((item: any) => item && !isLegacySoloOrPlainJayaMelati1Activity(item));
+      } catch {
+        return [];
+      }
+    };
+
     const filterDeletedTrainingApps = (rawList: any[], deletedDocs: any[], deletedIds: string[]): any[] => {
-      return rawList.filter((item) => !isTrainingRecordBlockedByTombstone(item, deletedDocs, deletedIds));
+      const nonLegacyActs = readNonLegacyActs();
+      return rawList
+        .filter((item) => {
+          if (!item) return false;
+          if (isLegacySoloTrainingParticipant(item)) return false;
+          if (isTrainingRecordBlockedByTombstone(item, deletedDocs, deletedIds)) return false;
+          if (isPlainJayaMelati1OrphanParticipant(item, nonLegacyActs)) return false;
+          return true;
+        })
+        .map((item) => normalizeParticipantProgramWithActivities(item, nonLegacyActs));
     };
 
     const fetcher = async () => {
@@ -3171,18 +3239,10 @@ export const sheetsService = {
         combined = [...localStored, ...remoteList, ...activeFs];
       }
 
-      if (
-        combined.length === 0 &&
-        deletedFs.length === 0 &&
-        deletedIds.length === 0 &&
-        Array.isArray((INITIAL_SPREADSHEET_DATA as any).training) &&
-        (INITIAL_SPREADSHEET_DATA as any).training.length > 0
-      ) {
-        combined = [...(INITIAL_SPREADSHEET_DATA as any).training];
-      }
-
       combined = filterDeletedTrainingApps(combined, deletedFs, deletedIds);
-      const cleanTrainings = consolidateTrainingApplications(combined);
+      const cleanTrainings = consolidateTrainingApplications(combined).filter(
+        (t: any) => !isLegacySoloTrainingParticipant(t)
+      );
       safeStorageSet('training_applications', cleanTrainings);
       syncLoggedInMemberOnTombstones(deletedFs, cleanTrainings);
       return cleanTrainings;
@@ -3204,6 +3264,19 @@ export const sheetsService = {
       return [];
     };
 
+    const readNonLegacyActs = (): any[] => {
+      try {
+        const s = JSON.parse(localStorage.getItem('hw_settings') || '{}');
+        const a = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+        return [
+          ...(Array.isArray(s?.trainingActivities) ? s.trainingActivities : []),
+          ...(Array.isArray(a) ? a : [])
+        ].filter((item: any) => item && !isLegacySoloOrPlainJayaMelati1Activity(item));
+      } catch {
+        return [];
+      }
+    };
+
     const emitFromLocal = () => {
       try {
         const stored = localStorage.getItem('training_applications');
@@ -3211,8 +3284,17 @@ export const sheetsService = {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) {
             const deletedIds = readDeletedIds();
+            const nonLegacyActs = readNonLegacyActs();
             const consolidated = consolidateTrainingApplications(
-              parsed.filter((t: any) => !isTrainingRecordBlockedByTombstone(t, [], deletedIds))
+              parsed
+                .filter(
+                  (t: any) =>
+                    t &&
+                    !isLegacySoloTrainingParticipant(t) &&
+                    !isTrainingRecordBlockedByTombstone(t, [], deletedIds) &&
+                    !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
+                )
+                .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs))
             );
             MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
             callback(consolidated);
@@ -3250,9 +3332,16 @@ export const sheetsService = {
 
         if (active.length === 0 && deleted.length === 0 && localStored.length === 0) return;
 
-        const combined = [...localStored, ...active].filter(
-          (item: any) => !isTrainingRecordBlockedByTombstone(item, deleted, deletedIds)
-        );
+        const nonLegacyActs = readNonLegacyActs();
+        const combined = [...localStored, ...active]
+          .filter(
+            (item: any) =>
+              item &&
+              !isLegacySoloTrainingParticipant(item) &&
+              !isTrainingRecordBlockedByTombstone(item, deleted, deletedIds) &&
+              !isPlainJayaMelati1OrphanParticipant(item, nonLegacyActs)
+          )
+          .map((item: any) => normalizeParticipantProgramWithActivities(item, nonLegacyActs));
 
         const consolidated = consolidateTrainingApplications(combined);
         safeStorageSet('training_applications', consolidated);
@@ -3924,22 +4013,7 @@ export const sheetsService = {
   },
 
   async restoreSolo70TrainingParticipants(): Promise<{ success: boolean; count: number }> {
-    clearSheetsCache('trainingApplications');
-    clearSheetsCache('members');
-    try {
-      localStorage.removeItem('hw_deleted_training_ids');
-    } catch {}
-    const solo70 = ((INITIAL_SPREADSHEET_DATA as any).training || []).map((t: any, idx: number) => ({
-      ...t,
-      id: t.id || `train-jm1-solo-${idx + 1}`
-    }));
-    safeStorageSet('training_applications', solo70);
-    emitEvent('training_applications_updated');
-
-    if (IS_API_VALID) {
-      Promise.allSettled(solo70.slice(0, 80).map((item: any) => this.post({ action: 'saveTrainingApplication', ...item }))).catch(() => {});
-    }
-    return { success: true, count: solo70.length };
+    return { success: false, count: 0 };
   },
 
   async clearPostTestScoresForTraining(targetActivityId: string = 'all'): Promise<{ success: boolean; count: number }> {
@@ -5171,7 +5245,7 @@ export const sheetsService = {
       waConfirmation: '628',
       lastBackup: '-',
       trainingTypes: DEFAULT_TRAINING_TYPES,
-      trainingActivities: [DEFAULT_JM1_SOLO_ACTIVITY],
+      trainingActivities: [],
       trainingLocations: ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng'],
       trainingDates: ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026'],
       upgradeFees: DEFAULT_UPGRADE_FEES,
@@ -5276,10 +5350,10 @@ export const sheetsService = {
       } catch {}
     }
 
-    const result = {
+    const rawResult = {
       ...parsed,
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
-      trainingActivities: safeParse(parsed.trainingActivities, [DEFAULT_JM1_SOLO_ACTIVITY]),
+      trainingActivities: safeParse(parsed.trainingActivities, []),
       trainingLocations: safeParse(parsed.trainingLocations, ['Gedung Dakwah Muhammadiyah Jateng', 'Kwarda Banyumas', 'Pusdiklat HW Jateng']),
       trainingDates: safeParse(parsed.trainingDates, ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026']),
       upgradeFees: safeParse(parsed.upgradeFees, DEFAULT_UPGRADE_FEES),
@@ -5303,6 +5377,7 @@ export const sheetsService = {
       pelatihQabilahAccounts: resolvedPelatihQabilah,
       pelatihQabilahAccountsUpdatedAt: resolvedPelatihTs
     };
+    const result = sanitizeTrainingSettingsObject(rawResult);
 
     safeStorageSet('hw_settings', result);
     return result;
@@ -5371,7 +5446,7 @@ export const sheetsService = {
           postTest: nextPost
         };
 
-        const merged = {
+        const merged = sanitizeTrainingSettingsObject({
           ...base,
           ...patch,
           preTestSettings: nextPre,
@@ -5379,7 +5454,7 @@ export const sheetsService = {
           testAccessByTarget: nextAccess,
           testConfigsByTarget: nextTargets,
           testSettingsUpdatedAt: usePatchTest ? (patch.testSettingsUpdatedAt || patch.updatedAt || base.testSettingsUpdatedAt || '') : (base.testSettingsUpdatedAt || '')
-        };
+        });
         safeStorageSet('hw_settings', merged);
         callback(merged);
       } catch {}
@@ -5835,13 +5910,13 @@ export const sheetsService = {
 
         const map = new Map<string, any>();
         currentLocal.forEach((a) => {
-          if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) {
+          if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
             map.set(String(a.id).trim(), a);
           }
         });
 
         fsActs.forEach((fsAct) => {
-          if (!fsAct || !fsAct.id || isActivityDeleted(fsAct, deletedIds, deletedTitles)) return;
+          if (!fsAct || !fsAct.id || isActivityDeleted(fsAct, deletedIds, deletedTitles) || isLegacySoloOrPlainJayaMelati1Activity(fsAct)) return;
           const actId = String(fsAct.id).trim();
           const prev = map.get(actId);
           const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
@@ -5896,7 +5971,7 @@ export const sheetsService = {
 
       const localMap = new Map<string, any>();
       localActs.forEach(a => {
-        if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles)) {
+        if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
           localMap.set(String(a.id).trim(), a);
         }
       });
@@ -5913,7 +5988,7 @@ export const sheetsService = {
       const firestoreMap = new Map<string, any>();
       if (Array.isArray(firestoreActs)) {
         firestoreActs.forEach((fa: any) => {
-          if (fa && fa.id && !isActivityDeleted(fa, deletedIds, deletedTitles)) {
+          if (fa && fa.id && !isActivityDeleted(fa, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(fa)) {
             firestoreMap.set(String(fa.id).trim(), fa);
           }
         });
@@ -6065,7 +6140,7 @@ export const sheetsService = {
             updatedAt: preferOverlay ? (bestOverlay?.updatedAt || sheetAct.updatedAt || '') : (sheetAct.updatedAt || sheetAct.updatedat || bestOverlay?.updatedAt || '')
           };
 
-          if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles)) {
+          if (!isActivityDeleted(normalizedSheetAct, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(normalizedSheetAct)) {
             map.set(actId, normalizedSheetAct);
           }
         });
@@ -6942,6 +7017,255 @@ export const sheetsService = {
       }
     }
     return true;
+  },
+
+  async purgeLegacySoloAndPlainJm1TrainingData(forceRun = false): Promise<{
+    purgedParticipants: number;
+    purgedActivities: number;
+  }> {
+    let purgedParticipants = 0;
+    let purgedActivities = 0;
+
+    // 1. Always sanitize localStorage caches immediately
+    let nonLegacyActs: any[] = [];
+    try {
+      const rawSettings = localStorage.getItem('hw_settings');
+      const parsedSettings = rawSettings ? JSON.parse(rawSettings) : null;
+      const rawActs = localStorage.getItem('hw_activities');
+      const parsedActs = rawActs ? JSON.parse(rawActs) : [];
+
+      nonLegacyActs = [
+        ...(Array.isArray(parsedSettings?.trainingActivities) ? parsedSettings.trainingActivities : []),
+        ...(Array.isArray(parsedActs) ? parsedActs : [])
+      ].filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
+
+      if (parsedSettings && typeof parsedSettings === 'object') {
+        const cleanedSettings = sanitizeTrainingSettingsObject(parsedSettings);
+        if (JSON.stringify(cleanedSettings) !== JSON.stringify(parsedSettings)) {
+          purgedActivities++;
+          safeStorageSet('hw_settings', cleanedSettings);
+          emitEvent('hw_settings_updated', cleanedSettings);
+        }
+      }
+
+      if (Array.isArray(parsedActs)) {
+        const cleanedActs = parsedActs.filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
+        if (cleanedActs.length !== parsedActs.length) {
+          purgedActivities += parsedActs.length - cleanedActs.length;
+          safeStorageSet('hw_activities', cleanedActs);
+          emitEvent('hw_activities_updated');
+        }
+      }
+
+      const prevDelActIds: string[] = (() => {
+        try { return JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]').map(String); } catch { return []; }
+      })();
+      safeStorageSet('hw_deleted_activities', Array.from(new Set([...prevDelActIds, 'act-jm1-solo', 'act-jati1-default'])));
+
+      const prevDelActTitles: string[] = (() => {
+        try { return JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]').map(String); } catch { return []; }
+      })();
+      safeStorageSet(
+        'hw_deleted_activity_titles',
+        Array.from(new Set([...prevDelActTitles, 'Pelatihan Jaya Melati 1 Solo', 'Jaya Melati 1']))
+      );
+
+      const rawApps = localStorage.getItem('training_applications');
+      if (rawApps) {
+        const parsedApps = JSON.parse(rawApps);
+        if (Array.isArray(parsedApps)) {
+          const victims = parsedApps.filter(
+            (t: any) => isLegacySoloTrainingParticipant(t) || isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
+          );
+          if (victims.length > 0) {
+            purgedParticipants += victims.length;
+            const prevDelIds: string[] = (() => {
+              try { return JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]').map(String); } catch { return []; }
+            })();
+            const victimIds = victims.map((v: any) => String(v?.id || '').trim()).filter(Boolean);
+            safeStorageSet('hw_deleted_training_ids', Array.from(new Set([...prevDelIds, ...victimIds])));
+            purgeDeletedTrainingLocalCaches(victims);
+          }
+          const nextApps = parsedApps
+            .filter(
+              (t: any) => t && !isLegacySoloTrainingParticipant(t) && !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
+            )
+            .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs));
+          safeStorageSet('training_applications', nextApps);
+          MEMORY_CACHE.set('trainingApplications', { data: nextApps, timestamp: Date.now() });
+        }
+      }
+
+      // Clean current auth user if linked to deleted Solo training
+      const authState = useAuthStore.getState();
+      if (authState.user) {
+        const u: any = authState.user;
+        const uPel: string[] = Array.isArray(u.pelatihan) ? u.pelatihan : [];
+        const hasSoloPel = uPel.some((p: string) => isLegacySoloTrainingActivity(p));
+        const hasSoloAppId = String(u.trainingAppId || '').toLowerCase().startsWith('train-jm1-solo');
+        if (hasSoloPel || hasSoloAppId) {
+          const currentApps = (() => {
+            try { return JSON.parse(localStorage.getItem('training_applications') || '[]'); } catch { return []; }
+          })();
+          const cleanedMember = computeMemberAfterTrainingDeletion(
+            u,
+            [{ pelatihanAkanDiikuti: 'Pelatihan Jaya Melati 1 Solo', activityId: 'act-jm1-solo', id: u.trainingAppId || 'act-jm1-solo' }],
+            Array.isArray(currentApps) ? currentApps : []
+          );
+          authState.updateUser({
+            pelatihan: cleanedMember.pelatihan,
+            role: cleanedMember.role as any,
+            roles: cleanedMember.roles as any,
+            activeRole: cleanedMember.activeRole as any,
+            trainingAppId: cleanedMember.trainingAppId
+          } as any);
+        }
+      }
+    } catch {}
+
+    const PURGE_SENTINEL = 'hw_purged_solo_jm1_v1';
+    let alreadyPurgedRemote = false;
+    try {
+      alreadyPurgedRemote = Boolean(localStorage.getItem(PURGE_SENTINEL));
+    } catch {}
+
+    if (alreadyPurgedRemote && !forceRun) {
+      return { purgedParticipants, purgedActivities };
+    }
+
+    // 2. Purge Firestore live database + Google Sheets
+    try {
+      const [fsBundle, fsActs, fsSettings, fsTestAccess] = await Promise.all([
+        fetchAllFirestoreTrainingApplications().catch(() => ({ active: [], deleted: [] })),
+        fetchFirestoreActivities().catch(() => []),
+        fetchTrainingSettingsFromFirestore().catch(() => null),
+        fetchTrainingTestAccessFromFirestore().catch(() => null)
+      ]);
+
+      const mergedNonLegacyActs = [
+        ...nonLegacyActs,
+        ...(Array.isArray(fsActs) ? fsActs : []),
+        ...(Array.isArray(fsSettings?.trainingActivities) ? fsSettings.trainingActivities : [])
+      ].filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
+
+      // 2a. Delete / tombstone Solo & orphaned plain-JM1 participants in Firestore
+      const fsActive = Array.isArray(fsBundle?.active) ? fsBundle.active : [];
+      const fsVictims = fsActive.filter(
+        (docItem: any) =>
+          isLegacySoloTrainingParticipant(docItem) ||
+          isPlainJayaMelati1OrphanParticipant(docItem, mergedNonLegacyActs)
+      );
+
+      if (fsVictims.length > 0) {
+        purgedParticipants += fsVictims.length;
+        const victimIds = fsVictims.map((v: any) => String(v?.id || '').trim()).filter(Boolean);
+        try {
+          const prevDelIds: string[] = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]').map(String);
+          safeStorageSet('hw_deleted_training_ids', Array.from(new Set([...prevDelIds, ...victimIds])));
+        } catch {}
+        purgeDeletedTrainingLocalCaches(fsVictims);
+
+        // Write deletion tombstones in batches of 15 so Firestore stays fast and reliable
+        for (let i = 0; i < fsVictims.length; i += 15) {
+          const chunk = fsVictims.slice(i, i + 15);
+          await Promise.allSettled(chunk.map((v) => markTrainingApplicationDeletedInFirestore(v)));
+        }
+
+        // Disconnect member profiles whose training was deleted
+        try {
+          const remainingActive = fsActive.filter((d) => !fsVictims.some((v) => v.id === d.id));
+          const membersList = await this.getMembers().catch(() => []);
+          if (Array.isArray(membersList) && membersList.length > 0) {
+            const cleanedMembersToSave: any[] = [];
+            for (const m of membersList) {
+              if (!m) continue;
+              const matchedForMember = fsVictims.filter((v) => doesTrainingRecordMatchMember(v, m));
+              if (matchedForMember.length === 0) continue;
+              const cleaned = computeMemberAfterTrainingDeletion(m, matchedForMember, remainingActive);
+              if (cleaned.changed) {
+                cleanedMembersToSave.push({
+                  ...m,
+                  pelatihan: cleaned.pelatihan,
+                  role: cleaned.role,
+                  roles: cleaned.roles,
+                  activeRole: cleaned.activeRole,
+                  trainingAppId: cleaned.trainingAppId
+                });
+              }
+            }
+            for (let i = 0; i < cleanedMembersToSave.length; i += 10) {
+              await Promise.allSettled(
+                cleanedMembersToSave.slice(i, i + 10).map((cm) =>
+                  this.saveMember(cm, { allowTrainingRoleRevoke: true })
+                )
+              );
+            }
+          }
+        } catch {}
+      }
+
+      // 2b. Delete Solo & plain JM1 entries from Firestore hw_activities
+      const fsLegacyActs = (Array.isArray(fsActs) ? fsActs : []).filter((a: any) =>
+        isLegacySoloOrPlainJayaMelati1Activity(a)
+      );
+      if (fsLegacyActs.length > 0) {
+        purgedActivities += fsLegacyActs.length;
+        await Promise.allSettled(
+          fsLegacyActs.map((a: any) => deleteActivityFromFirestore(String(a.id)))
+        );
+      }
+
+      // 2c. Clean Firestore settings/training_sync & settings/training_test_access
+      let settingsDirty = false;
+      if (fsSettings && typeof fsSettings === 'object') {
+        const cleanedFsSettings = sanitizeTrainingSettingsObject(fsSettings);
+        if (JSON.stringify(cleanedFsSettings) !== JSON.stringify(fsSettings)) {
+          settingsDirty = true;
+          purgedActivities++;
+          await saveTrainingSettingsToFirestore(cleanedFsSettings).catch(() => false);
+          safeStorageSet('hw_settings', {
+            ...(JSON.parse(localStorage.getItem('hw_settings') || '{}')),
+            ...cleanedFsSettings
+          });
+        }
+      }
+      if (fsTestAccess && typeof fsTestAccess === 'object') {
+        const cleanedTestAccess = sanitizeTrainingSettingsObject(fsTestAccess);
+        if (JSON.stringify(cleanedTestAccess) !== JSON.stringify(fsTestAccess)) {
+          settingsDirty = true;
+          await saveTrainingTestAccessToFirestore(cleanedTestAccess).catch(() => false);
+        }
+      }
+
+      // 2d. Purge Google Sheets rows & activities if connected
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        await Promise.allSettled([
+          this.post({ action: 'deleteTrainingApplication', id: 'BULK_SOLO_PURGE', bulkPurgeSolo: true }),
+          this.post({ action: 'deleteActivity', id: 'act-jm1-solo', title: 'Pelatihan Jaya Melati 1 Solo', namaKegiatan: 'Pelatihan Jaya Melati 1 Solo' }),
+          this.post({ action: 'deleteActivity', id: 'act-jati1-default', title: 'Jaya Melati 1', namaKegiatan: 'Jaya Melati 1' })
+        ]);
+        if (settingsDirty) {
+          const latestCleanSettings = await this.getSettings().catch(() => null);
+          if (latestCleanSettings) {
+            await this.saveSettings(sanitizeTrainingSettingsObject(latestCleanSettings)).catch(() => {});
+          }
+        }
+      }
+
+      clearSheetsCache('trainingApplications');
+      clearSheetsCache('activities');
+      emitEvent('training_applications_updated');
+      emitEvent('hw_activities_updated');
+      emitEvent('hw_settings_updated');
+      try {
+        localStorage.setItem(PURGE_SENTINEL, new Date().toISOString());
+      } catch {}
+    } catch (err) {
+      console.warn('purgeLegacySoloAndPlainJm1TrainingData warning:', err);
+    }
+
+    return { purgedParticipants, purgedActivities };
   },
 
   getMockContents(): Content[] {
