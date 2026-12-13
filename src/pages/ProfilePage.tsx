@@ -22,7 +22,10 @@ import {
   Check,
   Calendar,
   Building2,
-  QrCode
+  QrCode,
+  RefreshCw,
+  IdCard,
+  Compass
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -42,14 +45,40 @@ import { DigitalMemberCardModal } from '../components/qr/DigitalMemberCardModal'
 import { MemberAttendanceHistorySection } from '../components/qr/MemberAttendanceHistorySection';
 import { qrAttendanceService } from '../services/qrAttendanceService';
 
-const ProfileItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
-  <div className="flex items-center gap-4 p-4">
-    <div className="w-10 h-10 rounded-xl bg-gray-50 flex items-center justify-center text-gray-400">
-      <Icon size={18} />
+const ProfileItem = ({
+  icon: Icon,
+  label,
+  value,
+  tone = 'sky',
+  mono = false
+}: {
+  icon: any;
+  label: string;
+  value: string;
+  tone?: 'sky' | 'emerald';
+  mono?: boolean;
+}) => (
+  <div className="flex items-start gap-3.5 px-4 sm:px-5 py-3.5 hover:bg-slate-50/70 transition-colors">
+    <div
+      className={cn(
+        'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 border',
+        tone === 'emerald'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
+          : 'bg-sky-50 text-sky-700 border-sky-200/70'
+      )}
+    >
+      <Icon size={16} />
     </div>
-    <div className="flex-1">
-      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{label}</p>
-      <p className="text-sm font-semibold text-gray-800">{value || '-'}</p>
+    <div className="flex-1 min-w-0">
+      <p className="text-xs font-medium text-slate-500 leading-snug">{label}</p>
+      <p
+        className={cn(
+          'text-sm font-semibold text-slate-900 mt-0.5 break-words leading-snug',
+          mono && 'font-mono tabular-nums tracking-tight'
+        )}
+      >
+        {value || '-'}
+      </p>
     </div>
   </div>
 );
@@ -601,670 +630,876 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="w-full space-y-6 pb-24 sm:pb-32">
-      {/* Dashboard Header */}
-      <section className="pt-2">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-display font-bold text-gray-800">
-            {isEditing ? 'Ubah Profil' : 'Dasbor Anggota'}
-          </h2>
-          <div className="flex gap-2">
+    <div className="w-full space-y-6 pb-20 sm:pb-28">
+      <section className="pt-1 space-y-5">
+        {/* Clean Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl sm:text-2xl font-display font-bold text-slate-900 tracking-tight">
+              {isEditing ? 'Edit Profil Akun' : 'Profil Akun Saya'}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              {isEditing
+                ? 'Perbarui data keanggotaan, KTA HW Jateng, dan informasi kontak Anda.'
+                : 'Ringkasan data anggota, kartu digital, presensi kegiatan, dan hak akses HW Jawa Tengah.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             {!isEditing ? (
               <>
-                <button 
-                  onClick={() => setIsEditing(true)}
-                  className="p-2 text-hw-blue hover:bg-hw-blue/5 rounded-xl transition-all flex items-center gap-2"
-                >
-                  <span className="text-[10px] font-bold">Edit</span>
-                  <Edit2 size={18} />
-                </button>
-                <button 
+                <button
+                  type="button"
                   onClick={handleRefresh}
-                  className={cn("p-2 text-hw-green hover:bg-hw-green/5 rounded-xl transition-all", isRefreshing && "animate-spin")}
-                  title="Refresh Data"
+                  disabled={isRefreshing}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 text-emerald-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                  title="Sinkronkan Data Profil"
                 >
-                  <ShieldCheck size={20} />
+                  <RefreshCw size={14} className={cn(isRefreshing && 'animate-spin')} />
+                  <span>Sinkronkan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Edit2 size={14} />
+                  <span>Edit Profil</span>
                 </button>
               </>
             ) : (
-              <button 
+              <button
+                type="button"
                 onClick={() => setIsEditing(false)}
-                className="p-2 text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <X size={20} />
+                <X size={15} />
+                <span>Batal</span>
               </button>
             )}
           </div>
         </div>
-        
-        {/* Profile Update Prompt */}
+
+        {/* Gentle Profile Completion Banner */}
         {!isEditing && (
-          <div className="mb-4 p-3 bg-hw-blue/5 border border-hw-blue/10 rounded-2xl flex items-center justify-between gap-3">
-            <p className="text-[10px] font-medium text-hw-blue leading-tight">
-              Lengkapi data profil Anda untuk memudahkan koordinasi dan verifikasi anggota HW.
+          <div className="p-3.5 sm:px-5 sm:py-3.5 bg-gradient-to-r from-sky-50 via-cyan-50/70 to-emerald-50/60 border border-sky-200/70 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs sm:text-[13px] font-medium text-sky-900 leading-relaxed">
+              Lengkapi data profil dan Nomor KTA HW Jateng Anda agar koordinasi kegiatan, presensi QR, dan penerbitan piagam berjalan lancar.
             </p>
-            <button 
+            <button
+              type="button"
               onClick={() => setIsEditing(true)}
-              className="shrink-0 px-3 py-1.5 bg-hw-blue text-white text-[9px] font-black uppercase rounded-lg shadow-sm"
+              className="self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              Update Sekarang
+              <span>Perbarui Data</span>
+              <ChevronRight size={14} />
             </button>
           </div>
         )}
 
-        {/* Profile Card / Edit Form Header */}
+        {/* Feedback Toast */}
         {message && (
-          <motion.div 
-            initial={{ opacity: 0, y: -10 }}
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             className={cn(
-              "mb-4 p-3 rounded-xl text-xs font-bold text-center border",
-              message.type === 'success' ? "bg-hw-green/10 border-hw-green/20 text-hw-green" : "bg-red-50 border-red-100 text-red-500"
+              'p-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-center border',
+              message.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
             )}
           >
             {message.text}
           </motion.div>
         )}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Avatar & Quick Actions */}
-          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
-            <div className="relative p-6 bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-emerald-500/10 to-sky-500/10 rounded-full -mr-16 -mt-16 pointer-events-none"></div>
-              <div className="flex flex-row lg:flex-col lg:text-center items-center gap-4">
-                <div className="relative shrink-0">
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    onChange={handlePhotoChange} 
-                    accept="image/*" 
-                    className="hidden" 
-                  />
-                  <div className="w-20 h-20 lg:w-24 lg:h-24 rounded-2xl bg-slate-50 flex items-center justify-center border-4 border-white shadow-md overflow-hidden text-slate-300 relative group">
-                    <SmartAvatarImg
-                      src={formData.photo || user?.photo}
-                      alt={user?.namaLengkap || 'Foto Profil'}
-                      fallback={<UserIcon size={40} />}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="absolute inset-0 bg-black/40 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                      title="Ubah Foto Profil"
-                    >
-                      <Camera size={20} />
-                    </button>
-                  </div>
-                  {!isEditing && (
-                    <div className={cn(
-                      "absolute -bottom-1 -right-1 w-6 h-6 text-white rounded-lg flex items-center justify-center border-2 border-white shadow-sm",
-                      user?.isVerified ? "bg-emerald-600" : "bg-rose-500"
-                    )}>
-                      {user?.isVerified ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0 lg:w-full">
-                  {isEditing ? (
-                    <div className="space-y-1 text-left">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Nama Lengkap</label>
-                      <input 
-                        type="text"
-                        value={formData.namaLengkap || ''}
-                        onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 transition-all"
-                      />
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {user?.roles && user.roles.length > 0 ? (
-                          user.roles.map((r: string) => (
-                            <span key={`edit-role-${r}`} className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider">
-                              {ROLE_LABELS[r] || r}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider">
-                            {ROLE_LABELS[user?.role || 'umum']}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <h3 className="text-lg font-bold text-slate-800 leading-tight truncate">{user?.namaLengkap}</h3>
-                      <p className="text-xs text-slate-400 font-medium mb-2.5 truncate">{user?.email}</p>
-                      <div className="flex flex-wrap lg:justify-center gap-1.5">
-                        {user?.roles && user.roles.length > 0 ? (
-                          user.roles.map((r: string) => (
-                            <span key={`profile-role-${r}`} className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider border border-teal-100">
-                              {ROLE_LABELS[r] || r}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-teal-700 text-[9px] font-black uppercase tracking-wider border border-teal-100">
-                            {ROLE_LABELS[user?.role || 'umum']}
-                          </span>
-                        )}
-                        {user?.isVerified ? (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                            <ShieldCheck size={8} /> Terverifikasi
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-500 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 border border-rose-100">
-                            <ShieldAlert size={8} /> Belum Terverifikasi
-                          </span>
-                        )}
 
-                        {user?.statusAktivasi === 'Aktif' || user?.isVerified ? (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                            Aktif
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-400 text-amber-950 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
-                            Menunggu Verifikasi
-                          </span>
+        {/* Main Two-Column Responsive Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+          {/* Left Column: Member Identity Card & Action Panel */}
+          <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+            <div className="bg-white rounded-3xl border border-emerald-200/80 shadow-xs overflow-hidden">
+              {/* Soft HW Jateng Emerald-Teal-Sky Cover Header */}
+              <div className="relative h-24 bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 overflow-hidden">
+                <div
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(56,189,248,0.32),transparent_58%)]"
+                  aria-hidden="true"
+                />
+                <div
+                  className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.28),transparent_55%)]"
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 px-5 pt-4 flex items-center justify-between text-emerald-50/90 text-[11px] font-medium">
+                  <span>Anggota HW Jawa Tengah</span>
+                  <span className="font-mono tabular-nums text-white/95 font-semibold">
+                    {(user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || 'Belum ada KTA'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Avatar & Member Info */}
+              <div className="px-5 pb-5">
+                <div className="-mt-11 flex flex-col items-center text-center">
+                  <div className="relative shrink-0">
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handlePhotoChange}
+                      accept="image/*"
+                      className="hidden"
+                    />
+                    <div className="w-24 h-24 rounded-2xl bg-slate-50 flex items-center justify-center ring-4 ring-white shadow-md overflow-hidden text-slate-300 relative group">
+                      <SmartAvatarImg
+                        src={formData.photo || user?.photo}
+                        alt={user?.namaLengkap || 'Foto Profil'}
+                        fallback={<UserIcon size={40} />}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="absolute inset-0 bg-slate-900/45 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        title="Ubah Foto Profil"
+                        aria-label="Ubah Foto Profil"
+                      >
+                        <Camera size={20} />
+                      </button>
+                    </div>
+                    {!isEditing && (
+                      <div
+                        className={cn(
+                          'absolute -bottom-1 -right-1 w-7 h-7 text-white rounded-xl flex items-center justify-center ring-2 ring-white shadow-sm',
+                          user?.isVerified ? 'bg-emerald-600' : 'bg-amber-500'
                         )}
+                        title={user?.isVerified ? 'Akun Terverifikasi' : 'Menunggu Verifikasi'}
+                      >
+                        {user?.isVerified ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
                       </div>
-                      {user?.roles && user.roles.length > 1 && (
-                        <div className="mt-3 text-left">
-                          <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider block mb-1">Pilih Akses Aktif</label>
-                          <select 
-                            value={activeRole || 'umum'}
-                            onChange={(e) => setActiveRole(e.target.value as any)}
-                            className="w-full bg-white border border-slate-200 text-slate-800 rounded-xl px-2.5 py-2 text-xs font-bold focus:ring-2 focus:ring-teal-500 outline-none"
+                    )}
+                  </div>
+
+                  <div className="w-full mt-3.5">
+                    {isEditing ? (
+                      <div className="space-y-1.5 text-left">
+                        <label className="text-xs font-semibold text-slate-600 block">Nama Lengkap</label>
+                        <input
+                          type="text"
+                          value={formData.namaLengkap || ''}
+                          onChange={(e) => setFormData({ ...formData, namaLengkap: e.target.value })}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
+                        <p className="text-xs text-slate-500 pt-0.5">
+                          Akses: {(user?.roles && user.roles.length > 0 ? user.roles : [user?.role || 'umum'])
+                            .map((r: string) => ROLE_LABELS[r] || r)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <h3 className="text-lg font-display font-bold text-slate-900 leading-snug break-words">
+                          {user?.namaLengkap}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5 truncate">{user?.email}</p>
+
+                        {/* Clean Unboxed Status Metadata */}
+                        <div className="mt-2.5 flex items-center justify-center flex-wrap gap-x-2 gap-y-1 text-xs font-semibold">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1',
+                              user?.isVerified ? 'text-emerald-700' : 'text-amber-700'
+                            )}
                           >
-                            {user.roles.map((r) => (
-                              <option key={r} value={r}>
-                                {ROLE_LABELS[r] || r}
-                              </option>
-                            ))}
-                          </select>
+                            {user?.isVerified ? <ShieldCheck size={13} /> : <ShieldAlert size={13} />}
+                            {user?.isVerified ? 'Terverifikasi' : 'Belum Terverifikasi'}
+                          </span>
+                          <span className="text-slate-300" aria-hidden="true">·</span>
+                          <span
+                            className={cn(
+                              user?.statusAktivasi === 'Aktif' || user?.isVerified
+                                ? 'text-teal-700'
+                                : 'text-amber-700'
+                            )}
+                          >
+                            {user?.statusAktivasi === 'Aktif' || user?.isVerified ? 'Status Aktif' : 'Menunggu Aktivasi'}
+                          </span>
                         </div>
-                      )}
-                    </>
-                  )}
+
+                        {/* Soft Tinted Role Summary & Active Role Selector */}
+                        <div className="mt-4 p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/70 text-left space-y-2.5">
+                          <div>
+                            <p className="text-[11px] font-semibold text-emerald-800">Hak Akses Terdaftar</p>
+                            <p className="text-xs font-medium text-slate-700 mt-1 leading-relaxed">
+                              {(user?.roles && user.roles.length > 0 ? user.roles : [user?.role || 'umum'])
+                                .map((r: string) => ROLE_LABELS[r] || r)
+                                .join('  ·  ')}
+                            </p>
+                          </div>
+
+                          {user?.roles && user.roles.length > 1 && (
+                            <div className="pt-2 border-t border-emerald-200/60">
+                              <label className="text-[11px] font-semibold text-emerald-900 block mb-1.5">
+                                Pilih Akses Aktif
+                              </label>
+                              <select
+                                value={activeRole || 'umum'}
+                                onChange={(e) => setActiveRole(e.target.value as any)}
+                                className="w-full bg-white border border-emerald-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-semibold focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all cursor-pointer"
+                              >
+                                {user.roles.map((r) => (
+                                  <option key={r} value={r}>
+                                    {ROLE_LABELS[r] || r}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
 
+            {/* Responsive Quick Action Buttons (Clear Hierarchy) */}
             {!isEditing && (
-              <div className="grid grid-cols-1 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowDigitalCardModal(true)}
+                  className="w-full min-h-[44px] bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-700 hover:opacity-95 text-white font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer text-xs sm:text-sm whitespace-nowrap"
+                >
+                  <QrCode size={16} />
+                  <span>Kartu Anggota Digital</span>
+                </button>
                 {isAdminPortalUser(user) && (
                   <Link
                     to="/admin"
-                    className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-teal-600/20 hover:opacity-95 transition-all text-xs"
+                    className="w-full min-h-[44px] bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors text-xs sm:text-sm whitespace-nowrap"
                   >
-                    <Shield size={16} /> Buka Dasbor Admin
+                    <Shield size={16} className="text-teal-700" />
+                    <span>Buka Dasbor Admin</span>
                   </Link>
                 )}
                 {hasKwardaPtmaRole && (
                   <Link
                     to="/kwarda-ptma"
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all text-xs"
+                    className="w-full min-h-[44px] bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors text-xs sm:text-sm whitespace-nowrap"
                   >
-                    <Building2 size={16} /> Portal Kwarda &amp; Qabilah PTMA
+                    <Building2 size={16} className="text-emerald-700" />
+                    <span>Portal Kwarda &amp; PTMA</span>
                   </Link>
                 )}
                 <button
                   type="button"
-                  onClick={() => setShowDigitalCardModal(true)}
-                  className="w-full bg-gradient-to-r from-emerald-700 via-teal-700 to-cyan-700 hover:opacity-95 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-md shadow-emerald-900/15 transition-all cursor-pointer text-xs"
-                >
-                  <QrCode size={16} /> Kartu Anggota Digital
-                </button>
-                <button 
                   onClick={() => {
                     setIsEditing(true);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="w-full bg-sky-600 hover:bg-sky-700 text-white font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer text-xs"
+                  className="w-full min-h-[44px] bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors cursor-pointer text-xs sm:text-sm whitespace-nowrap"
                 >
-                  <UserIcon size={16} /> Update Profil Akun
+                  <UserIcon size={16} className="text-sky-700" />
+                  <span>Update Profil Akun</span>
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={logout}
-                  className="w-full bg-rose-50 text-rose-600 font-bold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 border border-rose-200 hover:bg-rose-100 transition-all cursor-pointer text-xs"
+                  className="w-full min-h-[44px] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors cursor-pointer text-xs sm:text-sm whitespace-nowrap sm:col-span-2 lg:col-span-1"
                 >
-                  <LogOut size={16} /> Keluar Aplikasi
+                  <LogOut size={16} />
+                  <span>Keluar Aplikasi</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Right Column: Edit Form or Member Details */}
-          <div className="lg:col-span-8 space-y-5">
+          {/* Right Column: Edit Form or Colored Member Cards */}
+          <div className="lg:col-span-8 space-y-5 min-w-0">
             {isEditing ? (
-              /* Edit Form Body */
               <div className="space-y-4">
-          <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-gray-100 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Nama Lengkap</label>
-                <input 
-                  type="text"
-                  value={formData.namaLengkap || ''}
-                  onChange={(e) => setFormData({...formData, namaLengkap: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-                />
-              </div>
-              <div className={`space-y-1 ${highlightKta ? 'p-3 -m-1 rounded-2xl bg-emerald-50/70 border border-emerald-300' : ''}`}>
-                <label className="text-[10px] font-black text-emerald-800 uppercase tracking-widest ml-1">Nomor KTA HW Jateng</label>
-                <input 
-                  ref={ktaInputRef}
-                  type="text"
-                  placeholder="Contoh: 11.33.0001"
-                  value={formData.noKta || ''}
-                  onChange={(e) => setFormData({...formData, noKta: e.target.value})}
-                  className={`w-full rounded-xl px-3 py-3 text-xs font-mono font-bold focus:ring-2 focus:ring-hw-green transition-all ${highlightKta ? 'bg-white border border-emerald-400 ring-2 ring-emerald-200' : 'bg-gray-50 border-none'}`}
-                />
-                <p className="text-[10px] text-gray-600 ml-1 leading-relaxed">
-                  Bagi yang belum mempunyai KTA HW Jateng dapat membuat melalui link:{' '}
-                  <a
-                    href="https://kta.hwjateng.org"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
-                  >
-                    https://kta.hwjateng.org
-                  </a>
-                </p>
-              </div>
-            </div>
+                <div className="bg-white rounded-3xl shadow-xs border border-teal-200/80 overflow-hidden">
+                  <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-teal-50 via-emerald-50/70 to-sky-50/60 border-b border-teal-100 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
+                      <Edit2 size={16} />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-display font-bold text-slate-900">
+                        Formulir Pembaruan Data Anggota
+                      </h3>
+                      <p className="text-xs text-slate-600">
+                        Pastikan nama lengkap, Nomor KTA, Kwarda, dan WhatsApp sudah benar.
+                      </p>
+                    </div>
+                  </div>
 
-            {/* Hak Akses / Role Selection (Hanya Super Admin bisa mengubah langsung; Anggota wajib mengajukan) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">
-                  Hak Akses (Role)
-                </label>
-                {!isSuperAdminUser && (
-                  <Link
-                    to="/upgrade"
-                    className="text-[10px] font-bold text-hw-green hover:text-emerald-700 underline underline-offset-2"
-                  >
-                    Ajukan Akses Role &rarr;
-                  </Link>
-                )}
-              </div>
+                  <div className="p-5 sm:p-6 space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Nama Lengkap</label>
+                        <input
+                          type="text"
+                          value={formData.namaLengkap || ''}
+                          onChange={(e) => setFormData({ ...formData, namaLengkap: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
+                      </div>
+                      <div
+                        className={cn(
+                          'space-y-1.5',
+                          highlightKta && 'p-3 -m-1 rounded-2xl bg-emerald-50/80 border border-emerald-300'
+                        )}
+                      >
+                        <label className="text-xs font-semibold text-emerald-900 block">Nomor KTA HW Jateng</label>
+                        <input
+                          ref={ktaInputRef}
+                          type="text"
+                          placeholder="Contoh: 11.33.0001"
+                          value={formData.noKta || ''}
+                          onChange={(e) => setFormData({ ...formData, noKta: e.target.value })}
+                          className={cn(
+                            'w-full rounded-xl px-3.5 py-2.5 text-sm font-mono tabular-nums font-semibold text-slate-900 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 outline-none transition-all',
+                            highlightKta
+                              ? 'bg-white border border-emerald-400 ring-2 ring-emerald-200'
+                              : 'bg-slate-50/80 border border-slate-200'
+                          )}
+                        />
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          Belum punya KTA HW Jateng? Buat melalui:{' '}
+                          <a
+                            href="https://kta.hwjateng.org"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-emerald-700 hover:underline underline-offset-2"
+                          >
+                            https://kta.hwjateng.org
+                          </a>
+                        </p>
+                      </div>
+                    </div>
 
-              {isSuperAdminUser ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {Object.entries(ROLE_LABELS).map(([key, label]) => {
-                    const isSelected = formData.roles.includes(key);
-                    return (
-                      <button
-                        key={`prof-role-${key}`}
-                        type="button"
-                        onClick={() => {
-                          const current = [...formData.roles];
-                          let next;
-                          if (isSelected) {
-                            if (current.length > 1) {
-                              next = current.filter(k => k !== key);
+                    {/* Hak Akses / Role Selection */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold text-slate-700">Hak Akses (Role)</label>
+                        {!isSuperAdminUser && (
+                          <Link
+                            to="/upgrade"
+                            className="text-xs font-semibold text-teal-700 hover:text-emerald-700 hover:underline underline-offset-2"
+                          >
+                            Ajukan Akses Role &rarr;
+                          </Link>
+                        )}
+                      </div>
+
+                      {isSuperAdminUser ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                          {Object.entries(ROLE_LABELS).map(([key, label]) => {
+                            const isSelected = formData.roles.includes(key);
+                            return (
+                              <button
+                                key={`prof-role-${key}`}
+                                type="button"
+                                onClick={() => {
+                                  const current = [...formData.roles];
+                                  let next;
+                                  if (isSelected) {
+                                    if (current.length > 1) {
+                                      next = current.filter((k) => k !== key);
+                                    } else {
+                                      return;
+                                    }
+                                  } else {
+                                    next = [...current, key];
+                                  }
+                                  setFormData({ ...formData, roles: next, role: next[0] });
+                                }}
+                                className={cn(
+                                  'flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all text-left cursor-pointer',
+                                  isSelected
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                    : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:bg-slate-100'
+                                )}
+                              >
+                                <div
+                                  className={cn(
+                                    'w-4 h-4 rounded flex items-center justify-center border shrink-0',
+                                    isSelected
+                                      ? 'bg-emerald-600 border-emerald-600 text-white'
+                                      : 'border-slate-300 bg-white'
+                                  )}
+                                >
+                                  {isSelected && <Check size={10} />}
+                                </div>
+                                <span className="leading-tight">{label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-amber-50/80 border border-amber-200/80 rounded-2xl space-y-2">
+                          <p className="text-xs font-semibold text-amber-950">
+                            Akses saat ini:{' '}
+                            {(Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [user?.role || 'umum'])
+                              .map((r: string) => ROLE_LABELS[r] || r)
+                              .join(' · ')}
+                          </p>
+                          <p className="text-xs text-amber-900/90 leading-relaxed">
+                            Perubahan atau penambahan role akses (<strong>Jati 1, Jati 2, Jari 1, Jari 2, Jawi, Dewan Sugli, Kwarda / Qabilah PTMA</strong>) hanya dapat diajukan oleh anggota dan aktivasi dilakukan oleh <strong>Admin / Super Admin</strong>.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Conditional: Golongan Pelatih Ahli Pandu */}
+                    {(formData.roles.includes('jari1') ||
+                      formData.roles.includes('jari2') ||
+                      formData.roles.includes('jaya_matahari_1') ||
+                      formData.roles.includes('jaya_matahari_2') ||
+                      formData.role === 'jari1' ||
+                      formData.role === 'jari2') && (
+                      <div className="space-y-2.5 p-4 bg-amber-50/80 rounded-2xl border border-amber-200/80">
+                        <label className="text-xs font-semibold text-amber-950 flex items-center gap-1.5">
+                          <Award size={15} className="text-amber-600" />
+                          Golongan Pelatih Ahli Pandu (Jaya Matahari)
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].map((gol) => {
+                            const isSelected = formData.golonganPelatih === gol;
+                            return (
+                              <button
+                                key={`prof-gol-pelatih-${gol}`}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, golonganPelatih: gol })}
+                                className={cn(
+                                  'py-2.5 px-3 rounded-xl border text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer',
+                                  isSelected
+                                    ? 'bg-amber-500 border-amber-600 text-amber-950 shadow-xs'
+                                    : 'bg-white border-amber-200 text-slate-700 hover:bg-amber-100/50'
+                                )}
+                              >
+                                {isSelected && <Check size={12} />}
+                                {gol}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Golongan HW</label>
+                        <select
+                          value={formData.golongan === 'Pelatih' ? 'Dewasa' : formData.golongan || 'Pengenal'}
+                          onChange={(e) => setFormData({ ...formData, golongan: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        >
+                          {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa'].map((g) => (
+                            <option key={g} value={g}>
+                              {g}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Pendidikan</label>
+                        <select
+                          value={formData.pendidikan || 'SMA/SMK/MA'}
+                          onChange={(e) => setFormData({ ...formData, pendidikan: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        >
+                          {['SD', 'SMP/MTs', 'SMA/SMK/MA', 'D1/D2/D3', 'S1', 'S2', 'S3'].map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Asal Kwarda / Qabilah PTMA */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">
+                        Asal Kwarda / Qabilah PTMA
+                      </label>
+                      <select
+                        value={formData.asalKwarda || formData.qabilah || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const found = KWARDA_QABILAH_JATENG.find((k) => k.name === val);
+                          if (found) {
+                            const codeNum = parseInt(found.code, 10);
+                            if (codeNum >= 36) {
+                              setFormData({ ...formData, asalKwarda: val, qabilah: val });
                             } else {
-                              return;
+                              setFormData({ ...formData, asalKwarda: val });
                             }
                           } else {
-                            next = [...current, key];
+                            setFormData({ ...formData, asalKwarda: val, qabilah: val });
                           }
-                          setFormData({ ...formData, roles: next, role: next[0] });
                         }}
-                        className={cn(
-                          "flex items-center gap-2 p-2.5 rounded-xl border text-[11px] font-bold transition-all text-left cursor-pointer",
-                          isSelected
-                            ? "bg-hw-green/10 border-hw-green/20 text-hw-green"
-                            : "bg-gray-50 border-transparent text-gray-400 hover:bg-gray-100"
-                        )}
+                        className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
                       >
-                        <div className={cn(
-                          "w-4 h-4 rounded flex items-center justify-center border shrink-0",
-                          isSelected ? "bg-hw-green border-hw-green text-white" : "border-gray-200 bg-white"
-                        )}>
-                          {isSelected && <Check size={10} />}
-                        </div>
-                        <span className="leading-tight">{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="p-3.5 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {(Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : [user?.role || 'umum']).map((r: string) => (
-                      <span key={`locked-role-${r}`} className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
-                        {ROLE_LABELS[r] || r}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
-                    Perubahan atau penambahan role akses (<strong>Jati 1, Jati 2, Jari 1, Jari 2, Jawi, Dewan Sugli, Kwarda / Qabilah PTMA</strong>) hanya dapat diajukan oleh anggota dan hak aktivasi sepenuhnya di <strong>Admin / Super Admin</strong>.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Conditional: Golongan Pelatih Ahli Pandu for Jaya Matahari 1 & 2 */}
-            {(formData.roles.includes('jari1') || formData.roles.includes('jari2') || formData.roles.includes('jaya_matahari_1') || formData.roles.includes('jaya_matahari_2') || formData.role === 'jari1' || formData.role === 'jari2') && (
-              <div className="space-y-2 p-4 bg-amber-50/80 rounded-2xl border border-amber-200/80 animate-fade-in">
-                <label className="text-[10px] font-black text-amber-900 uppercase tracking-widest flex items-center gap-1.5">
-                  <Award size={14} className="text-amber-600" />
-                  Golongan Pelatih Ahli Pandu (Jaya Matahari)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {['Athfal', 'Pengenal', 'Penghela', 'Penuntun'].map((gol) => {
-                    const isSelected = formData.golonganPelatih === gol;
-                    return (
-                      <button
-                        key={`prof-gol-pelatih-${gol}`}
-                        type="button"
-                        onClick={() => setFormData({ ...formData, golonganPelatih: gol })}
-                        className={cn(
-                          "py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
-                          isSelected
-                            ? "bg-amber-500 border-amber-600 text-amber-950 font-black shadow-sm"
-                            : "bg-white border-amber-200 text-gray-600 hover:bg-amber-100/50"
-                        )}
-                      >
-                        {isSelected && <Check size={12} />}
-                        {gol}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Golongan HW</label>
-                <select 
-                  value={formData.golongan === 'Pelatih' ? 'Dewasa' : (formData.golongan || 'Pengenal')}
-                  onChange={(e) => setFormData({...formData, golongan: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all outline-none"
-                >
-                  {['Tunas Athfal', 'Athfal', 'Pengenal', 'Penghela', 'Penuntun', 'Dewasa'].map(g => (
-                    <option key={g} value={g}>{g}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Pendidikan</label>
-                <select 
-                  value={formData.pendidikan || 'SMA/SMK/MA'}
-                  onChange={(e) => setFormData({...formData, pendidikan: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all outline-none"
-                >
-                  {['SD', 'SMP/MTs', 'SMA/SMK/MA', 'D1/D2/D3', 'S1', 'S2', 'S3'].map(p => (
-                    <option key={p} value={p}>{p}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Asal Kwarda / Qabilah PTMA Select Dropdown */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">
-                Asal Kwarda / Qabilah PTMA
-              </label>
-              <select
-                value={formData.asalKwarda || formData.qabilah || ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const found = KWARDA_QABILAH_JATENG.find(k => k.name === val);
-                  if (found) {
-                    const codeNum = parseInt(found.code, 10);
-                    if (codeNum >= 36) {
-                      setFormData({ ...formData, asalKwarda: val, qabilah: val });
-                    } else {
-                      setFormData({ ...formData, asalKwarda: val });
-                    }
-                  } else {
-                    setFormData({ ...formData, asalKwarda: val, qabilah: val });
-                  }
-                }}
-                className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all outline-none"
-              >
-                <option value="">-- Pilih Asal Kwarda / Qabilah PTMA --</option>
-                <optgroup label="--- KWARDA (KABUPATEN / KOTA) ---">
-                  {KWARDA_QABILAH_JATENG.slice(0, 35).map((item) => (
-                    <option key={item.code} value={item.name}>
-                      {item.code}. {item.name}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="--- QABILAH PTMA (UNIVERSITAS / STIKES / POLITEKNIK) ---">
-                  {KWARDA_QABILAH_JATENG.slice(35).map((item) => (
-                    <option key={item.code} value={item.name}>
-                      {item.code}. {item.name}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Tempat Lahir</label>
-                <input 
-                  type="text"
-                  placeholder="Contoh: Semarang"
-                  value={formData.tempatLahir || ''}
-                  onChange={(e) => setFormData({...formData, tempatLahir: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Tanggal Lahir</label>
-                <input 
-                  type="date"
-                  value={formData.tanggalLahir || ''}
-                  onChange={(e) => setFormData({...formData, tanggalLahir: e.target.value})}
-                  className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">WhatsApp</label>
-              <input 
-                type="text"
-                value={formData.noHp || ''}
-                onChange={(e) => setFormData({...formData, noHp: e.target.value})}
-                className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Alamat Lengkap</label>
-              <textarea 
-                value={formData.alamat || ''}
-                onChange={(e) => setFormData({...formData, alamat: e.target.value})}
-                className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all h-20 resize-none"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Sosial Media</label>
-              <input 
-                type="text"
-                value={formData.sosmed || ''}
-                onChange={(e) => setFormData({...formData, sosmed: e.target.value})}
-                className="w-full bg-gray-50 border-none rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-green transition-all"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest ml-1">Pelatihan Diikuti</label>
-              <div className="grid grid-cols-2 gap-2">
-                {['Jati 1', 'Jati 2', 'Jari 1', 'Jari 2', 'Jawi'].map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => {
-                      const current = formData.pelatihan;
-                      if (current.includes(p)) {
-                        setFormData({ ...formData, pelatihan: current.filter(item => item !== p) });
-                      } else {
-                        setFormData({ ...formData, pelatihan: [...current, p] });
-                      }
-                    }}
-                    className={cn(
-                      "flex items-center gap-2 p-3 rounded-xl border text-[10px] font-bold transition-all",
-                      formData.pelatihan.includes(p)
-                        ? "bg-hw-green/10 border-hw-green/20 text-hw-green"
-                        : "bg-gray-50 border-transparent text-gray-400 hover:bg-gray-100"
-                    )}
-                  >
-                    <div className={cn(
-                      "w-4 h-4 rounded-md flex items-center justify-center border",
-                      formData.pelatihan.includes(p) ? "bg-hw-green border-hw-green text-white" : "border-gray-200 bg-white"
-                    )}>
-                      {formData.pelatihan.includes(p) && <ShieldCheck size={10} />}
+                        <option value="">-- Pilih Asal Kwarda / Qabilah PTMA --</option>
+                        <optgroup label="--- KWARDA (KABUPATEN / KOTA) ---">
+                          {KWARDA_QABILAH_JATENG.slice(0, 35).map((item) => (
+                            <option key={item.code} value={item.name}>
+                              {item.code}. {item.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="--- QABILAH PTMA (UNIVERSITAS / STIKES / POLITEKNIK) ---">
+                          {KWARDA_QABILAH_JATENG.slice(35).map((item) => (
+                            <option key={item.code} value={item.name}>
+                              {item.code}. {item.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
                     </div>
-                    {p}
-                  </button>
-                ))}
-              </div>
-            </div>
 
-            <div className="space-y-1 pt-2 border-t border-gray-50">
-              <label className="text-[10px] font-black text-hw-blue uppercase tracking-widest ml-1 flex items-center gap-1">
-                <Lock size={10} /> Password Baru (Kosongkan jika tidak diubah)
-              </label>
-              <input 
-                type="password"
-                placeholder="Masukkan password baru..."
-                value={formData.password || ''}
-                onChange={(e) => setFormData({...formData, password: e.target.value})}
-                className="w-full bg-gray-50 border border-hw-blue/10 rounded-xl px-3 py-3 text-xs font-bold focus:ring-2 focus:ring-hw-blue transition-all"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 pb-10">
-            <button 
-              onClick={handleSave}
-              disabled={loading}
-              className="w-full py-4 rounded-2xl bg-hw-green text-white font-black shadow-lg shadow-hw-green/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-            >
-              {loading ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Save size={18} />}
-              SIMPAN PERUBAHAN
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Stats/Quick Info Grid */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex flex-col gap-1">
-              <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Golongan</span>
-              <span className="text-sm font-bold text-gray-800">{user?.golongan || '-'}</span>
-              {(user as any)?.golonganPelatih && (
-                <span className="text-[10px] font-semibold text-amber-700">
-                  Pelatih: {(user as any).golonganPelatih}
-                </span>
-              )}
-            </div>
-            <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-sm flex flex-col gap-1">
-              <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Pendidikan</span>
-              <span className="text-sm font-bold text-gray-800">{user?.pendidikan || '-'}</span>
-            </div>
-          </div>
-
-          {/* Info Sections Side-by-Side */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden divide-y divide-slate-100">
-              <div className="p-4 bg-slate-50/50 flex items-center justify-between">
-                <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Data Pribadi</h3>
-                <UserIcon size={14} className="text-slate-300" />
-              </div>
-              <ProfileItem icon={Phone} label="WhatsApp" value={user?.noHp || ''} />
-              <ProfileItem icon={Calendar} label="Tempat, Tanggal Lahir" value={formatTempatTanggalLahir(user?.tempatLahir, user?.tanggalLahir)} />
-              <ProfileItem icon={MapPin} label="Alamat" value={user?.alamat || ''} />
-              <ProfileItem icon={ExternalLink} label="Sosial Media" value={user?.sosmed || ''} />
-            </div>
-
-            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden divide-y divide-slate-100">
-              <div className="p-4 bg-slate-50/50 flex items-center justify-between">
-                <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-2">Organisasi</h3>
-                <Award size={14} className="text-slate-300" />
-              </div>
-              <ProfileItem icon={ShieldCheck} label="Nomor KTA HW Jateng" value={(user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '-'} />
-              <ProfileItem icon={Award} label="Pelatihan Diikuti" value={user?.pelatihan?.join(', ') || 'Belum ada'} />
-              <ProfileItem icon={MapPin} label="Kwarda / Qabilah" value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`} />
-            </div>
-          </div>
-
-          {/* Riwayat Presensi Kegiatan Anggota (QR Code HW Jateng) */}
-          <MemberAttendanceHistorySection user={user} />
-
-          {/* Pengajuan Hak Akses Role (Wajib Persetujuan Super Admin) */}
-          {!isSuperAdminUser && (
-            <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
-              <div className="p-5 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-sky-50/60 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-display font-black text-slate-900">Pengajuan Hak Akses Role</h3>
-                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                    Anggota hanya dapat mengajukan akses role di bawah ini. Hak persetujuan &amp; aktivasi sepenuhnya berada di <strong>Admin / Super Admin</strong>.
-                  </p>
-                </div>
-                <Link
-                  to="/upgrade"
-                  className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-sky-700 transition-colors"
-                >
-                  <span>Halaman Upgrade</span>
-                  <ChevronRight size={14} />
-                </Link>
-              </div>
-              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {APPROVAL_ROLE_OPTIONS.map((opt) => {
-                  const userRoles = (Array.isArray(user?.roles) && user.roles.length > 0 ? user.roles : (user?.role ? [user.role] : []))
-                    .map((r) => String(r || '').trim().toLowerCase());
-                  const userReqs = Array.isArray(user?.upgradeRequests)
-                    ? user.upgradeRequests
-                    : safeJsonParse((user as any)?.upgradeRequests, []);
-                  const isApproved = opt.aliases.some((alias) => userRoles.includes(alias));
-                  const isPending = !isApproved && Array.isArray(userReqs) && userReqs.includes(opt.id);
-
-                  return (
-                    <div
-                      key={`req-role-${opt.id}`}
-                      className={cn(
-                        "p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-all",
-                        isApproved
-                          ? "bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-100/60 border-emerald-400 shadow-2xs"
-                          : "border-slate-200/80 bg-slate-50/50"
-                      )}
-                    >
-                      <div className="min-w-0">
-                        <p className={cn("text-xs font-extrabold truncate", isApproved ? "text-emerald-950" : "text-slate-800")}>{opt.label}</p>
-                        <p className={cn("text-[10px] mt-0.5 leading-snug", isApproved ? "text-emerald-800 font-medium" : "text-slate-500")}>{opt.desc}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Tempat Lahir</label>
+                        <input
+                          type="text"
+                          placeholder="Contoh: Semarang"
+                          value={formData.tempatLahir || ''}
+                          onChange={(e) => setFormData({ ...formData, tempatLahir: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
                       </div>
-                      <div className="shrink-0">
-                        {isApproved ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10px] font-black shadow-2xs">
-                            <ShieldCheck size={12} /> Telah Aktif
-                          </span>
-                        ) : isPending ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-black">
-                            Menunggu ACC
-                          </span>
-                        ) : (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Tanggal Lahir</label>
+                        <input
+                          type="date"
+                          value={formData.tanggalLahir || ''}
+                          onChange={(e) => setFormData({ ...formData, tanggalLahir: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Nomor WhatsApp</label>
+                        <input
+                          type="text"
+                          value={formData.noHp || ''}
+                          onChange={(e) => setFormData({ ...formData, noHp: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono tabular-nums font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-slate-700 block">Sosial Media</label>
+                        <input
+                          type="text"
+                          placeholder="@username atau tautan profil"
+                          value={formData.sosmed || ''}
+                          onChange={(e) => setFormData({ ...formData, sosmed: e.target.value })}
+                          className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-700 block">Alamat Lengkap</label>
+                      <textarea
+                        value={formData.alamat || ''}
+                        onChange={(e) => setFormData({ ...formData, alamat: e.target.value })}
+                        className="w-full bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 outline-none transition-all h-24 resize-none"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-slate-700 block">Pelatihan Diikuti</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                        {['Jati 1', 'Jati 2', 'Jari 1', 'Jari 2', 'Jawi'].map((p) => (
                           <button
+                            key={p}
                             type="button"
-                            onClick={() => handleOpenUpgradeModal(opt.id, opt.label)}
-                            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[10px] font-black uppercase tracking-wider shadow-2xs transition-all cursor-pointer"
+                            onClick={() => {
+                              const current = formData.pelatihan;
+                              if (current.includes(p)) {
+                                setFormData({ ...formData, pelatihan: current.filter((item) => item !== p) });
+                              } else {
+                                setFormData({ ...formData, pelatihan: [...current, p] });
+                              }
+                            }}
+                            className={cn(
+                              'flex items-center gap-2 p-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer',
+                              formData.pelatihan.includes(p)
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                : 'bg-slate-50 border-slate-200/80 text-slate-600 hover:bg-slate-100'
+                            )}
                           >
-                            Ajukan
+                            <div
+                              className={cn(
+                                'w-4 h-4 rounded flex items-center justify-center border shrink-0',
+                                formData.pelatihan.includes(p)
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : 'border-slate-300 bg-white'
+                              )}
+                            >
+                              {formData.pelatihan.includes(p) && <Check size={10} />}
+                            </div>
+                            <span>{p}</span>
                           </button>
-                        )}
+                        ))}
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="space-y-1.5 pt-4 border-t border-slate-100">
+                      <label className="text-xs font-semibold text-sky-800 flex items-center gap-1.5">
+                        <Lock size={13} /> Password Baru (Kosongkan jika tidak diubah)
+                      </label>
+                      <input
+                        type="password"
+                        placeholder="Masukkan password baru..."
+                        value={formData.password || ''}
+                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                        className="w-full bg-sky-50/50 border border-sky-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 outline-none transition-all"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(false)}
+                    className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition-colors cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={loading}
+                    className="w-full sm:w-auto min-h-[44px] px-8 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold text-sm shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <Save size={16} />
+                    )}
+                    <span>Simpan Perubahan</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
-        </>
-      )}
+            ) : (
+              <>
+                {/* Top 3 Curated Soft-Tinted Highlight Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  {/* Card 1: Nomor KTA (Soft Emerald) */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 via-emerald-50/70 to-teal-50/40 border border-emerald-200/80 flex items-start gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <IdCard size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-emerald-800">Nomor KTA HW Jateng</p>
+                      <p className="text-base font-mono tabular-nums font-bold text-emerald-950 mt-0.5 truncate">
+                        {(user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || 'Belum diisi'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Card 2: Golongan (Soft Warm Amber) */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-50 via-amber-50/70 to-orange-50/40 border border-amber-200/80 flex items-start gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <Compass size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-amber-800">Golongan HW</p>
+                      <p className="text-base font-display font-bold text-amber-950 mt-0.5 truncate">
+                        {user?.golongan || '-'}
+                      </p>
+                      {(user as any)?.golonganPelatih && (
+                        <p className="text-[11px] font-semibold text-amber-800 mt-0.5 truncate">
+                          Pelatih: {(user as any).golonganPelatih}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card 3: Pendidikan (Soft Sky Blue) */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 via-sky-50/70 to-indigo-50/40 border border-sky-200/80 flex items-start gap-3.5">
+                    <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                      <GraduationCap size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-sky-800">Pendidikan Terakhir</p>
+                      <p className="text-base font-display font-bold text-sky-950 mt-0.5 truncate">
+                        {user?.pendidikan || '-'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Middle Row: Data Pribadi (Sky Theme) & Organisasi (Emerald Theme) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                  <div className="bg-white rounded-3xl shadow-xs border border-sky-200/80 overflow-hidden flex flex-col">
+                    <div className="px-5 py-4 bg-gradient-to-r from-sky-50 via-cyan-50/60 to-white border-b border-sky-100 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <UserIcon size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-display font-bold text-slate-900">Data Pribadi</h3>
+                        <p className="text-[11px] text-sky-800/80">Kontak, kelahiran &amp; domisili</p>
+                      </div>
+                    </div>
+                    <div className="divide-y divide-sky-100/70 flex-1">
+                      <ProfileItem icon={Phone} label="WhatsApp" value={user?.noHp || ''} tone="sky" mono />
+                      <ProfileItem
+                        icon={Calendar}
+                        label="Tempat, Tanggal Lahir"
+                        value={formatTempatTanggalLahir(user?.tempatLahir, user?.tanggalLahir)}
+                        tone="sky"
+                      />
+                      <ProfileItem icon={MapPin} label="Alamat" value={user?.alamat || ''} tone="sky" />
+                      <ProfileItem icon={ExternalLink} label="Sosial Media" value={user?.sosmed || ''} tone="sky" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-3xl shadow-xs border border-emerald-200/80 overflow-hidden flex flex-col">
+                    <div className="px-5 py-4 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-white border-b border-emerald-100 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <Award size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-display font-bold text-slate-900">Organisasi &amp; Pelatihan</h3>
+                        <p className="text-[11px] text-emerald-800/80">KTA, Kwarda, Qabilah &amp; diklat</p>
+                      </div>
+                    </div>
+                    <div className="divide-y divide-emerald-100/70 flex-1">
+                      <ProfileItem
+                        icon={ShieldCheck}
+                        label="Nomor KTA HW Jateng"
+                        value={(user as any)?.noKta || (user as any)?.nomorKta || (user as any)?.nbm || '-'}
+                        tone="emerald"
+                        mono
+                      />
+                      <ProfileItem
+                        icon={Award}
+                        label="Pelatihan Diikuti"
+                        value={user?.pelatihan?.join(', ') || 'Belum ada'}
+                        tone="emerald"
+                      />
+                      <ProfileItem
+                        icon={Building2}
+                        label="Kwarda / Qabilah"
+                        value={`${user?.asalKwarda || '-'} / ${user?.qabilah || '-'}`}
+                        tone="emerald"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Riwayat Presensi Kegiatan Anggota (QR Code HW Jateng) */}
+                <MemberAttendanceHistorySection user={user} />
+
+                {/* Pengajuan Hak Akses Role (Soft Indigo-Teal Theme) */}
+                {!isSuperAdminUser && (
+                  <div className="bg-white rounded-3xl shadow-xs border border-indigo-200/80 overflow-hidden">
+                    <div className="p-5 bg-gradient-to-r from-indigo-50/90 via-sky-50/70 to-teal-50/50 border-b border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                          <Shield size={18} />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-display font-bold text-slate-900">Pengajuan Hak Akses Role</h3>
+                          <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                            Ajukan peningkatan akses materi &amp; koordinasi. Aktivasi dilakukan oleh{' '}
+                            <strong className="text-slate-800">Admin / Super Admin</strong>.
+                          </p>
+                        </div>
+                      </div>
+                      <Link
+                        to="/upgrade"
+                        className="self-start sm:self-center shrink-0 inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700 transition-colors whitespace-nowrap"
+                      >
+                        <span>Halaman Upgrade</span>
+                        <ChevronRight size={14} />
+                      </Link>
+                    </div>
+
+                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {APPROVAL_ROLE_OPTIONS.map((opt) => {
+                        const userRoles = (
+                          Array.isArray(user?.roles) && user.roles.length > 0
+                            ? user.roles
+                            : user?.role
+                            ? [user.role]
+                            : []
+                        ).map((r) => String(r || '').trim().toLowerCase());
+                        const userReqs = Array.isArray(user?.upgradeRequests)
+                          ? user.upgradeRequests
+                          : safeJsonParse((user as any)?.upgradeRequests, []);
+                        const isApproved = opt.aliases.some((alias) => userRoles.includes(alias));
+                        const isPending = !isApproved && Array.isArray(userReqs) && userReqs.includes(opt.id);
+
+                        return (
+                          <div
+                            key={`req-role-${opt.id}`}
+                            className={cn(
+                              'p-4 rounded-2xl border flex items-center justify-between gap-3 transition-colors',
+                              isApproved
+                                ? 'bg-gradient-to-r from-emerald-50 via-teal-50/70 to-emerald-50/60 border-emerald-300/90'
+                                : isPending
+                                ? 'bg-amber-50/70 border-amber-200/90'
+                                : 'bg-slate-50/70 border-slate-200/80 hover:border-indigo-200 hover:bg-indigo-50/30'
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <p
+                                className={cn(
+                                  'text-xs sm:text-[13px] font-bold truncate',
+                                  isApproved
+                                    ? 'text-emerald-950'
+                                    : isPending
+                                    ? 'text-amber-950'
+                                    : 'text-slate-900'
+                                )}
+                              >
+                                {opt.label}
+                              </p>
+                              <p
+                                className={cn(
+                                  'text-[11px] mt-0.5 leading-snug',
+                                  isApproved
+                                    ? 'text-emerald-800'
+                                    : isPending
+                                    ? 'text-amber-800'
+                                    : 'text-slate-500'
+                                )}
+                              >
+                                {opt.desc}
+                              </p>
+                            </div>
+                            <div className="shrink-0">
+                              {isApproved ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                                  <ShieldCheck size={14} /> Aktif
+                                </span>
+                              ) : isPending ? (
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 whitespace-nowrap">
+                                  Menunggu ACC
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenUpgradeModal(opt.id, opt.label)}
+                                  className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer whitespace-nowrap"
+                                >
+                                  Ajukan
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </section>

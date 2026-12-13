@@ -140,15 +140,15 @@ export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySec
   const latestUnread = notifications.find((n) => n.notificationStatus === 'unread') || notifications[0];
 
   return (
-    <div id="riwayat-presensi" className="bg-white rounded-3xl shadow-xs border border-slate-200/80 overflow-hidden">
-      <div className="p-5 bg-gradient-to-r from-emerald-50 via-teal-50/60 to-sky-50/50 border-b border-slate-100 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+    <div id="riwayat-presensi" className="bg-white rounded-3xl shadow-xs border border-teal-200/80 overflow-hidden">
+      <div className="p-5 bg-gradient-to-r from-teal-50/90 via-emerald-50/70 to-cyan-50/50 border-b border-teal-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
             <QrCode size={18} />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-display font-black text-slate-900">Riwayat Presensi Kegiatan</h3>
-            <p className="text-[11px] text-slate-600 mt-0.5">
+            <h3 className="text-sm font-display font-bold text-slate-900">Riwayat Presensi Kegiatan</h3>
+            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
               Catatan kehadiran resmi Anda melalui pemindaian QR Code HW Jawa Tengah
             </p>
           </div>
@@ -156,20 +156,20 @@ export const MemberAttendanceHistorySection: React.FC<MemberAttendanceHistorySec
         <div className="flex items-center gap-2 shrink-0">
           <Link
             to="/kegiatan?tab=saya"
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
           >
             <span>Kegiatan Saya</span>
-            <ChevronRight size={13} />
+            <ChevronRight size={14} />
           </Link>
           <button
             type="button"
             onClick={() => loadData(true)}
             disabled={loading}
-            className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-teal-200 hover:bg-teal-50 text-teal-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-50"
             title="Muat ulang riwayat presensi"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            <span className="hidden sm:inline">Sinkron</span>
+            <span>Sinkron</span>
           </button>
         </div>
       </div>
