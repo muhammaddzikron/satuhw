@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { 
   Home as HomeIcon, 
@@ -28,7 +28,8 @@ import { NotificationBell } from './components/NotificationBell';
 import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import { SmartAvatarImg } from './components/common/SmartAvatarImg';
 import LoadingPage from './pages/LoadingPage';
-import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, matchesAssignedTrainer } from './utils/authRoles';
+import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser } from './utils/authRoles';
+import { getAssignedTrainingActivitiesForUser } from './utils/trainingUtils';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
@@ -91,9 +92,86 @@ const ArticlesListPage = lazyWithRetry(() => import('./pages/ArticlesListPage'))
 const ArticleDetailPage = lazyWithRetry(() => import('./pages/ArticleDetailPage'));
 const PelatihQabilahPage = lazyWithRetry(() => import('./pages/PelatihQabilahPage'));
 
+const useTrainerAssignmentState = (user: any, isAuthenticated: boolean) => {
+  const [settingsSnapshot, setSettingsSnapshot] = useState<any>(() => {
+    try {
+      const raw = localStorage.getItem('hw_settings');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return (typeof window !== 'undefined' && (window as any)?.hw_settings) || null;
+  });
+  const [activitiesSnapshot, setActivitiesSnapshot] = useState<any[]>(() => {
+    try {
+      const raw = localStorage.getItem('hw_activities');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  useEffect(() => {
+    const handleSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && typeof detail === 'object') {
+        setSettingsSnapshot(detail);
+      } else {
+        try {
+          const raw = localStorage.getItem('hw_settings');
+          if (raw) setSettingsSnapshot(JSON.parse(raw));
+        } catch {}
+      }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'hw_settings' && e.newValue) {
+        try { setSettingsSnapshot(JSON.parse(e.newValue)); } catch {}
+      }
+      if (e.key === 'hw_activities' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) setActivitiesSnapshot(parsed);
+        } catch {}
+      }
+    };
+
+    window.addEventListener('hw_settings_updated', handleSettingsUpdated);
+    window.addEventListener('storage', handleStorage);
+
+    const unsubSettings = sheetsService.subscribeToSettings((sData: any) => {
+      if (sData && typeof sData === 'object') setSettingsSnapshot(sData);
+    });
+    const unsubActivities = sheetsService.subscribeToActivities((acts: any[]) => {
+      if (Array.isArray(acts)) setActivitiesSnapshot(acts);
+    });
+
+    if (isAuthenticated && (!settingsSnapshot || !Array.isArray(settingsSnapshot?.trainingActivities))) {
+      sheetsService.getSettings().then((sData) => {
+        if (sData && typeof sData === 'object') setSettingsSnapshot(sData);
+      }).catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('storage', handleStorage);
+      unsubSettings();
+      unsubActivities();
+    };
+  }, [isAuthenticated]);
+
+  return useMemo(
+    () => getAssignedTrainingActivitiesForUser(user, settingsSnapshot, activitiesSnapshot),
+    [user, settingsSnapshot, activitiesSnapshot]
+  );
+};
+
 const Header = React.memo(() => {
   const location = useLocation();
   const { isAuthenticated, user } = useAuthStore();
+  const assignedTrainerEntries = useTrainerAssignmentState(user, isAuthenticated);
+  const isRealAdmin = isAdminPortalUser(user);
+  const isPelatihOnly = Boolean(isAuthenticated && !isRealAdmin && assignedTrainerEntries.length > 0);
+  const primaryTrainerRole = assignedTrainerEntries.some((e) => e.isPelatih) ? 'Pelatih' : 'Asisten Pelatih';
 
   const navLinkClass = (active: boolean) =>
     cn(
@@ -147,7 +225,7 @@ const Header = React.memo(() => {
           <NotificationBell />
           {isAuthenticated ? (
             <>
-              {isAdminPortalUser(user) && (
+              {isRealAdmin && (
                 <Link
                   to={
                     isBendaharaAdminUser(user)
@@ -167,6 +245,22 @@ const Header = React.memo(() => {
                   <Shield size={14} className={cn("shrink-0", location.pathname === '/admin' ? "text-white" : "text-emerald-700")} />
                   <span className="sm:hidden">Admin</span>
                   <span className="hidden sm:inline">Dasbor Admin</span>
+                </Link>
+              )}
+              {isPelatihOnly && (
+                <Link
+                  to="/admin?tab=pelatihan"
+                  title={`Dasbor Pelatihan (${primaryTrainerRole})`}
+                  className={cn(
+                    "flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                    location.pathname === '/admin'
+                      ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent shadow-xs"
+                      : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200"
+                  )}
+                >
+                  <GraduationCap size={14} className={cn("shrink-0", location.pathname === '/admin' ? "text-white" : "text-amber-700")} />
+                  <span className="sm:hidden">Pelatih</span>
+                  <span className="hidden sm:inline">Dasbor Pelatih</span>
                 </Link>
               )}
               <Link
@@ -237,73 +331,16 @@ const NavigationLink = React.memo(({ to, icon: Icon, label, active }: { to: stri
 const Navigation = () => {
   const { isAuthenticated, user, logout, activeRole } = useAuthStore();
   const location = useLocation();
-  
-  const canAccessAdmin = React.useMemo(() => {
-    if (!user) return false;
-    if (isAdminPortalUser(user)) return true;
+  const assignedTrainerEntries = useTrainerAssignmentState(user, isAuthenticated);
 
-    const userRolesList = [
-      ...(Array.isArray(user.roles) ? user.roles : []),
-      user.role,
-      ...(Array.isArray(user.pelatihan) ? user.pelatihan : [user.pelatihan]),
-      (user as any).golonganPelatih,
-      (user as any).tingkatan
-    ].filter(Boolean).map(r => String(r).toLowerCase().trim());
-
-    const jayaMatahariIdentifiers = [
-      'jari1', 'jari2', 'jari 1', 'jari 2',
-      'jaya_matahari_1', 'jaya_matahari_2', 'jaya matahari 1', 'jaya matahari 2', 'jaya matahari',
-      'pelatih', 'pelatih_nasional', 'pelatih nasional'
-    ];
-
-    const isJayaMatahariRole = userRolesList.some(r => 
-      jayaMatahariIdentifiers.some(tr => r.includes(tr) || tr.includes(r)) ||
-      r.includes('matahari') || r.includes('jari')
-    );
-
-    if (!isJayaMatahariRole) return false;
-
-    // Check if user is explicitly assigned as trainer or assistant in any activity
-    let cachedActsList: any[] = [];
-    try {
-      const rawLs = localStorage.getItem('hw_settings');
-      if (rawLs) {
-        const parsedLs = JSON.parse(rawLs);
-        if (Array.isArray(parsedLs?.trainingActivities)) {
-          cachedActsList = parsedLs.trainingActivities;
-        }
-      }
-    } catch (e) {}
-
-    const rawActsList = [
-      ...cachedActsList,
-      ...(Array.isArray((window as any)?.hw_settings?.trainingActivities) ? (window as any).hw_settings.trainingActivities : [])
-    ];
-
-    return rawActsList.some((act: any) => {
-      if (!act) return false;
-      const parseList = (val: any) => {
-        if (Array.isArray(val)) return val;
-        if (typeof val === 'string' && val.trim()) return val.split(/[,;]/).map((s: string) => s.trim());
-        return [];
-      };
-      const allTrainers = [...parseList(act.pelatih), ...parseList(act.asistenPelatih)];
-      return allTrainers.some((t: string) => matchesAssignedTrainer(t, user));
-    });
-  }, [user?.role, (user as any)?.roles, (user as any)?.adminType, user?.email, user?.namaLengkap]);
-
+  const isSuperOrAdmin = isAdminPortalUser(user);
   const isDiklatAdmin = isDiklatAdminUser(user);
   const isPanduAdmin = isPanduAdminUser(user);
   const isBendaharaAdmin = isBendaharaAdminUser(user);
 
-  const isPelatihOnly = React.useMemo(() => {
-    if (!user) return false;
-    if (isAdminPortalUser(user)) return false;
-    return canAccessAdmin;
-  }, [user, canAccessAdmin]);
-
-  const isSuperOrAdmin = isAdminPortalUser(user);
-  const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && activeRole === 'umum');
+  const isPelatihOnly = Boolean(isAuthenticated && user && !isSuperOrAdmin && assignedTrainerEntries.length > 0);
+  const canAccessAdmin = Boolean(isSuperOrAdmin || isPelatihOnly);
+  const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && !isPelatihOnly && activeRole === 'umum') || (isPelatihOnly && location.pathname !== '/admin');
 
   return (
     <nav
@@ -324,9 +361,17 @@ const Navigation = () => {
               <NavigationLink
                 to="/admin?tab=pelatihan"
                 icon={GraduationCap}
-                label="Pelatihan"
+                label={isPelatihOnly ? "Dasbor Pelatih" : "Pelatihan"}
                 active={location.pathname === '/admin'}
               />
+              {isPelatihOnly && (
+                <NavigationLink
+                  to="/pelatihan"
+                  icon={BookOpen}
+                  label="Portal Peserta"
+                  active={location.pathname === '/pelatihan'}
+                />
+              )}
               <NavigationLink
                 to="/profile"
                 icon={UserIcon}
@@ -689,6 +734,8 @@ export default function App() {
               freshUser.statusPembayaran !== currentUser.statusPembayaran ||
               freshUser.tempatLahir !== currentUser.tempatLahir ||
               freshUser.tanggalLahir !== currentUser.tanggalLahir ||
+              String((freshUser as any).trainingAppId || '') !== String((currentUser as any).trainingAppId || '') ||
+              JSON.stringify(freshUser.pelatihan || []) !== JSON.stringify(currentUser.pelatihan || []) ||
               JSON.stringify(freshRoles) !== JSON.stringify(currentUser.roles) ||
               JSON.stringify(freshUser.upgradeRequests || []) !== JSON.stringify(currentUser.upgradeRequests || []);
 
@@ -699,6 +746,8 @@ export default function App() {
                 role: nextPrimaryRole as any,
                 roles: freshRoles as any,
                 activeRole: nextActiveRole as any,
+                pelatihan: Array.isArray(freshUser.pelatihan) ? freshUser.pelatihan : [],
+                trainingAppId: (freshUser as any).trainingAppId ?? '',
                 adminType: (freshUser as any).adminType !== undefined ? (freshUser as any).adminType : (currentUser as any).adminType,
                 isVerified: Boolean(freshUser.isVerified),
                 namaLengkap: freshUser.namaLengkap || currentUser.namaLengkap,

@@ -185,7 +185,17 @@ export function buildAllNotifications(options: {
       pendingTrainingApps = adminData.pendingTrainingApps || [];
       submittedTaskApps = adminData.submittedTaskApps || [];
     } else {
-      const trainings = parseJsonSafe('training_applications').length > 0 ? parseJsonSafe('training_applications') : parseJsonSafe('hw_training_applications');
+      const deletedTrainingIds = new Set(
+        parseJsonSafe('hw_deleted_training_ids').map((v: any) => String(v || '').trim()).filter(Boolean)
+      );
+      const rawTrainings = parseJsonSafe('training_applications').length > 0 ? parseJsonSafe('training_applications') : parseJsonSafe('hw_training_applications');
+      const trainings = rawTrainings.filter((t: any) => {
+        if (!t) return false;
+        const s = (t.status || '').toString().toLowerCase().trim();
+        if (s === 'deleted') return false;
+        if (t.id && deletedTrainingIds.has(String(t.id).trim())) return false;
+        return true;
+      });
       const activities = parseJsonSafe('activity_applications').length > 0 ? parseJsonSafe('activity_applications') : parseJsonSafe('hw_activity_applications');
 
       pendingTrainingApps = trainings.filter((t: any) => {
@@ -259,10 +269,19 @@ export function buildAllNotifications(options: {
     const userEmail = (user.email || '').toLowerCase().trim();
     const userId = user.id || '';
 
-    // Check personal Training applications - only notify on approval / rejection update
-    const trainings = parseJsonSafe('training_applications');
+    // Check personal Training applications - only notify on approval / rejection update (ignoring deleted/tombstoned rows)
+    const deletedPersonalTrainingIds = new Set(
+      parseJsonSafe('hw_deleted_training_ids').map((v: any) => String(v || '').trim()).filter(Boolean)
+    );
+    const trainings = parseJsonSafe('training_applications').filter((t: any) => {
+      if (!t) return false;
+      const s = (t.status || '').toString().toLowerCase().trim();
+      if (s === 'deleted') return false;
+      if (t.id && deletedPersonalTrainingIds.has(String(t.id).trim())) return false;
+      return true;
+    });
     const myTrainingApps = trainings.filter((t: any) => 
-      (userId && t.memberId === userId) ||
+      (userId && (t.userId === userId || t.memberId === userId)) ||
       (userEmail && (t.email || '').toLowerCase().trim() === userEmail)
     );
 

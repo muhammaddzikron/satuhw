@@ -21,7 +21,7 @@ import {
   ParsedQuestionExcelResult
 } from '../../utils/trainingExcelUtils';
 import { QuestionType, TestLifecycleStatus } from '../../types';
-import { getAppPreTestScore, getAppPostTestScore, EVALUATION_WEIGHTS } from '../../utils/trainingUtils';
+import { getAppPreTestScore, getAppPostTestScore, EVALUATION_WEIGHTS, doesTrainingAppMatchActivity } from '../../utils/trainingUtils';
 import {
   exportPw1ExamRecapExcel,
   exportPw1ExamRecapPdf,
@@ -39,6 +39,7 @@ interface TestManagementPanelProps {
   onSyncSubmissions?: () => void;
   onRefreshLive?: () => Promise<void>;
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
+  isPelatihScoped?: boolean;
 }
 
 export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
@@ -47,9 +48,15 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   applications = [],
   onViewTestApp,
   onRefreshLive,
-  showToast
+  showToast,
+  isPelatihScoped = false
 }) => {
-  const [selectedTarget, setSelectedTarget] = useState<string>('global');
+  const [selectedTarget, setSelectedTarget] = useState<string>(() => {
+    if (isPelatihScoped && Array.isArray(settings?.trainingActivities) && settings.trainingActivities[0]?.id) {
+      return String(settings.trainingActivities[0].id);
+    }
+    return 'global';
+  });
   const [activeTestTab, setActiveTestTab] = useState<'rekap' | 'pre_test' | 'post_test'>('rekap');
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
@@ -82,23 +89,33 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
 
   // Available target scopes
   const targetOptions = useMemo(() => {
-    const opts: { key: string; label: string }[] = [{ key: 'global', label: 'Global (Default Semua Pelatihan)' }];
+    const opts: { key: string; label: string }[] = isPelatihScoped
+      ? []
+      : [{ key: 'global', label: 'Global (Default Semua Pelatihan)' }];
     const acts = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
     acts.forEach((a: any) => {
       if (a?.id && a?.namaKegiatan) {
         opts.push({ key: a.id, label: `Kegiatan: ${a.namaKegiatan}` });
       }
     });
-    const jenjangs = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
-      ? settings.trainingJenjangs
-      : DEFAULT_JENJANG_CONFIGS;
-    jenjangs.forEach((j: any) => {
-      if (j?.id && !opts.some((o) => o.key === j.id)) {
-        opts.push({ key: j.id, label: `Jenjang: ${j.name} (${j.code})` });
-      }
-    });
+    if (!isPelatihScoped) {
+      const jenjangs = Array.isArray(settings?.trainingJenjangs) && settings.trainingJenjangs.length > 0
+        ? settings.trainingJenjangs
+        : DEFAULT_JENJANG_CONFIGS;
+      jenjangs.forEach((j: any) => {
+        if (j?.id && !opts.some((o) => o.key === j.id)) {
+          opts.push({ key: j.id, label: `Jenjang: ${j.name} (${j.code})` });
+        }
+      });
+    }
     return opts;
-  }, [settings?.trainingActivities, settings?.trainingJenjangs]);
+  }, [settings?.trainingActivities, settings?.trainingJenjangs, isPelatihScoped]);
+
+  React.useEffect(() => {
+    if (targetOptions.length > 0 && !targetOptions.some((o) => o.key === selectedTarget)) {
+      setSelectedTarget(targetOptions[0].key);
+    }
+  }, [targetOptions, selectedTarget]);
 
   // Derived initial values whenever selectedTarget or settings changes
   const [localPreSettings, setLocalPreSettings] = useState<TestScheduleSettings>(() =>
@@ -501,7 +518,17 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
 
       {/* REKAP UJIAN TAB */}
       {activeTestTab === 'rekap' && (() => {
-        const validApps = applications.filter((a) => a && a.status !== 'deleted' && a.status !== 'rejected');
+        const allActs = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+        const selectedActObj = selectedTarget && selectedTarget !== 'global'
+          ? allActs.find((a: any) => String(a?.id || '') === String(selectedTarget))
+          : null;
+        const validApps = applications.filter((a) => {
+          if (!a || a.status === 'deleted' || a.status === 'rejected') return false;
+          if (selectedActObj) {
+            return doesTrainingAppMatchActivity(a, selectedActObj, allActs);
+          }
+          return true;
+        });
         const preScores = validApps.map(getAppPreTestScore).filter((s): s is number => s !== null);
         const postScores = validApps.map(getAppPostTestScore).filter((s): s is number => s !== null);
         const filtered = validApps.filter((app) => {

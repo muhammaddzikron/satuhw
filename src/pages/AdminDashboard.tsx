@@ -43,7 +43,9 @@ import {
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS,
   extractAttendanceStatus,
-  extractPenugasanWajib2
+  extractPenugasanWajib2,
+  getAssignedTrainingActivitiesForUser,
+  doesTrainingAppMatchActivity
 } from '../utils/trainingUtils';
 import { DEFAULT_50_QUESTIONS, getQuestionsForTarget, getTestConfigForTarget } from '../data/trainingQuestions';
 import { 
@@ -52,7 +54,7 @@ import {
   markAllNotificationsAsRead, 
   buildAllNotifications 
 } from '../utils/notificationUtils';
-import { isAdminPortalUser, isSuperAdminUser, isPanduAdminUser, isBendaharaAdminUser, canManageMemberRoles, matchesAssignedTrainer } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser, isPanduAdminUser, isBendaharaAdminUser, canManageMemberRoles } from '../utils/authRoles';
 import {
   ACTIVITY_UNSUR_OPTIONS,
   ACTIVITY_JABATAN_OPTIONS,
@@ -452,82 +454,67 @@ export default function AdminDashboard() {
   const isBendaharaAdmin = !isDiklatAdmin && isBendaharaAdminUser(user);
   const isPanduAdmin = !isDiklatAdmin && !isBendaharaAdmin && isPanduAdminUser(user);
 
-  const [settings, setSettings] = useState({
-    appName: '',
-    orgName: '',
-    waConfirmation: '628',
-    gSheetApiUrl: typeof window !== 'undefined' ? (localStorage.getItem('VITE_GSHEET_API_URL') || import.meta.env.VITE_GSHEET_API_URL || '') : '',
-    lastBackup: '-',
-    trainingTypes: ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'] as string[],
-    trainingActivities: [] as any[],
-    trainingLocations: [] as string[],
-    trainingDates: [] as string[],
-    upgradeFees: [
-      { id: 'sugli', label: 'Dewan Sugli', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
-      { id: 'kwarda', label: 'Kwarda', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
-      { id: 'jati1', label: 'Jaya Melati 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
-      { id: 'jati2', label: 'Jaya Melati 2', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
-      { id: 'jari1', label: 'Jaya Matahari 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
-    ],
-    assignedTasks: [] as any[]
+  const [settings, setSettings] = useState<any>(() => {
+    const base = {
+      appName: '',
+      orgName: '',
+      waConfirmation: '628',
+      gSheetApiUrl: typeof window !== 'undefined' ? (localStorage.getItem('VITE_GSHEET_API_URL') || import.meta.env.VITE_GSHEET_API_URL || '') : '',
+      lastBackup: '-',
+      trainingTypes: ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'] as string[],
+      trainingActivities: [] as any[],
+      trainingLocations: [] as string[],
+      trainingDates: [] as string[],
+      upgradeFees: [
+        { id: 'sugli', label: 'Dewan Sugli', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
+        { id: 'kwarda', label: 'Kwarda', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
+        { id: 'jati1', label: 'Jaya Melati 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
+        { id: 'jati2', label: 'Jaya Melati 2', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
+        { id: 'jari1', label: 'Jaya Matahari 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
+      ],
+      assignedTasks: [] as any[]
+    };
+    try {
+      const rawLs = typeof window !== 'undefined' ? localStorage.getItem('hw_settings') : null;
+      const winSettings = typeof window !== 'undefined' ? (window as any)?.hw_settings : null;
+      const parsedLs = rawLs ? JSON.parse(rawLs) : null;
+      const cached = parsedLs || winSettings;
+      if (cached && typeof cached === 'object') {
+        return {
+          ...base,
+          ...cached,
+          gSheetApiUrl: base.gSheetApiUrl,
+          trainingTypes: Array.isArray(cached.trainingTypes) ? cached.trainingTypes : base.trainingTypes,
+          trainingActivities: (Array.isArray(cached.trainingActivities) ? cached.trainingActivities : []).filter(isOnlyTrainingActivity),
+          trainingLocations: Array.isArray(cached.trainingLocations) ? cached.trainingLocations : base.trainingLocations,
+          trainingDates: Array.isArray(cached.trainingDates) ? cached.trainingDates : base.trainingDates,
+          assignedTasks: Array.isArray(cached.assignedTasks) ? cached.assignedTasks : base.assignedTasks
+        };
+      }
+    } catch {}
+    return base;
   });
 
-  const userRolesList = [
-    ...(Array.isArray(user?.roles) ? user.roles : []),
-    user?.role,
-    ...(Array.isArray(user?.pelatihan) ? user.pelatihan : [user?.pelatihan]),
-    (user as any)?.golonganPelatih,
-    (user as any)?.tingkatan
-  ].filter(Boolean).map(r => String(r).toLowerCase().trim());
-
-  const jayaMatahariIdentifiers = [
-    'jari1', 'jari2', 'jari 1', 'jari 2',
-    'jaya_matahari_1', 'jaya_matahari_2', 'jaya matahari 1', 'jaya matahari 2', 'jaya matahari',
-    'pelatih', 'pelatih_nasional', 'pelatih nasional'
-  ];
-
-  const isJayaMatahariRole = userRolesList.some(r => 
-    jayaMatahariIdentifiers.some(tr => r.includes(tr) || tr.includes(r)) ||
-    r.includes('matahari') || r.includes('jari')
-  );
-
-  let cachedActsList: any[] = [];
-  try {
-    const rawLs = localStorage.getItem('hw_settings');
-    if (rawLs) {
-      const parsedLs = JSON.parse(rawLs);
-      if (Array.isArray(parsedLs?.trainingActivities)) {
-        cachedActsList = parsedLs.trainingActivities;
+  const [activitiesList, setActivitiesList] = useState<any[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('hw_activities') : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
       }
-    }
-  } catch (e) {}
-
-  const rawActsList = [
-    ...(Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : []),
-    ...cachedActsList,
-    ...(Array.isArray((window as any)?.hw_settings?.trainingActivities) ? (window as any).hw_settings.trainingActivities : [])
-  ];
-
-  const userEmailStr = safeLower(user?.email).trim();
-  const userNameStr = safeLower(user?.namaLengkap || user?.nama || (user as any)?.name).trim();
-  const userNbmStr = safeLower((user as any)?.nbm || (user as any)?.noNbm).trim();
-
-  const isAssignedTrainerInAnyActivity = (Array.isArray(rawActsList) ? rawActsList : []).some((act: any) => {
-    if (!act) return false;
-    const parseList = (val: any) => {
-      if (Array.isArray(val)) return val;
-      if (typeof val === 'string' && val.trim()) return val.split(/[,;]/).map((s: string) => s.trim());
-      return [];
-    };
-    const pelatihList = parseList(act.pelatih);
-    const asistenList = parseList(act.asistenPelatih);
-    const allTrainers = [...pelatihList, ...asistenList];
-
-    return allTrainers.some((t: string) => matchesAssignedTrainer(t, user));
+    } catch {}
+    return [];
   });
 
   const isRealAdmin = isAdminPortalUser(user);
-  const isAppointedJayaMatahariTrainer = !isRealAdmin && isJayaMatahariRole && isAssignedTrainerInAnyActivity;
+  const [isTrainerScopeReady, setIsTrainerScopeReady] = useState<boolean>(() => Boolean(isAdminPortalUser(user)));
+
+  const assignedTrainingEntries = useMemo(
+    () => getAssignedTrainingActivitiesForUser(user, settings, activitiesList),
+    [user, settings, activitiesList]
+  );
+
+  const isAppointedJayaMatahariTrainer = !isRealAdmin && assignedTrainingEntries.length > 0;
   const isPelatihOnly = isAppointedJayaMatahariTrainer;
   const isPelatihUser = isRealAdmin || isAppointedJayaMatahariTrainer;
 
@@ -598,8 +585,15 @@ export default function AdminDashboard() {
     const tab = searchParams.get('tab');
     const search = searchParams.get('search');
 
-    if (isPelatihOnly && activeTab !== 'pelatihan' && activeTab !== 'akun') {
-      setActiveTabState('pelatihan');
+    if (isPelatihOnly) {
+      if (activeTab !== 'pelatihan' && activeTab !== 'akun') {
+        setActiveTabState('pelatihan');
+      }
+      const subtabParam = searchParams.get('subtab');
+      if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(subtabParam)) {
+        setTrainingSubTab(subtabParam as any);
+      }
+      if (search) setTrainingSearchQuery(search);
       return;
     }
     if (isDiklatAdmin && !['pelatihan', 'skt-hw', 'akun'].includes(activeTab)) {
@@ -662,7 +656,12 @@ export default function AdminDashboard() {
       if (search) setMemberSearchQuery(search);
     } else if (tab === 'pelatihan' || tab === 'tugas') {
       setActiveTabState('pelatihan');
-      if (tab === 'tugas') setTrainingSubTab('ujian');
+      const subtabParam = searchParams.get('subtab');
+      if (tab === 'tugas') {
+        setTrainingSubTab('ujian');
+      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(subtabParam)) {
+        setTrainingSubTab(subtabParam as any);
+      }
       if (search) setTrainingSearchQuery(search);
     } else if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
       setActiveTabState('anggota');
@@ -747,7 +746,6 @@ export default function AdminDashboard() {
   const [isScanningMateri, setIsScanningMateri] = useState(false);
 
   // Kegiatan HW Jateng State
-  const [activitiesList, setActivitiesList] = useState<any[]>([]);
   const [activityApplicationsList, setActivityApplicationsList] = useState<any[]>([]);
   const [activityCategoriesList, setActivityCategoriesList] = useState<string[]>(['Rapat HW', 'Silaturahmi', 'Perkemahan', 'Musyawarah']);
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -1006,9 +1004,13 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'evaluasi'>(() =>
-    searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta'
-  );
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'evaluasi'>(() => {
+    const sub = searchParams.get('subtab');
+    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(sub)) {
+      return sub as any;
+    }
+    return searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta';
+  });
 
   useEffect(() => {
     if (isPelatihOnly && trainingMainTab !== 'peserta_evaluasi') {
@@ -1251,12 +1253,49 @@ export default function AdminDashboard() {
     return Array.from(map.values()).filter(isOnlyTrainingActivity);
   }, [settings.trainingActivities, activitiesList]);
 
+  const scopedTrainingActivities = useMemo(() => {
+    if (!isPelatihOnly) return allTrainingActivitiesList;
+    return assignedTrainingEntries.map((e) => e.activity).filter(Boolean);
+  }, [isPelatihOnly, assignedTrainingEntries, allTrainingActivitiesList]);
+
+  const scopedTrainingApps = useMemo(() => {
+    if (!isPelatihOnly) return trainingApps;
+    if (scopedTrainingActivities.length === 0) return [];
+    return trainingApps.filter((app) =>
+      scopedTrainingActivities.some((act) =>
+        doesTrainingAppMatchActivity(app, act, allTrainingActivitiesList)
+      )
+    );
+  }, [isPelatihOnly, trainingApps, scopedTrainingActivities, allTrainingActivitiesList]);
+
+  const scopedSettings = useMemo(() => {
+    if (!isPelatihOnly) return settings;
+    const assignedJenjangIds = new Set(
+      scopedTrainingActivities.map((act: any) =>
+        resolveJenjangKey(
+          act?.jenisPelatihan || act?.tingkatan || act?.namaKegiatan,
+          allTrainingActivitiesList
+        )
+      )
+    );
+    const baseJenjangs =
+      Array.isArray((settings as any)?.trainingJenjangs) && (settings as any).trainingJenjangs.length > 0
+        ? (settings as any).trainingJenjangs
+        : DEFAULT_JENJANG_CONFIGS;
+    const filteredJenjangs = baseJenjangs.filter((j: any) => assignedJenjangIds.has(j?.id));
+    return {
+      ...settings,
+      trainingActivities: scopedTrainingActivities,
+      trainingJenjangs: filteredJenjangs.length > 0 ? filteredJenjangs : baseJenjangs
+    };
+  }, [isPelatihOnly, settings, scopedTrainingActivities, allTrainingActivitiesList]);
+
   const getAvailableTrainingOptions = () => {
     const options: { id: string; name: string; label: string; act?: any; location?: string; date?: string; fee?: string }[] = [];
     const addedNames = new Set<string>();
 
-    // 1. Registered training activities from settings & activitiesList (from "Kelola Jenis Pelatihan")
-    allTrainingActivitiesList.forEach((act: any) => {
+    // 1. Registered training activities from settings & activitiesList (scoped for Pelatih/Asisten Pelatih)
+    scopedTrainingActivities.forEach((act: any) => {
       const name = act.namaKegiatan || act.jenisPelatihan;
       if (name && !addedNames.has(name)) {
         addedNames.add(name);
@@ -1275,19 +1314,21 @@ export default function AdminDashboard() {
       }
     });
 
-    // 2. Additional training types from settings or defaults
-    const types = settings.trainingTypes || ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2', 'Jati 1', 'Jati 2', 'Jari 1', 'Jari 2'];
-    types.forEach((t: string) => {
-      if (!addedNames.has(t)) {
-        addedNames.add(t);
-        options.push({ id: t, name: t, label: t });
-      }
-    });
+    if (!isPelatihOnly) {
+      // 2. Additional training types from settings or defaults
+      const types = settings.trainingTypes || ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2', 'Jati 1', 'Jati 2', 'Jari 1', 'Jari 2'];
+      types.forEach((t: string) => {
+        if (!addedNames.has(t)) {
+          addedNames.add(t);
+          options.push({ id: t, name: t, label: t });
+        }
+      });
+    }
 
     return options;
   };
 
-  // Strictly returns ONLY actual created Program Pelatihan (e.g., "Jaya Melati 1 Kwarda HW Kota Semarang")
+  // Strictly returns ONLY actual created Program Pelatihan (scoped to assigned trainings for Pelatih/Asisten Pelatih)
   const getCreatedTrainingProgramOptions = () => {
     const options: {
       id: string;
@@ -1302,7 +1343,7 @@ export default function AdminDashboard() {
     }[] = [];
     const seenKeys = new Set<string>();
 
-    (allTrainingActivitiesList || []).forEach((act: any) => {
+    (scopedTrainingActivities || []).forEach((act: any) => {
       if (!act) return;
       const name = String(act.namaKegiatan || '').trim();
       if (!name) return;
@@ -1836,6 +1877,10 @@ export default function AdminDashboard() {
   };
 
   const handleDeleteTrainingParticipant = async (appId: string, participantName?: string) => {
+    if (isPelatihOnly) {
+      showToast('error', 'Pelatih dan Asisten Pelatih tidak diizinkan menghapus peserta pelatihan.');
+      return;
+    }
     try {
       const targetApp = trainingApps.find(t => String(t.id) === String(appId));
 
@@ -3116,9 +3161,29 @@ export default function AdminDashboard() {
       if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
     }).catch(e => console.warn('getTrainingApplications error:', e));
 
-    sheetsService.getActivities().then(activities => {
-      if (activities) setActivitiesList(activities || []);
-    }).catch(e => console.warn('getActivities error:', e));
+    Promise.allSettled([
+      sheetsService.getActivities().then(activities => {
+        if (activities) setActivitiesList(activities || []);
+      }).catch(e => console.warn('getActivities error:', e)),
+      sheetsService.getSettings().then(settingsData => {
+        if (settingsData) {
+          setSettings(prev => ({
+            ...prev,
+            ...settingsData,
+            gSheetApiUrl: prev.gSheetApiUrl,
+            trainingTypes: Array.isArray(settingsData.trainingTypes) ? settingsData.trainingTypes : ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'],
+            trainingActivities: (Array.isArray(settingsData.trainingActivities) ? settingsData.trainingActivities : []).filter(isOnlyTrainingActivity),
+            trainingLocations: Array.isArray(settingsData.trainingLocations) ? settingsData.trainingLocations : [],
+            trainingDates: Array.isArray(settingsData.trainingDates) ? settingsData.trainingDates : [],
+            assignedTasks: Array.isArray(settingsData.assignedTasks) 
+              ? settingsData.assignedTasks 
+              : safeJsonParse<any[]>(settingsData.assignedTasks, [])
+          }));
+        }
+      }).catch(e => console.warn('getSettings error:', e))
+    ]).finally(() => {
+      setIsTrainerScopeReady(true);
+    });
 
     // Stagger non-critical UI datasets by 400ms to preserve frame rate
     setTimeout(() => {
@@ -3139,23 +3204,6 @@ export default function AdminDashboard() {
       sheetsService.getActivityApplications(true).then(actRegs => {
         if (actRegs) setActivityApplicationsList(sortActivityAppsByDate(actRegs || [], true));
       }).catch(e => console.warn('getActivityApplications error:', e));
-
-      sheetsService.getSettings().then(settingsData => {
-        if (settingsData) {
-          setSettings(prev => ({
-            ...prev,
-            ...settingsData,
-            gSheetApiUrl: prev.gSheetApiUrl,
-            trainingTypes: Array.isArray(settingsData.trainingTypes) ? settingsData.trainingTypes : ['Jaya Melati 1', 'Jaya Melati 2', 'Jaya Matahari 1', 'Jaya Matahari 2'],
-            trainingActivities: (Array.isArray(settingsData.trainingActivities) ? settingsData.trainingActivities : []).filter(isOnlyTrainingActivity),
-            trainingLocations: Array.isArray(settingsData.trainingLocations) ? settingsData.trainingLocations : [],
-            trainingDates: Array.isArray(settingsData.trainingDates) ? settingsData.trainingDates : [],
-            assignedTasks: Array.isArray(settingsData.assignedTasks) 
-              ? settingsData.assignedTasks 
-              : safeJsonParse<any[]>(settingsData.assignedTasks, [])
-          }));
-        }
-      }).catch(e => console.warn('getSettings error:', e));
     }, 400);
   };
 
@@ -3256,7 +3304,9 @@ export default function AdminDashboard() {
           ...(detail.testConfigsByTarget ? { testConfigsByTarget: detail.testConfigsByTarget } : {}),
           ...(detail.testSettingsUpdatedAt ? { testSettingsUpdatedAt: detail.testSettingsUpdatedAt } : {}),
           ...(detail.preTestQuestions ? { preTestQuestions: detail.preTestQuestions } : {}),
-          ...(detail.postTestQuestions ? { postTestQuestions: detail.postTestQuestions } : {})
+          ...(detail.postTestQuestions ? { postTestQuestions: detail.postTestQuestions } : {}),
+          ...(Array.isArray(detail.trainingActivities) ? { trainingActivities: detail.trainingActivities.filter(isOnlyTrainingActivity) } : {}),
+          ...(detail.trainingTrainerConfigs ? { trainingTrainerConfigs: detail.trainingTrainerConfigs } : {})
         }));
       } else {
         const localPandu = readLocalPanduAdminAccounts();
@@ -5521,7 +5571,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
     const enrolled = Array.isArray(customRows)
       ? customRows
-      : trainingApps.filter(app => isApprovedParticipant(app));
+      : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
     const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Hadir', 'Izin', 'Tidak Hadir', 'Belum Isi', 'Total Sesi', 'Persentase Kehadiran (%)', 'Status Syarat'];
@@ -5573,7 +5623,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
     const enrolled = Array.isArray(customRows)
       ? customRows
-      : trainingApps.filter(app => isApprovedParticipant(app));
+      : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const doc = new jsPDF({ orientation: 'landscape' }) as any;
     const headers = [['No', 'Nama Peserta', 'No KTA HW', 'Pelatihan', 'Asal Daerah / Qabilah', 'Hadir/Sesi', 'Izin', 'Absen', '% Kehadiran', 'Status Syarat']];
@@ -5624,7 +5674,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingGraduationToExcel = (customRows?: any[]) => {
     const enrolled = Array.isArray(customRows)
       ? customRows
-      : trainingApps.filter(app => isApprovedParticipant(app));
+      : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Presensi (%)', 'Pre-Test', 'Post-Test', 'Nilai Akhir', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
     const data = enrolled.map((app, idx) => {
@@ -5656,7 +5706,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingGraduationToPDF = (customRows?: any[]) => {
     const enrolled = Array.isArray(customRows)
       ? customRows
-      : trainingApps.filter(app => isApprovedParticipant(app));
+      : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const doc = new jsPDF() as any;
     const headers = [['No', 'Nama Peserta', 'Asal Daerah / Qabilah', 'Presensi', 'Pre / Post', 'Nilai Akhir', 'Status Kelulusan']];
@@ -5695,7 +5745,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   // 5. Export Piagam Tervalidasi
   const exportValidatedCertificatesToExcel = () => {
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const graduates = trainingApps.filter(app => {
+    const graduates = scopedTrainingApps.filter(app => {
       const name = (app?.nama || app?.namaLengkap || '').trim();
       const email = (app?.email || '').toLowerCase().trim();
       if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
@@ -5732,7 +5782,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   const exportValidatedCertificatesToPDF = () => {
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
-    const graduates = trainingApps.filter(app => {
+    const graduates = scopedTrainingApps.filter(app => {
       const name = (app?.nama || app?.namaLengkap || '').trim();
       const email = (app?.email || '').toLowerCase().trim();
       if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
@@ -5815,7 +5865,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
     const query = trainingSearchQuery.toLowerCase().trim();
 
-    return trainingApps.filter(app => {
+    return scopedTrainingApps.filter(app => {
       const name = (app?.nama || app?.namaLengkap || '').trim();
       const email = (app?.email || '').toLowerCase().trim();
       if (!name || name === '-' || name.toLowerCase() === 'tanpa nama' || name.includes('@') || sysEmails.includes(email)) return false;
@@ -5846,7 +5896,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           const appKey = getNormalizedLevelKey(prog);
           matchActivity = prog.includes(targetType) || targetType.includes(prog) || (targetKey && appKey && targetKey === appKey);
         } else {
-          const acts = allTrainingActivitiesList;
+          const acts = scopedTrainingActivities;
           const selAct = acts.find((a: any) => String(a.id) === trainingFilterActivity || a.namaKegiatan === trainingFilterActivity);
           const filterStr = (selAct?.namaKegiatan || selAct?.jenisPelatihan || rawFilter).toLowerCase();
           const prog = (app?.pelatihanAkanDiikuti || app?.jenisPelatihan || '').toLowerCase();
@@ -5874,7 +5924,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       if (timeA !== timeB) return timeB - timeA;
       return String(b.id || '').localeCompare(String(a.id || ''));
     });
-  }, [trainingApps, trainingSearchQuery, trainingFilterStatus, trainingFilterActivity, settings.trainingActivities, settings.trainingTypes, allTrainingActivitiesList]);
+  }, [scopedTrainingApps, trainingSearchQuery, trainingFilterStatus, trainingFilterActivity, settings.trainingActivities, settings.trainingTypes, scopedTrainingActivities]);
 
   const paginatedTrainingApps = useMemo(() => {
     const start = (trainingPage - 1) * trainingPageSize;
@@ -6005,7 +6055,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     return filteredRegisteredMembers.slice(start, start + memberPageSize);
   }, [filteredRegisteredMembers, memberPage, memberPageSize]);
 
-  const pendingTrainingApps = trainingApps.filter(t => {
+  const pendingTrainingApps = scopedTrainingApps.filter(t => {
     if (!t || !isValidName(t.nama || t.namaLengkap)) return false;
     const s = (t.status || '').toString().trim().toLowerCase();
     const isPending = s === 'pending' || s === 'menunggu' || s === 'diproses' || s === 'belum verifikasi';
@@ -6028,7 +6078,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
   };
 
-  const submittedTaskApps = trainingApps.filter(t => {
+  const submittedTaskApps = scopedTrainingApps.filter(t => {
     if (!t || !isValidName(t.nama || t.namaLengkap)) return false;
     const safeId = t.id || t.email || t.nama || t.namaLengkap;
     if (readNotificationIds.has(`admin-task-app-${safeId}`) || readNotificationIds.has('admin-task-all')) {
@@ -6070,10 +6120,20 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
   }, [activeTab, user?.email, user?.id]);
 
-    // Strict RBAC check: only verified Admin/SuperAdmin/Diklat or explicitly assigned Jaya Matahari trainers
+  // Strict RBAC check: wait for settings/activities load before rejecting potential Pelatih / Asisten Pelatih
+  if (isAuthenticated && !isRealAdmin && !isAppointedJayaMatahariTrainer && !isTrainerScopeReady) {
+    return <LoadingPage />;
+  }
+
   if (!isAuthenticated || (!isRealAdmin && !isAppointedJayaMatahariTrainer)) {
     return <Navigate to="/" replace />;
   }
+
+  const trainerRoleDisplay = assignedTrainingEntries.some((e) => e.isPelatih) && assignedTrainingEntries.some((e) => e.isAsisten)
+    ? 'Pelatih & Asisten Pelatih'
+    : assignedTrainingEntries.some((e) => e.isPelatih)
+    ? 'Pelatih'
+    : 'Asisten Pelatih';
 
   return (
     <div className="space-y-6 pb-24">
@@ -6085,11 +6145,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           </div>
           <div>
             <h2 className="text-xl font-display font-black text-gray-800 tracking-tight">
-              {isPelatihOnly ? 'Dashboard Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isBendaharaAdmin ? 'Dashboard Admin Bendahara' : (isPanduAdmin ? 'Dashboard Admin Pandu' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin'))))}
+              {isPelatihOnly ? 'Dasbor Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isBendaharaAdmin ? 'Dashboard Admin Bendahara' : (isPanduAdmin ? 'Dashboard Admin Pandu' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin'))))}
             </h2>
             <div className="flex items-center gap-2 mt-1">
               <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[9px] font-black uppercase rounded-lg tracking-wider">
-                {isPelatihOnly ? 'Mode Pelatih • Tim Pelatih HW Jateng' : (isDiklatAdmin ? 'Admin Diklat' : (isBendaharaAdmin ? 'Admin Bendahara' : (isPanduAdmin ? 'Admin Pandu' : (isSuperAdminAccount ? 'Super Admin' : user?.role))))}
+                {isPelatihOnly ? `Mode ${trainerRoleDisplay} • HW Jateng` : (isDiklatAdmin ? 'Admin Diklat' : (isBendaharaAdmin ? 'Admin Bendahara' : (isPanduAdmin ? 'Admin Pandu' : (isSuperAdminAccount ? 'Super Admin' : user?.role))))}
               </span>
               <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
               <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
@@ -6099,7 +6159,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           </div>
         </div>
         <div className="flex items-center gap-3">
-          {/* Mode Switcher - Only shown for appointed Jaya Matahari trainers (isPelatihOnly) */}
+          {/* Mode Switcher - Only shown for appointed Pelatih / Asisten Pelatih (isPelatihOnly) */}
           {isPelatihOnly && (
             <div className="hidden sm:flex bg-gray-100 p-1 rounded-2xl items-center border border-gray-200/60 shadow-xs">
               <Link
@@ -6112,7 +6172,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-hw-green text-white shadow-xs flex items-center gap-1 cursor-default"
               >
                 <GraduationCap size={13} />
-                Mode Pelatih
+                Mode {trainerRoleDisplay}
               </span>
             </div>
           )}
@@ -8440,7 +8500,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       Menunggu<span className="hidden sm:inline">:</span>
                     </span>
                     <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
-                      {trainingApps.filter(t => !t.status || t.status === 'pending').length}
+                      {scopedTrainingApps.filter(t => !t.status || t.status === 'pending').length}
                     </span>
                   </div>
                   <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex flex-col sm:flex-row items-center justify-center sm:gap-1 text-center tabular-nums min-w-0">
@@ -8448,7 +8508,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       Terverifikasi<span className="hidden sm:inline">:</span>
                     </span>
                     <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
-                      {trainingApps.filter(t => t.status === 'approved').length}
+                      {scopedTrainingApps.filter(t => t.status === 'approved').length}
                     </span>
                   </div>
                   <div className="px-2 sm:px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 flex flex-col sm:flex-row items-center justify-center sm:gap-1 text-center tabular-nums min-w-0">
@@ -8456,14 +8516,50 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       Program Aktif<span className="hidden sm:inline">:</span>
                     </span>
                     <span className="text-xs font-bold sm:font-semibold leading-tight mt-0.5 sm:mt-0">
-                      {allTrainingActivitiesList.length}
+                      {scopedTrainingActivities.length}
                     </span>
                   </div>
                 </div>
               </div>
 
+              {isPelatihOnly && (
+                <div className="bg-gradient-to-r from-amber-50 via-orange-50/70 to-emerald-50/70 border border-amber-200 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                        Akses {trainerRoleDisplay}
+                      </span>
+                      <span className="text-xs font-bold text-slate-800">
+                        Khusus Pelatihan yang Ditugaskan ({assignedTrainingEntries.length} Program)
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Anda hanya dapat melihat dan mengelola peserta pada pelatihan yang ditugaskan kepada Anda (pelatihan lain tidak ditampilkan). Anda dapat mengelola aktivasi peserta, presensi, Penugasan Wajib 1 &amp; 2, serta evaluasi &amp; piagam, namun penghapusan peserta dinonaktifkan.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {assignedTrainingEntries.map((entry, idx) => (
+                        <span
+                          key={entry.activity?.id || idx}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-slate-800"
+                        >
+                          <span>{entry.activity?.namaKegiatan || entry.activity?.jenisPelatihan}</span>
+                          {entry.activity?.lokasiPelatihan || entry.activity?.lokasi ? (
+                            <span className="text-slate-400 font-normal">
+                              · {entry.activity?.lokasiPelatihan || entry.activity?.lokasi}
+                            </span>
+                          ) : null}
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                            {entry.roleInTraining}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* 2 MAIN TABS */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={cn("grid gap-3", isPelatihOnly ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
                 <button
                   type="button"
                   onClick={() => setTrainingMainTab('peserta_evaluasi')}
@@ -8492,7 +8588,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           trainingMainTab === 'peserta_evaluasi' ? "text-emerald-100" : "text-emerald-700"
                         )}
                       >
-                        Tab 1 · Operasional Peserta
+                        {isPelatihOnly ? 'Dasbor Pengelolaan Tim Pelatih' : 'Tab 1 · Operasional Peserta'}
                       </span>
                       {trainingMainTab === 'peserta_evaluasi' && (
                         <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
@@ -8514,7 +8610,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         trainingMainTab === 'peserta_evaluasi' ? "text-emerald-50/90" : "text-slate-500"
                       )}
                     >
-                      {trainingApps.length} Peserta · Presensi, Penugasan Wajib 1 &amp; 2, Piagam
+                      {scopedTrainingApps.length} Peserta · Presensi, Penugasan Wajib 1 &amp; 2, Piagam
                     </div>
                   </div>
                 </button>
@@ -8581,7 +8677,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {trainingMainTab === 'peserta_evaluasi' && (
                 <div className="space-y-4">
                   {(() => {
-                    const activeTrainingApps = trainingApps.filter((t) => {
+                    const activeTrainingApps = scopedTrainingApps.filter((t) => {
                       const st = String(t?.status || '').toLowerCase();
                       return st === 'approved' || st === 'aktif' || st === 'terverifikasi' || st === 'disetujui';
                     });
@@ -8599,7 +8695,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       {
                         id: 'peserta',
                         title: '1. Data Peserta',
-                        sub: `${trainingApps.length} Terdaftar · ${activeTrainingApps.length} Aktif`,
+                        sub: `${scopedTrainingApps.length} Terdaftar · ${activeTrainingApps.length} Aktif`,
                         icon: Users,
                         iconBg: 'bg-emerald-600',
                         hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
@@ -8707,9 +8803,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
                   {trainingSubTab === 'peserta' && (
                     <DataPesertaPelatihanPanel
-                      trainingApps={trainingApps}
+                      trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
-                      settings={settings}
+                      settings={scopedSettings}
+                      canDeleteParticipant={!isPelatihOnly}
+                      canMoveTraining={!isPelatihOnly}
                       onOpenAddModal={() => {
                         setAddParticipantMode('select');
                         const createdOptions = getCreatedTrainingProgramOptions();
@@ -8806,7 +8904,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           setBackgroundProcessingText(null);
                         }
                       }}
-                      onBulkMoveTraining={async (apps, targetActivity) => {
+                      onBulkMoveTraining={isPelatihOnly ? undefined : async (apps, targetActivity) => {
                         setBackgroundProcessingText(`Memindahkan ${apps.length} peserta ke ${targetActivity.namaKegiatan}...`);
                         try {
                           const updatesMap = new Map<string, any>();
@@ -8831,7 +8929,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           setBackgroundProcessingText(null);
                         }
                       }}
-                      onBulkDelete={async (apps) => {
+                      onBulkDelete={isPelatihOnly ? undefined : async (apps) => {
+                        if (isPelatihOnly) {
+                          showToast('error', 'Pelatih dan Asisten Pelatih tidak diizinkan menghapus peserta pelatihan.');
+                          return;
+                        }
                         setBackgroundProcessingText(`Menghapus ${apps.length} peserta pelatihan...`);
                         try {
                           const delIds = new Set(apps.map(a => String(a.id)));
@@ -8860,9 +8962,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
                   {trainingSubTab === 'presensi' && (
                     <RekapPresensiPanel
-                      trainingApps={trainingApps}
+                      trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
-                      settings={settings}
+                      settings={scopedSettings}
                       onUpdateAttendance={handleStructuredAttendanceUpdate}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
@@ -8878,8 +8980,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
                   {trainingSubTab === 'ujian' && (
                     <TestManagementPanel
-                      settings={settings}
-                      applications={trainingApps}
+                      settings={scopedSettings}
+                      applications={scopedTrainingApps}
+                      isPelatihScoped={isPelatihOnly}
                       onViewTestApp={(app) => setViewingTestApp(app)}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
@@ -8888,8 +8991,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         }
                       }}
                       onSaveSettings={async (updatedSettings) => {
-                        await sheetsService.saveSettings(updatedSettings);
-                        setSettings(updatedSettings);
+                        const nextFullSettings = isPelatihOnly
+                          ? {
+                              ...settings,
+                              ...(updatedSettings?.testConfigsByTarget ? { testConfigsByTarget: updatedSettings.testConfigsByTarget } : {}),
+                              ...(updatedSettings?.testAccessByTarget ? { testAccessByTarget: updatedSettings.testAccessByTarget } : {}),
+                              ...(updatedSettings?.testSettingsUpdatedAt ? { testSettingsUpdatedAt: updatedSettings.testSettingsUpdatedAt } : {})
+                            }
+                          : updatedSettings;
+                        await sheetsService.saveSettings(nextFullSettings);
+                        setSettings(nextFullSettings);
                       }}
                       showToast={showToast}
                     />
@@ -8897,9 +9008,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
                   {trainingSubTab === 'tugas2' && (
                     <AdminPenugasanWajib2Panel
-                      trainingApps={trainingApps}
+                      trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
-                      settings={settings}
+                      settings={scopedSettings}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
                         if (Array.isArray(fresh)) {
@@ -8913,9 +9024,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
                   {trainingSubTab === 'evaluasi' && (
                     <RekapEvaluasiPanel
-                      trainingApps={trainingApps}
+                      trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
-                      settings={settings}
+                      settings={scopedSettings}
                       onOpenSubmissionViewer={(app) => setViewingTestApp(app)}
                       onOpenGradingModal={(app) => handleOpenGradingModal(app)}
                       onOpenPiagamModal={(app) => {

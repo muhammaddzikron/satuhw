@@ -300,6 +300,15 @@ export default function MateriPage() {
       (user.roles && (user.roles.includes('jati1') || (user.roles as string[]).includes('Jaya Melati 1'))) ||
       (user.pelatihan && (user.pelatihan.includes('Jati 1') || user.pelatihan.includes('Jaya Melati 1'))) ||
       trainingApps.some(app => {
+        if (!app) return false;
+        const statusLower = String(app.status || '').toLowerCase().trim();
+        if (statusLower === 'deleted') return false;
+        try {
+          const deletedRaw = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
+          if (Array.isArray(deletedRaw) && app.id && deletedRaw.map((v: any) => String(v).trim()).includes(String(app.id).trim())) {
+            return false;
+          }
+        } catch {}
         const normKta = (v: unknown) => {
           const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
           return s.length >= 3 && !/^0+$/.test(s) ? s : '';
@@ -310,7 +319,6 @@ export default function MateriPage() {
           (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()) ||
           (app.userId && user.id && String(app.userId) === String(user.id)) ||
           Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey);
-        const statusLower = String(app.status || '').toLowerCase().trim();
         const isApproved =
           statusLower === 'approved' ||
           statusLower === 'terverifikasi' ||

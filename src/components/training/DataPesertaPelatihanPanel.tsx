@@ -32,6 +32,8 @@ interface DataPesertaPelatihanPanelProps {
   onSendWaTagihan: (app: any) => void;
   onExportExcel: (filteredRows: any[]) => void;
   onExportPdf: (filteredRows: any[]) => void;
+  canDeleteParticipant?: boolean;
+  canMoveTraining?: boolean;
 }
 
 export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps> = ({
@@ -51,7 +53,9 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   onBulkDelete,
   onSendWaTagihan,
   onExportExcel,
-  onExportPdf
+  onExportPdf,
+  canDeleteParticipant = true,
+  canMoveTraining = true
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterActivity, setFilterActivity] = useState('Semua');
@@ -192,7 +196,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   }, [filteredApps, currentPage, totalPages]);
 
   const handleConfirmDelete = async () => {
-    if (!confirmDeleteApp) return;
+    if (!canDeleteParticipant || !confirmDeleteApp) return;
     setBusyId(confirmDeleteApp.id);
     try {
       await onDelete(confirmDeleteApp);
@@ -471,18 +475,20 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   </button>
                 </>
               )}
-              <button
-                type="button"
-                disabled={bulkBusy}
-                onClick={() => setConfirmBulkDeleteOpen(true)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 size={13} /> Hapus ({validSelectedIds.length})
-              </button>
+              {canDeleteParticipant && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmBulkDeleteOpen(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 size={13} /> Hapus ({validSelectedIds.length})
+                </button>
+              )}
             </div>
           </div>
 
-          {onBulkMoveTraining && availableTrainingActivities.length > 0 && (
+          {canMoveTraining && onBulkMoveTraining && availableTrainingActivities.length > 1 && (
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70 text-xs">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
                 <ArrowRightLeft size={13} /> Pindahkan ke Pelatihan:
@@ -713,14 +719,16 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                           >
                             <MessageCircle size={14} />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteApp(app)}
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="Hapus Pendaftaran Pelatihan"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          {canDeleteParticipant && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteApp(app)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="Hapus Pendaftaran Pelatihan"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -875,7 +883,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       })()}
 
       {/* Delete Confirmation Modal */}
-      {confirmDeleteApp && (
+      {canDeleteParticipant && confirmDeleteApp && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl p-5 space-y-4 text-left">
             <div className="flex items-start gap-3">
@@ -912,7 +920,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       )}
 
       {/* Bulk Delete Confirmation Modal */}
-      {confirmBulkDeleteOpen && (
+      {canDeleteParticipant && confirmBulkDeleteOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl p-5 space-y-4 text-left">
             <div className="flex items-start gap-3">

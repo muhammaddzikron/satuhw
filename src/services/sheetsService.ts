@@ -15,7 +15,12 @@ import {
   DEFAULT_JM1_SOLO_ACTIVITY,
   migrateParticipantToJayaMelati1Solo,
   isSameTrainingParticipant,
-  normalizeParticipantName
+  normalizeParticipantName,
+  TRAINING_ROLE_KEYS,
+  doesTrainingRecordMatchMember,
+  isTrainingRecordBlockedByTombstone,
+  computeMemberAfterTrainingDeletion,
+  purgeDeletedTrainingLocalCaches
 } from '../utils/trainingUtils';
 import {
   isOnlyTrainingActivity,
@@ -85,6 +90,7 @@ export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invali
 export interface SaveMemberOptions {
   allowRoleAndActivationChange?: boolean;
   allowTrainingRoleGrant?: boolean;
+  allowTrainingRoleRevoke?: boolean;
   isNewRegistration?: boolean;
 }
 
@@ -2172,6 +2178,7 @@ export const sheetsService = {
     const actorIsSuperAdmin = isSuperAdminUser(actor);
     const canModifyProtectedFields = Boolean(options.allowRoleAndActivationChange && actorIsAdmin);
     const canGrantTrainingRole = Boolean(options.allowTrainingRoleGrant && (actorIsAdmin || isPanduAdminUser(actor)));
+    const canRevokeTrainingRole = Boolean(options.allowTrainingRoleRevoke && (actorIsAdmin || isPanduAdminUser(actor)));
     const isNewRegistration = Boolean(options.isNewRegistration);
 
     const resolvedSaveName = resolveMemberDisplayName(
@@ -2222,8 +2229,8 @@ export const sheetsService = {
     let effectiveStatusAktivasi: string;
     let effectiveStatus: string;
 
-    if (canModifyProtectedFields) {
-      // Authorized Admin / Super Admin role & activation edit
+    if (canModifyProtectedFields || canRevokeTrainingRole) {
+      // Authorized Admin / Super Admin role & activation edit (or training participant deletion revocation)
       const requestedRoles = parseRolesField(userData.roles, userData.role);
       const existingRoles = existingMember ? parseRolesField(existingMember.roles, existingMember.role) : [];
       // Defense-in-depth: only Super Admin may grant or escalate admin / admin_pandu / admin_bendahara / superadmin roles
@@ -2254,11 +2261,13 @@ export const sheetsService = {
           ? userData.activeRole
           : effectivePrimaryRoleInput;
     } else if (canGrantTrainingRole) {
-      // Approved training participant: preserve existing authoritative roles and safely add 'jati1' (Jaya Melati 1)
+      // Approved training participant: preserve existing authoritative roles and safely add granted training role (default 'jati1')
       const baseRoles = existingMember
         ? parseRolesField(existingMember.roles, existingMember.role)
         : ['umum'];
-      const mergedRoles = Array.from(new Set([...baseRoles, 'jati1']));
+      const candidateTrainingRole = normalizeTrainingKey((userData as any)._grantedTrainingRole || 'jati1');
+      const roleToGrant = TRAINING_ROLE_KEYS.has(candidateTrainingRole) ? candidateTrainingRole : 'jati1';
+      const mergedRoles = Array.from(new Set([...baseRoles, roleToGrant]));
       const currentPrimary = existingMember?.role && isValidMemberRole(existingMember.role)
         ? String(existingMember.role).toLowerCase().trim()
         : '';
@@ -2268,9 +2277,9 @@ export const sheetsService = {
       const isBasicRole = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
 
       effectiveRolesInput = mergedRoles;
-      effectivePrimaryRoleInput = isBasicRole(currentPrimary) ? 'jati1' : currentPrimary;
+      effectivePrimaryRoleInput = isBasicRole(currentPrimary) ? roleToGrant : currentPrimary;
       effectiveActiveRole = isBasicRole(currentActive)
-        ? 'jati1'
+        ? roleToGrant
         : mergedRoles.includes(currentActive)
         ? currentActive
         : effectivePrimaryRoleInput;
@@ -2554,13 +2563,14 @@ export const sheetsService = {
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
+      const canPersistProtectedRemote = canModifyProtectedFields || canRevokeTrainingRole;
       const rolesArr = cleanUserData.roles && cleanUserData.roles.length > 0 ? cleanUserData.roles : [cleanUserData.role];
       const payload = {
         ...cleanUserData,
         previousEmail: userData.previousEmail || '',
         previousName: userData.previousName || '',
-        preserveProtectedFields: !canModifyProtectedFields,
-        actorRole: canModifyProtectedFields ? (actorIsSuperAdmin ? 'superadmin' : 'admin') : 'member',
+        preserveProtectedFields: !canPersistProtectedRemote,
+        actorRole: canPersistProtectedRemote ? (actorIsSuperAdmin ? 'superadmin' : 'admin') : 'member',
         actorId: actor?.id || '',
         actorEmail: actor?.email || '',
         nama: cleanUserData.namaLengkap,
@@ -3070,35 +3080,51 @@ export const sheetsService = {
 
   // --- TRAINING APPLICATIONS ---
   async getTrainingApplications(forceRefresh = false): Promise<any[]> {
-    const filterDeletedTrainingApps = (rawList: any[], deletedDocs: any[], deletedIds: string[]): any[] => {
-      const deletedIdSet = new Set<string>(deletedIds.map((x) => String(x || '').trim()).filter(Boolean));
-      deletedDocs.forEach((d) => {
-        if (d?.id) deletedIdSet.add(String(d.id).trim());
-      });
-      const parseTs = (v: any): number => {
-        if (!v) return 0;
-        const ms = Date.parse(String(v));
-        return Number.isFinite(ms) ? ms : 0;
-      };
-      return rawList.filter((item) => {
-        if (!item) return false;
-        if (String(item.status || '').toLowerCase().trim() === 'deleted') return false;
-        const itemId = String(item.id || '').trim();
-        if (itemId && deletedIdSet.has(itemId)) return false;
+    const syncLoggedInMemberOnTombstones = (deletedDocs: any[], activeApps: any[]) => {
+      if (!Array.isArray(deletedDocs) || deletedDocs.length === 0) return;
+      const authState = useAuthStore.getState();
+      const currentUser = authState.user;
+      if (!currentUser) return;
 
-        // Exclude stale copies (from Google Sheets or browser cache) of a participant deleted more recently
-        for (const delDoc of deletedDocs) {
-          if (!delDoc) continue;
-          if (!isSameTrainingParticipant(item, delDoc)) continue;
-          const delTs = parseTs(delDoc.deletedAt || delDoc.updatedAt);
-          if (delTs <= 0) continue;
-          const itemFreshTs = parseTs(item.freshStartAt || item.createdAt || item.tanggalAjuan || item.updatedAt);
-          if (itemFreshTs <= delTs) {
-            return false;
+      const matchedVictims = deletedDocs.filter((d) => d && doesTrainingRecordMatchMember(d, currentUser));
+      if (matchedVictims.length === 0) return;
+
+      purgeDeletedTrainingLocalCaches(matchedVictims);
+      const cleaned = computeMemberAfterTrainingDeletion(currentUser, deletedDocs, activeApps);
+      if (cleaned.changed) {
+        authState.updateUser({
+          pelatihan: cleaned.pelatihan,
+          roles: cleaned.roles as any,
+          role: cleaned.role as any,
+          activeRole: cleaned.activeRole as any,
+          trainingAppId: cleaned.trainingAppId
+        } as any);
+        try {
+          const cachedMembers = FULL_MEMBERS_MEMORY_CACHE
+            ? [...FULL_MEMBERS_MEMORY_CACHE]
+            : JSON.parse(localStorage.getItem('mock_members') || '[]');
+          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+            const nextMembers = cachedMembers.map((m: any) =>
+              m && doesTrainingRecordMatchMember(matchedVictims[0], m)
+                ? {
+                    ...m,
+                    pelatihan: cleaned.pelatihan,
+                    roles: cleaned.roles,
+                    role: cleaned.role,
+                    activeRole: cleaned.activeRole,
+                    trainingAppId: cleaned.trainingAppId
+                  }
+                : m
+            );
+            persistMembersCache(nextMembers, REMOTE_MEMBERS_FETCHED_AT > 0);
+            emitEvent('member_updated');
           }
-        }
-        return true;
-      });
+        } catch {}
+      }
+    };
+
+    const filterDeletedTrainingApps = (rawList: any[], deletedDocs: any[], deletedIds: string[]): any[] => {
+      return rawList.filter((item) => !isTrainingRecordBlockedByTombstone(item, deletedDocs, deletedIds));
     };
 
     const fetcher = async () => {
@@ -3158,6 +3184,7 @@ export const sheetsService = {
       combined = filterDeletedTrainingApps(combined, deletedFs, deletedIds);
       const cleanTrainings = consolidateTrainingApplications(combined);
       safeStorageSet('training_applications', cleanTrainings);
+      syncLoggedInMemberOnTombstones(deletedFs, cleanTrainings);
       return cleanTrainings;
     };
 
@@ -3185,7 +3212,7 @@ export const sheetsService = {
           if (Array.isArray(parsed)) {
             const deletedIds = readDeletedIds();
             const consolidated = consolidateTrainingApplications(
-              parsed.filter((t: any) => t && String(t.status || '').toLowerCase().trim() !== 'deleted' && !deletedIds.includes(String(t.id)))
+              parsed.filter((t: any) => !isTrainingRecordBlockedByTombstone(t, [], deletedIds))
             );
             MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
             callback(consolidated);
@@ -3203,7 +3230,6 @@ export const sheetsService = {
     // Real-time Firestore listener (active + deleted tombstones) so Peserta & Admin stay synced instantaneously across devices
     const unsubFirestore = subscribeAllFirestoreTrainingApplications(({ active, deleted }) => {
       if (!Array.isArray(active) || !Array.isArray(deleted)) return;
-      if (active.length === 0 && deleted.length === 0) return;
       try {
         const prevDeletedIds = readDeletedIds();
         const deletedIds = Array.from(
@@ -3222,35 +3248,59 @@ export const sheetsService = {
           }
         } catch {}
 
-        const parseTs = (v: any): number => {
-          if (!v) return 0;
-          const ms = Date.parse(String(v));
-          return Number.isFinite(ms) ? ms : 0;
-        };
-        const deletedIdSet = new Set<string>(deletedIds);
+        if (active.length === 0 && deleted.length === 0 && localStored.length === 0) return;
 
-        const combined = [...localStored, ...active].filter((item: any) => {
-          if (!item) return false;
-          if (String(item.status || '').toLowerCase().trim() === 'deleted') return false;
-          const itemId = String(item.id || '').trim();
-          if (itemId && deletedIdSet.has(itemId)) return false;
-          for (const delDoc of deleted) {
-            if (!delDoc) continue;
-            if (!isSameTrainingParticipant(item, delDoc)) continue;
-            const delTs = parseTs(delDoc.deletedAt || delDoc.updatedAt);
-            if (delTs <= 0) continue;
-            const itemFreshTs = parseTs(item.freshStartAt || item.createdAt || item.tanggalAjuan || item.updatedAt);
-            if (itemFreshTs <= delTs) {
-              return false;
-            }
-          }
-          return true;
-        });
+        const combined = [...localStored, ...active].filter(
+          (item: any) => !isTrainingRecordBlockedByTombstone(item, deleted, deletedIds)
+        );
 
         const consolidated = consolidateTrainingApplications(combined);
         safeStorageSet('training_applications', consolidated);
         MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
         callback(consolidated);
+
+        // If the currently logged-in member matches any deletion tombstone, disconnect their local session & caches immediately
+        if (deleted.length > 0) {
+          const authState = useAuthStore.getState();
+          const currentUser = authState.user;
+          if (currentUser) {
+            const matchedVictims = deleted.filter((d) => d && doesTrainingRecordMatchMember(d, currentUser));
+            if (matchedVictims.length > 0) {
+              purgeDeletedTrainingLocalCaches(matchedVictims);
+              const cleaned = computeMemberAfterTrainingDeletion(currentUser, deleted, consolidated);
+              if (cleaned.changed) {
+                authState.updateUser({
+                  pelatihan: cleaned.pelatihan,
+                  roles: cleaned.roles as any,
+                  role: cleaned.role as any,
+                  activeRole: cleaned.activeRole as any,
+                  trainingAppId: cleaned.trainingAppId
+                } as any);
+                try {
+                  const cachedMembers = FULL_MEMBERS_MEMORY_CACHE
+                    ? [...FULL_MEMBERS_MEMORY_CACHE]
+                    : JSON.parse(localStorage.getItem('mock_members') || '[]');
+                  if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+                    const nextMembers = cachedMembers.map((m: any) =>
+                      m && doesTrainingRecordMatchMember(matchedVictims[0], m)
+                        ? {
+                            ...m,
+                            pelatihan: cleaned.pelatihan,
+                            roles: cleaned.roles,
+                            role: cleaned.role,
+                            activeRole: cleaned.activeRole,
+                            trainingAppId: cleaned.trainingAppId
+                          }
+                        : m
+                    );
+                    persistMembersCache(nextMembers, REMOTE_MEMBERS_FETCHED_AT > 0);
+                    emitEvent('member_updated');
+                  }
+                } catch {}
+              }
+            }
+          }
+        }
       } catch {}
     });
 
@@ -3586,6 +3636,14 @@ export const sheetsService = {
         if (Array.isArray(parsed)) localList = parsed;
       }
     } catch {}
+    let legacyLocalList: any[] = [];
+    try {
+      const storedHw = localStorage.getItem('hw_training_applications');
+      if (storedHw) {
+        const parsedHw = JSON.parse(storedHw);
+        if (Array.isArray(parsedHw)) legacyLocalList = parsedHw;
+      }
+    } catch {}
     if (localList.length === 0) {
       const cached = MEMORY_CACHE.get('trainingApplications')?.data;
       if (Array.isArray(cached)) localList = [...cached];
@@ -3598,7 +3656,7 @@ export const sheetsService = {
       firestoreActive = Array.isArray(fsBundle?.active) ? fsBundle.active : [];
     } catch {}
 
-    const allCandidates = [...localList, ...firestoreActive];
+    const allCandidates = [...localList, ...legacyLocalList, ...firestoreActive];
     const resolvedTarget =
       targetAppInfo ||
       allCandidates.find((t: any) => t && String(t.id || '').trim() === cleanId) ||
@@ -3623,9 +3681,10 @@ export const sheetsService = {
     if (cleanId && !matchedDocsMap.has(cleanId)) {
       matchedDocsMap.set(cleanId, { ...resolvedTarget, id: cleanId });
     }
+    const matchedVictimsList = Array.from(matchedDocsMap.values());
     const allMatchedIds = Array.from(matchedDocsMap.keys());
 
-    // 1. Persist deleted IDs and purge from localStorage + MEMORY_CACHE
+    // 1. Persist deleted IDs and purge from localStorage, MEMORY_CACHE & offline test submission caches
     let remainingLocal: any[] = [];
     try {
       const dStr = localStorage.getItem('hw_deleted_training_ids');
@@ -3636,6 +3695,8 @@ export const sheetsService = {
       remainingLocal = localList.filter((t: any) => !isMatchingVictim(t));
       safeStorageSet('training_applications', remainingLocal);
       MEMORY_CACHE.set('trainingApplications', { data: remainingLocal, timestamp: Date.now() });
+
+      purgeDeletedTrainingLocalCaches(matchedVictimsList);
     } catch {}
 
     emitEvent('training_applications_updated');
@@ -3649,12 +3710,12 @@ export const sheetsService = {
 
     // 2. Write wiped Firestore deletion tombstones for ALL matched docs (awaited so cross-device sync is guaranteed)
     await Promise.allSettled(
-      Array.from(matchedDocsMap.values()).map((docItem) =>
+      matchedVictimsList.map((docItem) =>
         markTrainingApplicationDeletedInFirestore({ ...resolvedTarget, ...docItem })
       )
     );
 
-    // 3. Clean up member's training history / temporary jati1 role if they no longer belong to this training
+    // 3. Disconnect & clean member training history, temporary training role, and trainingAppId
     try {
       const remainingAllActive = [...remainingLocal, ...firestoreActive.filter((t: any) => !isMatchingVictim(t))];
       const memberEmail = String(resolvedTarget?.email || '').trim().toLowerCase();
@@ -3664,10 +3725,10 @@ export const sheetsService = {
         return s.length >= 3 && !/^0+$/.test(s) ? s : '';
       };
       const targetKtaKey = normalizeKta(resolvedTarget?.noKta || resolvedTarget?.nomorKta || resolvedTarget?.nbm);
-      const targetProgKey = normalizeTrainingKey(resolvedTarget?.pelatihanAkanDiikuti || resolvedTarget?.jenisPelatihan || '');
 
       const matchesMemberIdentity = (rec: any): boolean => {
         if (!rec) return false;
+        if (doesTrainingRecordMatchMember(resolvedTarget, rec)) return true;
         if (memberUid && !memberUid.startsWith('user-manual-') && String(rec.userId || rec.id || '').trim() === memberUid) return true;
         if (memberEmail && memberEmail.includes('@') && String(rec.email || '').trim().toLowerCase() === memberEmail) return true;
         if (targetKtaKey) {
@@ -3677,75 +3738,34 @@ export const sheetsService = {
         return false;
       };
 
-      const remainingForMember = remainingAllActive.filter(
-        (app: any) =>
-          app &&
-          String(app.status || '').toLowerCase().trim() !== 'deleted' &&
-          String(app.status || '').toLowerCase().trim() !== 'rejected' &&
-          matchesMemberIdentity(app)
-      );
-      const stillHasSameProgram = remainingForMember.some(
-        (app: any) => normalizeTrainingKey(app.pelatihanAkanDiikuti || app.jenisPelatihan || '') === targetProgKey
-      );
-      const stillHasAnyApprovedJati1 = remainingForMember.some((app: any) => {
-        const st = String(app.status || '').toLowerCase().trim();
-        const ok = st === 'approved' || st === 'terverifikasi' || st === 'disetujui' || st === 'aktif';
-        return ok && normalizeTrainingKey(app.pelatihanAkanDiikuti || app.jenisPelatihan || 'jati1') === 'jati1';
-      });
-
-      if (memberEmail || memberUid || targetKtaKey) {
+      if (memberEmail || memberUid || targetKtaKey || resolvedTarget?.nama) {
         const members = await this.getMembers();
         const m = members.find((x: any) => matchesMemberIdentity(x));
         if (m) {
-          const curPelatihan: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
-          const nextPelatihan = curPelatihan.filter((p) => {
-            const pNorm = normalizeTrainingKey(p);
-            if (!stillHasSameProgram && targetProgKey && pNorm === targetProgKey) return false;
-            if (!stillHasAnyApprovedJati1 && targetProgKey === 'jati1' && pNorm === 'jati1') return false;
-            if (
-              !stillHasSameProgram &&
-              resolvedTarget?.pelatihanAkanDiikuti &&
-              String(p).trim().toLowerCase() === String(resolvedTarget.pelatihanAkanDiikuti).trim().toLowerCase()
-            ) {
-              return false;
-            }
-            return true;
-          });
-
-          const existingRoles = parseRolesField(m.roles, m.role);
-          const nextRoles = !stillHasAnyApprovedJati1 && targetProgKey === 'jati1'
-            ? existingRoles.filter((r) => r !== 'jati1')
-            : existingRoles;
-          const safeRoles = nextRoles.length > 0 ? nextRoles : ['umum'];
-          const nextPrimaryRole =
-            !stillHasAnyApprovedJati1 && targetProgKey === 'jati1' && String(m.role || '').toLowerCase().trim() === 'jati1'
-              ? safeRoles[0]
-              : m.role;
-          const nextActiveRole =
-            !stillHasAnyApprovedJati1 && targetProgKey === 'jati1' && String(m.activeRole || '').toLowerCase().trim() === 'jati1'
-              ? safeRoles[0]
-              : m.activeRole;
+          const cleaned = computeMemberAfterTrainingDeletion(m, matchedVictimsList, remainingAllActive);
 
           await this.saveMember(
             {
               ...m,
-              pelatihan: nextPelatihan,
-              role: nextPrimaryRole,
-              roles: safeRoles,
-              activeRole: nextActiveRole
+              pelatihan: cleaned.pelatihan,
+              role: cleaned.role,
+              roles: cleaned.roles,
+              activeRole: cleaned.activeRole,
+              trainingAppId: cleaned.trainingAppId
             },
-            { allowTrainingRoleGrant: true }
+            { allowTrainingRoleRevoke: true }
           ).catch(() => {});
 
           // Sync logged-in user session immediately if the current browser user is this member
           const authState = useAuthStore.getState();
           if (authState.user && matchesMemberIdentity(authState.user)) {
             authState.updateUser({
-              pelatihan: nextPelatihan,
-              role: nextPrimaryRole as any,
-              roles: safeRoles as any,
-              activeRole: nextActiveRole as any
-            });
+              pelatihan: cleaned.pelatihan,
+              role: cleaned.role as any,
+              roles: cleaned.roles as any,
+              activeRole: cleaned.activeRole as any,
+              trainingAppId: cleaned.trainingAppId
+            } as any);
           }
         }
       }
@@ -3761,7 +3781,12 @@ export const sheetsService = {
           action: 'deleteTrainingApplication',
           id: cleanId,
           ids: allMatchedIds,
+          userId: resolvedTarget?.userId || '',
           email: resolvedTarget?.email || '',
+          noKta: resolvedTarget?.noKta || resolvedTarget?.nomorKta || resolvedTarget?.nbm || '',
+          noWa: resolvedTarget?.noWa || resolvedTarget?.noHp || '',
+          nama: resolvedTarget?.nama || resolvedTarget?.namaLengkap || '',
+          activityId: resolvedTarget?.activityId || '',
           pelatihanAkanDiikuti: resolvedTarget?.pelatihanAkanDiikuti || ''
         });
       } catch (e) {
@@ -4000,6 +4025,15 @@ export const sheetsService = {
     } catch {}
 
     const combinedRaw = [...list, ...firestoreDocs];
+    let deletedIdsLocal: string[] = [];
+    try {
+      const dStr = localStorage.getItem('hw_deleted_training_ids');
+      if (dStr) deletedIdsLocal = JSON.parse(dStr).map(String);
+    } catch {}
+    if (appId && deletedIdsLocal.includes(appId) && !combinedRaw.some((item) => item && String(item.id || '').trim() === appId && String(item.status || '').toLowerCase().trim() !== 'deleted')) {
+      return { success: false, deleted: true, message: 'Data peserta pelatihan telah dihapus.' };
+    }
+
     const matchedDocIds = new Set<string>();
     const matchedFirestoreUpdates: any[] = [];
 
@@ -4142,6 +4176,15 @@ export const sheetsService = {
       list = await this.getTrainingApplications();
     }
 
+    let deletedIdsLocal: string[] = [];
+    try {
+      const dStr = localStorage.getItem('hw_deleted_training_ids');
+      if (dStr) deletedIdsLocal = JSON.parse(dStr).map(String);
+    } catch {}
+    if (appId && deletedIdsLocal.includes(appId) && !list.some((t) => t && String(t.id || '').trim() === appId && String(t.status || '').toLowerCase().trim() !== 'deleted')) {
+      return { success: false, deleted: true, message: 'Data peserta pelatihan telah dihapus.' };
+    }
+
     let idx = list.findIndex(t => t && String(t.id) === appId);
     if (idx === -1 && extraAppInfo) {
       idx = list.findIndex(t => t && isSameTrainingParticipant(t, extraAppInfo));
@@ -4219,6 +4262,15 @@ export const sheetsService = {
     } catch {}
     if (list.length === 0) {
       list = await this.getTrainingApplications();
+    }
+
+    let deletedIdsLocal: string[] = [];
+    try {
+      const dStr = localStorage.getItem('hw_deleted_training_ids');
+      if (dStr) deletedIdsLocal = JSON.parse(dStr).map(String);
+    } catch {}
+    if (appId && deletedIdsLocal.includes(appId) && !list.some((t) => t && String(t.id || '').trim() === appId && String(t.status || '').toLowerCase().trim() !== 'deleted')) {
+      return { success: false, deleted: true, message: 'Data peserta pelatihan telah dihapus.' };
     }
 
     let idx = list.findIndex(t => t && String(t.id) === appId);
@@ -4306,6 +4358,15 @@ export const sheetsService = {
     if (list.length === 0) {
       const cached = MEMORY_CACHE.get('trainingApplications')?.data;
       if (Array.isArray(cached)) list = [...cached];
+    }
+
+    let deletedIdsLocal: string[] = [];
+    try {
+      const dStr = localStorage.getItem('hw_deleted_training_ids');
+      if (dStr) deletedIdsLocal = JSON.parse(dStr).map(String);
+    } catch {}
+    if (appId && deletedIdsLocal.includes(appId) && !list.some((t) => t && String(t.id || '').trim() === appId && String(t.status || '').toLowerCase().trim() !== 'deleted')) {
+      return { success: false, deleted: true, message: 'Data peserta pelatihan telah dihapus.' };
     }
 
     let idx = list.findIndex(t => t && String(t.id) === appId);

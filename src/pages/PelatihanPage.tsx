@@ -61,7 +61,8 @@ import {
   findAttendanceEntryForSession,
   extractPenugasanWajib2,
   computeConsolidatedEvaluation,
-  EVALUATION_WEIGHTS
+  EVALUATION_WEIGHTS,
+  getAssignedTrainingActivitiesForUser
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -218,12 +219,8 @@ export default function PelatihanPage() {
         resolvedAppForMateri = myApp;
         setUserApp(myApp || null);
 
-        // Auto-sync Jaya Melati 1 (jati1) role into session when user has an approved training registration
-        const hasApprovedTrainingApp = (apps || []).some((a: any) => {
-          if (!isUserAppMatch(a, user)) return false;
-          const statusLower = String(a.status || '').toLowerCase().trim();
-          return statusLower === 'approved' || statusLower === 'terverifikasi' || statusLower === 'disetujui';
-        });
+        // Auto-sync Jaya Melati 1 (jati1) role into session ONLY when user has a non-deleted approved training registration
+        const hasApprovedTrainingApp = (apps || []).some((a: any) => isUserAppMatch(a, user) && isAppApproved(a));
         if (hasApprovedTrainingApp) {
           const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
           const curActive = String(user.activeRole || '').toLowerCase().trim();
@@ -235,6 +232,14 @@ export default function PelatihanPage() {
               roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
               activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
             });
+          }
+        } else if (!myApp && !isAdminPortalUser(user)) {
+          setUserApp(null);
+          setSelectedActivity(null);
+          setActiveEditSession(null);
+          setActiveTestModal(null);
+          if ((user as any).trainingAppId) {
+            useAuthStore.getState().updateUser({ trainingAppId: '' } as any);
           }
         }
       } else {
@@ -389,11 +394,7 @@ export default function PelatihanPage() {
     const myApp = findUserAppForLevel(applications || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
     setUserApp(myApp || null);
 
-    const hasApprovedTrainingApp = (applications || []).some((a: any) => {
-      if (!isUserAppMatch(a, user)) return false;
-      const statusLower = String(a.status || '').toLowerCase().trim();
-      return statusLower === 'approved' || statusLower === 'terverifikasi' || statusLower === 'disetujui';
-    });
+    const hasApprovedTrainingApp = (applications || []).some((a: any) => isUserAppMatch(a, user) && isAppApproved(a));
     if (hasApprovedTrainingApp) {
       const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
       const curActive = String(user.activeRole || '').toLowerCase().trim();
@@ -410,8 +411,15 @@ export default function PelatihanPage() {
       // Participant was removed or has no active approved training — clear any open portal/session state
       setActiveEditSession(null);
       setActiveTestModal(null);
+      if (!myApp) {
+        setUserApp(null);
+        setSelectedActivity(null);
+        if ((user as any).trainingAppId) {
+          useAuthStore.getState().updateUser({ trainingAppId: '' } as any);
+        }
+      }
     }
-  }, [applications, user?.id, user?.email, selectedActivity?.jenisPelatihan, selectedLevel]);
+  }, [applications, user?.id, user?.email, (user as any)?.trainingAppId, selectedActivity?.jenisPelatihan, selectedLevel]);
 
   useEffect(() => {
     const isRealAdmin = isAdminPortalUser(user);
@@ -491,8 +499,22 @@ export default function PelatihanPage() {
     );
   };
 
+  const getDeletedTrainingIdsSet = (): Set<string> => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
+      if (!Array.isArray(raw)) return new Set();
+      return new Set(raw.map((v: any) => String(v || '').trim()).filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  };
+
   const isUserAppMatch = (a: any, u: any): boolean => {
     if (!a || !u) return false;
+    const statusLower = String(a.status || '').toLowerCase().trim();
+    if (statusLower === 'deleted') return false;
+    const deletedIds = getDeletedTrainingIdsSet();
+    if (a.id && deletedIds.has(String(a.id).trim())) return false;
 
     const aUserId = isRealAccountId(a.userId) ? String(a.userId).trim() : '';
     const uIds = [u.id, u.uid, (u as any).userId]
@@ -510,7 +532,7 @@ export default function PelatihanPage() {
 
     // 1. Direct strong identifier matches
     if (aUserId && uIds.includes(aUserId)) return true;
-    if ((u as any).trainingAppId && a.id && String(a.id) === String((u as any).trainingAppId)) return true;
+    if ((u as any).trainingAppId && a.id && String(a.id) === String((u as any).trainingAppId) && !deletedIds.has(String(a.id).trim())) return true;
     if (aEmail && uEmail && aEmail === uEmail) return true;
     if (aKta && uKta && aKta === uKta) return true;
 
@@ -536,6 +558,7 @@ export default function PelatihanPage() {
 
   const isAppApproved = (a: any): boolean => {
     if (!a) return false;
+    if (a.id && getDeletedTrainingIdsSet().has(String(a.id).trim())) return false;
     const statusLower = String(a.status || '').toLowerCase().trim();
     if (statusLower === 'deleted' || statusLower === 'rejected' || statusLower === 'ditolak') return false;
     const payLower = String(a.statusPembayaran || '').toLowerCase().trim();
@@ -1069,14 +1092,17 @@ export default function PelatihanPage() {
   // Participant assignment submission
   const handleUserSubmitTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    let currentApp = userApp;
-    if (!currentApp) {
-      currentApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
-        || applications.find(a => isUserAppMatch(a, user))
-        || approvedUserApps[0];
-    }
-    if (!currentApp) {
-      showPortalBanner('error', 'Anda belum terdaftar atau pendaftaran belum disetujui untuk kegiatan ini.');
+    const matchedApproved =
+      approvedUserApps.find(
+        (a) =>
+          (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
+          normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
+      ) || approvedUserApps[0];
+    const currentApp = userApp && isAppApproved(userApp) ? userApp : matchedApproved;
+    if (!currentApp || !isAppApproved(currentApp)) {
+      setUserApp(null);
+      setSelectedActivity(null);
+      showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
       return;
     }
     if (!taskTitle || !taskLink) {
@@ -1143,13 +1169,19 @@ export default function PelatihanPage() {
   };
 
   const handleUserDeleteTask = (targetTask: any) => {
-    let currentApp = userApp;
-    if (!currentApp) {
-      currentApp = approvedUserApps.find(a => normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel))
-        || applications.find(a => isUserAppMatch(a, user))
-        || approvedUserApps[0];
+    const matchedApproved =
+      approvedUserApps.find(
+        (a) =>
+          (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
+          normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
+      ) || approvedUserApps[0];
+    const currentApp = userApp && isAppApproved(userApp) ? userApp : matchedApproved;
+    if (!currentApp || !isAppApproved(currentApp)) {
+      setUserApp(null);
+      setSelectedActivity(null);
+      showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
+      return;
     }
-    if (!currentApp) return;
 
     setConfirmDialog({
       title: 'Hapus Berkas Tugas?',
@@ -1447,59 +1479,23 @@ export default function PelatihanPage() {
         /* MODE ANGGOTA: DAFTAR KEGIATAN & PORTAL KEBUTUHAN PELATIHAN                */
         /* ========================================================================= */
         <div className="space-y-6">
-          {/* Pengelolaan Pelatihan Ditugaskan Card (Hanya muncul jika user Role Jaya Matahari 1 yang ditugaskan sebagai Tim Pelatih) */}
+          {/* Pengelolaan Pelatihan Ditugaskan Card (Muncul untuk Pelatih & Asisten Pelatih yang ditugaskan di pelatihan) */}
           {(() => {
-            const userRolesList = [
-              ...(Array.isArray(user?.roles) ? user.roles : []),
-              user?.role,
-              ...(Array.isArray(user?.pelatihan) ? user.pelatihan : [user?.pelatihan]),
-              (user as any)?.golonganPelatih,
-              (user as any)?.tingkatan
-            ].filter(Boolean).map(r => String(r).toLowerCase().trim());
-
-            // Check if user has Jaya Matahari 1 / Pelatih Nasional role
-            const isJayaMatahari1 = userRolesList.some(r => 
-              r === 'jari1' || r === 'jari 1' || r === 'jaya_matahari_1' || r === 'jaya matahari 1' || 
-              r.includes('matahari') || r === 'pelatih_nasional' || r === 'pelatih nasional'
+            const assignedEntries = getAssignedTrainingActivitiesForUser(
+              user,
+              trainingSettings,
+              trainingActivities
             );
+            if (assignedEntries.length === 0) return null;
 
-            const userEmail = (user?.email || '').toLowerCase().trim();
-            const userName = (user?.namaLengkap || user?.nama || (user as any)?.name || '').toLowerCase().trim();
-            const userNbm = ((user as any)?.nbm || (user as any)?.noNbm || '').toLowerCase().trim();
-
-            const assignedActs = (trainingActivities || []).filter((act: any) => {
-              if (!act) return false;
-              const parseList = (val: any) => {
-                if (Array.isArray(val)) return val;
-                if (typeof val === 'string' && val.trim()) return val.split(/[,;]/).map((s: string) => s.trim());
-                return [];
-              };
-              const pelatihList = parseList(act.pelatih);
-              const asistenList = parseList(act.asistenPelatih);
-              const allTrainers = [...pelatihList, ...asistenList].map((s: string) => String(s).toLowerCase().trim());
-
-              return allTrainers.some(t => {
-                if (!t) return false;
-                if (userName && (t.includes(userName) || userName.includes(t))) return true;
-                if (userNbm && userNbm.length >= 4 && t.includes(userNbm)) return true;
-                if (userEmail && userEmail.length >= 4) {
-                  const prefix = userEmail.split('@')[0];
-                  if (prefix && prefix.length >= 3 && t.includes(prefix)) return true;
-                }
-                const nameWords = userName.split(/\s+/).filter(w => w.length >= 3);
-                if (nameWords.length > 0) {
-                  const matchingWords = nameWords.filter(w => t.includes(w) || w.includes(t));
-                  if (nameWords.length >= 2 && matchingWords.length >= 2) return true;
-                  if (nameWords.length === 1 && matchingWords.length === 1 && nameWords[0].length >= 4) return true;
-                }
-                return false;
-              });
-            });
-
-            // Sesuai koreksi: Menu ini hanya muncul di Role Jaya Matahari 1 yang diangkat sebagai Tim Pelatih Pelatihan, bukan di dasbor pelatihan peserta
-            const showTrainerCard = isJayaMatahari1 && assignedActs.length > 0;
-
-            if (!showTrainerCard) return null;
+            const hasPelatihRole = assignedEntries.some((e) => e.isPelatih);
+            const hasAsistenRole = assignedEntries.some((e) => e.isAsisten);
+            const roleBadgeLabel =
+              hasPelatihRole && hasAsistenRole
+                ? 'Pelatih & Asisten Pelatih'
+                : hasPelatihRole
+                ? 'Pelatih Pelatihan'
+                : 'Asisten Pelatih';
 
             return (
               <div className="bg-gradient-to-br from-amber-500 via-orange-600 to-amber-700 text-white rounded-[2rem] p-5 shadow-xl shadow-orange-500/20 border border-amber-300/40 relative overflow-hidden space-y-4">
@@ -1510,67 +1506,77 @@ export default function PelatihanPage() {
                     </div>
                     <div>
                       <span className="px-2.5 py-0.5 bg-amber-300 text-amber-950 font-black text-[9px] uppercase tracking-wider rounded-md shadow-xs">
-                        Pelatih / Asisten Pelatih
+                        {roleBadgeLabel}
                       </span>
                       <h3 className="text-sm sm:text-base font-black tracking-tight font-display mt-0.5 leading-tight">
-                        Pengelolaan Pelatihan Ditugaskan
+                        Dasbor Pengelolaan Pelatihan Ditugaskan
                       </h3>
                     </div>
                   </div>
-                  <Link 
+                  <Link
                     to="/admin?tab=pelatihan"
                     className="px-3.5 py-2 bg-white text-amber-900 rounded-xl text-xs font-black hover:bg-amber-50 transition-all shadow-md active:scale-95 flex items-center gap-1 shrink-0"
                   >
-                    Buka Kelola <ChevronRight size={14} />
+                    Buka Dasbor <ChevronRight size={14} />
                   </Link>
                 </div>
 
                 <p className="text-xs text-amber-100 font-medium leading-relaxed">
-                  Sebagai Pelatih/Asisten Pelatih, Anda memiliki akses untuk mengelola peserta, presensi sesi, penugasan, penilaian, dan kelulusan pelatihan yang ditugaskan kepada Anda.
+                  Anda terdaftar sebagai tim pengelola pelatihan di bawah ini. Kelola aktivasi peserta, presensi, Penugasan Wajib 1, Penugasan Wajib 2, serta evaluasi &amp; piagam khusus pelatihan yang ditugaskan (pelatihan lain tidak ditampilkan, hapus peserta dinonaktifkan).
                 </p>
 
-                {assignedActs.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-white/20">
-                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-200">Kegiatan Ditugaskan:</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {assignedActs.map((act: any, idx: number) => (
-                        <span key={idx} className="px-2.5 py-1 bg-white/20 backdrop-blur-sm rounded-xl text-[11px] font-bold border border-white/20 text-white flex items-center gap-1">
-                          📍 {act.namaKegiatan || act.jenisPelatihan}
+                <div className="space-y-1.5 pt-2 border-t border-white/20">
+                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-200">
+                    Pelatihan yang Anda Kelola ({assignedEntries.length}):
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {assignedEntries.map((entry, idx) => (
+                      <span key={entry.activity?.id || idx} className="px-2.5 py-1 bg-white/20 backdrop-blur-sm rounded-xl text-[11px] font-bold border border-white/20 text-white flex items-center gap-1.5">
+                        <span>📍 {entry.activity?.namaKegiatan || entry.activity?.jenisPelatihan}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-amber-300/90 text-amber-950 text-[9px] font-black uppercase">
+                          {entry.roleInTraining}
                         </span>
-                      ))}
-                    </div>
+                      </span>
+                    ))}
                   </div>
-                )}
+                </div>
 
                 {/* Quick Access Menu Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                  <Link 
-                    to="/admin?tab=pelatihan" 
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+                  <Link
+                    to="/admin?tab=pelatihan&subtab=peserta"
                     className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
                   >
                     <span className="text-lg group-hover:scale-110 transition-transform">👥</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">1. Data Peserta</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">1. Aktivasi Peserta</span>
                   </Link>
-                  <Link 
-                    to="/admin?tab=pelatihan" 
+                  <Link
+                    to="/admin?tab=pelatihan&subtab=presensi"
                     className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
                   >
                     <span className="text-lg group-hover:scale-110 transition-transform">📝</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">2. Presensi Sesi</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">2. Presensi</span>
                   </Link>
-                  <Link 
-                    to="/admin?tab=pelatihan" 
+                  <Link
+                    to="/admin?tab=pelatihan&subtab=ujian"
                     className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
                   >
                     <span className="text-lg group-hover:scale-110 transition-transform">📑</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">3. Penugasan</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">3. Penugasan Wajib 1</span>
                   </Link>
-                  <Link 
-                    to="/admin?tab=pelatihan" 
+                  <Link
+                    to="/admin?tab=pelatihan&subtab=tugas2"
                     className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
                   >
+                    <span className="text-lg group-hover:scale-110 transition-transform">📋</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">4. Penugasan Wajib 2</span>
+                  </Link>
+                  <Link
+                    to="/admin?tab=pelatihan&subtab=evaluasi"
+                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group col-span-2 sm:col-span-1"
+                  >
                     <span className="text-lg group-hover:scale-110 transition-transform">⭐</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">4. Penilaian</span>
+                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">5. Evaluasi &amp; Piagam</span>
                   </Link>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { normalizeDateForInput } from '../lib/utils';
 import { DEFAULT_50_QUESTIONS, TestQuestion, TestSubmission } from '../data/trainingQuestions';
-import { isValidMemberRole } from './authRoles';
+import { isValidMemberRole, matchesAssignedTrainer } from './authRoles';
+import { isOnlyTrainingActivity } from './activityUtils';
 
 /**
  * Utility functions and constants for Training Levels (Tingkatan Pelatihan & Parameter Pelatih HW).
@@ -518,10 +519,10 @@ const isSyntheticUserId = (uid: string): boolean => {
   return (
     !low ||
     low.startsWith('manual-') ||
+    low.startsWith('user-manual-') ||
     low.startsWith('guest-') ||
     low.startsWith('local-') ||
     low.startsWith('app-') ||
-    low.startsWith('user-') ||
     low.startsWith('training-') ||
     low.startsWith('peserta-')
   );
@@ -537,15 +538,22 @@ const normalizeKtaForMatch = (raw: any): string => {
 export const isSameTrainingParticipant = (a: any, b: any): boolean => {
   if (!a || !b) return false;
 
-  // 1. Program check
-  const progA = normalizeTrainingKey(a.pelatihanAkanDiikuti || a.jenisPelatihan || a.tingkatan || 'jati1');
-  const progB = normalizeTrainingKey(b.pelatihanAkanDiikuti || b.jenisPelatihan || b.tingkatan || 'jati1');
-  if (progA && progB && progA !== progB) {
+  // 1. Direct ID match
+  if (a.id && b.id && String(a.id).trim() === String(b.id).trim()) return true;
+
+  // 2. Program / activity check
+  const actIdA = String(a.activityId || a.kegiatanId || '').trim();
+  const actIdB = String(b.activityId || b.kegiatanId || '').trim();
+  if (actIdA && actIdB && actIdA !== actIdB) {
     return false;
   }
-
-  // 2. Direct ID match
-  if (a.id && b.id && String(a.id).trim() === String(b.id).trim()) return true;
+  if (!(actIdA && actIdB && actIdA === actIdB)) {
+    const progA = normalizeTrainingKey(a.pelatihanAkanDiikuti || a.jenisPelatihan || a.tingkatan || 'jati1');
+    const progB = normalizeTrainingKey(b.pelatihanAkanDiikuti || b.jenisPelatihan || b.tingkatan || 'jati1');
+    if (progA && progB && progA !== progB) {
+      return false;
+    }
+  }
 
   const uidA = String(a.userId || '').trim();
   const uidB = String(b.userId || '').trim();
@@ -1846,5 +1854,534 @@ export const computeConsolidatedEvaluation = (
   };
 };
 
+export interface AssignedTrainingEntry {
+  activity: any;
+  roleInTraining: 'Pelatih' | 'Asisten Pelatih';
+  isPelatih: boolean;
+  isAsisten: boolean;
+}
 
+export const parseTrainerNames = (val: any): string[] => {
+  if (!val) return [];
+  if (Array.isArray(val)) {
+    return val.flatMap((v) => parseTrainerNames(v));
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parseTrainerNames(parsed);
+      } catch {}
+    }
+    return trimmed
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const str = String(val).trim();
+  return str ? [str] : [];
+};
+
+export const getActivityTrainerRoles = (
+  act: any,
+  settings?: any
+): { pelatih: string[]; asistenPelatih: string[] } => {
+  if (!act) return { pelatih: [], asistenPelatih: [] };
+  const cfg = act?.id && settings?.trainingTrainerConfigs ? settings.trainingTrainerConfigs[act.id] : null;
+  const pelatih =
+    cfg && Array.isArray(cfg.pelatih)
+      ? parseTrainerNames(cfg.pelatih)
+      : Array.from(
+          new Set([
+            ...parseTrainerNames(act.pelatih),
+            ...parseTrainerNames(act.namaPelatih),
+            ...parseTrainerNames(act.pelatihNasional)
+          ])
+        );
+  const asistenPelatih =
+    cfg && Array.isArray(cfg.asistenPelatih)
+      ? parseTrainerNames(cfg.asistenPelatih)
+      : parseTrainerNames(act.asistenPelatih);
+  return { pelatih, asistenPelatih };
+};
+
+export const getMergedTrainingActivities = (
+  settings?: any,
+  extraActivities: any[] = []
+): any[] => {
+  const deletedIds = new Set(
+    (Array.isArray(settings?.deletedActivityIds) ? settings.deletedActivityIds : []).map((id: any) =>
+      String(id || '').trim()
+    )
+  );
+  const map = new Map<string, any>();
+
+  const upsertAct = (act: any, preferNew: boolean) => {
+    if (!act || !isOnlyTrainingActivity(act)) return;
+    const rawId = String(act.id || '').trim();
+    if (rawId && deletedIds.has(rawId)) return;
+    if (String(act.status || '').toLowerCase().trim() === 'deleted') return;
+    const titleKey = String(act.namaKegiatan || act.namaPelatihan || act.title || '')
+      .toLowerCase()
+      .trim();
+    const key = rawId || titleKey;
+    if (!key) return;
+    if (map.has(key)) {
+      const existing = map.get(key);
+      map.set(key, preferNew ? { ...existing, ...act } : { ...act, ...existing });
+    } else {
+      map.set(key, act);
+    }
+  };
+
+  let rawSettingsActs = settings?.trainingActivities;
+  if (typeof rawSettingsActs === 'string') {
+    try {
+      rawSettingsActs = JSON.parse(rawSettingsActs);
+    } catch {
+      rawSettingsActs = [];
+    }
+  }
+  if (Array.isArray(rawSettingsActs)) {
+    rawSettingsActs.forEach((a) => upsertAct(a, true));
+  }
+  if (Array.isArray(extraActivities)) {
+    extraActivities.forEach((a) => upsertAct(a, false));
+  }
+
+  return Array.from(map.values()).filter(isOnlyTrainingActivity);
+};
+
+export const getAssignedTrainingActivitiesForUser = (
+  user: any,
+  settings?: any,
+  extraActivities: any[] = []
+): AssignedTrainingEntry[] => {
+  if (!user) return [];
+  const mergedActs = getMergedTrainingActivities(settings, extraActivities);
+  const results: AssignedTrainingEntry[] = [];
+
+  for (const act of mergedActs) {
+    const { pelatih, asistenPelatih } = getActivityTrainerRoles(act, settings);
+    const isPelatih = pelatih.some((name) => matchesAssignedTrainer(name, user));
+    const isAsisten = asistenPelatih.some((name) => matchesAssignedTrainer(name, user));
+    if (isPelatih || isAsisten) {
+      results.push({
+        activity: act,
+        roleInTraining: isPelatih ? 'Pelatih' : 'Asisten Pelatih',
+        isPelatih,
+        isAsisten
+      });
+    }
+  }
+
+  return results;
+};
+
+export const doesTrainingAppMatchActivity = (
+  app: any,
+  targetAct: any,
+  allActivities: any[] = []
+): boolean => {
+  if (!app || !targetAct) return false;
+  const cleanStr = (v: unknown) => String(v || '').toLowerCase().trim();
+  const compactStr = (v: unknown) => cleanStr(v).replace(/[^a-z0-9]/g, '');
+
+  const targetId = cleanStr(targetAct.id);
+  const targetTitle = cleanStr(targetAct.namaKegiatan || targetAct.namaPelatihan || targetAct.title);
+  const targetTitleCompact = compactStr(targetTitle);
+  const targetLoc = cleanStr(targetAct.lokasiPelatihan || targetAct.lokasi || targetAct.location);
+  const targetDate = cleanStr(targetAct.tanggalPelatihan || targetAct.tanggal || targetAct.startDate);
+  const targetLevel = normalizeTrainingKey(targetAct.jenisPelatihan || targetAct.tingkatan || targetTitle);
+
+  const appActId = cleanStr(app.activityId || app.activity_id || app.kegiatanId || app.idKegiatan);
+  const knownActivityIds = new Set(
+    (allActivities || []).map((a) => cleanStr(a?.id)).filter(Boolean)
+  );
+
+  // 1. Strict Activity ID check first
+  if (appActId) {
+    if (targetId && appActId === targetId) return true;
+    if (knownActivityIds.has(appActId)) return false;
+  }
+
+  // 2. Title match (exact or unambiguous)
+  const appTitle = cleanStr(app.pelatihanAkanDiikuti || app.namaKegiatan || app.namaPelatihan || app.title);
+  const appTitleCompact = compactStr(appTitle);
+  if (appTitle && targetTitle) {
+    if (appTitle === targetTitle || (appTitleCompact && appTitleCompact === targetTitleCompact)) {
+      return true;
+    }
+    const matchesOtherTitle = (allActivities || []).some((other) => {
+      if (!other || cleanStr(other.id) === targetId) return false;
+      const otherTitle = cleanStr(other.namaKegiatan || other.namaPelatihan || other.title);
+      const otherCompact = compactStr(otherTitle);
+      return Boolean(
+        otherTitle && (otherTitle === appTitle || (otherCompact && otherCompact === appTitleCompact))
+      );
+    });
+    if (matchesOtherTitle) return false;
+
+    if (
+      targetTitle.length >= 6 &&
+      appTitle.length >= 6 &&
+      (appTitle.includes(targetTitle) || targetTitle.includes(appTitle))
+    ) {
+      return true;
+    }
+  }
+
+  // 3. Location + date match (when not matched to another distinct activity)
+  const appLoc = cleanStr(app.lokasiPelatihan || app.lokasi || app.location);
+  const appDate = cleanStr(app.tanggalPelatihan || app.tanggal);
+  if (targetLoc && appLoc && (appLoc === targetLoc || appLoc.includes(targetLoc) || targetLoc.includes(appLoc))) {
+    if (!targetDate || !appDate || appDate === targetDate || appDate.includes(targetDate) || targetDate.includes(appDate)) {
+      return true;
+    }
+  }
+
+  // 4. Fallback ONLY when at most 1 activity exists for that jenjang across allActivities
+  if (targetLevel) {
+    const sameLevelActivities = (allActivities || []).filter((a) => {
+      if (!a) return false;
+      return normalizeTrainingKey(a.jenisPelatihan || a.tingkatan || a.namaKegiatan || a.namaPelatihan) === targetLevel;
+    });
+    if (sameLevelActivities.length <= 1) {
+      const appLevel = normalizeTrainingKey(app.pelatihanAkanDiikuti || app.jenisPelatihan || app.tingkatan);
+      if (appLevel && appLevel === targetLevel) return true;
+    }
+  }
+
+  return false;
+};
+
+export const TRAINING_ROLE_KEYS = new Set<string>(['jati1', 'jati2', 'jari1', 'jari2', 'jawi']);
+
+const parseTrainingTimestampMs = (val: any): number => {
+  if (!val) return 0;
+  const ms = Date.parse(String(val));
+  return Number.isFinite(ms) ? ms : 0;
+};
+
+/**
+ * Matches a training record (application or deletion tombstone) against a member/auth user object.
+ */
+export const doesTrainingRecordMatchMember = (record: any, member: any): boolean => {
+  if (!record || !member) return false;
+
+  const recUid = String(record.userId || '').trim();
+  const memIds = [member.id, member.uid, member.userId]
+    .map((v) => String(v || '').trim())
+    .filter((v) => Boolean(v) && !isSyntheticUserId(v));
+
+  const recEmail = String(record.email || '').trim().toLowerCase();
+  const memEmail = String(member.email || '').trim().toLowerCase();
+  const hasRealRecEmail = recEmail.includes('@');
+  const hasRealMemEmail = memEmail.includes('@');
+
+  const recKta = normalizeKtaForMatch(record.noKta || record.nomorKta || record.nbm || record.nomorKtaHwJateng);
+  const memKta = normalizeKtaForMatch(member.noKta || member.nomorKta || member.nbm || member.nomorKtaHwJateng);
+
+  const recPhone = normalizePhoneForMatch(record.noWa || record.noHp || record.whatsapp || record.phone);
+  const memPhone = normalizePhoneForMatch(member.noHp || member.noWa || member.whatsapp || member.phone);
+
+  if (member.trainingAppId && record.id && String(member.trainingAppId).trim() === String(record.id).trim()) {
+    return true;
+  }
+  if (recUid && !isSyntheticUserId(recUid) && memIds.includes(recUid)) return true;
+  if (hasRealRecEmail && hasRealMemEmail && recEmail === memEmail) return true;
+  if (recKta.length >= 4 && memKta.length >= 4 && recKta === memKta) return true;
+
+  // Explicit conflict checks so different accounts are never cross-matched
+  if (recUid && !isSyntheticUserId(recUid) && memIds.length > 0 && !memIds.includes(recUid)) return false;
+  if (hasRealRecEmail && hasRealMemEmail && recEmail !== memEmail) return false;
+  if (recKta.length >= 4 && memKta.length >= 4 && recKta !== memKta) return false;
+  if (recPhone && memPhone && recPhone !== memPhone) return false;
+
+  if (recPhone && memPhone && recPhone === memPhone) return true;
+
+  const recName = normalizeParticipantName(record.nama || record.namaLengkap);
+  const memName = normalizeParticipantName(member.namaLengkap || member.nama);
+  if (!hasRealRecEmail && recKta.length < 4 && (!recUid || isSyntheticUserId(recUid))) {
+    if (recName.length >= 5 && memName.length >= 5 && recName === memName) return true;
+  }
+
+  return false;
+};
+
+/**
+ * Checks whether a training application record should be blocked because it was deleted
+ * or superseded by a newer Firestore deletion tombstone (`status: 'deleted'`).
+ * Never uses synthesized `tanggalAjuan` or `updatedAt` to bypass a deletion tombstone.
+ */
+export const isTrainingRecordBlockedByTombstone = (
+  item: any,
+  deletedDocs: any[] = [],
+  deletedIds: string[] = []
+): boolean => {
+  if (!item) return true;
+  if (String(item.status || '').toLowerCase().trim() === 'deleted') return true;
+
+  const deletedIdSet = new Set<string>(
+    (deletedIds || []).map((x) => String(x || '').trim()).filter(Boolean)
+  );
+  (deletedDocs || []).forEach((d) => {
+    if (d?.id) deletedIdSet.add(String(d.id).trim());
+  });
+
+  const itemId = String(item.id || '').trim();
+  if (itemId && deletedIdSet.has(itemId)) return true;
+
+  for (const delDoc of deletedDocs || []) {
+    if (!delDoc) continue;
+    if (!isSameTrainingParticipant(item, delDoc)) continue;
+    const delTs = parseTrainingTimestampMs(delDoc.deletedAt || delDoc.updatedAt);
+    if (delTs <= 0) return true;
+    // Only allow through if item represents a genuine fresh registration strictly AFTER delTs
+    const itemFreshTs = parseTrainingTimestampMs(item.freshStartAt || item.createdAt);
+    if (itemFreshTs <= delTs) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const isApprovedTrainingStatus = (app: any): boolean => {
+  if (!app) return false;
+  const st = String(app.status || '').toLowerCase().trim();
+  if (st === 'deleted' || st === 'rejected' || st === 'ditolak') return false;
+  const pay = String(app.statusPembayaran || '').toLowerCase().trim();
+  const grad = String(app.statusKelulusan || '').toLowerCase().trim();
+  return (
+    st === 'approved' ||
+    st === 'terverifikasi' ||
+    st === 'disetujui' ||
+    st === 'aktif' ||
+    st === 'active' ||
+    pay === 'lunas' ||
+    grad === 'lulus'
+  );
+};
+
+/**
+ * Computes cleaned member profile fields (`pelatihan`, `roles`, `role`, `activeRole`, `trainingAppId`)
+ * after one or more training applications for that member have been deleted.
+ */
+export const computeMemberAfterTrainingDeletion = (
+  member: any,
+  deletedDocsForAll: any[] = [],
+  remainingActiveAppsAll: any[] = []
+): {
+  changed: boolean;
+  pelatihan: string[];
+  roles: string[];
+  role: string;
+  activeRole: string;
+  trainingAppId: string;
+} => {
+  const existingRolesRaw = Array.isArray(member?.roles) && member.roles.length > 0
+    ? member.roles.map((r: any) => normalizeTrainingKey(r)).filter(Boolean)
+    : [normalizeTrainingKey(member?.role || 'umum') || 'umum'];
+  const existingRoles = existingRolesRaw.length > 0 ? existingRolesRaw : ['umum'];
+  const existingPelatihan: string[] = Array.isArray(member?.pelatihan)
+    ? member.pelatihan.map((p: any) => String(p || '').trim()).filter(Boolean)
+    : [];
+  const existingPrimary = normalizeTrainingKey(member?.role || existingRoles[0] || 'umum') || 'umum';
+  const existingActive = normalizeTrainingKey(member?.activeRole || existingPrimary) || existingPrimary;
+  const existingTrainingAppId = String(member?.trainingAppId || '').trim();
+
+  if (!member) {
+    return {
+      changed: false,
+      pelatihan: existingPelatihan,
+      roles: existingRoles,
+      role: existingPrimary,
+      activeRole: existingActive,
+      trainingAppId: existingTrainingAppId
+    };
+  }
+
+  const matchedDeleted = (deletedDocsForAll || []).filter(
+    (d) => d && doesTrainingRecordMatchMember(d, member)
+  );
+  if (matchedDeleted.length === 0) {
+    return {
+      changed: false,
+      pelatihan: existingPelatihan,
+      roles: existingRoles,
+      role: existingPrimary,
+      activeRole: existingActive,
+      trainingAppId: existingTrainingAppId
+    };
+  }
+
+  const memberRemainingApps = (remainingActiveAppsAll || []).filter((app) => {
+    if (!app) return false;
+    const st = String(app.status || '').toLowerCase().trim();
+    if (st === 'deleted' || st === 'rejected' || st === 'ditolak') return false;
+    return doesTrainingRecordMatchMember(app, member);
+  });
+
+  const deletedIdSet = new Set(matchedDeleted.map((d) => String(d.id || '').trim()).filter(Boolean));
+  const memberUpdatedTs = parseTrainingTimestampMs(member.updatedAt);
+
+  // Only revoke a training if its tombstone isn't strictly older than a newer active app
+  const activeProgKeys = new Set<string>();
+  const activeProgNames = new Set<string>();
+  const activeApprovedRoleKeys = new Set<string>();
+
+  for (const app of memberRemainingApps) {
+    const pKey = normalizeTrainingKey(app.pelatihanAkanDiikuti || app.jenisPelatihan || app.tingkatan || 'jati1');
+    const pName = String(app.pelatihanAkanDiikuti || '').trim().toLowerCase();
+    const jName = String(app.jenisPelatihan || '').trim().toLowerCase();
+    if (pKey) activeProgKeys.add(pKey);
+    if (pName) activeProgNames.add(pName);
+    if (jName) activeProgNames.add(jName);
+    if (isApprovedTrainingStatus(app) && TRAINING_ROLE_KEYS.has(pKey)) {
+      activeApprovedRoleKeys.add(pKey);
+    }
+  }
+
+  const revokedProgKeys = new Set<string>();
+  const revokedProgNames = new Set<string>();
+
+  for (const del of matchedDeleted) {
+    const delTs = parseTrainingTimestampMs(del.deletedAt || del.updatedAt);
+    // Skip stale tombstones only if the member hasn't any deleted record matching and member was explicitly granted later by admin
+    const pKey = normalizeTrainingKey(del.pelatihanAkanDiikuti || del.jenisPelatihan || del.tingkatan || '');
+    const pName = String(del.pelatihanAkanDiikuti || '').trim().toLowerCase();
+    const jName = String(del.jenisPelatihan || '').trim().toLowerCase();
+
+    if (pKey && !activeProgKeys.has(pKey)) {
+      revokedProgKeys.add(pKey);
+    }
+    if (pName && !activeProgNames.has(pName)) {
+      revokedProgNames.add(pName);
+    }
+    if (jName && !activeProgNames.has(jName)) {
+      revokedProgNames.add(jName);
+    }
+    // Note: even if memberUpdatedTs >= delTs, activeApprovedRoleKeys already protects re-added/active participants
+    void memberUpdatedTs;
+    void delTs;
+  }
+
+  const nextPelatihan = existingPelatihan.filter((p) => {
+    const pLower = p.toLowerCase().trim();
+    const pNorm = normalizeTrainingKey(p);
+    if (pNorm && revokedProgKeys.has(pNorm)) return false;
+    if (revokedProgNames.has(pLower)) return false;
+    for (const rName of revokedProgNames) {
+      if (rName.length >= 6 && (pLower.includes(rName) || rName.includes(pLower))) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const nextRolesRaw = existingRoles.filter((r) => {
+    if (!TRAINING_ROLE_KEYS.has(r)) return true;
+    if (activeApprovedRoleKeys.has(r)) return true;
+    // Revoke training role if this role's training was deleted and no active approved training remains
+    if (revokedProgKeys.has(r)) return false;
+    if (memberRemainingApps.length === 0 && revokedProgKeys.size > 0) return false;
+    return true;
+  });
+  const safeRoles = nextRolesRaw.length > 0 ? nextRolesRaw : ['umum'];
+
+  const nextRole = safeRoles.includes(existingPrimary) ? existingPrimary : safeRoles[0];
+  const nextActiveRole = safeRoles.includes(existingActive) ? existingActive : nextRole;
+  const nextTrainingAppId =
+    existingTrainingAppId && (deletedIdSet.has(existingTrainingAppId) || memberRemainingApps.length === 0)
+      ? ''
+      : existingTrainingAppId;
+
+  const changed =
+    JSON.stringify(nextPelatihan) !== JSON.stringify(existingPelatihan) ||
+    JSON.stringify(safeRoles) !== JSON.stringify(existingRoles) ||
+    nextRole !== existingPrimary ||
+    nextActiveRole !== existingActive ||
+    nextTrainingAppId !== existingTrainingAppId;
+
+  return {
+    changed,
+    pelatihan: nextPelatihan,
+    roles: safeRoles,
+    role: nextRole,
+    activeRole: nextActiveRole,
+    trainingAppId: nextTrainingAppId
+  };
+};
+
+/**
+ * Purges any residual offline test submissions or duplicate local caches belonging to deleted participants.
+ */
+export const purgeDeletedTrainingLocalCaches = (victims: any[] = []): void => {
+  if (typeof window === 'undefined' || !Array.isArray(victims) || victims.length === 0) return;
+
+  const victimIds = new Set<string>();
+  const victimEmails = new Set<string>();
+  const victimUids = new Set<string>();
+
+  for (const v of victims) {
+    if (!v) continue;
+    const vid = String(v.id || '').trim();
+    const vuid = String(v.userId || '').trim();
+    const vemail = String(v.email || '').trim().toLowerCase();
+    if (vid) victimIds.add(vid);
+    if (vuid && !isSyntheticUserId(vuid)) victimUids.add(vuid);
+    if (vemail.includes('@')) victimEmails.add(vemail);
+  }
+
+  const isMatchedCacheEntry = (entry: any): boolean => {
+    if (!entry || typeof entry !== 'object') return false;
+    const eid = String(entry.id || entry.applicationId || entry.appId || '').trim();
+    const euid = String(entry.userId || entry.memberId || '').trim();
+    const eemail = String(entry.email || entry.participantEmail || '').trim().toLowerCase();
+    if (eid && victimIds.has(eid)) return true;
+    if (euid && victimUids.has(euid)) return true;
+    if (eemail && victimEmails.has(eemail)) return true;
+    return victims.some((v) => doesTrainingRecordMatchMember(v, entry));
+  };
+
+  const cacheKeys = [
+    'offline_pre_test_submissions',
+    'offline_post_test_submissions',
+    'pre_test_submissions',
+    'post_test_submissions',
+    'hw_training_applications'
+  ];
+
+  for (const key of cacheKeys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const next = parsed.filter((item) => !isMatchedCacheEntry(item));
+        if (next.length !== parsed.length) {
+          if (next.length === 0) localStorage.removeItem(key);
+          else localStorage.setItem(key, JSON.stringify(next));
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        let mutated = false;
+        const nextObj: Record<string, any> = {};
+        for (const [k, val] of Object.entries(parsed)) {
+          if (victimIds.has(k) || victimUids.has(k) || victimEmails.has(k.toLowerCase()) || isMatchedCacheEntry(val)) {
+            mutated = true;
+            continue;
+          }
+          nextObj[k] = val;
+        }
+        if (mutated) {
+          if (Object.keys(nextObj).length === 0) localStorage.removeItem(key);
+          else localStorage.setItem(key, JSON.stringify(nextObj));
+        }
+      }
+    } catch {}
+  }
+};
 

@@ -34,7 +34,7 @@ import { formatTempatTanggalLahir, normalizeDateForInput } from '../lib/utils';
 import { Navigate, Link, useLocation } from 'react-router-dom';
 import { cn, safeJsonParse } from '../lib/utils';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
-import { syncRolesAndPelatihan } from '../utils/trainingUtils';
+import { syncRolesAndPelatihan, getAssignedTrainingActivitiesForUser } from '../utils/trainingUtils';
 import { uploadImageToDrive, PROFILE_DRIVE_FOLDER_ID } from '../utils/imageUploadUtils';
 import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 import { getDriveDirectLink } from '../lib/utils';
@@ -121,7 +121,18 @@ export default function ProfilePage() {
   const [waNumber, setWaNumber] = React.useState(DEFAULT_MEDKOM_WA);
   const [message, setMessage] = React.useState<{type: 'success' | 'error', text: string} | null>(null);
   const [trainingActivities, setTrainingActivities] = React.useState<any[]>([]);
+  const [trainingSettingsState, setTrainingSettingsState] = React.useState<any>(() => {
+    try {
+      const raw = localStorage.getItem('hw_settings');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return null;
+  });
   const isSuperAdminUser = Boolean(user?.role === 'superadmin' || (Array.isArray(user?.roles) && user.roles.includes('superadmin')));
+  const assignedTrainerEntries = React.useMemo(
+    () => getAssignedTrainingActivitiesForUser(user, trainingSettingsState, trainingActivities),
+    [user, trainingSettingsState, trainingActivities]
+  );
   const hasKwardaPtmaRole = React.useMemo(() => {
     const roleList = Array.isArray(user?.roles) && user.roles.length > 0
       ? user.roles.map((r) => String(r || '').trim().toLowerCase())
@@ -149,6 +160,9 @@ export default function ProfilePage() {
     const loadSettings = async () => {
       try {
         const settings = await sheetsService.getSettings();
+        if (settings) {
+          setTrainingSettingsState(settings);
+        }
         if (settings && settings.trainingActivities) {
           setTrainingActivities(settings.trainingActivities);
         }
@@ -169,6 +183,17 @@ export default function ProfilePage() {
       }
     };
     loadSettings();
+    const handleSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && typeof detail === 'object') {
+        setTrainingSettingsState(detail);
+        if (Array.isArray(detail.trainingActivities)) {
+          setTrainingActivities(detail.trainingActivities);
+        }
+      }
+    };
+    window.addEventListener('hw_settings_updated', handleSettingsUpdated);
+    return () => window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
   }, []);
   
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -876,6 +901,15 @@ export default function ProfilePage() {
                   >
                     <Shield size={16} className="text-teal-700" />
                     <span>Buka Dasbor Admin</span>
+                  </Link>
+                )}
+                {!isAdminPortalUser(user) && assignedTrainerEntries.length > 0 && (
+                  <Link
+                    to="/admin?tab=pelatihan"
+                    className="w-full min-h-[44px] bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors text-xs sm:text-sm whitespace-nowrap"
+                  >
+                    <GraduationCap size={16} className="text-amber-700" />
+                    <span>Dasbor Pelatih ({assignedTrainerEntries.some((e) => e.isPelatih) ? 'Pelatih' : 'Asisten Pelatih'})</span>
                   </Link>
                 )}
                 {hasKwardaPtmaRole && (

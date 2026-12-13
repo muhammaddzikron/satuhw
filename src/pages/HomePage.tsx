@@ -69,6 +69,7 @@ import { sheetsService } from '../services/sheetsService';
 import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
 import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
+import { getAssignedTrainingActivitiesForUser } from '../utils/trainingUtils';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import {
   parseSosmedList,
@@ -352,6 +353,14 @@ export default function HomePage() {
   const driveCandidateIndexRef = React.useRef<number>(0);
   const loadedTrackKeyRef = React.useRef<string>('');
 
+  const [trainingSettingsState, setTrainingSettingsState] = useState<any>(() => {
+    try {
+      const raw = localStorage.getItem('hw_settings');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return null;
+  });
+
   // Training Banner & Modal States - only training activities created by admin
   const [trainingActivities, setTrainingActivities] = useState<any[]>(() => {
     try {
@@ -503,7 +512,23 @@ export default function HomePage() {
     window.addEventListener('focus', syncRunningTextFromSpreadsheet);
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
+    const handleSettingsUpdatedEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && typeof detail === 'object') {
+        setTrainingSettingsState(detail);
+      } else {
+        try {
+          const raw = localStorage.getItem('hw_settings');
+          if (raw) setTrainingSettingsState(JSON.parse(raw));
+        } catch {}
+      }
+    };
+    window.addEventListener('hw_settings_updated', handleSettingsUpdatedEvent);
+
     const unsubSettings = sheetsService.subscribeToSettings((sData: any) => {
+      if (sData && typeof sData === 'object') {
+        setTrainingSettingsState(sData);
+      }
       if (sData && sData.trainingActivities !== undefined) {
         const acts = Array.isArray(sData.trainingActivities)
           ? sData.trainingActivities
@@ -539,6 +564,7 @@ export default function HomePage() {
       unsubContents();
       unsubSettings();
       clearTimeout(deferTimer);
+      window.removeEventListener('hw_settings_updated', handleSettingsUpdatedEvent);
       window.removeEventListener('hw_contents_updated', refreshGalleryAndPlaylist);
       window.removeEventListener('contents_updated', refreshGalleryAndPlaylist);
       window.removeEventListener('storage', refreshGalleryAndPlaylist);
@@ -1869,11 +1895,22 @@ export default function HomePage() {
             ? 'Admin Petugas'
             : getMemberRoleLabel(user.activeRole || user.role);
 
+        const assignedTrainerEntries = getAssignedTrainingActivitiesForUser(
+          user,
+          trainingSettingsState,
+          trainingActivities.length > 0 ? trainingActivities : activitiesList
+        );
+        const isPelatihDasborVisible = !isStaffMemberAdmin && assignedTrainerEntries.length > 0;
+        const trainerRoleLabel = assignedTrainerEntries.some((e) => e.isPelatih)
+          ? 'Pelatih'
+          : 'Asisten Pelatih';
+
         const memberMenuCount =
           5 +
           (hasKwardaPtmaRole ? 1 : 0) +
           (hasPelatihQabilahRole ? 1 : 0) +
-          (isStaffMemberAdmin ? 1 : 0);
+          (isStaffMemberAdmin ? 1 : 0) +
+          (isPelatihDasborVisible ? 1 : 0);
         const memberGridCols =
           memberMenuCount >= 8
             ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-4'
@@ -1938,8 +1975,37 @@ export default function HomePage() {
                       </span>
                     </>
                   )}
+                  {isPelatihDasborVisible && (
+                    <>
+                      <span className="text-emerald-300/50" aria-hidden="true">/</span>
+                      <span className="text-amber-300 font-bold">
+                        {trainerRoleLabel} Pelatihan
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
+
+              {isPelatihDasborVisible && (
+                <div className="relative rounded-2xl bg-amber-400/15 border border-amber-300/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                      Ditugaskan Sebagai {trainerRoleLabel}
+                    </div>
+                    <p className="text-xs font-semibold text-white truncate mt-0.5">
+                      {assignedTrainerEntries
+                        .map((e) => `${e.activity?.namaKegiatan || e.activity?.jenisPelatihan} (${e.roleInTraining})`)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                  <Link
+                    to="/admin?tab=pelatihan"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    Buka Dasbor Pelatih <ChevronRight size={14} />
+                  </Link>
+                </div>
+              )}
 
               <MemberAttendanceNotificationBanner user={user} />
 
@@ -1947,6 +2013,9 @@ export default function HomePage() {
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
                 <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
                 <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+                {isPelatihDasborVisible && (
+                  <MenuCard surface="onDark" to="/admin?tab=pelatihan" icon={GraduationCap} label="Dasbor Pelatih" gradient="from-amber-500 to-orange-600" />
+                )}
                 {hasPelatihQabilahRole && (
                   <MenuCard surface="onDark" to="/pelatih-qabilah" icon={Award} label="Pelatih Qabilah" gradient="from-teal-500 to-emerald-700" />
                 )}

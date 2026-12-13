@@ -169,27 +169,47 @@ export const canManageMemberRoles = (user?: User | null): boolean => {
   return false;
 };
 
+const normalizeTrainerPersonName = (val: unknown): string =>
+  String(val || '')
+    .toLowerCase()
+    .replace(/[.,'`’]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 /**
- * Strictly matches whether a trainer entry matches a given user (full name, NBM, or exact email).
- * Prevents loose single-word collisions from granting trainer/admin navigation to regular members.
+ * Strictly matches whether a trainer entry matches a given user (full name, NBM/KTA, or exact email).
+ * Prevents loose single-word collisions from granting trainer navigation to regular members.
  */
 export const matchesAssignedTrainer = (trainerEntry: string, user?: User | null): boolean => {
   if (!trainerEntry || !user) return false;
   const t = trainerEntry.toLowerCase().trim();
   if (!t) return false;
 
-  const userName = String(user.namaLengkap || user.nama || (user as any).name || '')
-    .toLowerCase()
-    .trim();
   const userEmail = String(user.email || '').toLowerCase().trim();
-  const userNbm = String((user as any).nbm || (user as any).noNbm || '')
+  const userNbm = String((user as any).nbm || (user as any).noNbm || (user as any).noKta || (user as any).nomorKta || '')
     .toLowerCase()
     .trim();
 
   if (userEmail && userEmail.includes('@') && t === userEmail) return true;
   if (userNbm && userNbm.length >= 5 && t.includes(userNbm)) return true;
-  if (userName && userName.length >= 4 && (t === userName || t.includes(userName) || userName.includes(t))) {
+
+  const normT = normalizeTrainerPersonName(t);
+  const normUser = normalizeTrainerPersonName(user.namaLengkap || user.nama || (user as any).name || '');
+  if (!normT || !normUser || normUser.length < 4 || normT.length < 4) return false;
+
+  if (normT === normUser || normT.includes(normUser) || normUser.includes(normT)) {
     return true;
+  }
+
+  const tokensT = normT.split(' ').filter((w) => w.length >= 3);
+  const tokensU = normUser.split(' ').filter((w) => w.length >= 3);
+  if (tokensT.length >= 2 && tokensU.length >= 2) {
+    const shorter = tokensT.length <= tokensU.length ? tokensT : tokensU;
+    const longerSet = new Set(tokensT.length <= tokensU.length ? tokensU : tokensT);
+    const matched = shorter.filter((w) => longerSet.has(w));
+    if (matched.length >= 2 && matched.length === shorter.length) {
+      return true;
+    }
   }
 
   return false;
