@@ -10428,6 +10428,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         const attRow = getParticipantAttendanceRow(app);
                         const isPresent = attRow?.attendanceStatus === 'HADIR';
                         const isBusyChecking = directCheckInBusyId === appIdStr;
+                        const canViewWaContact = Boolean(
+                          (isAuthenticated && user) ||
+                          isAdminPortalUser(user) ||
+                          isSuperAdminUser(user)
+                        );
+                        const rawWa = String(app.noHp || app.noWa || '').trim();
+                        const waDigits = buildWaDigits(rawWa);
                         return (
                           <div key={app.id || index} className={`p-4 space-y-2 transition-colors ${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'}`}>
                             <div className="flex items-start justify-between gap-2">
@@ -10486,7 +10493,26 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             </div>
 
                             <div className="pt-2 flex items-center justify-between text-xs border-t border-gray-100 gap-2 flex-wrap">
-                              <span className="font-mono font-bold text-gray-900">{app.noHp || '-'}</span>
+                              {canViewWaContact ? (
+                                waDigits ? (
+                                  <a
+                                    href={`https://wa.me/${waDigits}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs transition-colors"
+                                    title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
+                                  >
+                                    <MessageCircle size={13} className="text-emerald-600 shrink-0" />
+                                    <span>{rawWa}</span>
+                                  </a>
+                                ) : (
+                                  <span className="font-mono font-bold text-gray-400">-</span>
+                                )
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 italic">
+                                  <Lock size={11} /> Khusus Login / Admin
+                                </span>
+                              )}
                               <div className="flex items-center gap-1.5">
                                 {!isPresent && (
                                   <button
@@ -10560,6 +10586,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             const attRow = getParticipantAttendanceRow(app);
                             const isPresent = attRow?.attendanceStatus === 'HADIR';
                             const isBusyChecking = directCheckInBusyId === appIdStr;
+                            const canViewWaContact = Boolean(
+                              (isAuthenticated && user) ||
+                              isAdminPortalUser(user) ||
+                              isSuperAdminUser(user)
+                            );
+                            const rawWa = String(app.noHp || app.noWa || '').trim();
+                            const waDigits = buildWaDigits(rawWa);
                             return (
                               <tr key={app.id || index} className={`${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'} transition-colors`}>
                                 <td className="p-4 pl-5 pr-2">
@@ -10611,7 +10644,26 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   )}
                                 </td>
                                 <td className="p-4">
-                                  <div className="font-mono font-bold text-gray-900">{app.noHp || '-'}</div>
+                                  {canViewWaContact ? (
+                                    waDigits ? (
+                                      <a
+                                        href={`https://wa.me/${waDigits}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs whitespace-nowrap transition-colors"
+                                        title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
+                                      >
+                                        <MessageCircle size={13} className="text-emerald-600 shrink-0" />
+                                        <span>{rawWa}</span>
+                                      </a>
+                                    ) : (
+                                      <span className="font-mono font-bold text-gray-400">-</span>
+                                    )
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 italic whitespace-nowrap">
+                                      <Lock size={11} /> Khusus Login / Admin
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="p-4 text-center">
                                   {isPresent ? (

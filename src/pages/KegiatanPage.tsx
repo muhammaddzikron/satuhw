@@ -74,7 +74,8 @@ import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
-import { isAdminPortalUser, isPanduAdminUser } from '../utils/authRoles';
+import { isAdminPortalUser, isPanduAdminUser, isSuperAdminUser } from '../utils/authRoles';
+import { buildWaDigits } from '../utils/contentUtils';
 import { qrAttendanceService } from '../services/qrAttendanceService';
 import type { MemberAttendanceHistoryItem } from '../types';
 
@@ -84,6 +85,7 @@ export default function KegiatanPage() {
   const { user, isAuthenticated } = useAuthStore();
 
   const isAdmin = isAdminPortalUser(user);
+  const canViewWaContact = Boolean((isAuthenticated && user) || isAdmin || isSuperAdminUser(user));
   const canDeleteActivity = isAdmin && !isPanduAdminUser(user);
   const [myAttendanceHistory, setMyAttendanceHistory] = useState<MemberAttendanceHistoryItem[]>([]);
   const [myPiagamTarget, setMyPiagamTarget] = useState<{ activity: any; ktaNumber: string; myAtt: MemberAttendanceHistoryItem } | null>(null);
@@ -1668,8 +1670,11 @@ export default function KegiatanPage() {
                           detailParticipantsList.length > 10 ? "max-h-[620px] overflow-y-auto pr-1.5" : ""
                         )}>
                           {detailParticipantsList.map((app, idx) => {
-                            const waNum = String(app.noHp || app.noWa || '').replace(/[^0-9]/g, '');
-                            const formattedWa = waNum.startsWith('0') ? '62' + waNum.slice(1) : waNum;
+                            const rawWa = String(app.noHp || app.noWa || '').trim();
+                            const formattedWa = buildWaDigits(rawWa);
+                            const waChatHref = formattedWa
+                              ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivity.namaKegiatan}...`)}`
+                              : '';
 
                             return (
                               <div 
@@ -1703,6 +1708,20 @@ export default function KegiatanPage() {
                                         </span>
                                       )}
                                     </div>
+                                    {canViewWaContact && waChatHref && (
+                                      <div className="pt-0.5">
+                                        <a
+                                          href={waChatHref}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-mono font-bold transition-colors"
+                                          title={`Chat WhatsApp ${app.namaLengkap}`}
+                                        >
+                                          <MessageCircle size={11} className="text-emerald-600 shrink-0" />
+                                          <span>{rawWa}</span>
+                                        </a>
+                                      </div>
+                                    )}
                                     {app.tanggalDaftar && (
                                       <p className="text-[9px] text-gray-400 font-medium">
                                         Terdaftar: {new Date(app.tanggalDaftar).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
@@ -1732,12 +1751,13 @@ export default function KegiatanPage() {
                                       </button>
                                     </>
                                   )}
-                                  {user && formattedWa && (
+                                  {canViewWaContact && waChatHref && (
                                     <a
-                                      href={`https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivity.namaKegiatan}...`)}`}
+                                      href={waChatHref}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="shrink-0 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-black flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition-colors"
+                                      title="Hubungi via WhatsApp"
                                     >
                                       <MessageCircle size={12} />
                                       <span>WA</span>
@@ -2274,8 +2294,11 @@ export default function KegiatanPage() {
 
                     <div className="space-y-2.5">
                       {activeParticipantsList.map((app, idx) => {
-                        const waNum = String(app.noHp || app.noWa || '').replace(/[^0-9]/g, '');
-                        const formattedWa = waNum.startsWith('0') ? '62' + waNum.slice(1) : waNum;
+                        const rawWa = String(app.noHp || app.noWa || '').trim();
+                        const formattedWa = buildWaDigits(rawWa);
+                        const waChatHref = formattedWa
+                          ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivityForParticipants.namaKegiatan}...`)}`
+                          : '';
 
                         return (
                           <div key={app.id || idx} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-150 flex items-start justify-between gap-3 hover:bg-gray-100/80 transition-colors">
@@ -2298,6 +2321,21 @@ export default function KegiatanPage() {
                                     {app.kategoriUndangan || app.kategori || 'Tidak Ada / Umum'}
                                   </span>
                                 </p>
+                                {canViewWaContact && waChatHref && (
+                                  <p className="flex items-center gap-1.5 pt-0.5">
+                                    <strong>No. WA:</strong>
+                                    <a
+                                      href={waChatHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-[10px] transition-colors"
+                                      title={`Chat WhatsApp ${app.namaLengkap}`}
+                                    >
+                                      <MessageCircle size={11} className="text-emerald-600 shrink-0" />
+                                      <span>{rawWa}</span>
+                                    </a>
+                                  </p>
+                                )}
                                 {app.tanggalDaftar && (
                                   <p className="text-[10px] text-gray-400">
                                     Tgl Ajuan: {new Date(app.tanggalDaftar).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
@@ -2329,15 +2367,15 @@ export default function KegiatanPage() {
                                   </button>
                                 </>
                               )}
-                              {user && formattedWa && (
+                              {canViewWaContact && waChatHref && (
                                 <a
-                                  href={`https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivityForParticipants.namaKegiatan}...`)}`}
+                                  href={waChatHref}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 shadow-xs transition-colors"
                                   title="Hubungi via WhatsApp"
                                 >
-                                  <Send size={12} />
+                                  <MessageCircle size={12} />
                                   <span>WA</span>
                                 </a>
                               )}
