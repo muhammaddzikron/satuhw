@@ -244,11 +244,11 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   }, [baseScopedApps]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
   const paginatedRows = useMemo(() => {
-    const safePage = Math.min(currentPage, totalPages);
     const start = (safePage - 1) * pageSize;
     return filteredApps.slice(start, start + pageSize);
-  }, [filteredApps, currentPage, totalPages]);
+  }, [filteredApps, safePage]);
 
   const handleConfirmDelete = async () => {
     if (!canDeleteParticipant || !confirmDeleteApp) return;
@@ -711,6 +711,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                     className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
                   />
                 </th>
+                <th className="py-3 px-2 w-10 text-center">No</th>
                 <th className="py-3 px-4">Peserta</th>
                 <th className="py-3 px-4">Kontak</th>
                 <th className="py-3 px-4">Kwarda &amp; Qabilah</th>
@@ -723,12 +724,13 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
             <tbody className="divide-y divide-slate-100 text-xs">
               {paginatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                  <td colSpan={9} className="py-10 text-center text-slate-500">
                     Tidak ada data peserta pelatihan yang sesuai filter.
                   </td>
                 </tr>
               ) : (
-                paginatedRows.map((app) => {
+                paginatedRows.map((app, idx) => {
+                  const rowNumber = (safePage - 1) * pageSize + idx + 1;
                   const m = resolveMember(app);
                   const photo = app.photo || m?.photo || '';
                   const displayName = m?.namaLengkap || app.nama || app.namaLengkap || 'Tanpa Nama';
@@ -753,6 +755,9 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                           aria-label={`Pilih ${displayName}`}
                           className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
                         />
+                      </td>
+                      <td className="py-3 px-2 text-center font-semibold text-slate-500 tabular-nums">
+                        {rowNumber}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
