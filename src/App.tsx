@@ -605,14 +605,14 @@ const Navigation = () => {
                   to="/register"
                   aria-current={location.pathname === '/register' ? 'page' : undefined}
                   className={cn(
-                    "flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-2.5 md:px-4 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-[0.97]",
+                    "relative overflow-hidden flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-2.5 md:px-4 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-[0.97] border-2 border-emerald-800",
                     location.pathname === '/register'
-                      ? "bg-gradient-to-r from-amber-300 to-emerald-300 text-slate-950 font-bold shadow-sm"
-                      : "bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 font-bold shadow-sm shadow-emerald-950/30"
+                      ? "bg-gradient-to-b from-amber-300 via-amber-400 to-yellow-500 text-emerald-950 font-bold shadow-[0_6px_20px_rgba(245,158,11,0.38)]"
+                      : "bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 hover:from-amber-200 hover:via-amber-300 hover:to-amber-400 text-emerald-950 font-bold shadow-[0_6px_18px_rgba(245,158,11,0.3)]"
                   )}
                 >
-                  <UserPlus size={18} strokeWidth={2.1} />
-                  <span className="text-[10px] md:text-xs leading-none whitespace-nowrap">Daftar</span>
+                  <UserPlus size={18} strokeWidth={2.2} className="text-emerald-950 shrink-0" />
+                  <span className="text-[10px] md:text-xs leading-none whitespace-nowrap tracking-wide text-emerald-950">Daftar</span>
                 </Link>
               </>
             )}
