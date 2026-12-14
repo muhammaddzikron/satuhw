@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
-  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle, RefreshCw
+  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle, RefreshCw,
+  BookOpen, Plus, Trash2, Save, RotateCcw, ChevronDown, ChevronUp, ArrowUp, ArrowDown, Loader2
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
@@ -12,7 +13,8 @@ import {
   normalizeTrainingKey,
   isLegacySoloOrPlainJayaMelati1Activity,
   isLegacySoloTrainingParticipant,
-  getUnifiedParticipantIdentity
+  getUnifiedParticipantIdentity,
+  extractAttendanceStatus
 } from '../../utils/trainingUtils';
 import {
   exportAttendanceSummaryExcel,
@@ -20,6 +22,7 @@ import {
   exportParticipantAttendanceDetailExcel,
   exportParticipantAttendanceDetailPdf
 } from '../../utils/trainingReportExport';
+import { TrainingCurriculumItem } from '../../types';
 
 interface RekapPresensiPanelProps {
   trainingApps: any[];
@@ -31,6 +34,7 @@ interface RekapPresensiPanelProps {
     newStatus: 'hadir' | 'izin' | 'absen' | null,
     note?: string
   ) => Promise<void>;
+  onSaveSettings?: (updatedSettings: any) => Promise<void>;
   onRefreshLive?: () => Promise<void>;
   onExportExcel?: (rows: any[], levelLabel: string) => void;
   onExportPdf?: (rows: any[], levelLabel: string) => void;
@@ -42,6 +46,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   memberLookupMap,
   settings,
   onUpdateAttendance,
+  onSaveSettings,
   onRefreshLive,
   showToast
 }) => {
@@ -59,16 +64,117 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   const [updatingSessionKey, setUpdatingSessionKey] = useState<string | null>(null);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
 
+  // State for Daftar & Custom Nama Materi Presensi
+  const [showMateriManager, setShowMateriManager] = useState(true);
+  const [materiTargetKey, setMateriTargetKey] = useState<string>('');
+  const [draftSessions, setDraftSessions] = useState<TrainingCurriculumItem[]>([]);
+  const [isMateriDirty, setIsMateriDirty] = useState(false);
+  const [isSavingMateri, setIsSavingMateri] = useState(false);
+  const [newMateriTitle, setNewMateriTitle] = useState('');
+  const [newMateriDesc, setNewMateriDesc] = useState('');
+  const [materiSearchQuery, setMateriSearchQuery] = useState('');
+
+  const allValidActivities = useMemo(() => {
+    return (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
+      .filter((a: any) => a && a.namaKegiatan && !isLegacySoloOrPlainJayaMelati1Activity(a));
+  }, [settings?.trainingActivities]);
+
   const activitiesForJenjang = useMemo(() => {
-    const acts = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
-      .filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
-    if (selectedJenjang === 'semua') return acts.filter((a: any) => a && a.namaKegiatan);
-    return acts.filter((a: any) => {
-      if (!a) return false;
-      const key = resolveJenjangKey(a.jenisPelatihan || a.namaKegiatan, acts);
+    if (selectedJenjang === 'semua') return allValidActivities;
+    return allValidActivities.filter((a: any) => {
+      const key = resolveJenjangKey(a.jenisPelatihan || a.namaKegiatan, allValidActivities);
       return key === selectedJenjang;
     });
-  }, [settings?.trainingActivities, selectedJenjang]);
+  }, [allValidActivities, selectedJenjang]);
+
+  const materiTargetOptions = useMemo(() => {
+    const options: { key: string; label: string; group: 'program' | 'jenjang' }[] = [];
+    allValidActivities.forEach((a: any) => {
+      const key = String(a.id || a.namaKegiatan).trim();
+      if (key) {
+        options.push({
+          key,
+          label: `Program: ${a.namaKegiatan}`,
+          group: 'program'
+        });
+      }
+    });
+    jenjangList.forEach((j: any) => {
+      const normId = normalizeTrainingKey(j.id || j.code || j.name) || j.id;
+      if (normId) {
+        options.push({
+          key: normId,
+          label: `Jenjang: ${j.name} (${j.code})`,
+          group: 'jenjang'
+        });
+      }
+    });
+    return options;
+  }, [allValidActivities, jenjangList]);
+
+  const effectiveMateriTargetKey = useMemo(() => {
+    if (materiTargetKey && materiTargetOptions.some((o) => o.key === materiTargetKey)) {
+      return materiTargetKey;
+    }
+    if (selectedActivity !== 'Semua') {
+      const matchedAct = allValidActivities.find((a: any) => String(a.namaKegiatan) === selectedActivity);
+      if (matchedAct?.id) return String(matchedAct.id);
+      return selectedActivity;
+    }
+    if (selectedJenjang !== 'semua') {
+      return selectedJenjang;
+    }
+    if (allValidActivities.length > 0 && allValidActivities[0]?.id) {
+      return String(allValidActivities[0].id);
+    }
+    return 'jati1';
+  }, [materiTargetKey, materiTargetOptions, selectedActivity, selectedJenjang, allValidActivities]);
+
+  const resolvedMateriCurriculum = useMemo(
+    () => resolveProgramAndCurriculum(settings, effectiveMateriTargetKey),
+    [settings, effectiveMateriTargetKey]
+  );
+
+  // Sync target selector automatically when user changes top activity/jenjang filter (if no unsaved edits)
+  useEffect(() => {
+    if (isMateriDirty) return;
+    if (selectedActivity !== 'Semua') {
+      const matchedAct = allValidActivities.find((a: any) => String(a.namaKegiatan) === selectedActivity);
+      if (matchedAct?.id) {
+        setMateriTargetKey(String(matchedAct.id));
+      }
+    } else if (selectedJenjang !== 'semua') {
+      setMateriTargetKey(selectedJenjang);
+    }
+  }, [selectedActivity, selectedJenjang, allValidActivities, isMateriDirty]);
+
+  const lastLoadedTargetKeyRef = useRef<string>('');
+  const isMateriDirtyRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isMateriDirtyRef.current = isMateriDirty;
+  }, [isMateriDirty]);
+
+  // Load current curriculum sessions into editable draft whenever target or saved settings change
+  // Preserve unsaved edits if settings refresh in the background on the same target
+  useEffect(() => {
+    if (lastLoadedTargetKeyRef.current === effectiveMateriTargetKey && isMateriDirtyRef.current) {
+      return;
+    }
+    lastLoadedTargetKeyRef.current = effectiveMateriTargetKey;
+    setDraftSessions(
+      resolvedMateriCurriculum.sessions.map((s, idx) => ({
+        id: s.id || `Sesi ${idx + 1}`,
+        code: s.code || `S${idx + 1}`,
+        title: s.title || `Materi ${idx + 1}`,
+        description: s.description || '',
+        materiUrl: s.materiUrl || '',
+        durationMinutes: Number(s.durationMinutes) || 60,
+        required: s.required !== false
+      }))
+    );
+    setIsMateriDirty(false);
+  }, [effectiveMateriTargetKey, resolvedMateriCurriculum.sessions]);
 
   const activeCurriculum = useMemo(() => {
     const targetInput =
@@ -170,6 +276,166 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
       setUpdatingSessionKey(null);
     }
   };
+
+  // Count how many active participants have recorded 'hadir' for each session ID
+  const sessionHadirCountMap = useMemo(() => {
+    const counts = new Map<string, number>();
+    approvedParticipants.forEach(({ app }) => {
+      let mapObj: Record<string, any> = {};
+      try {
+        const raw = app?.kehadiran || app?.presensi || app?.attendance;
+        if (raw) {
+          mapObj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        }
+      } catch {}
+      if (!mapObj || typeof mapObj !== 'object') return;
+      draftSessions.forEach((s) => {
+        const numMatch = String(s.id || '').match(/(\d+)/);
+        const num = numMatch ? numMatch[1] : '';
+        const candidates = [s.id, num ? `Sesi ${num}` : '', num ? `sesi-${num}` : '', num ? `materi-${num}` : '', num].filter(Boolean);
+        let isHadir = false;
+        for (const k of candidates) {
+          if (extractAttendanceStatus(mapObj[k]) === 'hadir') {
+            isHadir = true;
+            break;
+          }
+        }
+        if (isHadir) {
+          counts.set(s.id, (counts.get(s.id) || 0) + 1);
+        }
+      });
+    });
+    return counts;
+  }, [approvedParticipants, draftSessions]);
+
+  const handleUpdateDraftSession = (idx: number, patch: Partial<TrainingCurriculumItem>) => {
+    setDraftSessions((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+    setIsMateriDirty(true);
+  };
+
+  const handleAddDraftSession = () => {
+    const cleanTitle = newMateriTitle.trim();
+    if (!cleanTitle) {
+      showToast?.('error', 'Nama materi presensi wajib diisi.');
+      return;
+    }
+    const existingNums = draftSessions
+      .map((s) => {
+        const m = String(s.id || '').match(/(\d+)/);
+        return m ? Number(m[1]) : 0;
+      })
+      .filter((n) => Number.isFinite(n));
+    const nextNum = Math.max(draftSessions.length, existingNums.length > 0 ? Math.max(...existingNums) : 0) + 1;
+    const newItem: TrainingCurriculumItem = {
+      id: `Sesi ${nextNum}`,
+      code: `S${nextNum}`,
+      title: cleanTitle,
+      description: newMateriDesc.trim(),
+      materiUrl: '',
+      durationMinutes: 60,
+      required: true
+    };
+    setDraftSessions((prev) => [...prev, newItem]);
+    setNewMateriTitle('');
+    setNewMateriDesc('');
+    setIsMateriDirty(true);
+  };
+
+  const handleRemoveDraftSession = (idx: number) => {
+    if (draftSessions.length <= 1) {
+      showToast?.('error', 'Minimal harus tersedia 1 materi presensi.');
+      return;
+    }
+    setDraftSessions((prev) => prev.filter((_, i) => i !== idx));
+    setIsMateriDirty(true);
+  };
+
+  const handleMoveDraftSession = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= draftSessions.length) return;
+    setDraftSessions((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+    setIsMateriDirty(true);
+  };
+
+  const handleResetDefaultMateri = () => {
+    const baseCurriculum = resolveProgramAndCurriculum(
+      { ...(settings || {}), trainingCurricula: {} },
+      effectiveMateriTargetKey
+    );
+    const defaults = baseCurriculum.sessions.map((s, idx) => ({
+      id: s.id || `Sesi ${idx + 1}`,
+      code: s.code || `S${idx + 1}`,
+      title: s.title || `Materi ${idx + 1}`,
+      description: s.description || '',
+      materiUrl: s.materiUrl || '',
+      durationMinutes: Number(s.durationMinutes) || 60,
+      required: s.required !== false
+    }));
+    setDraftSessions(defaults);
+    setIsMateriDirty(true);
+    showToast?.('info', `Daftar materi dikembalikan ke default (${defaults.length} materi). Klik "Simpan Materi" untuk menerapkan.`);
+  };
+
+  const handleSaveDraftMateri = async () => {
+    if (!onSaveSettings) {
+      showToast?.('error', 'Penyimpanan pengaturan belum tersedia.');
+      return;
+    }
+    const cleaned = draftSessions
+      .map((s, idx) => ({
+        ...s,
+        id: String(s.id || `Sesi ${idx + 1}`).trim() || `Sesi ${idx + 1}`,
+        code: String(s.code || `S${idx + 1}`).trim() || `S${idx + 1}`,
+        title: String(s.title || '').trim() || `Materi ${idx + 1}`,
+        description: String(s.description || '').trim(),
+        durationMinutes: Number(s.durationMinutes) || 60,
+        required: s.required !== false
+      }));
+
+    if (cleaned.length === 0) {
+      showToast?.('error', 'Minimal harus ada 1 materi presensi.');
+      return;
+    }
+
+    setIsSavingMateri(true);
+    try {
+      const existingMap =
+        settings?.trainingCurricula && typeof settings.trainingCurricula === 'object'
+          ? { ...settings.trainingCurricula }
+          : {};
+      existingMap[effectiveMateriTargetKey] = cleaned;
+      await onSaveSettings({
+        ...settings,
+        trainingCurricula: existingMap
+      });
+      setDraftSessions(cleaned);
+      setIsMateriDirty(false);
+      showToast?.('success', `${cleaned.length} materi presensi berhasil disimpan & langsung aktif untuk peserta.`);
+    } catch (err: any) {
+      showToast?.('error', `Gagal menyimpan materi presensi: ${err?.message || 'Cek koneksi'}`);
+    } finally {
+      setIsSavingMateri(false);
+    }
+  };
+
+  const filteredDraftMateri = useMemo(() => {
+    const q = materiSearchQuery.toLowerCase().trim();
+    return draftSessions
+      .map((item, originalIndex) => ({ item, originalIndex }))
+      .filter(({ item }) => {
+        if (!q) return true;
+        return (
+          String(item.id || '').toLowerCase().includes(q) ||
+          String(item.title || '').toLowerCase().includes(q) ||
+          String(item.description || '').toLowerCase().includes(q)
+        );
+      });
+  }, [draftSessions, materiSearchQuery]);
 
   return (
     <div className="space-y-4">
@@ -323,6 +589,290 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             <option value="kurang">Di Bawah Syarat (&lt;{activeCurriculum.minAttendancePercent}%)</option>
           </select>
         </div>
+      </div>
+
+      {/* Daftar & Custom Nama Materi Presensi Peserta */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+              <BookOpen size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-bold text-slate-900">
+                  Daftar Nama Materi Presensi Peserta
+                </h4>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold tabular-nums">
+                  {draftSessions.length} Materi
+                </span>
+                {isMateriDirty && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+                    Belum Disimpan
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Semua materi di bawah ini dipakai langsung untuk daftar presensi peserta. Anda dapat mengedit nama materi, menambahkan materi baru, atau mengurangi materi.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              value={effectiveMateriTargetKey}
+              onChange={(e) => {
+                setMateriTargetKey(e.target.value);
+                setMateriSearchQuery('');
+              }}
+              className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold max-w-[260px]"
+              title="Pilih Program Pelatihan atau Jenjang untuk mengatur materi presensinya"
+            >
+              {materiTargetOptions.some((o) => o.group === 'program') && (
+                <optgroup label="Program Pelatihan Aktif">
+                  {materiTargetOptions
+                    .filter((o) => o.group === 'program')
+                    .map((o) => (
+                      <option key={o.key} value={o.key}>{o.label}</option>
+                    ))}
+                </optgroup>
+              )}
+              <optgroup label="Default Per Jenjang">
+                {materiTargetOptions
+                  .filter((o) => o.group === 'jenjang')
+                  .map((o) => (
+                    <option key={o.key} value={o.key}>{o.label}</option>
+                  ))}
+              </optgroup>
+            </select>
+
+            <button
+              type="button"
+              onClick={handleResetDefaultMateri}
+              disabled={isSavingMateri}
+              title="Kembalikan ke daftar materi bawaan jenjang"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw size={13} /> Reset Default
+            </button>
+
+            {onSaveSettings && (
+              <button
+                type="button"
+                onClick={handleSaveDraftMateri}
+                disabled={isSavingMateri || !isMateriDirty}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  isMateriDirty
+                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-400'
+                }`}
+              >
+                {isSavingMateri ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                {isSavingMateri ? 'Menyimpan...' : 'Simpan Materi'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowMateriManager((prev) => !prev)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              {showMateriManager ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {showMateriManager ? 'Tutup' : 'Lihat Semua'}
+            </button>
+          </div>
+        </div>
+
+        {showMateriManager && (
+          <div className="p-4 space-y-3 bg-slate-50/40">
+            {/* Add New Materi + Search Materi */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2">
+              <div className="lg:col-span-5">
+                <input
+                  type="text"
+                  value={newMateriTitle}
+                  onChange={(e) => setNewMateriTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddDraftSession();
+                    }
+                  }}
+                  placeholder="Tambah nama materi presensi baru (contoh: Materi 37: Praktik Lapangan)..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+              <div className="lg:col-span-3">
+                <input
+                  type="text"
+                  value={newMateriDesc}
+                  onChange={(e) => setNewMateriDesc(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddDraftSession();
+                    }
+                  }}
+                  placeholder="Keterangan singkat (opsional)..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleAddDraftSession}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Plus size={14} /> Tambah Materi
+                </button>
+              </div>
+              <div className="lg:col-span-2 relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  type="text"
+                  value={materiSearchQuery}
+                  onChange={(e) => setMateriSearchQuery(e.target.value)}
+                  placeholder="Cari materi..."
+                  className="w-full pl-8 pr-7 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                />
+                {materiSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setMateriSearchQuery('')}
+                    aria-label="Hapus pencarian materi"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Full Editable List of All Materi Presensi */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">
+                {filteredDraftMateri.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500">
+                    Tidak ada materi yang cocok dengan pencarian "{materiSearchQuery}".
+                  </div>
+                ) : (
+                  filteredDraftMateri.map(({ item, originalIndex }) => {
+                    const hadirCount = sessionHadirCountMap.get(item.id) || 0;
+                    return (
+                      <div
+                        key={`${item.id}-${originalIndex}`}
+                        className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 hover:bg-slate-50/70 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="w-6 text-center text-[11px] font-bold text-slate-400 tabular-nums">
+                            {originalIndex + 1}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-mono font-bold text-slate-700 whitespace-nowrap">
+                            {item.id}
+                          </span>
+                        </div>
+
+                        <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-12 gap-1.5">
+                          <input
+                            type="text"
+                            value={item.title}
+                            onChange={(e) => handleUpdateDraftSession(originalIndex, { title: e.target.value })}
+                            placeholder={`Nama Materi ${originalIndex + 1}`}
+                            className="md:col-span-8 w-full px-2.5 py-1.5 text-xs font-medium text-slate-900 bg-slate-50/60 hover:bg-white focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                          />
+                          <input
+                            type="text"
+                            value={item.description || ''}
+                            onChange={(e) => handleUpdateDraftSession(originalIndex, { description: e.target.value })}
+                            placeholder="Keterangan materi (opsional)"
+                            className="md:col-span-4 w-full px-2.5 py-1.5 text-[11px] text-slate-600 bg-slate-50/60 hover:bg-white focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1 shrink-0">
+                          <span
+                            title={`Jumlah peserta hadir pada ${item.id}`}
+                            className="px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[10px] font-bold tabular-nums whitespace-nowrap"
+                          >
+                            Hadir: {hadirCount}/{approvedParticipants.length}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={originalIndex === 0}
+                            onClick={() => handleMoveDraftSession(originalIndex, -1)}
+                            title="Geser ke atas"
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={originalIndex === draftSessions.length - 1}
+                            onClick={() => handleMoveDraftSession(originalIndex, 1)}
+                            title="Geser ke bawah"
+                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDraftSession(originalIndex)}
+                            title={`Hapus ${item.id}`}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {isMateriDirty && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+                <span className="font-semibold text-amber-900">
+                  Ada perubahan daftar materi presensi ({draftSessions.length} materi) yang belum disimpan ke sistem &amp; portal peserta.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSavingMateri}
+                    onClick={() => {
+                      setDraftSessions(
+                        resolvedMateriCurriculum.sessions.map((s, idx) => ({
+                          id: s.id || `Sesi ${idx + 1}`,
+                          code: s.code || `S${idx + 1}`,
+                          title: s.title || `Materi ${idx + 1}`,
+                          description: s.description || '',
+                          materiUrl: s.materiUrl || '',
+                          durationMinutes: Number(s.durationMinutes) || 60,
+                          required: s.required !== false
+                        }))
+                      );
+                      setIsMateriDirty(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 cursor-pointer"
+                  >
+                    Batalkan
+                  </button>
+                  {onSaveSettings && (
+                    <button
+                      type="button"
+                      disabled={isSavingMateri}
+                      onClick={handleSaveDraftMateri}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+                    >
+                      {isSavingMateri ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                      {isSavingMateri ? 'Menyimpan...' : `Simpan ${draftSessions.length} Materi`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* KPI Strip */}

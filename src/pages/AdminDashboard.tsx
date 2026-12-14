@@ -9038,6 +9038,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       memberLookupMap={trainingMemberLookupMap}
                       settings={scopedSettings}
                       onUpdateAttendance={handleStructuredAttendanceUpdate}
+                      onSaveSettings={async (updatedSettings) => {
+                        const nextFullSettings = isPelatihOnly
+                          ? {
+                              ...settings,
+                              ...(updatedSettings?.trainingCurricula
+                                ? { trainingCurricula: updatedSettings.trainingCurricula }
+                                : {})
+                            }
+                          : updatedSettings;
+                        await sheetsService.saveSettings(nextFullSettings);
+                        setSettings(nextFullSettings);
+                      }}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
                         if (Array.isArray(fresh)) {
