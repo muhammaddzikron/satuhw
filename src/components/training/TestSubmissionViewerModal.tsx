@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  X, CheckCircle2, XCircle, Award, FileText, ExternalLink, Calendar, 
-  Clock, User as UserIcon, BookOpen, Sparkles, Filter, Search, Check, AlertCircle,
-  FileCheck, Download, MapPin, CheckSquare, Eye, RefreshCw
+  X, CheckCircle2, Award, User as UserIcon, Sparkles, Search, Check, AlertCircle
 } from 'lucide-react';
 import { 
   TestQuestion, 
@@ -12,14 +10,9 @@ import {
   normalizeAnswerKey,
   calculateTestResult
 } from '../../data/trainingQuestions';
-import { resolveProgramAndCurriculum } from '../../data/trainingData';
 import { 
   getAppPreTestScore, 
   getAppPostTestScore, 
-  getAppTasksList, 
-  getAppAttendanceMap,
-  extractAttendanceStatus,
-  extractPenugasanWajib2,
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
 import { sheetsService } from '../../services/sheetsService';
@@ -43,22 +36,16 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   onUpdateApplication
 }) => {
   const [currentApp, setCurrentApp] = useState<any>(application || null);
-  const [activeTab, setActiveTab] = useState<'pre_test' | 'post_test' | 'tugas' | 'presensi'>('pre_test');
+  const [activeTab, setActiveTab] = useState<'pre_test' | 'post_test'>('pre_test');
   const [filterStatus, setFilterStatus] = useState<'all' | 'correct' | 'wrong'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [tempScore, setTempScore] = useState<string>('');
-  const [footerGrade, setFooterGrade] = useState<string>('');
-  const [footerStatus, setFooterStatus] = useState<string>('');
-  const [footerRemark, setFooterRemark] = useState<string>('');
 
   useEffect(() => {
     if (application) {
       setCurrentApp(application);
-      setFooterGrade(application.nilai || '');
-      setFooterStatus(application.statusKelulusan || '');
-      setFooterRemark(application.remark || '');
     }
   }, [application]);
 
@@ -129,14 +116,6 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   } else if (postTestData && (postTestData.score === undefined || postTestData.score === null) && postScore !== null) {
     postTestData.score = postScore;
   }
-
-  // Parse Tugas (Submitted assignments & Penugasan Wajib 2)
-  const submittedTasks: any[] = getAppTasksList(currentApp);
-  const regularSubmittedTasks: any[] = submittedTasks.filter((t: any) => t && t.type !== 'penugasan_wajib_2');
-  const pw2Data = extractPenugasanWajib2(currentApp);
-
-  // Parse Kehadiran (Attendance)
-  const attendanceMap: Record<string, any> = getAppAttendanceMap(currentApp);
 
   const currentTestData = activeTab === 'pre_test' ? preTestData : postTestData;
   const currentTabType: 'pre_test' | 'post_test' = activeTab === 'post_test' ? 'post_test' : 'pre_test';
@@ -253,18 +232,6 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
     ? wrongTotal
     : Math.max(0, activeQuestions.length - displayCorrectTotal);
 
-  const resolvedProgram = resolveProgramAndCurriculum(
-    resolvedSettings,
-    currentApp.activityId || currentApp.pelatihanAkanDiikuti || currentApp.jenisPelatihan || currentApp.tingkatan
-  );
-  const sessionList = resolvedProgram.sessions;
-  const totalSessions = sessionList.length;
-  const attendedCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'hadir').length;
-  const izinCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'izin').length;
-  const absenCount = sessionList.filter(s => extractAttendanceStatus(attendanceMap[s.id]) === 'absen').length;
-  const unrecordedCount = Math.max(0, totalSessions - (attendedCount + izinCount + absenCount));
-  const attendanceRate = totalSessions > 0 ? Math.round((attendedCount / totalSessions) * 100) : 0;
-
   const handleSaveTabScore = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const scoreNum = Math.min(100, Math.max(0, parseInt(tempScore) || 0));
@@ -313,33 +280,6 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
       window.dispatchEvent(new Event('training_applications_updated'));
     } catch (err) {
       console.error('Error saving tab score:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleSaveFullEvaluation = async () => {
-    setIsSaving(true);
-    try {
-      const updated = {
-        ...currentApp,
-        nilai: footerGrade || currentApp.nilai,
-        statusKelulusan: footerStatus || currentApp.statusKelulusan,
-        remark: footerRemark
-      };
-      await sheetsService.updateGrade(
-        updated.id,
-        updated.nilai,
-        updated.statusKelulusan,
-        updated.remark
-      );
-      setCurrentApp(updated);
-      if (onUpdateApplication) {
-        onUpdateApplication(updated);
-      }
-      window.dispatchEvent(new Event('training_applications_updated'));
-    } catch (err) {
-      console.error('Error saving full evaluation:', err);
     } finally {
       setIsSaving(false);
     }
@@ -415,9 +355,6 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             await sheetsService.submitTestSubmission(updated.id, subPost, updated);
           } catch {}
         }
-        if (updated.tugas) {
-          await sheetsService.submitAssignment(updated.id, updated.tugas).catch(() => {});
-        }
       }
 
       setCurrentApp(updated);
@@ -449,7 +386,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-black uppercase tracking-widest bg-white/20 px-2.5 py-0.5 rounded-full">
-                  Lembar Rekap Tugas & Ujian
+                  Rekap Pre Test &amp; Post Test
                 </span>
                 <span className="text-[10px] font-bold bg-amber-400 text-amber-950 px-2.5 py-0.5 rounded-full">
                   {currentApp.tingkatan || currentApp.pelatihanAkanDiikuti || 'Peserta Pelatihan'}
@@ -478,7 +415,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
               onClick={handleGenerateSubmissionsForThisParticipant}
               disabled={isGenerating}
               className="px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/30 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer shadow-xs disabled:opacity-50"
-              title="Lengkapi nilai ujian dan berkas tugas jika masih kosong"
+              title="Sinkronkan nilai dan lembar jawaban Pre Test & Post Test"
             >
               <Sparkles size={13} className="text-amber-300" />
               <span>{isGenerating ? 'Menyinkronkan...' : 'Sinkronkan Nilai'}</span>
@@ -493,7 +430,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
           </div>
         </div>
 
-        {/* TABS NAVIGATION: 4 TABS */}
+        {/* TABS NAVIGATION: PRE TEST & POST TEST ONLY */}
         <div className="flex flex-wrap bg-gray-50 border-b border-slate-200 px-4 sm:px-6 gap-2 pt-3">
           <button
             onClick={() => { setActiveTab('pre_test'); setFilterStatus('all'); }}
@@ -504,7 +441,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             }`}
           >
             <Sparkles size={14} className={activeTab === 'pre_test' ? 'text-emerald-600' : ''} />
-            1. Lembar Pre Test
+            1. Rekap Pre Test
             <span className={`text-[10px] px-2 py-0.5 rounded-full ${
               preScore !== null
                 ? 'bg-emerald-100 text-emerald-800 font-black' 
@@ -523,47 +460,13 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             }`}
           >
             <CheckCircle2 size={14} className={activeTab === 'post_test' ? 'text-emerald-600' : ''} />
-            2. Lembar Post Test
+            2. Rekap Post Test
             <span className={`text-[10px] px-2 py-0.5 rounded-full ${
               postScore !== null
                 ? 'bg-emerald-100 text-emerald-800 font-black' 
                 : 'bg-gray-200 text-gray-600'
             }`}>
               {postScore !== null ? `${postScore}/100` : 'Belum'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('tugas')}
-            className={`pb-3 px-3.5 font-black text-xs uppercase tracking-wider transition-all border-b-2 flex items-center gap-2 cursor-pointer ${
-              activeTab === 'tugas'
-                ? 'border-emerald-600 text-emerald-800 font-extrabold'
-                : 'border-transparent text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <FileText size={14} className={activeTab === 'tugas' ? 'text-emerald-600' : ''} />
-            3. Penugasan &amp; PW2
-            <span className={`text-[10px] px-2 py-0.5 rounded-full tabular-nums ${
-              pw2Data.scores.overall > 0 || regularSubmittedTasks.length > 0 ? 'bg-blue-100 text-blue-800 font-black' : 'bg-gray-200 text-gray-600'
-            }`}>
-              PW2 {pw2Data.scores.overall}% · {regularSubmittedTasks.length} Berkas
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('presensi')}
-            className={`pb-3 px-3.5 font-black text-xs uppercase tracking-wider transition-all border-b-2 flex items-center gap-2 cursor-pointer ${
-              activeTab === 'presensi'
-                ? 'border-emerald-600 text-emerald-800 font-extrabold'
-                : 'border-transparent text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <CheckSquare size={14} className={activeTab === 'presensi' ? 'text-emerald-600' : ''} />
-            4. Rekap Presensi
-            <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-              attendanceRate >= 80 ? 'bg-emerald-100 text-emerald-800 font-black' : 'bg-amber-100 text-amber-800 font-black'
-            }`}>
-              {attendanceRate}% Hadir
             </span>
           </button>
         </div>
@@ -803,348 +706,31 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
             </div>
           )}
 
-          {/* TAB 3: PENUGASAN WAJIB 2 & BERKAS TUGAS */}
-          {activeTab === 'tugas' && (
-            <div className="space-y-6">
-              {/* REKAP PENUGASAN WAJIB 2 */}
-              <div className="bg-gradient-to-br from-emerald-50 to-teal-50/70 border border-emerald-200 rounded-3xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white px-2.5 py-0.5 rounded-md">
-                      Penugasan Wajib 2
-                    </span>
-                    <h4 className="text-sm font-black text-emerald-950 uppercase tracking-wider mt-1">
-                      Syiar, Refleksi 1, Refleksi 2 &amp; Rencana Tindak Lanjut (RTL)
-                    </h4>
-                  </div>
-                  <div className="bg-white border border-emerald-200 rounded-2xl px-3.5 py-1.5 text-right">
-                    <div className="text-[9px] font-black uppercase text-emerald-700">Skor Total PW2</div>
-                    <div className="text-lg font-black text-emerald-900 tabular-nums">{pw2Data.scores.overall}%</div>
-                  </div>
-                </div>
-
-                {/* 4 Score Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {[
-                    { label: '1. Syiar', score: pw2Data.scores.syiar },
-                    { label: '2. Refleksi 1', score: pw2Data.scores.refleksi1 },
-                    { label: '3. Refleksi 2', score: pw2Data.scores.refleksi2 },
-                    { label: '4. RTL', score: pw2Data.scores.rtl }
-                  ].map((item) => (
-                    <div key={item.label} className="bg-white rounded-2xl border border-emerald-200/80 p-3 flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700">{item.label}</span>
-                      <span className={`text-xs font-black tabular-nums px-2 py-0.5 rounded-md ${
-                        item.score >= 100 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {item.score}%
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Detailed PW2 Submitted Content */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  {/* Syiar Detail */}
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-black text-slate-900">1. Syiar Media Sosial HW Jateng</h5>
-                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.syiar}%</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 text-[11px]">
-                      {[
-                        { label: 'Instagram', ok: Boolean(pw2Data.syiar?.data?.instagram) },
-                        { label: 'TikTok', ok: Boolean(pw2Data.syiar?.data?.tiktok) },
-                        { label: 'YouTube', ok: Boolean(pw2Data.syiar?.data?.youtube) }
-                      ].map((c) => (
-                        <span
-                          key={c.label}
-                          className={`px-2.5 py-1 rounded-lg font-bold border ${
-                            c.ok
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-slate-50 text-slate-400 border-slate-200'
-                          }`}
-                        >
-                          {c.ok ? '✓' : '○'} {c.label}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* RTL Detail */}
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-black text-slate-900">4. Rencana Tindak Lanjut (RTL)</h5>
-                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.rtl}%</span>
-                    </div>
-                    {pw2Data.rtl?.data ? (
-                      <div className="space-y-1 text-[11px] text-slate-600">
-                        <div><strong>Penyelenggara:</strong> {pw2Data.rtl.data.penyelenggara || '-'}</div>
-                        <div><strong>Pelatih Pemantau:</strong> <span className="text-emerald-800 font-bold">{pw2Data.rtl.data.pelatihMonitoring || '-'}</span></div>
-                        <div><strong>1. Langkah:</strong> {pw2Data.rtl.data.q1 || '-'}</div>
-                        <div><strong>2. Potensi &amp; Dukungan:</strong> {pw2Data.rtl.data.q2 || '-'}</div>
-                        <div><strong>3. Hambatan:</strong> {pw2Data.rtl.data.q3 || '-'}</div>
-                        <div><strong>4. Kegiatan Kongkrit:</strong> {pw2Data.rtl.data.q4 || '-'}</div>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400 italic">Belum mengisi RTL.</p>
-                    )}
-                  </div>
-
-                  {/* Refleksi 1 Detail */}
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-black text-slate-900">2. Refleksi 1</h5>
-                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.refleksi1}%</span>
-                    </div>
-                    {pw2Data.refleksi1?.data ? (
-                      <div className="space-y-1 text-[11px] text-slate-600">
-                        <div className="text-[10px] text-slate-400 font-semibold">
-                          {pw2Data.refleksi1.data.tanggal || ''} {pw2Data.refleksi1.data.jam ? `• ${pw2Data.refleksi1.data.jam}` : ''}
-                        </div>
-                        <div><strong>1. Kegiatan:</strong> {pw2Data.refleksi1.data.q1 || '-'}</div>
-                        <div><strong>2. Berkesan:</strong> {pw2Data.refleksi1.data.q2 || '-'}</div>
-                        <div><strong>3. Kendala &amp; Solusi:</strong> {pw2Data.refleksi1.data.q3 || '-'}</div>
-                        <div><strong>4. Pelajaran/Nilai:</strong> {pw2Data.refleksi1.data.q4 || '-'}</div>
-                        <div><strong>5. Perbaikan:</strong> {pw2Data.refleksi1.data.q5 || '-'}</div>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400 italic">Belum mengisi Refleksi 1.</p>
-                    )}
-                  </div>
-
-                  {/* Refleksi 2 Detail */}
-                  <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-black text-slate-900">3. Refleksi 2</h5>
-                      <span className="font-black text-emerald-700 tabular-nums">{pw2Data.scores.refleksi2}%</span>
-                    </div>
-                    {pw2Data.refleksi2?.data ? (
-                      <div className="space-y-1 text-[11px] text-slate-600">
-                        <div className="text-[10px] text-slate-400 font-semibold">
-                          {pw2Data.refleksi2.data.tanggal || ''} {pw2Data.refleksi2.data.jam ? `• ${pw2Data.refleksi2.data.jam}` : ''}
-                        </div>
-                        <div><strong>1. Kegiatan:</strong> {pw2Data.refleksi2.data.q1 || '-'}</div>
-                        <div><strong>2. Berkesan:</strong> {pw2Data.refleksi2.data.q2 || '-'}</div>
-                        <div><strong>3. Kendala &amp; Solusi:</strong> {pw2Data.refleksi2.data.q3 || '-'}</div>
-                        <div><strong>4. Pelajaran/Nilai:</strong> {pw2Data.refleksi2.data.q4 || '-'}</div>
-                        <div><strong>5. Perbaikan:</strong> {pw2Data.refleksi2.data.q5 || '-'}</div>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400 italic">Belum mengisi Refleksi 2.</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-sm font-black text-gray-800 uppercase tracking-wider">
-                    Daftar Pengumpulan Berkas Tugas Tambahan Peserta
-                  </h4>
-                  <p className="text-[11px] text-gray-400 font-medium">
-                    Total {regularSubmittedTasks.length} berkas tugas telah diunggah oleh peserta ini
-                  </p>
-                </div>
-
-                {regularSubmittedTasks.length === 0 && (
-                  <button
-                    onClick={handleGenerateSubmissionsForThisParticipant}
-                    disabled={isGenerating}
-                    className="px-3 py-1.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-xs transition-all disabled:opacity-50"
-                  >
-                    <Sparkles size={13} />
-                    <span>{isGenerating ? 'Menyinkronkan...' : '+ Buat Contoh Tugas'}</span>
-                  </button>
-                )}
-              </div>
-
-              {regularSubmittedTasks.length === 0 ? (
-                <div className="p-8 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200 text-gray-400 space-y-2">
-                  <FileText size={30} className="mx-auto text-gray-300" />
-                  <p className="font-black text-xs uppercase tracking-wider text-gray-600">
-                    Belum Ada Berkas Tugas Tambahan yang Dikumpulkan
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {regularSubmittedTasks.map((t, idx) => (
-                    <div key={idx} className="bg-white p-4.5 rounded-2xl border border-gray-200 shadow-xs space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="space-y-1">
-                          <span className="text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-100">
-                            Tugas #{idx + 1}
-                          </span>
-                          <h5 className="text-xs font-black text-gray-800 leading-snug">{t.title || 'Penugasan Pelatihan'}</h5>
-                          {t.submittedAt && (
-                            <div className="text-[10px] text-gray-400 font-medium flex items-center gap-1">
-                              <Clock size={11} /> Dikirim: {new Date(t.submittedAt).toLocaleString('id-ID')}
-                            </div>
-                          )}
-                        </div>
-                        {t.link && (
-                          <a
-                            href={t.link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 shrink-0 transition-all shadow-xs"
-                          >
-                            <ExternalLink size={12} /> Buka Berkas
-                          </a>
-                        )}
-                      </div>
-
-                      {(t.pesan || t.message) && (
-                        <div className="bg-gray-50 p-2.5 rounded-xl border border-slate-200 text-[11px] text-gray-700 italic">
-                          "{t.pesan || t.message}"
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 4: REKAP PRESENSI & KEHADIRAN */}
-          {activeTab === 'presensi' && (
-            <div className="space-y-4">
-              <div className="bg-gradient-to-r from-teal-50 to-emerald-50 p-4 rounded-2xl border border-teal-200 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h4 className="text-sm font-black text-teal-900 uppercase tracking-wider">
-                    Rekapitulasi Kehadiran ({resolvedProgram.subtitle} · {attendanceRate}%)
-                  </h4>
-                  <p className="text-[11px] text-teal-700 font-medium">
-                    {attendedCount} dari {totalSessions} Sesi Materi Kurikulum Telah Dihadiri
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-xs font-black">
-                  <span className="bg-emerald-600 text-white px-2.5 py-1 rounded-lg">
-                    ✓ {attendedCount} Hadir
-                  </span>
-                  <span className="bg-blue-600 text-white px-2.5 py-1 rounded-lg">
-                    ℹ {izinCount} Izin
-                  </span>
-                  <span className="bg-rose-600 text-white px-2.5 py-1 rounded-lg">
-                    ✗ {absenCount} Tidak Hadir
-                  </span>
-                  <span className="bg-gray-200 text-gray-700 px-2.5 py-1 rounded-lg">
-                    ⚪ {unrecordedCount} Belum
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-                {sessionList.map((ses) => {
-                  const record = attendanceMap[ses.id];
-                  const status = extractAttendanceStatus(record);
-                  const timestamp = typeof record === 'object' && record !== null ? (record.date ? `${record.date} ${record.time || ''}`.trim() : record.timestamp) : '';
-
-                  let statusBadge = (
-                    <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 uppercase">
-                      Belum Presensi
-                    </span>
-                  );
-                  if (status === 'hadir') {
-                    statusBadge = (
-                      <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500 text-white uppercase flex items-center gap-1">
-                        <Check size={11} /> Hadir
-                      </span>
-                    );
-                  } else if (status === 'izin') {
-                    statusBadge = (
-                      <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-blue-500 text-white uppercase">
-                        Izin
-                      </span>
-                    );
-                  } else if (status === 'absen') {
-                    statusBadge = (
-                      <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full bg-rose-500 text-white uppercase">
-                        Tidak Hadir
-                      </span>
-                    );
-                  }
-
-                  return (
-                    <div key={ses.id} className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-3 text-left">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[9px] font-black uppercase text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
-                            {ses.id}
-                          </span>
-                          <span className="text-xs font-bold text-slate-800">{ses.title}</span>
-                        </div>
-                        {timestamp && (
-                          <span className="text-[10px] text-slate-400 flex items-center gap-1 font-medium tabular-nums">
-                            <Clock size={10} /> Presensi pada: {timestamp}
-                          </span>
-                        )}
-                      </div>
-                      <div className="shrink-0">{statusBadge}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
         </div>
 
-        {/* FOOTER & EVALUATION CONTROLS */}
-        <div className="p-4 bg-gray-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-black uppercase text-gray-500">Nilai Akhir:</span>
-              <input
-                type="text"
-                value={footerGrade}
-                onChange={(e) => setFooterGrade(e.target.value)}
-                placeholder="Contoh: 85%"
-                className="w-20 px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-black text-gray-800 text-center outline-none focus:border-hw-green"
-              />
+        {/* FOOTER: PRE TEST & POST TEST SCORE SUMMARY */}
+        <div className="p-4 bg-gray-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200">
+              <span className="text-[10px] font-black uppercase text-slate-500">Pre Test:</span>
+              <span className={`font-black tabular-nums ${preScore !== null ? 'text-emerald-700' : 'text-slate-400'}`}>
+                {preScore !== null ? `${preScore} / 100` : 'Belum Mengerjakan'}
+              </span>
             </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-black uppercase text-gray-500">Status:</span>
-              <select
-                value={footerStatus}
-                onChange={(e) => setFooterStatus(e.target.value)}
-                className="px-2 py-1 bg-white border border-gray-200 rounded-lg text-xs font-bold text-gray-800 outline-none focus:border-hw-green cursor-pointer"
-              >
-                <option value="">Belum Diproses</option>
-                <option value="Lulus">Lulus</option>
-                <option value="Lulus Bersyarat">Lulus Bersyarat</option>
-                <option value="Tidak Lulus">Tidak Lulus</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
-              <span className="text-[10px] font-black uppercase text-gray-500 shrink-0">Catatan:</span>
-              <input
-                type="text"
-                value={footerRemark}
-                onChange={(e) => setFooterRemark(e.target.value)}
-                placeholder="Tulis catatan evaluasi..."
-                className="w-full px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 font-medium outline-none focus:border-hw-green"
-              />
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200">
+              <span className="text-[10px] font-black uppercase text-slate-500">Post Test:</span>
+              <span className={`font-black tabular-nums ${postScore !== null ? 'text-emerald-700' : 'text-slate-400'}`}>
+                {postScore !== null ? `${postScore} / 100` : 'Belum Mengerjakan'}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 justify-end">
-            <button
-              onClick={handleSaveFullEvaluation}
-              disabled={isSaving}
-              className="px-4 py-2 bg-hw-green hover:bg-emerald-700 text-white rounded-xl font-black text-xs uppercase tracking-wider cursor-pointer shadow-xs transition-all disabled:opacity-50 flex items-center gap-1.5"
-            >
-              <FileCheck size={14} />
-              {isSaving ? 'Menyimpan...' : 'Simpan Nilai'}
-            </button>
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-black text-xs uppercase tracking-wider cursor-pointer"
-            >
-              Tutup
-            </button>
-          </div>
+          <button
+            onClick={onClose}
+            className="px-5 py-2 bg-gray-800 hover:bg-gray-900 text-white rounded-xl font-black text-xs uppercase tracking-wider cursor-pointer"
+          >
+            Tutup
+          </button>
         </div>
 
       </div>
