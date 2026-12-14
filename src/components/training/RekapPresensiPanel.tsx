@@ -453,7 +453,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
             {onRefreshLive && (
               <button
                 type="button"
@@ -466,42 +466,44 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                     setIsRefreshingLive(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
                 {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                const label = selectedActivity !== 'Semua'
-                  ? selectedActivity
-                  : selectedJenjang === 'semua'
-                    ? 'Semua Jenjang'
-                    : activeCurriculum.subtitle;
-                exportAttendanceSummaryExcel(approvedParticipants, label, memberLookupMap);
-                showToast?.('success', 'Rekap Presensi berhasil diekspor ke Excel.');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Presensi
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const label = selectedActivity !== 'Semua'
-                  ? selectedActivity
-                  : selectedJenjang === 'semua'
-                    ? 'Semua Jenjang'
-                    : activeCurriculum.subtitle;
-                exportAttendanceSummaryPdf(approvedParticipants, label, memberLookupMap);
-                showToast?.('success', 'Rekap Presensi berhasil diekspor ke PDF.');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileText size={14} className="text-rose-600" /> Export PDF Presensi
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const label = selectedActivity !== 'Semua'
+                    ? selectedActivity
+                    : selectedJenjang === 'semua'
+                      ? 'Semua Jenjang'
+                      : activeCurriculum.subtitle;
+                  exportAttendanceSummaryExcel(approvedParticipants, label, memberLookupMap);
+                  showToast?.('success', 'Rekap Presensi berhasil diekspor ke Excel.');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const label = selectedActivity !== 'Semua'
+                    ? selectedActivity
+                    : selectedJenjang === 'semua'
+                      ? 'Semua Jenjang'
+                      : activeCurriculum.subtitle;
+                  exportAttendanceSummaryPdf(approvedParticipants, label, memberLookupMap);
+                  showToast?.('success', 'Rekap Presensi berhasil diekspor ke PDF.');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileText size={14} className="text-rose-600" /> Export PDF
+              </button>
+            </div>
           </div>
         </div>
 
@@ -620,14 +622,14 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
             <select
               value={effectiveMateriTargetKey}
               onChange={(e) => {
                 setMateriTargetKey(e.target.value);
                 setMateriSearchQuery('');
               }}
-              className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold max-w-[260px]"
+              className="w-full sm:w-auto sm:max-w-[260px] px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-semibold"
               title="Pilih Program Pelatihan atau Jenjang untuk mengatur materi presensinya"
             >
               {materiTargetOptions.some((o) => o.group === 'program') && (
@@ -899,9 +901,93 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
         </div>
       </div>
 
-      {/* Attendance Table */}
+      {/* Attendance List (Mobile Cards + Desktop Table) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="lg:hidden divide-y divide-slate-100">
+          {approvedParticipants.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-500">
+              Belum ada peserta terverifikasi pada jenjang {activeCurriculum.subtitle}.
+            </div>
+          ) : (
+            approvedParticipants.map(({ app, stats, meetsMin }, idx) => {
+              const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+              return (
+                <div key={app.id} className="p-4 space-y-3 hover:bg-slate-50/50 transition-colors">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                      #{idx + 1}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                      meetsMin
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}>
+                      {meetsMin ? <CheckCircle2 size={12} /> : <AlertCircle size={12} />}
+                      {meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                      {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 break-words leading-snug">
+                        {idn.nama}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-words">
+                        KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50/80 border border-slate-100 px-3 py-2 text-xs space-y-0.5">
+                    <div className="font-semibold text-slate-800 break-words leading-snug">
+                      {idn.programPelatihan}
+                    </div>
+                    <div className="text-[11px] text-slate-500 break-words">
+                      {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-slate-800 tabular-nums">
+                        {stats.hadirCount} / {stats.totalSessions} Sesi Hadir
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        Izin: {stats.izinCount} · Absen: {stats.absenCount}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${meetsMin ? 'bg-emerald-600' : 'bg-amber-500'}`}
+                          style={{ width: `${Math.min(100, stats.percentage)}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-bold text-slate-900 tabular-nums w-10 text-right">
+                        {stats.percentage}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDetailAppId(app.id)}
+                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+                  >
+                    <Eye size={14} /> Detail Per Materi
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
@@ -998,18 +1084,18 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
 
       {/* Modal Detail Per Materi */}
       {detailRow && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden text-left">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden text-left">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-start sm:items-center justify-between gap-2">
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                   <CalendarCheck2 size={18} />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 break-words">
                     Presensi Per Materi — {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).nama}
                   </h4>
-                  <p className="text-xs text-slate-500 tabular-nums">
+                  <p className="text-xs text-slate-500 tabular-nums break-words mt-0.5">
                     KTA HW Jateng: {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).noKta} · Kurikulum {detailRow.curriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
                   </p>
                 </div>
@@ -1017,7 +1103,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1035,9 +1121,9 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                     : '';
 
                 return (
-                  <div key={s.sessionId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70">
+                  <div key={s.sessionId} className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 hover:bg-slate-50/70">
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-slate-900">
+                      <div className="text-xs font-semibold text-slate-900 break-words">
                         <span className="font-mono text-slate-400 mr-1.5">#{idx + 1}</span>
                         {s.title}
                       </div>
@@ -1048,7 +1134,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="grid grid-cols-3 sm:flex items-center gap-1.5 w-full sm:w-auto shrink-0">
                       {(['hadir', 'izin', 'absen'] as const).map((statusVal) => {
                         const active = s.status === statusVal;
                         return (
@@ -1057,7 +1143,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleToggleSessionStatus(detailRow.app, s.sessionId, active ? null : statusVal)}
-                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 rounded-md text-[11px] font-semibold capitalize text-center transition-colors whitespace-nowrap cursor-pointer ${
                               active
                                 ? statusVal === 'hadir'
                                   ? 'bg-emerald-700 text-white'
@@ -1077,15 +1163,15 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
               })}
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="grid grid-cols-2 sm:flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     exportParticipantAttendanceDetailExcel(detailRow, memberLookupMap);
                     showToast?.('success', `Detail presensi ${detailRow.app.nama || detailRow.app.namaLengkap} diekspor ke Excel.`);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
                 </button>
@@ -1095,7 +1181,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                     exportParticipantAttendanceDetailPdf(detailRow, memberLookupMap);
                     showToast?.('success', `Detail presensi ${detailRow.app.nama || detailRow.app.namaLengkap} diekspor ke PDF.`);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileText size={14} className="text-rose-600" /> Export PDF
                 </button>
@@ -1103,7 +1189,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}
-                className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Tutup
               </button>

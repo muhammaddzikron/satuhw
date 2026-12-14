@@ -400,11 +400,11 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
             <select
               value={selectedTarget}
               onChange={(e) => setSelectedTarget(e.target.value)}
-              className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800 max-w-[260px]"
+              className="w-full sm:w-auto sm:max-w-[260px] px-3 py-2 min-h-[38px] text-xs bg-slate-50 border border-slate-200 rounded-lg font-medium text-slate-800"
             >
               {targetOptions.map((opt) => (
                 <option key={opt.key} value={opt.key}>{opt.label}</option>
@@ -415,7 +415,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
               type="button"
               onClick={handleSaveAll}
               disabled={isSaving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <Save size={14} />
               {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}
@@ -440,9 +440,9 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
 
         {/* Quick Status Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-slate-900">1. Pre Test</span>
                 <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                   preLiveStatus.isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
@@ -450,13 +450,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                   {preLiveStatus.lifecycleStatus}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">{preLiveStatus.statusMessage}</p>
+              <p className="text-[11px] text-slate-500 break-words">{preLiveStatus.statusMessage}</p>
             </div>
             <button
               type="button"
               disabled={quickSavingType === 'pre_test'}
               onClick={() => handleQuickToggleAccess('pre_test', !preLiveStatus.isOpen)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`w-full sm:w-auto min-h-[38px] px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 preLiveStatus.isOpen
                   ? 'bg-rose-600 hover:bg-rose-700 text-white'
                   : 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -466,9 +466,9 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
             </button>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold text-slate-900">2. Post Test</span>
                 <span className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                   postLiveStatus.isOpen ? 'bg-teal-100 text-teal-800' : 'bg-slate-200 text-slate-700'
@@ -476,13 +476,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                   {postLiveStatus.lifecycleStatus}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">{postLiveStatus.statusMessage}</p>
+              <p className="text-[11px] text-slate-500 break-words">{postLiveStatus.statusMessage}</p>
             </div>
             <button
               type="button"
               disabled={quickSavingType === 'post_test'}
               onClick={() => handleQuickToggleAccess('post_test', !postLiveStatus.isOpen)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`w-full sm:w-auto min-h-[38px] px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 postLiveStatus.isOpen
                   ? 'bg-rose-600 hover:bg-rose-700 text-white'
                   : 'bg-teal-700 hover:bg-teal-800 text-white'
@@ -494,11 +494,11 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
         </div>
 
         {/* Sub-Tabs — Rekap Pengerjaan Ujian diposisikan paling depan */}
-        <div className="flex flex-wrap gap-1.5 border-t border-slate-100 pt-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-3 pb-1">
           <button
             type="button"
             onClick={() => setActiveTestTab('rekap')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTestTab === 'rekap' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
@@ -507,20 +507,20 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTestTab('pre_test')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTestTab === 'pre_test' ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            <Sparkles size={14} /> Konfigurasi &amp; Bank Soal Pre Test ({localPreQuestions.length})
+            <Sparkles size={14} /> Bank Soal Pre Test ({localPreQuestions.length})
           </button>
           <button
             type="button"
             onClick={() => setActiveTestTab('post_test')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 py-2 min-h-[38px] rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               activeTestTab === 'post_test' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
             }`}
           >
-            <CheckCircle2 size={14} /> Konfigurasi &amp; Bank Soal Post Test ({localPostQuestions.length})
+            <CheckCircle2 size={14} /> Bank Soal Post Test ({localPostQuestions.length})
           </button>
         </div>
       </div>
@@ -608,7 +608,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                         setIsRefreshingLive(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-60"
                   >
                     <RefreshCw size={13} className={isRefreshingLive ? 'animate-spin' : ''} />
                     {isRefreshingLive ? 'Sync...' : 'Refresh Live'}
@@ -620,7 +620,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     exportPw1ExamRecapExcel(filtered, postKkmVal, activeTargetLabel, memberLookupMap);
                     notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke Excel.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileSpreadsheet size={13} className="text-emerald-700" /> Export Excel
                 </button>
@@ -630,7 +630,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     exportPw1ExamRecapPdf(filtered, postKkmVal, activeTargetLabel, memberLookupMap);
                     notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke PDF.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileText size={13} className="text-rose-600" /> Export PDF
                 </button>
@@ -644,7 +644,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     key={f.id}
                     type="button"
                     onClick={() => setRekapFilter(f.id as any)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                       rekapFilter === f.id ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
@@ -654,100 +654,211 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
-                    <th className="py-2.5 px-3 w-10 text-center">No</th>
-                    <th className="py-2.5 px-3">Peserta</th>
-                    <th className="py-2.5 px-3">Program Pelatihan &amp; Kwarda</th>
-                    <th className="py-2.5 px-3 text-center">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</th>
-                    <th className="py-2.5 px-3 text-center">Post Test ({EVALUATION_WEIGHTS.postTest}%)</th>
-                    <th className="py-2.5 px-3 text-center">Skor PW1</th>
-                    <th className="py-2.5 px-3 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filtered.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-500">
-                        Tidak ada data ujian peserta.
-                      </td>
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              {/* Mobile Card View */}
+              <div className="lg:hidden divide-y divide-slate-100">
+                {filtered.length === 0 ? (
+                  <div className="py-8 px-4 text-center text-xs text-slate-500">
+                    Tidak ada data ujian peserta.
+                  </div>
+                ) : (
+                  filtered.map((app, idx) => {
+                    const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+                    const pre = resolveAppScore(app, 'pre_test');
+                    const post = resolveAppScore(app, 'post_test');
+                    const pw1Score = Math.round(
+                      ((pre ?? 0) * EVALUATION_WEIGHTS.preTest + (post ?? 0) * EVALUATION_WEIGHTS.postTest) /
+                        EVALUATION_WEIGHTS.pw1Total
+                    );
+                    const postKkm = localPostSettings.passingScore || 70;
+                    return (
+                      <div key={app.id} className="p-4 space-y-3 hover:bg-slate-50/50 transition-colors">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                            #{idx + 1}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[11px] font-bold tabular-nums">
+                            Skor PW1: {pw1Score}%
+                          </span>
+                        </div>
+
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                            {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold text-slate-900 break-words leading-snug">
+                              {idn.nama}
+                            </div>
+                            <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-words">
+                              KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg bg-slate-50/80 border border-slate-100 px-3 py-2 text-xs space-y-0.5">
+                          <div className="font-semibold text-slate-800 break-words leading-snug">
+                            {idn.programPelatihan}
+                          </div>
+                          <div className="text-[11px] text-slate-500 break-words">
+                            {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2">
+                            <div className="text-[10px] font-medium text-slate-500">
+                              Pre ({EVALUATION_WEIGHTS.preTest}%)
+                            </div>
+                            <div className="mt-1 font-mono tabular-nums text-xs font-bold">
+                              {pre !== null ? (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 inline-block">
+                                  {pre}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 font-sans font-semibold">Belum</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2">
+                            <div className="text-[10px] font-medium text-slate-500">
+                              Post ({EVALUATION_WEIGHTS.postTest}%)
+                            </div>
+                            <div className="mt-1 font-mono tabular-nums text-xs font-bold">
+                              {post !== null ? (
+                                <span className={`px-2 py-0.5 rounded border inline-block ${
+                                  post >= postKkm
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  {post}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 font-sans font-semibold">Belum</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="rounded-lg border border-emerald-200/70 bg-emerald-50/50 p-2">
+                            <div className="text-[10px] font-semibold text-emerald-800">
+                              Skor PW1
+                            </div>
+                            <div className="mt-1 font-mono tabular-nums text-sm font-bold text-slate-900">
+                              {pw1Score}%
+                            </div>
+                          </div>
+                        </div>
+
+                        {onViewTestApp && (
+                          <button
+                            type="button"
+                            onClick={() => onViewTestApp(app)}
+                            className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+                          >
+                            <Eye size={14} /> Tinjau Jawaban
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                      <th className="py-2.5 px-3 w-10 text-center">No</th>
+                      <th className="py-2.5 px-3">Peserta</th>
+                      <th className="py-2.5 px-3">Program Pelatihan &amp; Kwarda</th>
+                      <th className="py-2.5 px-3 text-center">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</th>
+                      <th className="py-2.5 px-3 text-center">Post Test ({EVALUATION_WEIGHTS.postTest}%)</th>
+                      <th className="py-2.5 px-3 text-center">Skor PW1</th>
+                      <th className="py-2.5 px-3 text-right">Aksi</th>
                     </tr>
-                  ) : (
-                    filtered.map((app, idx) => {
-                      const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
-                      const pre = resolveAppScore(app, 'pre_test');
-                      const post = resolveAppScore(app, 'post_test');
-                      const pw1Score = Math.round(
-                        ((pre ?? 0) * EVALUATION_WEIGHTS.preTest + (post ?? 0) * EVALUATION_WEIGHTS.postTest) /
-                          EVALUATION_WEIGHTS.pw1Total
-                      );
-                      const postKkm = localPostSettings.passingScore || 70;
-                      return (
-                        <tr key={app.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-3 text-center font-semibold text-slate-500 tabular-nums">
-                            {idx + 1}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
-                                {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
-                              </div>
-                              <div>
-                                <div className="font-semibold text-slate-900">{idn.nama}</div>
-                                <div className="text-[11px] text-slate-500 tabular-nums">
-                                  KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filtered.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-slate-500">
+                          Tidak ada data ujian peserta.
+                        </td>
+                      </tr>
+                    ) : (
+                      filtered.map((app, idx) => {
+                        const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+                        const pre = resolveAppScore(app, 'pre_test');
+                        const post = resolveAppScore(app, 'post_test');
+                        const pw1Score = Math.round(
+                          ((pre ?? 0) * EVALUATION_WEIGHTS.preTest + (post ?? 0) * EVALUATION_WEIGHTS.postTest) /
+                            EVALUATION_WEIGHTS.pw1Total
+                        );
+                        const postKkm = localPostSettings.passingScore || 70;
+                        return (
+                          <tr key={app.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-3 text-center font-semibold text-slate-500 tabular-nums">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                                  {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
+                                </div>
+                                <div>
+                                  <div className="font-semibold text-slate-900">{idn.nama}</div>
+                                  <div className="text-[11px] text-slate-500 tabular-nums">
+                                    KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">
-                            <div className="font-medium text-slate-800">{idn.programPelatihan}</div>
-                            <div className="text-[11px] text-slate-500">
-                              {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
-                            {pre !== null ? (
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">{pre}</span>
-                            ) : (
-                              <span className="text-slate-400">Belum</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
-                            {post !== null ? (
-                              <span className={`px-2 py-0.5 rounded border ${
-                                post >= postKkm
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : 'bg-amber-50 text-amber-800 border-amber-200'
-                              }`}>
-                                {post}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">Belum</span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-mono tabular-nums font-bold text-slate-900">
-                            {pw1Score}%
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            {onViewTestApp && (
-                              <button
-                                type="button"
-                                onClick={() => onViewTestApp(app)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
-                              >
-                                <Eye size={13} /> Tinjau
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              <div className="font-medium text-slate-800">{idn.programPelatihan}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
+                              {pre !== null ? (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">{pre}</span>
+                              ) : (
+                                <span className="text-slate-400">Belum</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
+                              {post !== null ? (
+                                <span className={`px-2 py-0.5 rounded border ${
+                                  post >= postKkm
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  {post}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">Belum</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono tabular-nums font-bold text-slate-900">
+                              {pw1Score}%
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {onViewTestApp && (
+                                <button
+                                  type="button"
+                                  onClick={() => onViewTestApp(app)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Eye size={13} /> Tinjau
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         );
@@ -863,13 +974,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     type="date"
                     value={activeLocalSettings.startDate || ''}
                     onChange={(e) => handleUpdateActiveSettings('startDate', e.target.value)}
-                    className="flex-1 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="flex-1 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                   <input
                     type="time"
                     value={activeLocalSettings.startTime || '08:00'}
                     onChange={(e) => handleUpdateActiveSettings('startTime', e.target.value)}
-                    className="w-24 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="w-24 shrink-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                 </div>
               </div>
@@ -883,13 +994,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     type="date"
                     value={activeLocalSettings.endDate || ''}
                     onChange={(e) => handleUpdateActiveSettings('endDate', e.target.value)}
-                    className="flex-1 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="flex-1 min-w-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                   <input
                     type="time"
                     value={activeLocalSettings.endTime || '23:59'}
                     onChange={(e) => handleUpdateActiveSettings('endTime', e.target.value)}
-                    className="w-24 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="w-24 shrink-0 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                 </div>
               </div>
@@ -1061,22 +1172,24 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     >
                       <div
                         onClick={() => setExpandedQuestionId(isExpanded ? null : q.id)}
-                        className="p-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                        className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 cursor-pointer"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                           <span className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-xs flex items-center justify-center shrink-0 tabular-nums">
                             {q.id}
                           </span>
-                          <span className="text-xs font-semibold text-slate-800 truncate">{q.question}</span>
+                          <span className="text-xs font-semibold text-slate-800 line-clamp-2 sm:truncate">{q.question}</span>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0 text-[11px]">
-                          <span className="px-2 py-0.5 rounded bg-slate-200/70 text-slate-700 font-medium">
-                            {qType === 'true_false' ? 'Benar/Salah' : 'PG'} · Bobot {q.weight || 1}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                            Kunci: {keyDisplay}
-                          </span>
-                          {isExpanded ? <ChevronUp size={15} className="text-slate-400" /> : <ChevronDown size={15} className="text-slate-400" />}
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 text-[11px] pl-9 sm:pl-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-slate-200/70 text-slate-700 font-medium">
+                              {qType === 'true_false' ? 'Benar/Salah' : 'PG'} · Bobot {q.weight || 1}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                              Kunci: {keyDisplay}
+                            </span>
+                          </div>
+                          {isExpanded ? <ChevronUp size={15} className="text-slate-400 shrink-0" /> : <ChevronDown size={15} className="text-slate-400 shrink-0" />}
                         </div>
                       </div>
 
@@ -1249,7 +1362,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
               )}
 
               {excelPreview.validQuestions.length > 0 ? (
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">

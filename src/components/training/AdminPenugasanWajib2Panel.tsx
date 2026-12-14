@@ -162,7 +162,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               Pantau penyelesaian Syiar media sosial HW Jateng, Refleksi Harian, dan Rencana Tindak Lanjut peserta secara realtime (Bobot Evaluasi Piagam: 25%).
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2">
             {onRefreshLive && (
               <button
                 type="button"
@@ -175,32 +175,34 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                     setIsRefreshingLive(false);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw size={14} className={isRefreshingLive ? 'animate-spin' : ''} />
                 {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                exportPw2RecapExcel(rows, filterActivity, memberLookupMap);
-                showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke Excel.');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel PW2
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                exportPw2RecapPdf(rows, filterActivity, memberLookupMap);
-                showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke PDF.');
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileText size={14} className="text-rose-600" /> Export PDF PW2
-            </button>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  exportPw2RecapExcel(rows, filterActivity, memberLookupMap);
+                  showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke Excel.');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  exportPw2RecapPdf(rows, filterActivity, memberLookupMap);
+                  showToast?.('success', 'Rekap Penugasan Wajib 2 berhasil diekspor ke PDF.');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileText size={14} className="text-rose-600" /> Export PDF
+              </button>
+            </div>
           </div>
         </div>
 
@@ -279,9 +281,152 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
         </div>
       </div>
 
-      {/* Table */}
+      {/* List (Mobile Cards + Desktop Table) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="lg:hidden divide-y divide-slate-100">
+          {rows.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-500">
+              Belum ada peserta aktif yang sesuai filter Penugasan Wajib 2.
+            </div>
+          ) : (
+            rows.map(({ app, pw2 }, idx) => {
+              const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+              const nama = idn.nama;
+              const syiarData = pw2.syiar?.data || {};
+              const syiarChips = [
+                syiarData.instagram ? 'IG' : '',
+                syiarData.tiktok ? 'TT' : '',
+                syiarData.youtube ? 'YT' : ''
+              ].filter(Boolean).join('·') || 'Belum';
+
+              const ref1Time = pw2.refleksi1?.data?.tanggal
+                ? `${pw2.refleksi1.data.tanggal}${pw2.refleksi1.data.jam ? ` ${pw2.refleksi1.data.jam}` : ''}`
+                : '';
+              const ref2Time = pw2.refleksi2?.data?.tanggal
+                ? `${pw2.refleksi2.data.tanggal}${pw2.refleksi2.data.jam ? ` ${pw2.refleksi2.data.jam}` : ''}`
+                : '';
+              const rtlMentor = pw2.rtl?.data?.pelatihMonitoring || '';
+
+              return (
+                <div key={app.id} className="p-4 space-y-3 hover:bg-slate-50/50 transition-colors">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                      #{idx + 1}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums border ${
+                      pw2.scores.overall >= 100
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : pw2.scores.overall > 0
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}>
+                      PW2: {pw2.scores.overall}% · {pw2.scores.completedCount}/4
+                    </span>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                      {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 break-words leading-snug">
+                        {nama}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-words">
+                        KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50/80 border border-slate-100 px-3 py-2 text-xs space-y-0.5">
+                    <div className="font-semibold text-slate-800 break-words leading-snug">
+                      {idn.programPelatihan}
+                    </div>
+                    <div className="text-[11px] text-slate-500 break-words">
+                      {idn.asalDaerah}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2 flex flex-col items-center text-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-500">1. Syiar</span>
+                      {renderScoreBadge(pw2.scores.syiar, syiarChips)}
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2 flex flex-col items-center text-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-500">2. Refleksi 1</span>
+                      {renderScoreBadge(pw2.scores.refleksi1, ref1Time)}
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2 flex flex-col items-center text-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-500">3. Refleksi 2</span>
+                      {renderScoreBadge(pw2.scores.refleksi2, ref2Time)}
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2 flex flex-col items-center text-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-500">4. RTL</span>
+                      {renderScoreBadge(pw2.scores.rtl, rtlMentor ? `Monitor: ${rtlMentor}` : '')}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-[11px] font-medium text-slate-500 shrink-0">Skor Total</span>
+                    <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          pw2.scores.overall >= 100
+                            ? 'bg-emerald-600'
+                            : pw2.scores.overall > 0
+                              ? 'bg-amber-500'
+                              : 'bg-slate-300'
+                        }`}
+                        style={{ width: `${Math.min(100, pw2.scores.overall)}%` }}
+                      />
+                    </div>
+                    <span className="text-xs font-bold text-slate-900 tabular-nums w-10 text-right">
+                      {pw2.scores.overall}%
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setDetailAppId(app.id)}
+                      className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      <Eye size={14} /> Lihat Jawaban
+                    </button>
+                    <button
+                      type="button"
+                      title={`Export Excel Detail PW2 — ${nama}`}
+                      onClick={() => {
+                        exportPw2ParticipantDetailExcel(app, pw2, memberLookupMap);
+                        showToast?.('success', `Detail PW2 ${nama} diekspor ke Excel.`);
+                      }}
+                      className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-white border border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 text-emerald-700 text-xs font-semibold cursor-pointer"
+                    >
+                      <FileSpreadsheet size={14} />
+                      <span>Excel</span>
+                    </button>
+                    <button
+                      type="button"
+                      title={`Export PDF Detail PW2 — ${nama}`}
+                      onClick={() => {
+                        exportPw2ParticipantDetailPdf(app, pw2, memberLookupMap);
+                        showToast?.('success', `Detail PW2 ${nama} diekspor ke PDF.`);
+                      }}
+                      className="min-h-[40px] px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-white border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-rose-600 text-xs font-semibold cursor-pointer"
+                    >
+                      <FileText size={14} />
+                      <span>PDF</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
@@ -423,14 +568,14 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
 
       {/* Live Detail Modal */}
       {detailRow && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-xl overflow-hidden text-left">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-emerald-50/50">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-start sm:items-center justify-between gap-3 bg-emerald-50/50">
+              <div className="min-w-0">
+                <h4 className="text-sm font-bold text-slate-900 break-words">
                   Detail Penugasan Wajib 2 — {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).nama}
                 </h4>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 mt-0.5 break-words">
                   KTA HW Jateng: {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).noKta} · {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).programPelatihan} · Skor Total PW2:{' '}
                   <span className="font-bold text-emerald-700">{detailRow.pw2.scores.overall}%</span> ({detailRow.pw2.scores.completedCount}/4 Lengkap)
                 </p>
@@ -438,13 +583,13 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-white cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-white shrink-0 cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
               {/* 1. Syiar */}
               <div className="border border-slate-200 rounded-xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -566,8 +711,8 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               </div>
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -575,7 +720,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                     exportPw2ParticipantDetailExcel(detailRow.app, detailRow.pw2, memberLookupMap);
                     showToast?.('success', `Detail Penugasan Wajib 2 ${pName} diekspor ke Excel.`);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
                 </button>
@@ -586,7 +731,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                     exportPw2ParticipantDetailPdf(detailRow.app, detailRow.pw2, memberLookupMap);
                     showToast?.('success', `Detail Penugasan Wajib 2 ${pName} diekspor ke PDF.`);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   <FileText size={14} className="text-rose-600" /> Export PDF
                 </button>
@@ -598,7 +743,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                       setDetailAppId(null);
                       onOpenSubmissionViewer(targetApp);
                     }}
-                    className="px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                    className="col-span-2 sm:col-span-1 px-3.5 py-2 min-h-[38px] rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
                   >
                     Buka Rekap Lengkap Peserta (Ujian + Tugas)
                   </button>
@@ -607,7 +752,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               <button
                 type="button"
                 onClick={() => setDetailAppId(null)}
-                className="px-4 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
               >
                 Tutup
               </button>

@@ -162,7 +162,7 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
                 setIsRefreshingLive(false);
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 min-h-[36px] rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
           >
             <RefreshCw size={13} className={isRefreshingLive ? 'animate-spin' : ''} />
             {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
@@ -215,20 +215,20 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => onExportExcel(evaluatedRows.map((r) => r.app))}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel Evaluasi
+              <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
             </button>
             <button
               type="button"
               onClick={() => onExportPdf(evaluatedRows.map((r) => r.app))}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FileText size={14} className="text-rose-600" /> Export PDF Evaluasi
+              <FileText size={14} className="text-rose-600" /> Export PDF
             </button>
           </div>
         </div>
@@ -271,9 +271,181 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
         </div>
       </div>
 
-      {/* Combined Evaluation Table */}
+      {/* Combined Evaluation List (Mobile Cards + Desktop Table) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Card View */}
+        <div className="lg:hidden divide-y divide-slate-100">
+          {evaluatedRows.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-500">
+              Belum ada data evaluasi peserta yang sesuai filter.
+            </div>
+          ) : (
+            evaluatedRows.map(({ app, curriculum, evalData }, idx) => {
+              const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+              const st = evalData.displayStatus;
+              const piagamUnlocked = evalData.isPiagamValidated;
+              const isBusy = togglingPiagamId === String(app.id);
+
+              return (
+                <div key={app.id} className="p-4 space-y-3 hover:bg-slate-50/50 transition-colors">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                        #{idx + 1}
+                      </span>
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                        st === 'Lulus'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : st === 'Lulus Bersyarat'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : st === 'Tidak Lulus'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {st === 'Lulus' && <CheckCircle2 size={11} />}
+                        {st}
+                      </span>
+                    </div>
+                    <span className={`text-[11px] font-semibold ${piagamUnlocked ? 'text-amber-700' : 'text-slate-400'}`}>
+                      {piagamUnlocked ? 'Piagam: Terbit ✓' : 'Piagam: Belum Terbit'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                      {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 break-words leading-snug">
+                        {idn.nama}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-words">
+                        KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-slate-50/80 border border-slate-100 px-3 py-2 text-xs space-y-0.5">
+                    <div className="font-semibold text-slate-800 break-words leading-snug">
+                      {idn.programPelatihan}
+                    </div>
+                    <div className="text-[11px] text-slate-500 break-words">
+                      {idn.asalDaerah} · {curriculum.subtitle}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5 flex items-center justify-between gap-1">
+                      <div>
+                        <div className="text-[10px] font-medium text-slate-500">
+                          Presensi ({EVALUATION_WEIGHTS.attendance}%)
+                        </div>
+                        <div className="text-[10px] text-slate-400 tabular-nums">
+                          {evalData.attendanceHadir}/{evalData.totalSessions} sesi
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                        {evalData.attendancePct}%
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5 flex items-center justify-between gap-1">
+                      <div className="text-[10px] font-medium text-slate-500">
+                        Pre Test ({EVALUATION_WEIGHTS.preTest}%)
+                      </div>
+                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                        {evalData.preScore !== null ? evalData.preScore : '-'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5 flex items-center justify-between gap-1">
+                      <div className="text-[10px] font-medium text-slate-500">
+                        Post Test ({EVALUATION_WEIGHTS.postTest}%)
+                      </div>
+                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                        {evalData.postScore !== null ? evalData.postScore : '-'}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5 flex items-center justify-between gap-1">
+                      <div>
+                        <div className="text-[10px] font-medium text-slate-500">
+                          PW2 ({EVALUATION_WEIGHTS.pw2}%)
+                        </div>
+                        <div className="text-[10px] text-slate-400 tabular-nums">
+                          {evalData.pw2Scores.completedCount}/4 tugas
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold tabular-nums text-slate-900">
+                        {evalData.taskPct}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg bg-emerald-50/60 border border-emerald-200/80 px-3 py-2 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-emerald-900">Nilai Akhir Evaluasi</span>
+                    <span className="font-mono font-bold text-sm tabular-nums text-emerald-900">
+                      {evalData.finalScore}%
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 pt-0.5">
+                    {onTogglePiagamValidation && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setTogglingPiagamId(String(app.id));
+                          try {
+                            await onTogglePiagamValidation(app, !piagamUnlocked, evalData.finalScore);
+                          } finally {
+                            setTogglingPiagamId(null);
+                          }
+                        }}
+                        className={`w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                          piagamUnlocked
+                            ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                            : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                        }`}
+                      >
+                        {piagamUnlocked ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
+                        {isBusy ? 'Memproses...' : piagamUnlocked ? 'Tarik Validasi Piagam' : 'Terbitkan Piagam'}
+                      </button>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenSubmissionViewer(app)}
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Eye size={13} /> Detail
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenGradingModal(app)}
+                        className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-xs font-semibold cursor-pointer"
+                      >
+                        <Edit3 size={13} /> Nilai
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPiagamModal(app)}
+                        className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                          piagamUnlocked
+                            ? 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                            : 'bg-white border-slate-200 text-slate-600 hover:text-amber-700 hover:bg-amber-50'
+                        }`}
+                      >
+                        <Award size={13} /> Piagam
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table View */}
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
