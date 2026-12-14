@@ -309,10 +309,11 @@ export default function PelatihanPage() {
   const [passingStatus, setPassingStatus] = useState('Lulus');
   const [actionLoading, setActionLoading] = useState(false);
   
-  // Attendance interactive states
+  // Attendance & Materi search states
   const [activeEditSession, setActiveEditSession] = useState<string | null>(null);
   const [savingAttendance, setSavingAttendance] = useState<Record<string, boolean>>({});
   const [presensiSearchQuery, setPresensiSearchQuery] = useState('');
+  const [materiSearchQuery, setMateriSearchQuery] = useState('');
 
   // Pre Test & Post Test states
   const [activeTestModal, setActiveTestModal] = useState<{ type: 'pre_test' | 'post_test'; mode: 'take' | 'review' } | null>(null);
@@ -2658,91 +2659,151 @@ export default function PelatihanPage() {
                     <div className="min-h-[300px]">
                       
                       {/* 1. MATERI PELATIHAN TAB */}
-                      {activeTab === 'materi' && (
-                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4 text-left">
-                          <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-2">
-                            <div className="flex items-center justify-between">
-                              <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                                Materi & Modul Pembelajaran {selectedActivity.jenisPelatihan || selectedLevel}
-                              </h4>
-                              <span className="text-[9px] font-black bg-hw-green/10 text-hw-green px-2.5 py-1 rounded-md uppercase">
-                                {materiList.length} Berkas
-                              </span>
-                            </div>
-                            <p className="text-xs text-gray-400">
-                              Unduh berkas materi, slide presentasi, dan buku panduan kurikulum resmi yang disediakan oleh Tim Pelatih Hizbul Wathan.
-                            </p>
-                          </div>
+                      {activeTab === 'materi' && (() => {
+                        const normalizedMateriQuery = materiSearchQuery.trim().toLowerCase();
+                        const filteredMateriList = normalizedMateriQuery
+                          ? materiList.filter((item) => {
+                              const haystack = `${item.judul || ''} ${item.konten || ''} ${item.deskripsi || ''} ${item.pemateri || ''} ${item.kategori || ''} ${item.tanggal || ''}`.toLowerCase();
+                              return haystack.includes(normalizedMateriQuery);
+                            })
+                          : materiList;
 
-                          {loadingMateri ? (
-                            <div className="flex flex-col items-center justify-center py-10 space-y-2 bg-white rounded-3xl border border-gray-100 shadow-sm">
-                              <Loader2 className="animate-spin text-hw-green" size={24} />
-                              <p className="text-xs text-gray-400 font-bold uppercase tracking-widest">Memuat berkas materi...</p>
-                            </div>
-                          ) : materiList.length === 0 ? (
-                            <div className="bg-white p-8 rounded-3xl border border-gray-100 text-center text-gray-400 shadow-sm">
-                              <FileText size={28} className="mx-auto text-gray-300 mb-2" />
-                              <p className="text-xs font-bold">Belum ada berkas materi tambahan yang diunggah untuk tingkat ini.</p>
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                              {materiList.map((item, index) => {
-                                const downloadHref = resolveMateriLinkHref(
-                                  item.driveUrl || item.linkExternal || item.materiUrl || ''
-                                );
-                                const parsedDate = item.tanggal ? new Date(item.tanggal) : null;
-                                const dateLabel =
-                                  parsedDate && !isNaN(parsedDate.getTime())
-                                    ? parsedDate.toLocaleDateString('id-ID')
-                                    : (item.tanggal || '-');
+                        return (
+                          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4 text-left">
+                            <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
+                                  Materi & Modul Pembelajaran {selectedActivity.jenisPelatihan || selectedLevel}
+                                </h4>
+                                <span className="text-[9px] font-black bg-hw-green/10 text-hw-green px-2.5 py-1 rounded-md uppercase shrink-0 tabular-nums">
+                                  {normalizedMateriQuery
+                                    ? `${filteredMateriList.length} / ${materiList.length} Berkas`
+                                    : `${materiList.length} Berkas`}
+                                </span>
+                              </div>
+                              <p className="text-xs text-gray-400">
+                                Unduh berkas materi, slide presentasi, dan buku panduan kurikulum resmi yang disediakan oleh Tim Pelatih Hizbul Wathan.
+                              </p>
 
-                                return (
-                                  <div
-                                    key={`materi-item-${item.id}-${index}`}
-                                    className="bg-white rounded-2xl p-4 shadow-xs border border-gray-100 hover:shadow-sm transition-all flex items-center gap-3.5 text-left"
-                                  >
-                                    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center border border-gray-100">
-                                      <img 
-                                        src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'} 
-                                        alt={item.judul} 
-                                        className="w-full h-full object-cover" 
-                                      />
-                                    </div>
-                                    
-                                    <div className="flex-1 min-w-0">
-                                      <h5 className="font-display font-bold text-gray-800 text-xs leading-snug break-words">
-                                        {item.judul}
-                                      </h5>
-                                      <div className="flex items-center gap-1.5 flex-wrap text-gray-400 text-[10px] font-medium mt-1">
-                                        <span>Tanggal: {dateLabel}</span>
-                                        {item.pemateri && (
-                                          <>
-                                            <span>•</span>
-                                            <span className="text-gray-600 font-semibold break-words">Oleh: {item.pemateri}</span>
-                                          </>
-                                        )}
+                              {/* Kolom Pencarian Materi Pembelajaran + Tombol X Clear */}
+                              {materiList.length > 0 && (
+                                <div className="relative pt-1">
+                                  <Search
+                                    size={16}
+                                    className="absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5 text-slate-400 pointer-events-none"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={materiSearchQuery}
+                                    onChange={(e) => setMateriSearchQuery(e.target.value)}
+                                    placeholder="Cari judul materi atau pemateri (contoh: Sasaran, Kemuhammadiyahan, AD/ART)..."
+                                    aria-label="Cari materi modul pembelajaran"
+                                    className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-all"
+                                  />
+                                  {materiSearchQuery && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setMateriSearchQuery('')}
+                                      aria-label="Hapus pencarian materi"
+                                      title="Hapus semua pencarian"
+                                      className="absolute right-2.5 top-1/2 -translate-y-1/2 mt-0.5 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    >
+                                      <X size={15} />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            {loadingMateri ? (
+                              <div className="flex flex-col items-center justify-center py-10 space-y-2 bg-white rounded-3xl border border-gray-100 shadow-sm">
+                                <Loader2 className="animate-spin text-hw-green" size={24} />
+                                <p className="text-xs text-gray-400 font-bold uppercase tracking-widest">Memuat berkas materi...</p>
+                              </div>
+                            ) : materiList.length === 0 ? (
+                              <div className="bg-white p-8 rounded-3xl border border-gray-100 text-center text-gray-400 shadow-sm">
+                                <FileText size={28} className="mx-auto text-gray-300 mb-2" />
+                                <p className="text-xs font-bold">Belum ada berkas materi tambahan yang diunggah untuk tingkat ini.</p>
+                              </div>
+                            ) : filteredMateriList.length === 0 ? (
+                              <div className="bg-white p-8 rounded-3xl border border-dashed border-slate-200 text-center space-y-3">
+                                <Search size={26} className="mx-auto text-slate-300" />
+                                <div className="space-y-1">
+                                  <p className="text-sm font-bold text-slate-800">
+                                    Materi "{materiSearchQuery.trim()}" tidak ditemukan
+                                  </p>
+                                  <p className="text-xs text-slate-500">
+                                    Coba kata kunci lain atau hapus pencarian untuk menampilkan seluruh {materiList.length} berkas materi.
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setMateriSearchQuery('')}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                                >
+                                  <X size={14} />
+                                  <span>Hapus Pencarian</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                                {filteredMateriList.map((item, index) => {
+                                  const downloadHref = resolveMateriLinkHref(
+                                    item.driveUrl || item.linkExternal || item.materiUrl || ''
+                                  );
+                                  const parsedDate = item.tanggal ? new Date(item.tanggal) : null;
+                                  const dateLabel =
+                                    parsedDate && !isNaN(parsedDate.getTime())
+                                      ? parsedDate.toLocaleDateString('id-ID')
+                                      : (item.tanggal || '-');
+
+                                  return (
+                                    <div
+                                      key={`materi-item-${item.id}-${index}`}
+                                      className="bg-white rounded-2xl p-4 shadow-xs border border-gray-100 hover:shadow-sm transition-all flex items-center gap-3.5 text-left"
+                                    >
+                                      <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center border border-gray-100">
+                                        <img 
+                                          src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'} 
+                                          alt={item.judul} 
+                                          className="w-full h-full object-cover" 
+                                        />
                                       </div>
-                                    </div>
-
-                                    {downloadHref && (
-                                      <div className="shrink-0 ml-auto">
-                                        <a 
-                                          href={downloadHref} 
-                                          target="_blank" 
-                                          rel="noopener noreferrer" 
-                                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-hw-green/10 text-hw-green hover:bg-hw-green hover:text-white rounded-xl transition-all font-black text-xs uppercase whitespace-nowrap border border-hw-green/20"
-                                          title="Unduh / Buka Berkas Materi"
-                                        >
-                                          <Download size={14} />
-                                          <span>Unduh</span>
-                                        </a>
+                                      
+                                      <div className="flex-1 min-w-0">
+                                        <h5 className="font-display font-bold text-gray-800 text-xs leading-snug break-words">
+                                          {item.judul}
+                                        </h5>
+                                        <div className="flex items-center gap-1.5 flex-wrap text-gray-400 text-[10px] font-medium mt-1">
+                                          <span>Tanggal: {dateLabel}</span>
+                                          {item.pemateri && (
+                                            <>
+                                              <span>•</span>
+                                              <span className="text-gray-600 font-semibold break-words">Oleh: {item.pemateri}</span>
+                                            </>
+                                          )}
+                                        </div>
                                       </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
+
+                                      {downloadHref && (
+                                        <div className="shrink-0 ml-auto">
+                                          <a 
+                                            href={downloadHref} 
+                                            target="_blank" 
+                                            rel="noopener noreferrer" 
+                                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-hw-green/10 text-hw-green hover:bg-hw-green hover:text-white rounded-xl transition-all font-black text-xs uppercase whitespace-nowrap border border-hw-green/20"
+                                            title="Unduh / Buka Berkas Materi"
+                                          >
+                                            <Download size={14} />
+                                            <span>Unduh</span>
+                                          </a>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
 
                           {/* Ringkasan Informasi & Tata Tertib Pelatihan */}
                           <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
@@ -2756,8 +2817,9 @@ export default function PelatihanPage() {
                               {selectedActivity.deskripsi || program.description}
                             </p>
                           </div>
-                        </motion.div>
-                      )}
+                          </motion.div>
+                        );
+                      })()}
 
                       {/* 2. PRESENSI SESUAI MATERI KURIKULUM TAB */}
                       {activeTab === 'presensi' && (() => {
