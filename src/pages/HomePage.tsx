@@ -1867,8 +1867,8 @@ export default function HomePage() {
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
                 <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
-                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
                 <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
+                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
                 <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
                 <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-600 to-emerald-700" />
                 <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />

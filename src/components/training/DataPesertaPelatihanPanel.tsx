@@ -483,25 +483,25 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus size={14} /> Tambah Peserta
             </button>
             <button
               type="button"
               onClick={() => onExportExcel(filteredApps)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileSpreadsheet size={14} className="text-emerald-700" /> Export Excel
             </button>
             <button
               type="button"
               onClick={() => onExportPdf(filteredApps)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText size={14} className="text-rose-600" /> Export PDF
             </button>
@@ -512,7 +512,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterActivity}
             onChange={(e) => { setFilterActivity(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="col-span-2 lg:col-span-1 w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Kegiatan</option>
             {activityOptions.map((act) => (
@@ -523,7 +523,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterJenjang}
             onChange={(e) => { setFilterJenjang(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Jenjang</option>
             {jenjangOptions.map((j: any) => (
@@ -534,7 +534,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterYear}
             onChange={(e) => { setFilterYear(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Tahun</option>
             {yearOptions.map((y) => (
@@ -545,7 +545,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterPayment}
             onChange={(e) => { setFilterPayment(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Pembayaran</option>
             <option value="Lunas">Lunas</option>
@@ -555,7 +555,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterStatus}
             onChange={(e) => { setFilterStatus(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Status</option>
             <option value="approved">Terverifikasi</option>
@@ -566,7 +566,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           <select
             value={filterKwarda}
             onChange={(e) => { setFilterKwarda(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Kwarda</option>
             {kwardaOptions.map((kw) => (
@@ -578,7 +578,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
             value={filterGender}
             onChange={(e) => { setFilterGender(e.target.value); setCurrentPage(1); }}
             aria-label="Filter Jenis Kelamin"
-            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+            className="w-full min-w-0 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
           >
             <option value="Semua">Semua Jenis Kelamin</option>
             <option value="L">Laki-laki</option>
@@ -747,9 +747,267 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
         </div>
       )}
 
-      {/* Table */}
+      {/* Data List (Responsive Cards on Mobile/Tablet + Full Table on Desktop) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile & Tablet Card View (< lg) */}
+        <div className="lg:hidden">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allPageSelected}
+                onChange={toggleSelectPage}
+                disabled={bulkBusy || paginatedRows.length === 0}
+                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 disabled:opacity-50"
+              />
+              <span>Pilih semua di halaman ini ({paginatedRows.length})</span>
+            </label>
+            <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+              {filteredApps.length} peserta
+            </span>
+          </div>
+
+          {paginatedRows.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-500">
+              Tidak ada data peserta pelatihan yang sesuai filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+              {paginatedRows.map((app, idx) => {
+                const rowNumber = (safePage - 1) * pageSize + idx + 1;
+                const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+                const photo = idn.photo;
+                const displayName = idn.nama;
+                const displayKta = idn.noKta;
+                const displayWa = idn.noWa;
+                const displayEmail = idn.email;
+                const displayKwarda = idn.asalDaerah;
+                const displayQabilah = idn.qabilah;
+                const displayJk = idn.genderShort;
+                const statusStr = String(app.status || 'pending').toLowerCase();
+                const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
+                const regDate = app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : (app.tanggalPelatihan || '-');
+                const isSelected = validSelectedIds.includes(String(app.id));
+                const waHref = displayWa !== '-' ? buildWhatsappUrl(displayWa) : '';
+                const targetKey = app.activityId || app.pelatihanAkanDiikuti || getJenjangOfApp(app);
+                const preSc = getAppPreTestScore(app, getQuestionsForTarget(settings, targetKey, 'pre_test'));
+                const postSc = getAppPostTestScore(app, getQuestionsForTarget(settings, targetKey, 'post_test'));
+
+                return (
+                  <div
+                    key={app.id}
+                    className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                      isSelected
+                        ? 'bg-emerald-50/50 border-emerald-300 shadow-xs'
+                        : 'bg-white border-slate-200 shadow-2xs'
+                    }`}
+                  >
+                    {/* Card Header: Checkbox, Avatar, Name, Status */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(String(app.id))}
+                          aria-label={`Pilih ${displayName}`}
+                          className="w-4 h-4 mt-1 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 shrink-0"
+                        />
+                        <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
+                          <SmartAvatarImg
+                            src={photo}
+                            alt={displayName}
+                            fallback={displayName.charAt(0).toUpperCase()}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">#{rowNumber}</span>
+                            <h4 className="text-xs font-bold text-slate-900 truncate">{displayName}</h4>
+                          </div>
+                          <p className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
+                            KTA HW Jateng: {displayKta} · {displayJk}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right space-y-1">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                          statusStr === 'approved'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : statusStr === 'rejected'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}>
+                          {statusStr === 'approved' ? 'Terverifikasi' : statusStr === 'rejected' ? 'Ditolak' : 'Menunggu'}
+                        </span>
+                        {app.statusKelulusan && (
+                          <div className="text-[10px] font-medium text-slate-500">{app.statusKelulusan}</div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Card Details Grid */}
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2.5 border-t border-slate-100 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">Kontak</span>
+                        {waHref ? (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 hover:underline tabular-nums mt-0.5"
+                          >
+                            <WhatsAppBadgeIcon className="w-3 h-3 text-[#25D366] shrink-0" />
+                            <span className="truncate">{displayWa}</span>
+                          </a>
+                        ) : (
+                          <div className="font-mono text-slate-700 tabular-nums mt-0.5 truncate">{displayWa}</div>
+                        )}
+                        <div className="text-slate-500 truncate">{displayEmail}</div>
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">Kwarda &amp; Qabilah</span>
+                        <div className="font-medium text-slate-800 truncate mt-0.5">{displayKwarda}</div>
+                        <div className="text-slate-500 truncate">{displayQabilah}</div>
+                      </div>
+
+                      <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-slate-900 truncate" title={app.pelatihanAkanDiikuti}>
+                            {app.pelatihanAkanDiikuti || 'Pelatihan HW'}
+                          </div>
+                          <div className="text-slate-500 tabular-nums">
+                            {getJenjangOfApp(app).toUpperCase()} · {regDate}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onTogglePayment(app)}
+                          className={`inline-flex items-center justify-center px-2.5 py-1.5 min-h-[34px] rounded-lg text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                            isLunas
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                          }`}
+                          title="Klik untuk ubah status pembayaran"
+                        >
+                          {isLunas ? 'Lunas' : 'Belum Lunas'}
+                        </button>
+                      </div>
+
+                      {(preSc !== null || postSc !== null) && (
+                        <div className="col-span-2">
+                          <button
+                            type="button"
+                            onClick={() => onOpenTestViewer && onOpenTestViewer(app)}
+                            className={`inline-flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums ${
+                              onOpenTestViewer ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
+                            }`}
+                          >
+                            {preSc !== null && (
+                              <span className="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                Pre: {preSc}
+                              </span>
+                            )}
+                            {postSc !== null && (
+                              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                Post: {postSc}
+                              </span>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Card Responsive Actions */}
+                    <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                      {isSuperAdmin && onOpenParticipantDashboard && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenParticipantDashboard(app)}
+                          className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer shadow-2xs"
+                        >
+                          <LogIn size={14} />
+                          <span>Masuk Dasbor Pelatihan</span>
+                        </button>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailApp(app)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200/80 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          <Eye size={13} className="shrink-0" />
+                          <span>Detail</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenEditModal(app)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-800 border border-slate-200/80 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          <Edit2 size={13} className="shrink-0" />
+                          <span>Edit</span>
+                        </button>
+                        {statusStr !== 'approved' ? (
+                          <button
+                            type="button"
+                            onClick={() => onApprove(app)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <CheckCircle2 size={13} className="shrink-0" />
+                            <span>Verifikasi</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onSetPending(app)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/80 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Clock size={13} className="shrink-0" />
+                            <span>Menunggu</span>
+                          </button>
+                        )}
+                        {statusStr !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => onReject(app)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50/70 hover:bg-rose-100 text-rose-700 border border-rose-200/70 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <XCircle size={13} className="shrink-0" />
+                            <span>Tolak</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onSendWaTagihan(app)}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                        >
+                          <MessageCircle size={13} className="shrink-0" />
+                          <span>WhatsApp</span>
+                        </button>
+                        {canDeleteParticipant && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteApp(app)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50/70 hover:bg-rose-100 text-rose-700 border border-rose-200/70 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <Trash2 size={13} className="shrink-0" />
+                            <span>Hapus</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View (>= lg) */}
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
@@ -919,80 +1177,83 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5">
                           {isSuperAdmin && onOpenParticipantDashboard && (
                             <button
                               type="button"
                               onClick={() => onOpenParticipantDashboard(app)}
-                              className="p-1.5 rounded-lg text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                               title="Masuk ke Dasbor Pelatihan Peserta (Khusus Super Admin)"
                             >
-                              <LogIn size={14} />
+                              <LogIn size={13} />
+                              <span>Dasbor</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setDetailApp(app)}
-                            className="p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                            title="Detail Peserta"
-                          >
-                            <Eye size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenEditModal(app)}
-                            className="p-1.5 rounded-lg text-slate-600 hover:text-teal-700 hover:bg-teal-50 cursor-pointer"
-                            title="Edit Pendaftaran"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                          {statusStr !== 'approved' ? (
+                          <div className="inline-flex items-center gap-0.5 bg-slate-50 border border-slate-200/80 rounded-lg p-0.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => onApprove(app)}
-                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-                              title="Setujui & Verifikasi"
+                              onClick={() => setDetailApp(app)}
+                              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-white cursor-pointer transition-colors"
+                              title="Detail Peserta"
                             >
-                              <CheckCircle2 size={14} />
+                              <Eye size={14} />
                             </button>
-                          ) : (
                             <button
                               type="button"
-                              onClick={() => onSetPending(app)}
-                              className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 cursor-pointer"
-                              title="Kembalikan ke Menunggu"
+                              onClick={() => onOpenEditModal(app)}
+                              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-600 hover:text-teal-700 hover:bg-white cursor-pointer transition-colors"
+                              title="Edit Pendaftaran"
                             >
-                              <Clock size={14} />
+                              <Edit2 size={14} />
                             </button>
-                          )}
-                          {statusStr !== 'rejected' && (
+                            {statusStr !== 'approved' ? (
+                              <button
+                                type="button"
+                                onClick={() => onApprove(app)}
+                                className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
+                                title="Setujui & Verifikasi"
+                              >
+                                <CheckCircle2 size={14} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onSetPending(app)}
+                                className="w-7 h-7 flex items-center justify-center rounded-md text-amber-600 hover:bg-white cursor-pointer transition-colors"
+                                title="Kembalikan ke Menunggu"
+                              >
+                                <Clock size={14} />
+                              </button>
+                            )}
+                            {statusStr !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={() => onReject(app)}
+                                className="w-7 h-7 flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
+                                title="Tolak Pendaftaran"
+                              >
+                                <XCircle size={14} />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onReject(app)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              title="Tolak Pendaftaran"
+                              onClick={() => onSendWaTagihan(app)}
+                              className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
+                              title="Kirim WhatsApp Tagihan / Info"
                             >
-                              <XCircle size={14} />
+                              <MessageCircle size={14} />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onSendWaTagihan(app)}
-                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-                            title="Kirim WhatsApp Tagihan / Info"
-                          >
-                            <MessageCircle size={14} />
-                          </button>
-                          {canDeleteParticipant && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteApp(app)}
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              title="Hapus Pendaftaran Pelatihan"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
+                            {canDeleteParticipant && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteApp(app)}
+                                className="w-7 h-7 flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
+                                title="Hapus Pendaftaran Pelatihan"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -1005,7 +1266,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+          <div className="px-4 py-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-600">
             <span className="tabular-nums">
               Menampilkan {paginatedRows.length} dari {filteredApps.length} peserta
             </span>
@@ -1014,18 +1275,18 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                 type="button"
                 disabled={currentPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded border border-slate-200 bg-white disabled:opacity-40 cursor-pointer"
+                className="px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap"
               >
                 Sebelumnya
               </button>
-              <span className="px-2 font-semibold tabular-nums">
+              <span className="px-2 font-semibold tabular-nums whitespace-nowrap">
                 {currentPage} / {totalPages}
               </span>
               <button
                 type="button"
                 disabled={currentPage >= totalPages}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="px-2.5 py-1 rounded border border-slate-200 bg-white disabled:opacity-40 cursor-pointer"
+                className="px-3 py-1.5 min-h-[34px] rounded-lg border border-slate-200 bg-white disabled:opacity-40 cursor-pointer whitespace-nowrap"
               >
                 Berikutnya
               </button>
@@ -1121,7 +1382,21 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   </div>
                 </div>
               </div>
-              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
+                {isSuperAdmin && onOpenParticipantDashboard && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailApp;
+                      setDetailApp(null);
+                      onOpenParticipantDashboard(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    <LogIn size={14} />
+                    <span>Masuk Dasbor Pelatihan</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1129,14 +1404,14 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                     setDetailApp(null);
                     onOpenEditModal(target);
                   }}
-                  className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   Edit Pendaftaran
                 </button>
                 <button
                   type="button"
                   onClick={() => setDetailApp(null)}
-                  className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
                   Tutup
                 </button>
