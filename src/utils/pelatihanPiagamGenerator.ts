@@ -6,9 +6,12 @@ import {
 
 /**
  * Official master blank template for Piagam Penghargaan Pelatihan HW Jateng
- * (3300 x 2100 landscape PNG — Lampiran 2).
+ * (3300 x 2100 landscape PNG — shifted "pada tanggal" left).
  */
 export const DEFAULT_PELATIHAN_PIAGAM_TEMPLATE_PATH =
+  '/assets/aistudio/PIAGAM_JAYA_MELATI__4__4931b930.png';
+
+const LEGACY_PELATIHAN_PIAGAM_TEMPLATE_PATH =
   '/assets/aistudio/PIAGAM_JAYA_MELATI__2__e6397188.png';
 
 export interface PelatihanPiagamData {
@@ -151,7 +154,7 @@ function drawFallbackLandscapeTemplate(ctx: CanvasRenderingContext2D, W: number,
   ctx.fillText('Pelatihan Jaya Melati 1 Gerakan Kepanduan Hizbul Wathan', W * 0.5, H * 0.558);
 
   ctx.textAlign = 'left';
-  ctx.fillText('pada tanggal', W * 0.3061, H * 0.6212);
+  ctx.fillText('pada tanggal', W * 0.2700, H * 0.6212);
   ctx.textAlign = 'center';
   ctx.fillText('Fastabiqul khairat.', W * 0.514, H * 0.682);
   ctx.textAlign = 'left';
@@ -298,7 +301,11 @@ export async function renderPelatihanPiagamToCanvas(
   let customImg: HTMLImageElement | null = null;
   let templateWarning: string | undefined;
 
-  if (customUrl && customUrl !== DEFAULT_PELATIHAN_PIAGAM_TEMPLATE_PATH) {
+  if (
+    customUrl &&
+    customUrl !== DEFAULT_PELATIHAN_PIAGAM_TEMPLATE_PATH &&
+    customUrl !== LEGACY_PELATIHAN_PIAGAM_TEMPLATE_PATH
+  ) {
     customImg = await resolveTemplateImage(customUrl);
     if (!customImg) {
       templateWarning =
@@ -380,14 +387,14 @@ export async function renderPelatihanPiagamToCanvas(
     );
   }
 
-  // 4. Tanggal dan Tempat Pelatihan — right next to static "pada tanggal" (ends at x=0.3933, cy=0.6212)
+  // 4. Tanggal dan Tempat Pelatihan — right next to static "pada tanggal" (ends at x=0.3573, cy=0.6212)
   if (tanggalTempatText) {
     drawFittedText(
       ctx,
       tanggalTempatText,
-      W * 0.405,
+      W * 0.3655,
       H * 0.6212,
-      W * 0.5,
+      W * 0.56,
       'left',
       sansFont(500),
       Math.round(W * 0.0155),
