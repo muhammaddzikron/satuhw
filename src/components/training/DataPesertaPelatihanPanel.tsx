@@ -749,8 +749,8 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
 
       {/* Data List (Responsive Cards on Mobile/Tablet + Full Table on Desktop) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        {/* Mobile & Tablet Card View (< lg) */}
-        <div className="lg:hidden">
+        {/* Mobile & Tablet Card View (< xl) */}
+        <div className="xl:hidden">
           <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 text-xs">
             <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
               <input
@@ -1006,12 +1006,12 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           )}
         </div>
 
-        {/* Desktop Table View (>= lg) */}
-        <div className="hidden lg:block overflow-x-auto">
+        {/* Desktop Table View (>= xl) */}
+        <div className="hidden xl:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                <th className="py-3 pl-4 pr-2 w-10">
+                <th className="py-3 pl-3 pr-1.5 w-8">
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
@@ -1022,14 +1022,14 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                     className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 disabled:opacity-50"
                   />
                 </th>
-                <th className="py-3 px-2 w-10 text-center">No</th>
-                <th className="py-3 px-4">Peserta</th>
-                <th className="py-3 px-4">Kontak</th>
-                <th className="py-3 px-4">Kwarda &amp; Qabilah</th>
-                <th className="py-3 px-4">Pelatihan &amp; Jenjang</th>
-                <th className="py-3 px-4">Pembayaran</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-1.5 w-8 text-center">No</th>
+                <th className="py-3 px-2.5">Peserta</th>
+                <th className="py-3 px-2.5">Kontak</th>
+                <th className="py-3 px-2.5">Kwarda &amp; Qabilah</th>
+                <th className="py-3 px-2.5">Pelatihan &amp; Jenjang</th>
+                <th className="py-3 px-2">Pembayaran</th>
+                <th className="py-3 px-2">Status</th>
+                <th className="py-3 pl-2 pr-3 text-right w-[184px]">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -1058,7 +1058,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
 
                   return (
                     <tr key={app.id} className={`${isSelected ? 'bg-emerald-50/50' : 'hover:bg-slate-50/70'} transition-colors`}>
-                      <td className="py-3 pl-4 pr-2">
+                      <td className="py-2.5 pl-3 pr-1.5">
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -1067,90 +1067,96 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                           className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
                         />
                       </td>
-                      <td className="py-3 px-2 text-center font-semibold text-slate-500 tabular-nums">
+                      <td className="py-2.5 px-1.5 text-center font-semibold text-slate-500 tabular-nums">
                         {rowNumber}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
+                      <td className="py-2.5 px-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
                             <SmartAvatarImg
                               src={photo}
                               alt={displayName}
                               fallback={displayName.charAt(0).toUpperCase()}
                             />
                           </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 truncate max-w-[190px]">{displayName}</div>
-                            <div className="text-[11px] text-slate-500 tabular-nums">
-                              KTA HW Jateng: {displayKta} · {displayJk}
+                          <div className="min-w-0 max-w-[150px] 2xl:max-w-[190px]">
+                            <div className="font-semibold text-slate-900 truncate" title={displayName}>{displayName}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums truncate" title={`KTA HW Jateng: ${displayKta} · ${displayJk}`}>
+                              KTA: {displayKta} · {displayJk}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
-                        {(() => {
-                          const waHref = displayWa !== '-' ? buildWhatsappUrl(displayWa) : '';
-                          return waHref ? (
-                            <a
-                              href={waHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title={`Chat WhatsApp ${displayName} (${displayWa})`}
-                              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline tabular-nums"
-                            >
-                              <WhatsAppBadgeIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
-                              <span>{displayWa}</span>
-                            </a>
-                          ) : (
-                            <div className="font-mono text-[11px] text-slate-800 tabular-nums">{displayWa}</div>
-                          );
-                        })()}
-                        <div className="text-[11px] text-slate-500 truncate max-w-[170px]">{displayEmail}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-800">{displayKwarda}</div>
-                        <div className="text-[11px] text-slate-500 truncate max-w-[160px]">{displayQabilah}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900 max-w-[200px] truncate" title={app.pelatihanAkanDiikuti}>
-                          {app.pelatihanAkanDiikuti || 'Pelatihan HW'}
+                      <td className="py-2.5 px-2.5">
+                        <div className="max-w-[140px] 2xl:max-w-[175px]">
+                          {(() => {
+                            const waHref = displayWa !== '-' ? buildWhatsappUrl(displayWa) : '';
+                            return waHref ? (
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Chat WhatsApp ${displayName} (${displayWa})`}
+                                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline tabular-nums max-w-full"
+                              >
+                                <WhatsAppBadgeIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                                <span className="truncate">{displayWa}</span>
+                              </a>
+                            ) : (
+                              <div className="font-mono text-[11px] text-slate-800 tabular-nums truncate">{displayWa}</div>
+                            );
+                          })()}
+                          <div className="text-[11px] text-slate-500 truncate" title={displayEmail}>{displayEmail}</div>
                         </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
-                          {getJenjangOfApp(app).toUpperCase()} · {regDate}
-                        </div>
-                        {(() => {
-                          const targetKey = app.activityId || app.pelatihanAkanDiikuti || getJenjangOfApp(app);
-                          const preSc = getAppPreTestScore(app, getQuestionsForTarget(settings, targetKey, 'pre_test'));
-                          const postSc = getAppPostTestScore(app, getQuestionsForTarget(settings, targetKey, 'post_test'));
-                          if (preSc === null && postSc === null) return null;
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => onOpenTestViewer && onOpenTestViewer(app)}
-                              title="Klik untuk melihat detail lembar jawaban Pre Test & Post Test"
-                              className={`mt-1 inline-flex flex-wrap items-center gap-1 text-[10px] font-bold tabular-nums ${
-                                onOpenTestViewer ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
-                              }`}
-                            >
-                              {preSc !== null && (
-                                <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
-                                  Pre: {preSc}
-                                </span>
-                              )}
-                              {postSc !== null && (
-                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
-                                  Post: {postSc}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })()}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-2.5 px-2.5">
+                        <div className="max-w-[125px] 2xl:max-w-[160px]">
+                          <div className="font-medium text-slate-800 truncate" title={displayKwarda}>{displayKwarda}</div>
+                          <div className="text-[11px] text-slate-500 truncate" title={displayQabilah}>{displayQabilah}</div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5">
+                        <div className="max-w-[155px] 2xl:max-w-[200px]">
+                          <div className="font-medium text-slate-900 truncate" title={app.pelatihanAkanDiikuti}>
+                            {app.pelatihanAkanDiikuti || 'Pelatihan HW'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 tabular-nums truncate">
+                            {getJenjangOfApp(app).toUpperCase()} · {regDate}
+                          </div>
+                          {(() => {
+                            const targetKey = app.activityId || app.pelatihanAkanDiikuti || getJenjangOfApp(app);
+                            const preSc = getAppPreTestScore(app, getQuestionsForTarget(settings, targetKey, 'pre_test'));
+                            const postSc = getAppPostTestScore(app, getQuestionsForTarget(settings, targetKey, 'post_test'));
+                            if (preSc === null && postSc === null) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => onOpenTestViewer && onOpenTestViewer(app)}
+                                title="Klik untuk melihat detail lembar jawaban Pre Test & Post Test"
+                                className={`mt-1 inline-flex flex-wrap items-center gap-1 text-[10px] font-bold tabular-nums ${
+                                  onOpenTestViewer ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
+                                }`}
+                              >
+                                {preSc !== null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                    Pre: {preSc}
+                                  </span>
+                                )}
+                                {postSc !== null && (
+                                  <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                    Post: {postSc}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })()}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2">
                         <button
                           type="button"
                           onClick={() => onTogglePayment(app)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                             isLunas
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
                               : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
@@ -1160,8 +1166,8 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                           {isLunas ? 'Lunas' : 'Belum Lunas'}
                         </button>
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
+                      <td className="py-2.5 px-2">
+                        <div className="space-y-0.5">
                           <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
                             statusStr === 'approved'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -1172,85 +1178,85 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                             {statusStr === 'approved' ? 'Terverifikasi' : statusStr === 'rejected' ? 'Ditolak' : 'Menunggu'}
                           </span>
                           {app.statusKelulusan && (
-                            <div className="text-[11px] font-medium text-slate-500">{app.statusKelulusan}</div>
+                            <div className="text-[10.5px] font-medium text-slate-500 whitespace-nowrap">{app.statusKelulusan}</div>
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap xl:flex-nowrap items-center justify-end gap-1.5">
+                      <td className="py-2.5 pl-2 pr-3">
+                        <div className="flex flex-col items-end gap-1.5">
                           {isSuperAdmin && onOpenParticipantDashboard && (
                             <button
                               type="button"
                               onClick={() => onOpenParticipantDashboard(app)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                              className="w-full max-w-[168px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                               title="Masuk ke Dasbor Pelatihan Peserta (Khusus Super Admin)"
                             >
-                              <LogIn size={13} />
-                              <span>Dasbor</span>
+                              <LogIn size={12} className="shrink-0" />
+                              <span>Masuk Dasbor</span>
                             </button>
                           )}
                           <div className="inline-flex items-center gap-0.5 bg-slate-50 border border-slate-200/80 rounded-lg p-0.5 shrink-0">
                             <button
                               type="button"
                               onClick={() => setDetailApp(app)}
-                              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-white cursor-pointer transition-colors"
+                              className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-slate-600 hover:text-slate-900 hover:bg-white cursor-pointer transition-colors"
                               title="Detail Peserta"
                             >
-                              <Eye size={14} />
+                              <Eye size={13} />
                             </button>
                             <button
                               type="button"
                               onClick={() => onOpenEditModal(app)}
-                              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-600 hover:text-teal-700 hover:bg-white cursor-pointer transition-colors"
+                              className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-slate-600 hover:text-teal-700 hover:bg-white cursor-pointer transition-colors"
                               title="Edit Pendaftaran"
                             >
-                              <Edit2 size={14} />
+                              <Edit2 size={13} />
                             </button>
                             {statusStr !== 'approved' ? (
                               <button
                                 type="button"
                                 onClick={() => onApprove(app)}
-                                className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
+                                className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
                                 title="Setujui & Verifikasi"
                               >
-                                <CheckCircle2 size={14} />
+                                <CheckCircle2 size={13} />
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => onSetPending(app)}
-                                className="w-7 h-7 flex items-center justify-center rounded-md text-amber-600 hover:bg-white cursor-pointer transition-colors"
+                                className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-amber-600 hover:bg-white cursor-pointer transition-colors"
                                 title="Kembalikan ke Menunggu"
                               >
-                                <Clock size={14} />
+                                <Clock size={13} />
                               </button>
                             )}
                             {statusStr !== 'rejected' && (
                               <button
                                 type="button"
                                 onClick={() => onReject(app)}
-                                className="w-7 h-7 flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
+                                className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
                                 title="Tolak Pendaftaran"
                               >
-                                <XCircle size={14} />
+                                <XCircle size={13} />
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => onSendWaTagihan(app)}
-                              className="w-7 h-7 flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
+                              className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-emerald-700 hover:bg-white cursor-pointer transition-colors"
                               title="Kirim WhatsApp Tagihan / Info"
                             >
-                              <MessageCircle size={14} />
+                              <MessageCircle size={13} />
                             </button>
                             {canDeleteParticipant && (
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteApp(app)}
-                                className="w-7 h-7 flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
+                                className="w-[26px] h-[26px] flex items-center justify-center rounded-md text-rose-600 hover:bg-white cursor-pointer transition-colors"
                                 title="Hapus Pendaftaran Pelatihan"
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={13} />
                               </button>
                             )}
                           </div>
