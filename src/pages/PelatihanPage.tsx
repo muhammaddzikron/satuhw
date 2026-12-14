@@ -1952,6 +1952,90 @@ export default function PelatihanPage() {
                 </button>
               </div>
 
+              {/* Salam Pembuka Peserta Pelatihan Hizbul Wathan */}
+              {(() => {
+                const participantName =
+                  String(userApp?.nama || userApp?.namaLengkap || user?.namaLengkap || 'Peserta Pelatihan').trim();
+                const rawParticipantPhoto = String(
+                  userApp?.photo ||
+                    (userApp as any)?.foto ||
+                    (userApp as any)?.fotoUrl ||
+                    user?.photo ||
+                    (user as any)?.foto ||
+                    (user as any)?.fotoUrl ||
+                    ''
+                ).trim();
+                const resolvedParticipantPhoto = rawParticipantPhoto
+                  ? getCorsSafeUrl(getDriveDirectLink(rawParticipantPhoto) || rawParticipantPhoto) || rawParticipantPhoto
+                  : '';
+                const nameInitials = participantName
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase() || '')
+                  .join('') || 'HW';
+                const participantOrigin = String(
+                  userApp?.asalDaerah || user?.asalKwarda || userApp?.qabilah || ''
+                ).trim();
+
+                return (
+                  <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-teal-700 to-emerald-900 p-5 sm:p-6 text-white shadow-md border border-emerald-600/40 text-left">
+                    {/* Decorative soft ambient accents */}
+                    <div className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full bg-amber-400/20 blur-2xl" />
+                    <div className="pointer-events-none absolute -bottom-20 -left-12 w-52 h-52 rounded-full bg-teal-300/15 blur-2xl" />
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-300 via-yellow-400 to-emerald-300" />
+
+                    <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5">
+                      {/* Foto Peserta di Sebelah Kiri */}
+                      <div className="shrink-0 flex flex-col items-center gap-1.5">
+                        <div className="relative w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl overflow-hidden ring-3 ring-amber-300/85 shadow-lg bg-gradient-to-br from-emerald-950 to-teal-800 flex items-center justify-center">
+                          <span className="font-display font-black text-2xl sm:text-3xl text-amber-200 select-none">
+                            {nameInitials}
+                          </span>
+                          {resolvedParticipantPhoto && (
+                            <img
+                              src={resolvedParticipantPhoto}
+                              alt={participantName}
+                              referrerPolicy="no-referrer"
+                              className="absolute inset-0 w-full h-full object-cover"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          )}
+                        </div>
+                        {participantOrigin && (
+                          <span className="text-[10px] font-bold text-emerald-100/90 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded-md max-w-[130px] truncate text-center">
+                            {participantOrigin}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Salam Greeting & Kutipan UU Pandu HW No. 7 di Sebelah Kanan */}
+                      <div className="flex-1 min-w-0 space-y-2.5 text-center sm:text-left">
+                        <div className="space-y-1">
+                          <h2 className="font-display font-black text-lg sm:text-xl md:text-2xl text-white leading-snug tracking-tight">
+                            Selamat Datang, <span className="text-amber-300">{participantName}</span>! 👋
+                          </h2>
+                          <p className="text-xs sm:text-[13.5px] text-emerald-50/95 leading-relaxed">
+                            Selamat mengikuti Pelatihan Hizbul Wathan. Ikuti setiap materi dengan penuh semangat, disiplin, dan kesungguhan. Laksanakan setiap arahan pelatih dengan taat dan penuh tanggung jawab sesuai <strong>UU Pandu HW Nomor 7</strong>.
+                          </p>
+                        </div>
+
+                        <blockquote className="rounded-2xl bg-white/12 backdrop-blur-xs border border-amber-300/35 border-l-4 border-l-amber-300 px-3.5 py-2.5 shadow-2xs">
+                          <p className="text-xs sm:text-sm font-bold italic text-amber-100 leading-relaxed">
+                            &ldquo;Pandu Hizbul Wathan itu siap melaksanakan perintah tanpa membantah.&rdquo;
+                          </p>
+                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-amber-200/85 mt-0.5">
+                            — Undang-Undang Pandu Hizbul Wathan Nomor 7
+                          </span>
+                        </blockquote>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Verified Activity Header Summary */}
               {(() => {
                 const rawImg = selectedActivity.gambarUrl || selectedActivity.imageUrl || selectedActivity.gambar || selectedActivity.posterUrl || selectedActivity.coverImage || selectedActivity.thumbnailUrl;
