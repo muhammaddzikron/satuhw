@@ -934,15 +934,15 @@ export default function AdminDashboard() {
         type: 'list',
         field1: audioUrl,
         field2: title,
-        field3: creator || 'Pandu Hizbul Wathan',
-        field4: vocalist || 'Paduan Suara HW',
+        field3: creator || 'Muhammad Dzikron',
+        field4: vocalist || 'HW Jateng',
         field5: lyrics,
         judul: title,
         title: title,
-        pencipta: creator || 'Pandu Hizbul Wathan',
-        creator: creator || 'Pandu Hizbul Wathan',
-        vokalis: vocalist || 'Paduan Suara HW',
-        vocalist: vocalist || 'Paduan Suara HW',
+        pencipta: creator || 'Muhammad Dzikron',
+        creator: creator || 'Muhammad Dzikron',
+        vokalis: vocalist || 'HW Jateng',
+        vocalist: vocalist || 'HW Jateng',
         audioUrl: audioUrl,
         audiourl: audioUrl,
         lirik: lyrics,
@@ -3477,8 +3477,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         setContentFormData({
           field1: audio || (resolved ? resolved.audioUrl : '') || '',
           field2: title || (resolved ? resolved.title : '') || '',
-          field3: creator || (resolved ? resolved.creator : '') || 'Pandu Hizbul Wathan',
-          field4: vocalist || (resolved ? resolved.vocalist : '') || 'Paduan Suara HW',
+          field3: creator || (resolved ? resolved.creator : '') || 'Muhammad Dzikron',
+          field4: vocalist || (resolved ? resolved.vocalist : '') || 'HW Jateng',
           field5: lyrics || (resolved && resolved.lyrics && !resolved.lyrics.includes('Lirik lagu belum tersedia') ? resolved.lyrics : '') || ''
         });
       } else if (isGal) {
@@ -3572,8 +3572,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         setContentFormData({
           field1: '',
           field2: '',
-          field3: selectedContentSection === 'galeri' ? 'Galeri HW' : (selectedContentSection === 'playlist' ? 'Pandu Hizbul Wathan' : ''),
-          field4: selectedContentSection === 'playlist' ? 'Paduan Suara HW' : '',
+          field3: selectedContentSection === 'galeri' ? 'Galeri HW' : (selectedContentSection === 'playlist' ? 'Muhammad Dzikron' : ''),
+          field4: selectedContentSection === 'playlist' ? 'HW Jateng' : '',
           field5: ''
         });
       }
@@ -3693,12 +3693,12 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         if (isPl) {
           payload.audioUrl = f1;
           payload.audiourl = f1;
-          payload.pencipta = f3 || 'Pandu Hizbul Wathan';
-          payload.creator = f3 || 'Pandu Hizbul Wathan';
-          payload.field3 = f3 || 'Pandu Hizbul Wathan';
-          payload.vokalis = f4 || 'Paduan Suara HW';
-          payload.vocalist = f4 || 'Paduan Suara HW';
-          payload.field4 = f4 || 'Paduan Suara HW';
+          payload.pencipta = f3 || 'Muhammad Dzikron';
+          payload.creator = f3 || 'Muhammad Dzikron';
+          payload.field3 = f3 || 'Muhammad Dzikron';
+          payload.vokalis = f4 || 'HW Jateng';
+          payload.vocalist = f4 || 'HW Jateng';
+          payload.field4 = f4 || 'HW Jateng';
           payload.lirik = f5;
           payload.lyrics = f5;
           payload.field5 = f5;
@@ -7511,8 +7511,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                   const songTitle = (item.field2 || (item as any).judul || (item as any).title || meta.title || 'Lagu Hizbul Wathan').trim();
                                   const songUrl = item.field1 || (item as any).audioUrl || (item as any).audiourl || meta.audioUrl || '';
                                   const isDrive = isGoogleDriveUrl(songUrl);
-                                  const creatorName = item.field3 || (item as any).pencipta || (item as any).creator || meta.creator || 'Pandu Hizbul Wathan';
-                                  const vocalistName = item.field4 || (item as any).vokalis || (item as any).vocalist || meta.vocalist || 'Paduan Suara HW';
+                                  const creatorName = item.field3 || (item as any).pencipta || (item as any).creator || meta.creator || 'Muhammad Dzikron';
+                                  const vocalistName = item.field4 || (item as any).vokalis || (item as any).vocalist || meta.vocalist || 'HW Jateng';
                                   const rawLyrics = item.field5 || (item as any).lirik || (item as any).lyrics || meta.lyrics || '';
                                   const hasLyrics = rawLyrics && !rawLyrics.includes('Lirik lagu belum tersedia');
 
@@ -13772,7 +13772,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     </label>
                     <input
                       type="text"
-                      placeholder="Contoh: Kak Dzikron & Sahabat Pandu, Paduan Suara HW, dll"
+                      placeholder="Contoh: HW Jateng, Paduan Suara HW, dll"
                       value={contentFormData.field4}
                       onChange={(e) => setContentFormData(f => ({ ...f, field4: e.target.value }))}
                       className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-teal-800 focus:bg-white focus:border-hw-green outline-none"

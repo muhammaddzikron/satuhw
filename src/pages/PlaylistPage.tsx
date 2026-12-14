@@ -586,8 +586,8 @@ export const PlaylistPage: React.FC = () => {
       setSongFormData({
         id: track.id || track.raw?.id || '',
         title: track.title || track.raw?.field2 || '',
-        creator: track.creator || track.raw?.field3 || 'Pandu Hizbul Wathan',
-        vocalist: track.vocalist || track.raw?.vokalis || track.raw?.vocalist || track.raw?.field4 || 'Paduan Suara HW',
+        creator: track.creator || track.raw?.field3 || 'Muhammad Dzikron',
+        vocalist: track.vocalist || track.raw?.vokalis || track.raw?.vocalist || track.raw?.field4 || 'HW Jateng',
         audioUrl: track.audioUrl || track.raw?.field1 || '',
         lyrics: track.lyrics && !track.lyrics.includes('Lirik lagu belum tersedia') ? track.lyrics : track.raw?.field5 || ''
       });
@@ -596,8 +596,8 @@ export const PlaylistPage: React.FC = () => {
       setSongFormData({
         id: `playlist-${Date.now()}`,
         title: '',
-        creator: 'Pandu Hizbul Wathan',
-        vocalist: 'Paduan Suara HW',
+        creator: 'Muhammad Dzikron',
+        vocalist: 'HW Jateng',
         audioUrl: '',
         lyrics: ''
       });
@@ -681,15 +681,15 @@ export const PlaylistPage: React.FC = () => {
         type: 'list',
         field1: selectedTrackForLyrics.audioUrl || '',
         field2: selectedTrackForLyrics.title || '',
-        field3: selectedTrackForLyrics.creator || 'Pandu Hizbul Wathan',
-        field4: selectedTrackForLyrics.vocalist || 'Paduan Suara HW',
+        field3: selectedTrackForLyrics.creator || 'Muhammad Dzikron',
+        field4: selectedTrackForLyrics.vocalist || 'HW Jateng',
         field5: cleanLyrics,
         judul: selectedTrackForLyrics.title || '',
         title: selectedTrackForLyrics.title || '',
-        pencipta: selectedTrackForLyrics.creator || 'Pandu Hizbul Wathan',
-        creator: selectedTrackForLyrics.creator || 'Pandu Hizbul Wathan',
-        vokalis: selectedTrackForLyrics.vocalist || 'Paduan Suara HW',
-        vocalist: selectedTrackForLyrics.vocalist || 'Paduan Suara HW',
+        pencipta: selectedTrackForLyrics.creator || 'Muhammad Dzikron',
+        creator: selectedTrackForLyrics.creator || 'Muhammad Dzikron',
+        vokalis: selectedTrackForLyrics.vocalist || 'HW Jateng',
+        vocalist: selectedTrackForLyrics.vocalist || 'HW Jateng',
         audioUrl: selectedTrackForLyrics.audioUrl || '',
         audiourl: selectedTrackForLyrics.audioUrl || '',
         lirik: cleanLyrics,
@@ -733,8 +733,8 @@ export const PlaylistPage: React.FC = () => {
       setSaveFeedback(null);
 
       const targetId = songFormData.id || (editingTrack ? editingTrack.id : `playlist-${Date.now()}`);
-      const vocalistVal = songFormData.vocalist.trim() || 'Paduan Suara HW';
-      const creatorVal = songFormData.creator.trim() || 'Pandu Hizbul Wathan';
+      const vocalistVal = songFormData.vocalist.trim() || 'HW Jateng';
+      const creatorVal = songFormData.creator.trim() || 'Muhammad Dzikron';
       const lyricsVal = songFormData.lyrics.trim();
       const titleVal = songFormData.title.trim();
       const audioVal = songFormData.audioUrl.trim();
@@ -1797,7 +1797,7 @@ export const PlaylistPage: React.FC = () => {
                       type="text"
                       value={songFormData.vocalist || ''}
                       onChange={(e) => setSongFormData({ ...songFormData, vocalist: e.target.value })}
-                      placeholder="Contoh: Paduan Suara HW"
+                      placeholder="Contoh: HW Jateng"
                       className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl py-2.5 px-3.5 text-sm text-slate-900 outline-none transition-all"
                     />
                   </div>
