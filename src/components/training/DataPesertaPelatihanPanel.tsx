@@ -68,6 +68,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   const [filterPayment, setFilterPayment] = useState('Semua');
   const [filterStatus, setFilterStatus] = useState('Semua');
   const [filterKwarda, setFilterKwarda] = useState('Semua');
+  const [filterGender, setFilterGender] = useState('Semua');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 25;
 
@@ -175,6 +176,22 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
     return p.includes('lunas') && !p.includes('belum');
   };
 
+  const getGenderOfApp = (app: any, member?: any): 'L' | 'P' => {
+    const raw = String(app?.jenisKelamin || app?.gender || member?.jenisKelamin || member?.gender || 'L')
+      .trim()
+      .toLowerCase();
+    if (
+      raw === 'p' ||
+      raw.startsWith('perempuan') ||
+      raw.startsWith('putri') ||
+      raw.startsWith('wanita') ||
+      raw.startsWith('female')
+    ) {
+      return 'P';
+    }
+    return 'L';
+  };
+
   const baseScopedApps = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return visibleTrainingApps.filter((app) => {
@@ -185,6 +202,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       const email = String(app.email || m?.email || '').toLowerCase();
       const kwarda = String(app.asalDaerah || m?.asalKwarda || '').trim();
       const qabilah = String(app.qabilah || m?.qabilah || '').toLowerCase();
+      const gender = getGenderOfApp(app, m);
 
       if (q && !nama.includes(q) && !kta.includes(q) && !wa.includes(q) && !email.includes(q) && !kwarda.toLowerCase().includes(q) && !qabilah.includes(q)) {
         return false;
@@ -199,9 +217,10 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
         return false;
       }
       if (filterKwarda !== 'Semua' && kwarda !== filterKwarda) return false;
+      if (filterGender !== 'Semua' && gender !== filterGender) return false;
       return true;
     });
-  }, [visibleTrainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterKwarda, memberLookupMap, settings]);
+  }, [visibleTrainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterKwarda, filterGender, memberLookupMap, settings]);
 
   const filteredApps = useMemo(() => {
     return baseScopedApps.filter((app) => {
@@ -467,7 +486,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2 border-t border-slate-100">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-2 border-t border-slate-100">
           <select
             value={filterActivity}
             onChange={(e) => { setFilterActivity(e.target.value); setCurrentPage(1); }}
@@ -531,6 +550,17 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
             {kwardaOptions.map((kw) => (
               <option key={kw} value={kw}>{kw}</option>
             ))}
+          </select>
+
+          <select
+            value={filterGender}
+            onChange={(e) => { setFilterGender(e.target.value); setCurrentPage(1); }}
+            aria-label="Filter Jenis Kelamin"
+            className="px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium"
+          >
+            <option value="Semua">Semua Jenis Kelamin</option>
+            <option value="L">Laki-laki</option>
+            <option value="P">Perempuan</option>
           </select>
         </div>
       </div>
@@ -707,7 +737,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                   const displayEmail = app.email || m?.email || '-';
                   const displayKwarda = app.asalDaerah || m?.asalKwarda || '-';
                   const displayQabilah = app.qabilah || m?.qabilah || '-';
-                  const displayJk = (app.jenisKelamin || m?.jenisKelamin || 'L') === 'P' ? 'Putri' : 'Putra';
+                  const displayJk = getGenderOfApp(app, m) === 'P' ? 'Putri' : 'Putra';
                   const statusStr = String(app.status || 'pending').toLowerCase();
                   const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
                   const regDate = app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : (app.tanggalPelatihan || '-');
