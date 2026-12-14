@@ -300,31 +300,50 @@ const Header = React.memo(() => {
   );
 });
 
-const NavigationLink = React.memo(({ to, icon: Icon, label, active }: { to: string, icon: any, label: string, active?: boolean }) => (
+const NavigationLink = React.memo(({
+  to,
+  icon: Icon,
+  label,
+  mobileLabel,
+  active
+}: {
+  to: string;
+  icon: any;
+  label: string;
+  mobileLabel?: string;
+  active?: boolean;
+}) => (
   <Link
     to={to}
     aria-current={active ? 'page' : undefined}
     className={cn(
-      "group relative flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl transition-colors duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0",
+      "group relative flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-1.5 sm:px-2.5 md:px-3.5 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0",
       active
-        ? "text-emerald-800 bg-emerald-50/95 font-semibold"
-        : "text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 font-medium active:scale-95"
+        ? "text-white bg-gradient-to-b from-emerald-500/25 via-emerald-500/15 to-teal-500/10 ring-1 ring-emerald-400/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] font-semibold"
+        : "text-slate-300/80 hover:text-white hover:bg-white/[0.08] font-medium active:scale-[0.97]"
     )}
   >
-    <Icon
-      size={19}
-      strokeWidth={active ? 2.25 : 1.85}
-      className={cn(
-        "shrink-0 transition-colors",
-        active ? "text-emerald-700" : "text-slate-500 group-hover:text-slate-800"
-      )}
-    />
-    <span className="text-[10px] md:text-xs tracking-tight leading-none whitespace-nowrap">{label}</span>
     {active && (
       <span
         aria-hidden="true"
-        className="md:hidden absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-emerald-700"
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-5 md:w-6 h-[2px] rounded-full bg-gradient-to-r from-amber-300 via-emerald-300 to-teal-300"
       />
+    )}
+    <Icon
+      size={18}
+      strokeWidth={active ? 2.2 : 1.8}
+      className={cn(
+        "shrink-0 transition-colors",
+        active ? "text-amber-300" : "text-slate-400 group-hover:text-emerald-200"
+      )}
+    />
+    {mobileLabel ? (
+      <>
+        <span className="md:hidden text-[10px] tracking-tight leading-none whitespace-nowrap">{mobileLabel}</span>
+        <span className="hidden md:inline text-xs tracking-tight leading-none whitespace-nowrap">{label}</span>
+      </>
+    ) : (
+      <span className="text-[10px] md:text-xs tracking-tight leading-none whitespace-nowrap">{label}</span>
     )}
   </Link>
 ));
@@ -343,12 +362,19 @@ const Navigation = () => {
   const canAccessAdmin = Boolean(isSuperOrAdmin || isPelatihOnly);
   const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && !isPelatihOnly && activeRole === 'umum') || (isPelatihOnly && location.pathname !== '/admin');
 
+  const logoutBtnClass =
+    "group flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-1.5 sm:px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-300/80 hover:text-rose-200 hover:bg-rose-500/15 transition-all duration-150 cursor-pointer touch-manipulation select-none whitespace-nowrap shrink-0 active:scale-[0.97]";
+
   return (
     <nav
       aria-label="Footer Menu"
-      className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-8px_28px_rgba(15,23,42,0.06)] safe-bottom pointer-events-auto md:bottom-4 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-auto md:rounded-2xl md:border md:border-slate-200/90 md:shadow-[0_12px_36px_rgba(15,23,42,0.10)] md:pb-0"
+      className="fixed bottom-0 inset-x-0 z-40 bg-gradient-to-r from-slate-950/[0.97] via-emerald-950/[0.97] to-slate-950/[0.97] backdrop-blur-xl border-t border-emerald-400/20 shadow-[0_-12px_36px_rgba(2,6,23,0.32)] safe-bottom pointer-events-auto md:bottom-4 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-auto md:max-w-[94vw] md:rounded-2xl md:border md:border-emerald-400/25 md:shadow-[0_18px_44px_rgba(2,6,23,0.38)] md:pb-0 overflow-hidden"
     >
-      <div className="max-w-md md:max-w-none mx-auto flex items-center justify-around md:justify-center gap-0.5 md:gap-1 py-1.5 md:py-1.5 px-2 md:px-2.5 overflow-x-auto no-scrollbar">
+      <div
+        aria-hidden="true"
+        className="h-[1px] w-full bg-gradient-to-r from-transparent via-amber-300/50 to-transparent"
+      />
+      <div className="w-full max-w-lg md:max-w-none mx-auto flex items-center justify-between md:justify-center gap-0.5 sm:gap-1 py-1.5 px-1.5 sm:px-2.5 md:px-2.5 overflow-x-auto no-scrollbar">
         {isAuthenticated && !isMemberView ? (
           /* Admin/Staff view */
           (isDiklatAdmin || isPelatihOnly) ? (
@@ -363,6 +389,7 @@ const Navigation = () => {
                 to="/admin?tab=pelatihan"
                 icon={GraduationCap}
                 label={isPelatihOnly ? "Dasbor Pelatih" : "Pelatihan"}
+                mobileLabel={isPelatihOnly ? "Pelatih" : undefined}
                 active={location.pathname === '/admin'}
               />
               {isPelatihOnly && (
@@ -370,6 +397,7 @@ const Navigation = () => {
                   to="/pelatihan"
                   icon={BookOpen}
                   label="Portal Peserta"
+                  mobileLabel="Peserta"
                   active={location.pathname === '/pelatihan'}
                 />
               )}
@@ -379,12 +407,13 @@ const Navigation = () => {
                 label="Akun"
                 active={location.pathname === '/profile'}
               />
+              <span aria-hidden="true" className="hidden md:block w-px h-6 bg-white/12 mx-1 shrink-0" />
               <button
                 type="button"
                 onClick={logout}
-                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                className={logoutBtnClass}
               >
-                <LogOut size={19} strokeWidth={1.85} />
+                <LogOut size={18} strokeWidth={1.8} className="shrink-0 text-slate-400 group-hover:text-rose-300 transition-colors" />
                 <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
@@ -408,12 +437,13 @@ const Navigation = () => {
                 label="Akun"
                 active={location.pathname === '/profile'}
               />
+              <span aria-hidden="true" className="hidden md:block w-px h-6 bg-white/12 mx-1 shrink-0" />
               <button
                 type="button"
                 onClick={logout}
-                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                className={logoutBtnClass}
               >
-                <LogOut size={19} strokeWidth={1.85} />
+                <LogOut size={18} strokeWidth={1.8} className="shrink-0 text-slate-400 group-hover:text-rose-300 transition-colors" />
                 <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
@@ -449,12 +479,13 @@ const Navigation = () => {
                 label="Akun"
                 active={location.pathname === '/profile' || (location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'akun')}
               />
+              <span aria-hidden="true" className="hidden md:block w-px h-6 bg-white/12 mx-1 shrink-0" />
               <button
                 type="button"
                 onClick={logout}
-                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                className={logoutBtnClass}
               >
-                <LogOut size={19} strokeWidth={1.85} />
+                <LogOut size={18} strokeWidth={1.8} className="shrink-0 text-slate-400 group-hover:text-rose-300 transition-colors" />
                 <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
@@ -470,6 +501,7 @@ const Navigation = () => {
                 to="/admin"
                 icon={LayoutDashboard}
                 label="Dasbor Admin"
+                mobileLabel="Dasbor"
                 active={location.pathname === '/admin' && !['kwarda-ptma', 'pelatihan', 'materi'].includes(new URLSearchParams(location.search).get('tab') || '')}
               />
               <NavigationLink
@@ -490,12 +522,13 @@ const Navigation = () => {
                 label="Materi"
                 active={location.pathname === '/admin' && new URLSearchParams(location.search).get('tab') === 'materi'}
               />
+              <span aria-hidden="true" className="hidden md:block w-px h-6 bg-white/12 mx-1 shrink-0" />
               <button
                 type="button"
                 onClick={logout}
-                className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                className={logoutBtnClass}
               >
-                <LogOut size={19} strokeWidth={1.85} />
+                <LogOut size={18} strokeWidth={1.8} className="shrink-0 text-slate-400 group-hover:text-rose-300 transition-colors" />
                 <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
               </button>
             </>
@@ -537,12 +570,13 @@ const Navigation = () => {
                   label="Kwarda"
                   active={location.pathname === '/kwarda-ptma'}
                 />
+                <span aria-hidden="true" className="hidden md:block w-px h-6 bg-white/12 mx-1 shrink-0" />
                 <button
                   type="button"
                   onClick={logout}
-                  className="flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[52px] md:min-w-0 px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50/80 transition-colors cursor-pointer touch-manipulation whitespace-nowrap shrink-0"
+                  className={logoutBtnClass}
                 >
-                  <LogOut size={19} strokeWidth={1.85} />
+                  <LogOut size={18} strokeWidth={1.8} className="shrink-0 text-slate-400 group-hover:text-rose-300 transition-colors" />
                   <span className="text-[10px] md:text-xs font-medium leading-none">Keluar</span>
                 </button>
               </>
@@ -571,13 +605,13 @@ const Navigation = () => {
                   to="/register"
                   aria-current={location.pathname === '/register' ? 'page' : undefined}
                   className={cn(
-                    "flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[44px] min-w-[54px] md:min-w-0 px-3 md:px-4 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0",
+                    "flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-2.5 md:px-4 py-1.5 rounded-xl transition-all duration-150 touch-manipulation cursor-pointer select-none whitespace-nowrap shrink-0 active:scale-[0.97]",
                     location.pathname === '/register'
-                      ? "bg-gradient-to-r from-emerald-700 to-sky-700 text-white font-semibold"
-                      : "bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white font-semibold shadow-xs"
+                      ? "bg-gradient-to-r from-amber-300 to-emerald-300 text-slate-950 font-bold shadow-sm"
+                      : "bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 font-bold shadow-sm shadow-emerald-950/30"
                   )}
                 >
-                  <UserPlus size={18} strokeWidth={2} />
+                  <UserPlus size={18} strokeWidth={2.1} />
                   <span className="text-[10px] md:text-xs leading-none whitespace-nowrap">Daftar</span>
                 </Link>
               </>

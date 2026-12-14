@@ -7319,100 +7319,78 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           {/* MATERI TAB */}
           {activeTab === 'materi' && !isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin && !isPelatihOnly && (
             <div className="flex flex-col h-full">
-              <div className="p-6 border-b border-gray-50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-gray-50/30">
-                <div>
-                  <h3 className="text-lg font-display font-black text-gray-800">Manajemen Materi</h3>
-                  <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-1">Total: {materiList.length} Materi Aktif</p>
+              {/* Executive Section Header */}
+              <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-slate-200/80 bg-gradient-to-br from-slate-50/90 via-white to-emerald-50/35 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 mb-1 flex-wrap">
+                    <span>Kurikulum &amp; Bank Materi</span>
+                    <span aria-hidden="true" className="text-slate-300">·</span>
+                    <span className="text-slate-500 tabular-nums">{materiList.length} Materi Aktif</span>
+                    {kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length > 0 && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="text-amber-700 font-semibold tabular-nums">
+                          {kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length} Menunggu Persetujuan
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="text-lg sm:text-xl font-display font-extrabold text-slate-900 tracking-tight">
+                    Manajemen Materi
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">
+                    Kelola silabus resmi jenjang Jaya Melati, Jaya Matahari, Jari, Jawi, Dewan Sugli, serta repositori Kwarda &amp; PTMA.
+                  </p>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
                   {isRealAdmin && (
-                    <button 
+                    <button
                       type="button"
                       onClick={handleDeepScanMateri}
                       disabled={isScanningMateri}
-                      className="px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-2xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
+                      className="min-h-[42px] px-3.5 sm:px-4 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 hover:border-slate-300 rounded-xl shadow-xs flex items-center justify-center gap-2 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       title="Deteksi seluruh materi yang tersimpan di Spreadsheet, Kwarda, PTMA, dan kurikulum standar"
                     >
-                      <Eye size={14} className={isScanningMateri ? 'animate-spin' : ''} />
-                      <span>{isScanningMateri ? 'Mendeteksi...' : 'Deteksi Semua Materi'}</span>
+                      <Eye size={15} className={`text-emerald-700 shrink-0 ${isScanningMateri ? 'animate-spin' : ''}`} />
+                      <span className="truncate">{isScanningMateri ? 'Mendeteksi...' : 'Deteksi Materi'}</span>
                     </button>
                   )}
-                  <button 
+                  <button
                     type="button"
                     onClick={() => handleOpenMateriModal()}
-                    className="px-5 py-2.5 bg-hw-dark text-white rounded-2xl shadow-lg shadow-hw-dark/20 flex items-center gap-2 text-xs font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                    className={`min-h-[42px] px-4 sm:px-5 py-2 bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 hover:from-emerald-800 hover:to-teal-800 text-white rounded-xl shadow-sm shadow-emerald-900/15 flex items-center justify-center gap-2 text-xs font-semibold active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap ${!isRealAdmin ? 'col-span-2 sm:col-span-1' : ''}`}
                   >
-                    <Plus size={16} /> Buat Materi
+                    <Plus size={16} className="shrink-0" />
+                    <span>Buat Materi</span>
                   </button>
-                </div>
-              </div>
-
-              {/* Materi Filter & Search */}
-              <div className="px-6 py-4 border-b border-gray-50 space-y-4">
-                <div className="flex flex-wrap gap-2 pb-2">
-                  {[
-                    { key: 'semua', label: 'Semua' },
-                    { key: 'umum', label: 'Umum' },
-                    { key: 'umum_pandu', label: 'Umum Pandu' },
-                    { key: 'jati1', label: 'Jati 1' },
-                    { key: 'jati2', label: 'Jati 2' },
-                    { key: 'jari1', label: 'Jari 1' },
-                    { key: 'jawi', label: 'Jawi' },
-                    { key: 'sugli', label: 'Dewan Sugli' },
-                    { key: 'kwarda', label: 'Kwarda/ PTMA' }
-                  ].map((tab) => {
-                    const pendingKwardaCount = tab.key === 'kwarda'
-                      ? kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length
-                      : 0;
-                    return (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        onClick={() => setMateriFilter(tab.key)}
-                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                          materiFilter === tab.key 
-                          ? 'bg-hw-green text-white shadow-lg shadow-hw-green/20' 
-                          : 'bg-white text-gray-500 border border-gray-200/80 hover:border-emerald-300 hover:text-emerald-700'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        {pendingKwardaCount > 0 && (
-                          <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
-                            materiFilter === tab.key
-                              ? 'bg-amber-300 text-amber-950'
-                              : 'bg-amber-100 text-amber-800 border border-amber-300'
-                          }`}>
-                            {pendingKwardaCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="relative">
-                  <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                  <input 
-                    type="text" 
-                    placeholder="Cari judul materi, silabus, pemateri, atau qabilah..." 
-                    value={materiSearch || ''}
-                    onChange={(e) => setMateriSearch(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-100 focus:ring-4 focus:ring-hw-green/10 focus:border-hw-green rounded-2xl py-3 pl-12 pr-10 text-xs font-medium" 
-                  />
-                  {materiSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setMateriSearch('')}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
                 </div>
               </div>
 
               {(() => {
                 const isKwardaTab = materiFilter === 'kwarda';
+                const materiTabs = [
+                  { key: 'semua', label: 'Semua' },
+                  { key: 'umum', label: 'Umum' },
+                  { key: 'umum_pandu', label: 'Umum Pandu' },
+                  { key: 'jati1', label: 'Jati 1' },
+                  { key: 'jati2', label: 'Jati 2' },
+                  { key: 'jari1', label: 'Jari 1' },
+                  { key: 'jawi', label: 'Jawi' },
+                  { key: 'sugli', label: 'Dewan Sugli' },
+                  { key: 'kwarda', label: 'Kwarda / PTMA' }
+                ];
+
+                const getTabCount = (tabKey: string) => {
+                  const f = normalizeTrainingKey(tabKey) || safeLower(tabKey).replace(/\s+/g, '');
+                  if (f === 'semua') return materiList.length;
+                  return materiList.filter(m => {
+                    if (f === 'kwarda' && (m.source === 'kwarda_ptma' || m.orgCode)) return false;
+                    const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
+                    return f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f;
+                  }).length;
+                };
+
                 const filteredAdminMateri = materiList.filter(m => {
                   const kat = normalizeTrainingKey(m.kategori) || safeLower(m.kategori).replace(/\s+/g, '');
                   const f = normalizeTrainingKey(materiFilter) || safeLower(materiFilter).replace(/\s+/g, '');
@@ -7425,8 +7403,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     f === 'semua' ||
                     (f === 'umum' ? kat === 'umum' : f === 'kwarda' ? (kat === 'kwarda' || kat === 'ptma') : kat === f);
                   const q = safeLower(materiSearch).trim();
-                  const matchSearch = !q || 
-                    safeLower(m.judul).includes(q) || 
+                  const matchSearch = !q ||
+                    safeLower(m.judul).includes(q) ||
                     safeLower(m.konten).includes(q) ||
                     safeLower(m.pemateri || '').includes(q) ||
                     safeLower(m.orgCode || '').includes(q) ||
@@ -7434,108 +7412,240 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   return matchFilter && matchSearch;
                 });
 
+                const activeTabLabel = materiTabs.find(t => t.key === materiFilter)?.label || 'Semua';
+
                 return (
                   <>
+                    {/* Segmented Category Dock & Search */}
+                    <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 bg-white space-y-3">
+                      <div
+                        role="tablist"
+                        aria-label="Filter Kategori Materi"
+                        className="grid grid-cols-3 sm:flex sm:flex-wrap gap-1 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/75"
+                      >
+                        {materiTabs.map((tab) => {
+                          const isActive = materiFilter === tab.key;
+                          const pendingKwardaCount = tab.key === 'kwarda'
+                            ? kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length
+                            : 0;
+                          const tabCount = getTabCount(tab.key);
+                          return (
+                            <button
+                              key={tab.key}
+                              type="button"
+                              role="tab"
+                              aria-selected={isActive}
+                              onClick={() => setMateriFilter(tab.key)}
+                              className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                                isActive
+                                  ? 'bg-slate-900 text-white shadow-xs'
+                                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/75'
+                              }`}
+                            >
+                              <span className="truncate">{tab.label}</span>
+                              {pendingKwardaCount > 0 ? (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums leading-none ${
+                                    isActive ? 'bg-amber-400 text-amber-950' : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {pendingKwardaCount}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`text-[10px] tabular-nums hidden sm:inline ${
+                                    isActive ? 'text-emerald-300 font-semibold' : 'text-slate-400 font-medium'
+                                  }`}
+                                >
+                                  {tabCount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:justify-between">
+                        <div className="relative flex-1">
+                          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" size={16} />
+                          <input
+                            type="text"
+                            placeholder="Cari judul materi, silabus, pemateri, atau qabilah..."
+                            value={materiSearch || ''}
+                            onChange={(e) => setMateriSearch(e.target.value)}
+                            className="w-full bg-slate-50/80 focus:bg-white border border-slate-200/90 focus:ring-4 focus:ring-emerald-600/10 focus:border-emerald-600 rounded-xl py-2.5 pl-10 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 font-medium transition-colors"
+                          />
+                          {materiSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setMateriSearch('')}
+                              aria-label="Hapus pencarian materi"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <X size={15} />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-2 text-xs text-slate-500 px-1 shrink-0 tabular-nums">
+                          <span>
+                            Menampilkan <strong className="text-slate-800 font-semibold">{filteredAdminMateri.length}</strong> materi
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="text-emerald-700 font-semibold">{activeTabLabel}</span>
+                        </div>
+                      </div>
+                    </div>
+
                     {isKwardaTab && (
                       <div className="px-4 sm:px-6 pt-5 pb-1 flex items-center justify-between gap-2 flex-wrap">
                         <div>
-                          <h4 className="text-sm font-display font-black text-gray-800">
-                            Materi Role Kwarda/ PTMA (Input Admin)
+                          <h4 className="text-sm font-display font-bold text-slate-900">
+                            Materi Role Kwarda / PTMA (Input Admin)
                           </h4>
-                          <p className="text-[11px] text-gray-500">
-                            Materi resmi yang diinput langsung oleh Admin dan otomatis tayang untuk pemegang role Kwarda/ PTMA.
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Materi resmi yang diinput langsung oleh Admin dan otomatis tayang untuk pemegang role Kwarda / PTMA.
                           </p>
                         </div>
-                        <span className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                        <span className="text-xs font-semibold text-emerald-700 tabular-nums">
                           {filteredAdminMateri.length} Materi Admin
                         </span>
                       </div>
                     )}
 
-                    <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {filteredAdminMateri.map((m, i) => (
-                        <div key={`materi-card-${m.id}-${m.kategori}-${i}`} className="bg-gray-50/60 p-3.5 sm:p-4 rounded-3xl border border-gray-100 flex items-center gap-3.5 group hover:bg-white hover:border-emerald-200/70 hover:shadow-xl hover:shadow-hw-dark/5 transition-all">
-                          <div className="w-14 h-14 rounded-2xl bg-gray-200 overflow-hidden shrink-0">
-                            <img src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)} alt={m.judul} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[8px] font-black uppercase rounded-lg">
-                                {(() => {
-                                  const nk = normalizeTrainingKey(m.kategori) || safeLower(m.kategori);
-                                  if (nk === 'umum') return 'Umum';
-                                  if (nk === 'umum_pandu') return 'Umum Pandu';
-                                  if (nk === 'jati1') return 'Jati 1';
-                                  if (nk === 'jati2') return 'Jati 2';
-                                  if (nk === 'jari1') return 'Jari 1';
-                                  if (nk === 'jari2') return 'Jari 2';
-                                  if (nk === 'jawi') return 'Jawi';
-                                  if (nk === 'sugli') return 'Dewan Sugli';
-                                  if (nk === 'kwarda' || nk === 'ptma') return 'Kwarda/ PTMA';
-                                  return m.kategori;
-                                })()}
-                              </span>
-                              {m.orgCode && (
-                                <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 text-[8px] font-bold rounded-lg border border-indigo-200">
-                                  Org: {m.orgCode}
-                                </span>
-                              )}
-                              {(m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus === 'pending' && (
-                                <span className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[8px] font-black uppercase rounded-lg">
-                                  Pending
-                                </span>
-                              )}
-                              {(m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus === 'rejected' && (
-                                <span className="px-1.5 py-0.5 bg-rose-100 text-rose-700 text-[8px] font-black uppercase rounded-lg">
-                                  Ditolak
-                                </span>
-                              )}
-                              {m.driveUrl && (
-                                <a href={m.driveUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline text-[9px] font-bold flex items-center gap-0.5">
-                                  <ExternalLink size={10} /> Berkas Drive
-                                </a>
-                              )}
+                    <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5 sm:gap-4">
+                      {filteredAdminMateri.map((m, i) => {
+                        const categoryLabel = (() => {
+                          const nk = normalizeTrainingKey(m.kategori) || safeLower(m.kategori);
+                          if (nk === 'umum') return 'Umum';
+                          if (nk === 'umum_pandu') return 'Umum Pandu';
+                          if (nk === 'jati1') return 'Jati 1';
+                          if (nk === 'jati2') return 'Jati 2';
+                          if (nk === 'jari1') return 'Jari 1';
+                          if (nk === 'jari2') return 'Jari 2';
+                          if (nk === 'jawi') return 'Jawi';
+                          if (nk === 'sugli') return 'Dewan Sugli';
+                          if (nk === 'kwarda' || nk === 'ptma') return 'Kwarda / PTMA';
+                          return m.kategori || 'Umum';
+                        })();
+                        const isKwardaItem = Boolean(m.source === 'kwarda_ptma' || m.orgCode);
+                        const formattedDate = m.tanggal ? new Date(m.tanggal).toLocaleDateString('id-ID') : '-';
+
+                        return (
+                          <article
+                            key={`materi-card-${m.id}-${m.kategori}-${i}`}
+                            className="bg-white rounded-2xl border border-slate-200/85 p-4 flex flex-col justify-between gap-3 group hover:border-emerald-300/90 hover:shadow-md hover:shadow-slate-900/5 transition-all"
+                          >
+                            <div className="flex items-start gap-3.5 min-w-0">
+                              <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                                <img
+                                  src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)}
+                                  alt={m.judul}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              </div>
+
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 flex-wrap mb-1">
+                                  <span className="text-emerald-700 font-semibold">{categoryLabel}</span>
+                                  {m.orgCode && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300">·</span>
+                                      <span className="text-slate-600">Org: {m.orgCode}</span>
+                                    </>
+                                  )}
+                                  {isKwardaItem && m.approvalStatus === 'pending' && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300">·</span>
+                                      <span className="text-amber-700 font-semibold">Pending</span>
+                                    </>
+                                  )}
+                                  {isKwardaItem && m.approvalStatus === 'rejected' && (
+                                    <>
+                                      <span aria-hidden="true" className="text-slate-300">·</span>
+                                      <span className="text-rose-600 font-semibold">Ditolak</span>
+                                    </>
+                                  )}
+                                </div>
+
+                                <h4 className="text-sm font-bold text-slate-900 leading-snug line-clamp-2 group-hover:text-emerald-900 transition-colors">
+                                  {m.judul}
+                                </h4>
+
+                                {m.konten && (
+                                  <p className="text-xs text-slate-500 line-clamp-1 mt-1">
+                                    {m.konten}
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                            <h4 className="text-xs font-bold text-gray-800 truncate">{m.judul}</h4>
-                            {m.konten && <p className="text-[10px] text-gray-500 line-clamp-1 mt-0.5">{m.konten}</p>}
-                            <div className="flex items-center gap-2 text-[9px] text-gray-400 mt-1 flex-wrap">
-                              <span>Dibuat: {m.tanggal ? new Date(m.tanggal).toLocaleDateString('id-ID') : '-'}</span>
-                              {m.pemateri && (
-                                <>
-                                  <span>•</span>
-                                  <span className="text-gray-600 font-semibold truncate max-w-[130px]">Pemateri: {m.pemateri}</span>
-                                </>
-                              )}
+
+                            <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 min-w-0 tabular-nums truncate">
+                                <span className="shrink-0">Dibuat {formattedDate}</span>
+                                {m.pemateri && (
+                                  <>
+                                    <span aria-hidden="true" className="text-slate-300 shrink-0">·</span>
+                                    <span className="text-slate-700 font-medium truncate">{m.pemateri}</span>
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {m.driveUrl && (
+                                  <a
+                                    href={m.driveUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="h-8 px-2.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200/70 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                                    title="Buka Berkas Drive"
+                                  >
+                                    <ExternalLink size={12} />
+                                    <span>Drive</span>
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenMateriModal(m)}
+                                  className="w-8 h-8 rounded-lg border border-slate-200/85 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-200 text-slate-500 hover:text-emerald-700 flex items-center justify-center transition-colors cursor-pointer"
+                                  title="Edit Materi"
+                                  aria-label={`Edit ${m.judul}`}
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMateri(m.id)}
+                                  className="w-8 h-8 rounded-lg border border-slate-200/85 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                                  title="Hapus Materi"
+                                  aria-label={`Hapus ${m.judul}`}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex flex-col gap-1">
-                            <button 
-                              type="button"
-                              onClick={() => handleOpenMateriModal(m)}
-                              className="p-2 text-gray-400 hover:text-hw-green transition-colors cursor-pointer"
-                              title="Edit Materi"
-                            ><Edit2 size={14} /></button>
-                            <button 
-                              type="button"
-                              onClick={() => handleDeleteMateri(m.id)}
-                              className="p-2 text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
-                              title="Hapus Materi"
-                            ><Trash2 size={14} /></button>
-                          </div>
-                        </div>
-                      ))}
+                          </article>
+                        );
+                      })}
                       {filteredAdminMateri.length === 0 && (
-                        <div className="col-span-full py-10 text-center space-y-3">
-                          <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center mx-auto text-gray-300">
-                            <BookOpen size={24} />
+                        <div className="col-span-full py-12 px-4 text-center space-y-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50">
+                          <div className="w-12 h-12 bg-white border border-slate-200 rounded-2xl flex items-center justify-center mx-auto text-slate-400 shadow-xs">
+                            <BookOpen size={22} />
                           </div>
-                          <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">
-                            {isKwardaTab
-                              ? 'Belum ada materi Kwarda/ PTMA yang diinput Admin'
-                              : materiList.length === 0
-                              ? 'Data Materi Belum Tersedia / Kosong'
-                              : 'Tidak ada materi yang sesuai filter'}
-                          </p>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-slate-700">
+                              {isKwardaTab
+                                ? 'Belum ada materi Kwarda / PTMA dari Admin'
+                                : materiList.length === 0
+                                ? 'Data materi belum tersedia'
+                                : 'Tidak ada materi yang sesuai filter'}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {materiSearch
+                                ? 'Ubah kata kunci pencarian atau pilih kategori lain.'
+                                : 'Tambahkan materi baru melalui tombol Buat Materi di kanan atas.'}
+                            </p>
+                          </div>
                         </div>
                       )}
                     </div>
