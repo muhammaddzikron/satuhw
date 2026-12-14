@@ -44,6 +44,8 @@ import { isAdminPortalUser } from '../utils/authRoles';
 import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
 import { PenugasanWajib2Panel } from '../components/training/PenugasanWajib2Panel';
+import { PelatihanPiagamView } from '../components/training/PelatihanPiagamView';
+import { buildDefaultPelatihanPiagamData } from '../utils/pelatihanPiagamGenerator';
 import { 
   DEFAULT_PRE_TEST_SETTINGS, 
   DEFAULT_POST_TEST_SETTINGS, 
@@ -915,9 +917,18 @@ export default function PelatihanPage() {
     const nextProp = String((fresh as any).proposalUrl || (fresh as any).linkProposal || '').trim();
     const prevJadwal = String((selectedActivity as any).jadwalUrl || (selectedActivity as any).jadwalPelatihanUrl || (selectedActivity as any).linkJadwal || '').trim();
     const nextJadwal = String((fresh as any).jadwalUrl || (fresh as any).jadwalPelatihanUrl || (fresh as any).linkJadwal || '').trim();
+    const prevNoPiagam = String((selectedActivity as any).nomorSuratPiagam || (selectedActivity as any).noSuratPiagam || '').trim();
+    const nextNoPiagam = String((fresh as any).nomorSuratPiagam || (fresh as any).noSuratPiagam || '').trim();
+    const prevPenyelenggara = String((selectedActivity as any).penyelenggaraPelatihan || (selectedActivity as any).penyelenggara || '').trim();
+    const nextPenyelenggara = String((fresh as any).penyelenggaraPelatihan || (fresh as any).penyelenggara || '').trim();
+    const prevTemplate = String((selectedActivity as any).piagamTemplateUrl || (selectedActivity as any).templatePiagamUrl || '').trim();
+    const nextTemplate = String((fresh as any).piagamTemplateUrl || (fresh as any).templatePiagamUrl || '').trim();
     if (
       prevProp !== nextProp ||
       prevJadwal !== nextJadwal ||
+      prevNoPiagam !== nextNoPiagam ||
+      prevPenyelenggara !== nextPenyelenggara ||
+      prevTemplate !== nextTemplate ||
       fresh.lokasiPelatihan !== selectedActivity.lokasiPelatihan ||
       fresh.tanggalPelatihan !== selectedActivity.tanggalPelatihan
     ) {
@@ -3389,101 +3400,52 @@ export default function PelatihanPage() {
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (
                             /* ACTIVE CERTIFICATE FOR VALIDATED PARTICIPANTS */
-                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                              <div className="lg:col-span-4 space-y-4">
-                                <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm text-left space-y-3">
+                            <div className="space-y-5">
+                              {/* Ringkasan Kelulusan Resmi */}
+                              <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-sm text-left space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex items-center gap-2 text-emerald-600">
                                     <Sparkles size={18} />
-                                    <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                                      Piagam Keikutsertaan & Kelulusan Resmi Terverifikasi
+                                    <h4 className="text-xs sm:text-sm font-black text-gray-800 uppercase tracking-wider font-display">
+                                      Piagam Penghargaan Resmi Terverifikasi
                                     </h4>
                                   </div>
-                                  <p className="text-xs text-gray-500 leading-relaxed">
-                                    Selamat! Status kepesertaan Anda telah divalidasi dan dinyatakan <strong>LULUS</strong> oleh Tim Pelatih & Admin Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
-                                  </p>
-                                  <div className="pt-2 border-t border-emerald-100 space-y-2 text-xs">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-gray-600">Presensi ({EVALUATION_WEIGHTS.attendance}%)</span>
-                                      <span className="font-bold text-emerald-800 tabular-nums">{attendancePercentage}% ({attendedSessionsCount}/{totalCurriculumSessions})</span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-gray-600">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</span>
-                                      <span className="font-bold text-gray-900 tabular-nums">{evalSummary.preScore ?? '-'}</span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-gray-600">Post Test ({EVALUATION_WEIGHTS.postTest}%)</span>
-                                      <span className="font-bold text-gray-900 tabular-nums">{evalSummary.postScore ?? '-'}</span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-gray-600">Penugasan Wajib 2 ({EVALUATION_WEIGHTS.pw2}%)</span>
-                                      <span className="font-bold text-emerald-800 tabular-nums">{evalSummary.pw2Pct}% ({evalSummary.pw2Scores.completedCount}/4)</span>
-                                    </div>
-                                    <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-                                      <span className="font-black text-gray-800">Total Nilai Akhir</span>
-                                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 font-black tabular-nums">{evalSummary.finalScore}%</span>
-                                    </div>
-                                  </div>
+                                  <span className="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-900 text-xs font-black tabular-nums">
+                                    Nilai Akhir: {evalSummary.finalScore}% ({evalSummary.displayStatus})
+                                  </span>
                                 </div>
-
-                                {/* Download Certificate Action */}
-                                <div className="flex gap-2">
-                                  <button
-                                    onClick={() => window.print()}
-                                    className="bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white text-xs font-black uppercase tracking-wider py-3.5 px-6 rounded-2xl flex-1 shadow-md hover:scale-[1.01] active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                                  >
-                                    <Download size={16} /> Cetak / Unduh Piagam Digital
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="lg:col-span-8">
-                                {/* Certificate View Graphic */}
-                                <div className="bg-amber-50/80 border-2 border-amber-300 rounded-3xl p-6 sm:p-8 relative overflow-hidden shadow-lg flex flex-col items-center justify-center text-center space-y-4 font-serif">
-                                  <div className="absolute inset-2 border-2 border-dashed border-amber-400/40 rounded-[1.2rem] pointer-events-none" />
-
-                                  <img 
-                                    src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png" 
-                                    alt="Logo HW" 
-                                    className="h-16 w-auto drop-shadow-md relative z-10" 
-                                  />
-
-                                  <div className="space-y-1 relative z-10 font-sans">
-                                    <h3 className="text-sm font-black uppercase tracking-widest text-amber-900">
-                                      PIAGAM PENGHARGAAN
-                                    </h3>
-                                    <p className="text-[9px] text-amber-800 font-bold tracking-wider">
-                                      Nomor: HW-JATENG/{selectedLevel.toUpperCase()}/{String(userApp?.id || '0000').slice(-6).toUpperCase()}/{new Date().getFullYear()}
-                                    </p>
+                                <p className="text-xs text-gray-500 leading-relaxed">
+                                  Selamat! Status kepesertaan Anda telah divalidasi dan dinyatakan <strong>LULUS</strong> oleh Tim Pelatih &amp; Admin Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah. Silakan unduh Piagam Penghargaan resmi Anda dalam format PDF atau PNG di bawah ini.
+                                </p>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-emerald-100 text-xs">
+                                  <div className="bg-emerald-50/50 rounded-xl p-2.5 border border-emerald-100">
+                                    <span className="text-[11px] text-gray-500 block">Presensi ({EVALUATION_WEIGHTS.attendance}%)</span>
+                                    <span className="font-bold text-emerald-900 tabular-nums">{attendancePercentage}% ({attendedSessionsCount}/{totalCurriculumSessions})</span>
                                   </div>
-
-                                  <div className="space-y-1 relative z-10">
-                                    <p className="text-xs text-gray-600 italic">Diberikan Kepada Peserta:</p>
-                                    <h4 className="text-lg font-black text-gray-900 uppercase tracking-wide border-b-2 border-amber-400 pb-1 px-8 inline-block font-sans">
-                                      {userApp?.nama || user?.namaLengkap}
-                                    </h4>
+                                  <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                                    <span className="text-[11px] text-gray-500 block">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">{evalSummary.preScore ?? '-'}</span>
                                   </div>
-
-                                  <p className="text-xs text-gray-700 leading-relaxed max-w-md px-2 italic font-sans">
-                                    Atas ketekunan, partisipasi aktif, dan kelulusan pada kegiatan pelatihan resmi <strong className="not-italic text-amber-900">{userApp?.pelatihanAkanDiikuti || selectedActivity.namaKegiatan}</strong> yang diselenggarakan oleh Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah dengan Nilai Evaluasi Akhir: <strong className="not-italic text-amber-900">{evalSummary.finalScore}% ({evalSummary.displayStatus})</strong>.
-                                  </p>
-
-                                  <div className="grid grid-cols-2 gap-8 pt-4 w-full text-[9px] font-sans text-gray-700 relative z-10">
-                                    <div className="space-y-3">
-                                      <p className="leading-none">Ketua Kwarwil HW Jateng,</p>
-                                      <div className="h-6 flex items-center justify-center">
-                                        <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase">Taufiq ✓</span>
-                                      </div>
-                                      <p className="font-bold underline uppercase">Taufiq</p>
-                                    </div>
-                                    <div className="space-y-3">
-                                      <p className="leading-none">Sekretaris Kwarwil HW Jateng,</p>
-                                      <div className="h-6 flex items-center justify-center">
-                                        <span className="text-[9px] text-emerald-700 font-black tracking-widest border border-emerald-500/30 px-2 py-0.5 rounded uppercase font-mono">Dzikron ✓</span>
-                                      </div>
-                                      <p className="font-bold underline uppercase">M. Dzikron</p>
-                                    </div>
+                                  <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                                    <span className="text-[11px] text-gray-500 block">Post Test ({EVALUATION_WEIGHTS.postTest}%)</span>
+                                    <span className="font-bold text-gray-900 tabular-nums">{evalSummary.postScore ?? '-'}</span>
+                                  </div>
+                                  <div className="bg-emerald-50/50 rounded-xl p-2.5 border border-emerald-100">
+                                    <span className="text-[11px] text-gray-500 block">Penugasan Wajib 2 ({EVALUATION_WEIGHTS.pw2}%)</span>
+                                    <span className="font-bold text-emerald-900 tabular-nums">{evalSummary.pw2Pct}% ({evalSummary.pw2Scores.completedCount}/4)</span>
                                   </div>
                                 </div>
                               </div>
+
+                              {/* Pratinjau & Unduh Piagam Resmi (Master Template Lampiran 2 + CAPSLOCK Nama) */}
+                              <PelatihanPiagamView
+                                initialData={buildDefaultPelatihanPiagamData(
+                                  userApp,
+                                  selectedActivity,
+                                  user?.namaLengkap
+                                )}
+                                editable={false}
+                              />
                             </div>
                           ) : (
                             /* LOCKED PIAGAM NOTICE IF NOT VALIDATED BY ADMIN YET */

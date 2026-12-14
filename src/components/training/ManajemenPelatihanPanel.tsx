@@ -764,6 +764,19 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                             </span>
                           </span>
                         </div>
+                        <div className="flex items-start gap-2">
+                          <Award size={14} className={`${theme.iconColor} shrink-0 mt-0.5`} />
+                          <span className="text-slate-600 break-all">
+                            No. Surat Piagam:{' '}
+                            {act.nomorSuratPiagam || act.noSuratPiagam || act.nomorPiagam ? (
+                              <span className="font-bold text-slate-900">
+                                {act.nomorSuratPiagam || act.noSuratPiagam || act.nomorPiagam}
+                              </span>
+                            ) : (
+                              <span className="text-amber-700 italic font-medium">Belum diisi (klik Edit)</span>
+                            )}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Ringkasan Peserta & Tim Pelatih */}

@@ -38,6 +38,14 @@ export interface TrainingActivityItem {
   jadwalUrl?: string;
   jadwalPelatihanUrl?: string;
   linkJadwal?: string;
+  nomorSuratPiagam?: string;
+  noSuratPiagam?: string;
+  nomorPiagam?: string;
+  penyelenggaraPelatihan?: string;
+  penyelenggara?: string;
+  piagamTemplateUrl?: string;
+  templatePiagamUrl?: string;
+  linkTemplatePiagam?: string;
 }
 
 export const JATI1_36_SESSIONS = [
