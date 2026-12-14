@@ -52,7 +52,8 @@ export async function postSheetsApi(data: any, timeoutMs = 18000): Promise<any> 
   if (!IS_API_VALID) {
     return { status: 'local', message: 'Google Spreadsheet API URL belum diatur. Tersimpan di cache lokal.' };
   }
-  try {
+
+  const executePost = async () => {
     const response = await axios.post(API_URL, JSON.stringify(data), {
       headers: {
         'Content-Type': 'text/plain',
@@ -62,15 +63,33 @@ export async function postSheetsApi(data: any, timeoutMs = 18000): Promise<any> 
     if (response.data && response.data.error) {
       const errMsg = String(response.data.error);
       if (errMsg.includes('Action not found')) {
-        throw new Error(
+        const err: any = new Error(
           `Action "${data?.action}" belum tersedia di Apps Script Anda. Silakan salin & deploy ulang Code.gs terbaru.`
         );
+        err.isAppsScriptError = true;
+        throw err;
       }
-      throw new Error(errMsg);
+      const err: any = new Error(errMsg);
+      err.isAppsScriptError = true;
+      throw err;
     }
     return response.data;
+  };
+
+  try {
+    return await executePost();
   } catch (err: any) {
+    if (!err?.isAppsScriptError) {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+        return await executePost();
+      } catch (retryErr: any) {
+        console.warn(`[Sheets POST:${data?.action || 'unknown'}] Request failed after retry:`, retryErr?.message || retryErr);
+        throw retryErr;
+      }
+    }
     console.warn(`[Sheets POST:${data?.action || 'unknown'}] Request failed:`, err?.message || err);
     throw err;
   }
 }
+

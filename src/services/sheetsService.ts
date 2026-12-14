@@ -71,24 +71,14 @@ import { useAuthStore } from '../store/useAuthStore';
 import { pickLatestSingletonContent } from '../utils/contentUtils';
 import {
   buildCompactTestAccessPayload,
-  fetchAllFirestoreTrainingApplications,
-  fetchFirestoreTrainingApplications,
-  upsertTrainingApplicationToFirestore,
-  markTrainingApplicationDeletedInFirestore,
-  deleteTrainingApplicationFromFirestore,
-  subscribeAllFirestoreTrainingApplications,
-  subscribeFirestoreTrainingApplications,
-  saveTrainingTestAccessToFirestore,
-  fetchTrainingTestAccessFromFirestore,
-  subscribeFirestoreTrainingTestAccess,
-  saveTrainingSettingsToFirestore,
-  fetchTrainingSettingsFromFirestore,
-  subscribeFirestoreTrainingSettings,
-  fetchFirestoreActivities,
-  upsertActivityToFirestore,
-  deleteActivityFromFirestore,
-  subscribeFirestoreActivities
+  broadcastSpreadsheetSync,
+  createSpreadsheetRealtimeChannel,
+  type SpreadsheetRealtimeChannel
 } from './trainingRealtimeService';
+
+let sharedTrainingAppsChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
+let sharedSettingsChannel: SpreadsheetRealtimeChannel<any> | null = null;
+let sharedActivitiesChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
 
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
@@ -3212,39 +3202,79 @@ export const sheetsService = {
       }
 
       let combined: any[] = [...localStored];
+      let removedFromSheet: any[] = [];
 
       updateApiUrlFromStorage();
-      const [remote, firestoreBundle] = await Promise.all([
-        IS_API_VALID ? fetchSheetsApi('getTrainingApplications', {}, 10000).catch(() => null) : Promise.resolve(null),
-        fetchAllFirestoreTrainingApplications().catch(() => ({ active: [], deleted: [] }))
-      ]);
+      const remote = IS_API_VALID
+        ? await fetchSheetsApi('getTrainingApplications', {}, 12000).catch(() => null)
+        : null;
 
-      const activeFs = Array.isArray(firestoreBundle?.active) ? firestoreBundle.active : [];
-      const deletedFs = Array.isArray(firestoreBundle?.deleted) ? firestoreBundle.deleted : [];
-
-      if (deletedFs.length > 0) {
-        const mergedDeletedIds = Array.from(
-          new Set([...deletedIds, ...deletedFs.map((d: any) => String(d.id || '').trim()).filter(Boolean)])
-        );
-        deletedIds = mergedDeletedIds;
-        safeStorageSet('hw_deleted_training_ids', mergedDeletedIds);
-      }
-
-      let remoteList: any[] = [];
+      let remoteList: any[] | null = null;
       if (Array.isArray(remote)) remoteList = remote;
       else if (remote && Array.isArray(remote.data)) remoteList = remote.data;
       else if (remote && Array.isArray(remote.applications)) remoteList = remote.applications;
 
-      if (remoteList.length > 0 || activeFs.length > 0 || deletedFs.length > 0) {
-        combined = [...localStored, ...remoteList, ...activeFs];
+      if (remoteList !== null) {
+        const nowMs = Date.now();
+        const remoteById = new Map<string, any>();
+        remoteList.forEach((r: any) => {
+          if (r && r.id) remoteById.set(String(r.id).trim(), r);
+        });
+
+        // Keep very recent local writes (< 20s old) while in-flight to Google Sheets,
+        // and overlay strictly newer local updates for matching IDs (within 45s).
+        const recentPendingLocal: any[] = [];
+        const localById = new Map<string, any>();
+        localStored.forEach((loc: any) => {
+          if (!loc) return;
+          const locId = String(loc.id || '').trim();
+          const locTs = loc.updatedAt ? new Date(loc.updatedAt).getTime() : 0;
+          if (locId) localById.set(locId, loc);
+          const inRemote =
+            (locId && remoteById.has(locId)) ||
+            remoteList!.some((r: any) => r && isSameTrainingParticipant(r, loc));
+          if (!inRemote) {
+            if (locTs > 0 && nowMs - locTs < 20000) {
+              recentPendingLocal.push(loc);
+            } else {
+              removedFromSheet.push(loc);
+            }
+          }
+        });
+
+        const mergedRemote = remoteList.map((r: any) => {
+          if (!r) return r;
+          const rId = String(r.id || '').trim();
+          const loc = (rId && localById.get(rId)) || localStored.find((l: any) => l && isSameTrainingParticipant(l, r));
+          if (!loc) return r;
+          const locTs = loc.updatedAt ? new Date(loc.updatedAt).getTime() : 0;
+          const remTs = r.updatedAt ? new Date(r.updatedAt).getTime() : 0;
+          if (locTs > 0 && nowMs - locTs < 45000 && (remTs === 0 || locTs > remTs + 1000)) {
+            return { ...r, ...loc };
+          }
+          if (r.validasiPiagam === undefined) {
+            const isLulus = String(r.statusKelulusan || '').trim().toLowerCase() === 'lulus';
+            return {
+              ...r,
+              validasiPiagam: isLulus,
+              validasiPiagamAt: isLulus ? (r.validasiPiagamAt || loc.validasiPiagamAt || '') : ''
+            };
+          }
+          return r;
+        });
+
+        combined = [...mergedRemote, ...recentPendingLocal];
       }
 
-      combined = filterDeletedTrainingApps(combined, deletedFs, deletedIds);
+      combined = filterDeletedTrainingApps(combined, [], deletedIds);
       const cleanTrainings = consolidateTrainingApplications(combined).filter(
         (t: any) => !isLegacySoloTrainingParticipant(t)
       );
       safeStorageSet('training_applications', cleanTrainings);
-      syncLoggedInMemberOnTombstones(deletedFs, cleanTrainings);
+      MEMORY_CACHE.set('trainingApplications', { data: cleanTrainings, timestamp: Date.now() });
+      if (removedFromSheet.length > 0) {
+        syncLoggedInMemberOnTombstones(removedFromSheet, cleanTrainings);
+      }
       return cleanTrainings;
     };
 
@@ -3252,7 +3282,7 @@ export const sheetsService = {
       clearSheetsCache('trainingApplications');
       return fetcher();
     }
-    return cachedFetch('trainingApplications', fetcher, 20000);
+    return cachedFetch('trainingApplications', fetcher, 15000);
   },
 
   subscribeToTrainingApplications(callback: (apps: any[]) => void): () => void {
@@ -3277,149 +3307,45 @@ export const sheetsService = {
       }
     };
 
-    const emitFromLocal = () => {
+    const readLocalConsolidated = (): any[] | null => {
       try {
         const stored = localStorage.getItem('training_applications');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) {
-            const deletedIds = readDeletedIds();
-            const nonLegacyActs = readNonLegacyActs();
-            const consolidated = consolidateTrainingApplications(
-              parsed
-                .filter(
-                  (t: any) =>
-                    t &&
-                    !isLegacySoloTrainingParticipant(t) &&
-                    !isTrainingRecordBlockedByTombstone(t, [], deletedIds) &&
-                    !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
-                )
-                .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs))
-            );
-            MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
-            callback(consolidated);
-          }
-        }
-      } catch {}
-    };
-
-    emitFromLocal();
-
-    this.getTrainingApplications(false).then(fresh => {
-      if (Array.isArray(fresh)) callback(fresh);
-    }).catch(() => {});
-
-    // Real-time Firestore listener (active + deleted tombstones) so Peserta & Admin stay synced instantaneously across devices
-    const unsubFirestore = subscribeAllFirestoreTrainingApplications(({ active, deleted }) => {
-      if (!Array.isArray(active) || !Array.isArray(deleted)) return;
-      try {
-        const prevDeletedIds = readDeletedIds();
-        const deletedIds = Array.from(
-          new Set([...prevDeletedIds, ...deleted.map((d: any) => String(d.id || '').trim()).filter(Boolean)])
-        );
-        if (deleted.length > 0) {
-          safeStorageSet('hw_deleted_training_ids', deletedIds);
-        }
-
-        let localStored: any[] = [];
-        try {
-          const stored = localStorage.getItem('training_applications');
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            if (Array.isArray(parsed)) localStored = parsed;
-          }
-        } catch {}
-
-        if (active.length === 0 && deleted.length === 0 && localStored.length === 0) return;
-
+        if (!stored) return null;
+        const parsed = JSON.parse(stored);
+        if (!Array.isArray(parsed)) return null;
+        const deletedIds = readDeletedIds();
         const nonLegacyActs = readNonLegacyActs();
-        const combined = [...localStored, ...active]
-          .filter(
-            (item: any) =>
-              item &&
-              !isLegacySoloTrainingParticipant(item) &&
-              !isTrainingRecordBlockedByTombstone(item, deleted, deletedIds) &&
-              !isPlainJayaMelati1OrphanParticipant(item, nonLegacyActs)
-          )
-          .map((item: any) => normalizeParticipantProgramWithActivities(item, nonLegacyActs));
-
-        const consolidated = consolidateTrainingApplications(combined);
-        safeStorageSet('training_applications', consolidated);
+        const consolidated = consolidateTrainingApplications(
+          parsed
+            .filter(
+              (t: any) =>
+                t &&
+                !isLegacySoloTrainingParticipant(t) &&
+                !isTrainingRecordBlockedByTombstone(t, [], deletedIds) &&
+                !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
+            )
+            .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs))
+        );
         MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
-        callback(consolidated);
-
-        // If the currently logged-in member matches any deletion tombstone, disconnect their local session & caches immediately
-        if (deleted.length > 0) {
-          const authState = useAuthStore.getState();
-          const currentUser = authState.user;
-          if (currentUser) {
-            const matchedVictims = deleted.filter((d) => d && doesTrainingRecordMatchMember(d, currentUser));
-            if (matchedVictims.length > 0) {
-              purgeDeletedTrainingLocalCaches(matchedVictims);
-              const cleaned = computeMemberAfterTrainingDeletion(currentUser, deleted, consolidated);
-              if (cleaned.changed) {
-                authState.updateUser({
-                  pelatihan: cleaned.pelatihan,
-                  roles: cleaned.roles as any,
-                  role: cleaned.role as any,
-                  activeRole: cleaned.activeRole as any,
-                  trainingAppId: cleaned.trainingAppId
-                } as any);
-                try {
-                  const cachedMembers = FULL_MEMBERS_MEMORY_CACHE
-                    ? [...FULL_MEMBERS_MEMORY_CACHE]
-                    : JSON.parse(localStorage.getItem('mock_members') || '[]');
-                  if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
-                    const nextMembers = cachedMembers.map((m: any) =>
-                      m && doesTrainingRecordMatchMember(matchedVictims[0], m)
-                        ? {
-                            ...m,
-                            pelatihan: cleaned.pelatihan,
-                            roles: cleaned.roles,
-                            role: cleaned.role,
-                            activeRole: cleaned.activeRole,
-                            trainingAppId: cleaned.trainingAppId
-                          }
-                        : m
-                    );
-                    persistMembersCache(nextMembers, REMOTE_MEMBERS_FETCHED_AT > 0);
-                    emitEvent('member_updated');
-                  }
-                } catch {}
-              }
-            }
-          }
-        }
-      } catch {}
-    });
-
-    const storageHandler = (e: StorageEvent) => {
-      if (e.key === 'training_applications' || e.key === 'hw_deleted_training_ids') {
-        emitFromLocal();
+        return consolidated;
+      } catch {
+        return null;
       }
     };
 
-    let bc: BroadcastChannel | null = null;
-    if (typeof window !== 'undefined') {
-      window.addEventListener('training_applications_updated', emitFromLocal);
-      window.addEventListener('storage', storageHandler);
-      try {
-        if ('BroadcastChannel' in window) {
-          bc = new BroadcastChannel('hw_training_sync');
-          bc.onmessage = () => emitFromLocal();
-        }
-      } catch {}
+    if (!sharedTrainingAppsChannel) {
+      sharedTrainingAppsChannel = createSpreadsheetRealtimeChannel<any[]>({
+        channelName: 'hw_training_sync',
+        intervalMs: 15000,
+        minFocusGapMs: 5000,
+        windowEventNames: ['training_applications_updated'],
+        storageKeys: ['training_applications', 'hw_deleted_training_ids'],
+        readLocal: readLocalConsolidated,
+        fetchRemote: () => this.getTrainingApplications(true),
+      });
     }
-    return () => {
-      unsubFirestore();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('training_applications_updated', emitFromLocal);
-        window.removeEventListener('storage', storageHandler);
-      }
-      if (bc) {
-        try { bc.close(); } catch {}
-      }
-    };
+
+    return sharedTrainingAppsChannel.subscribe(callback);
   },
 
   async createTrainingApplication(appData: any): Promise<any> {
@@ -3519,16 +3445,7 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'application_saved', id: newApp.id, ts: Date.now() });
-        bc.close();
-      }
-    } catch {}
-
-    // Mirror immediately to Firestore for real-time cross-device sync (full overwrite on fresh start)
-    await upsertTrainingApplicationToFirestore(newApp, shouldStartFresh).catch(() => {});
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'application_saved', id: newApp.id });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3538,9 +3455,23 @@ export const sheetsService = {
           ...newApp,
           isNewParticipant: shouldStartFresh
         });
-      } catch (e) {
-        console.warn('Sheets saveTrainingApplication warning:', e);
+      } catch (e: any) {
+        const msg = String(e?.message || e || '').toLowerCase();
+        if (!shouldStartFresh && msg.includes('not found')) {
+          try {
+            await this.post({
+              action: 'applyTraining',
+              ...newApp,
+              isNewParticipant: false
+            });
+          } catch (fallbackErr) {
+            console.warn('Sheets applyTraining fallback warning:', fallbackErr);
+          }
+        } else {
+          console.warn('Sheets saveTrainingApplication warning:', e);
+        }
       }
+      clearSheetsCache('trainingApplications');
     }
 
     return newApp;
@@ -3738,14 +3669,7 @@ export const sheetsService = {
       if (Array.isArray(cached)) localList = [...cached];
     }
 
-    // Fetch live Firestore docs so EVERY duplicate/sibling doc of this participant is wiped & tombstoned
-    let firestoreActive: any[] = [];
-    try {
-      const fsBundle = await fetchAllFirestoreTrainingApplications();
-      firestoreActive = Array.isArray(fsBundle?.active) ? fsBundle.active : [];
-    } catch {}
-
-    const allCandidates = [...localList, ...legacyLocalList, ...firestoreActive];
+    const allCandidates = [...localList, ...legacyLocalList];
     const resolvedTarget =
       targetAppInfo ||
       allCandidates.find((t: any) => t && String(t.id || '').trim() === cleanId) ||
@@ -3789,24 +3713,11 @@ export const sheetsService = {
     } catch {}
 
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'application_deleted', id: cleanId, ids: allMatchedIds, ts: Date.now() });
-        bc.close();
-      }
-    } catch {}
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'application_deleted', id: cleanId, ids: allMatchedIds });
 
-    // 2. Write wiped Firestore deletion tombstones for ALL matched docs (awaited so cross-device sync is guaranteed)
-    await Promise.allSettled(
-      matchedVictimsList.map((docItem) =>
-        markTrainingApplicationDeletedInFirestore({ ...resolvedTarget, ...docItem })
-      )
-    );
-
-    // 3. Disconnect & clean member training history, temporary training role, and trainingAppId
+    // 2. Disconnect & clean member training history, temporary training role, and trainingAppId
     try {
-      const remainingAllActive = [...remainingLocal, ...firestoreActive.filter((t: any) => !isMatchingVictim(t))];
+      const remainingAllActive = [...remainingLocal];
       const memberEmail = String(resolvedTarget?.email || '').trim().toLowerCase();
       const memberUid = String(resolvedTarget?.userId || '').trim();
       const normalizeKta = (v: unknown): string => {
@@ -3910,9 +3821,7 @@ export const sheetsService = {
       safeStorageSet('training_applications', list);
     }
     emitEvent('training_applications_updated');
-    if (updated) {
-      upsertTrainingApplicationToFirestore(updated).catch(() => {});
-    }
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'status_updated', id, status });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -3921,6 +3830,7 @@ export const sheetsService = {
       } catch (e) {
         console.warn('updateTrainingStatus Sheets warning:', e);
       }
+      clearSheetsCache('trainingApplications');
     }
 
     if (status === 'approved' && updated) {
@@ -4092,13 +4002,7 @@ export const sheetsService = {
       if (Array.isArray(cached)) list = [...cached];
     }
 
-    // Also inspect live Firestore docs so any duplicate/admin-created document ID for the same participant is updated too
-    let firestoreDocs: any[] = [];
-    try {
-      firestoreDocs = await fetchFirestoreTrainingApplications();
-    } catch {}
-
-    const combinedRaw = [...list, ...firestoreDocs];
+    const combinedRaw = [...list];
     let deletedIdsLocal: string[] = [];
     try {
       const dStr = localStorage.getItem('hw_deleted_training_ids');
@@ -4107,9 +4011,6 @@ export const sheetsService = {
     if (appId && deletedIdsLocal.includes(appId) && !combinedRaw.some((item) => item && String(item.id || '').trim() === appId && String(item.status || '').toLowerCase().trim() !== 'deleted')) {
       return { success: false, deleted: true, message: 'Data peserta pelatihan telah dihapus.' };
     }
-
-    const matchedDocIds = new Set<string>();
-    const matchedFirestoreUpdates: any[] = [];
 
     const isTargetMatch = (item: any): boolean => {
       if (!item) return false;
@@ -4135,11 +4036,6 @@ export const sheetsService = {
           updatedAt: nowIso
         });
         updatedRawList.push(mergedItem);
-        const docKey = String(mergedItem.id || '').trim();
-        if (docKey && !matchedDocIds.has(docKey)) {
-          matchedDocIds.add(docKey);
-          matchedFirestoreUpdates.push(mergedItem);
-        }
         if (!primaryUpdated || String(mergedItem.id) === appId || mergedItem.status === 'approved') {
           primaryUpdated = mergedItem;
         }
@@ -4156,11 +4052,9 @@ export const sheetsService = {
         updatedAt: nowIso
       });
       updatedRawList.unshift(primaryUpdated);
-      matchedFirestoreUpdates.push(primaryUpdated);
     }
 
     const consolidated = consolidateTrainingApplications(updatedRawList);
-    // Ensure the consolidated record matching this participant carries the exact updated kehadiran string
     const finalConsolidated = consolidated.map((c) => {
       if (isTargetMatch(c)) {
         const nextC = { ...c, kehadiran: kehadiranStr, updatedAt: nowIso };
@@ -4173,43 +4067,34 @@ export const sheetsService = {
     safeStorageSet('training_applications', finalConsolidated);
     MEMORY_CACHE.set('trainingApplications', { data: finalConsolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'attendance_updated', id: primaryUpdated?.id || appId, ts: Date.now() });
-        bc.close();
-      }
-    } catch {}
-
-    // Await Firestore upserts across ALL matched doc IDs (plus consolidated primary ID) so Admin sees it immediately
-    const docsToSyncMap = new Map<string, any>();
-    matchedFirestoreUpdates.forEach((docItem) => {
-      const k = String(docItem.id || '').trim();
-      if (k) docsToSyncMap.set(k, { ...docItem, kehadiran: kehadiranStr, updatedAt: nowIso });
-    });
-    if (primaryUpdated && primaryUpdated.id) {
-      docsToSyncMap.set(String(primaryUpdated.id).trim(), { ...primaryUpdated, kehadiran: kehadiranStr, updatedAt: nowIso });
-    }
-    if (docsToSyncMap.size > 0) {
-      await Promise.allSettled(
-        Array.from(docsToSyncMap.values()).map((docItem) => upsertTrainingApplicationToFirestore(docItem))
-      );
-    }
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'attendance_updated', id: primaryUpdated?.id || appId });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
+      const attendancePayload = {
+        action: 'updateAttendance',
+        id: primaryUpdated?.id || appId,
+        kehadiran: kehadiranStr,
+        email: primaryUpdated?.email || extraAppInfo?.email || '',
+        nama: primaryUpdated?.nama || extraAppInfo?.nama || '',
+        pelatihanAkanDiikuti: primaryUpdated?.pelatihanAkanDiikuti || extraAppInfo?.pelatihanAkanDiikuti || ''
+      };
       try {
-        await this.post({
-          action: 'updateAttendance',
-          id: primaryUpdated?.id || appId,
-          kehadiran: kehadiranStr,
-          email: primaryUpdated?.email || extraAppInfo?.email || '',
-          nama: primaryUpdated?.nama || extraAppInfo?.nama || '',
-          pelatihanAkanDiikuti: primaryUpdated?.pelatihanAkanDiikuti || extraAppInfo?.pelatihanAkanDiikuti || ''
-        });
-      } catch (e) {
-        console.warn('updateAttendance Sheets warning:', e);
+        await this.post(attendancePayload);
+      } catch (e: any) {
+        const msg = String(e?.message || e || '').toLowerCase();
+        if (primaryUpdated && msg.includes('not found')) {
+          try {
+            await this.post({ action: 'applyTraining', ...primaryUpdated });
+            await this.post(attendancePayload);
+          } catch (retryErr) {
+            console.warn('updateAttendance Sheets fallback warning:', retryErr);
+          }
+        } else {
+          console.warn('updateAttendance Sheets warning:', e);
+        }
       }
+      clearSheetsCache('trainingApplications');
     }
 
     return { success: true, application: primaryUpdated };
@@ -4277,32 +4162,34 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'assignment_updated', id: updated?.id || appId, ts: Date.now() });
-        bc.close();
-      }
-    } catch {}
-
-    if (updated) {
-      upsertTrainingApplicationToFirestore(updated).catch(() => {});
-    }
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'assignment_updated', id: updated?.id || appId });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
+      const gradePayload = {
+        action: 'updateAssignmentGrade',
+        id: updated?.id || appId,
+        tugas: tugasStr,
+        nilai: nilaiStr,
+        remark: remarkStr,
+        statusKelulusan: statusKelulusanStr
+      };
       try {
-        await this.post({
-          action: 'updateAssignmentGrade',
-          id: updated?.id || appId,
-          tugas: tugasStr,
-          nilai: nilaiStr,
-          remark: remarkStr,
-          statusKelulusan: statusKelulusanStr
-        });
-      } catch (e) {
-        console.warn('updateAssignmentGrade Sheets warning:', e);
+        await this.post(gradePayload);
+      } catch (e: any) {
+        const msg = String(e?.message || e || '').toLowerCase();
+        if (updated && msg.includes('not found')) {
+          try {
+            await this.post({ action: 'applyTraining', ...updated });
+            await this.post(gradePayload);
+          } catch (retryErr) {
+            console.warn('updateAssignmentGrade Sheets fallback warning:', retryErr);
+          }
+        } else {
+          console.warn('updateAssignmentGrade Sheets warning:', e);
+        }
       }
+      clearSheetsCache('trainingApplications');
     }
 
     return { success: true, application: updated };
@@ -4373,31 +4260,35 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'piagam_updated', id: updated?.id || appId, isValidated, ts: Date.now() });
-        bc.close();
-      }
-    } catch {}
-
-    if (updated) {
-      upsertTrainingApplicationToFirestore(updated).catch(() => {});
-    }
+    broadcastSpreadsheetSync('hw_training_sync', { type: 'piagam_updated', id: updated?.id || appId, isValidated });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
+      const piagamPayload = {
+        action: 'updateGrade',
+        id: updated?.id || appId,
+        nilai: updated?.nilai || nilaiStr || '',
+        remark: updated?.remark || '',
+        statusKelulusan: nextStatus,
+        validasiPiagam: isValidated,
+        validasiPiagamAt: isValidated ? nowIso : ''
+      };
       try {
-        await this.post({
-          action: 'updateGrade',
-          id: updated?.id || appId,
-          nilai: updated?.nilai || nilaiStr || '',
-          remark: updated?.remark || '',
-          statusKelulusan: nextStatus
-        });
-      } catch (e) {
-        console.warn('updatePiagamValidation Sheets warning:', e);
+        await this.post(piagamPayload);
+      } catch (e: any) {
+        const msg = String(e?.message || e || '').toLowerCase();
+        if (updated && msg.includes('not found')) {
+          try {
+            await this.post({ action: 'applyTraining', ...updated });
+            await this.post(piagamPayload);
+          } catch (retryErr) {
+            console.warn('updatePiagamValidation Sheets fallback warning:', retryErr);
+          }
+        } else {
+          console.warn('updatePiagamValidation Sheets warning:', e);
+        }
       }
+      clearSheetsCache('trainingApplications');
     }
 
     return { success: true, application: updated };
@@ -4482,46 +4373,44 @@ export const sheetsService = {
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({
-          type: 'test_submitted',
-          id: consolidatedUpdated?.id || updated?.id,
-          testType: canonicalTestType,
-          score,
-          ts: Date.now()
-        });
-        bc.close();
-      }
-    } catch {}
-
-    const fsWrites: Promise<any>[] = [];
-    if (consolidatedUpdated) {
-      fsWrites.push(upsertTrainingApplicationToFirestore({ ...consolidatedUpdated, ...testFields }).catch(() => false));
-    }
-    if (updated && consolidatedUpdated && String(updated.id) !== String(consolidatedUpdated.id)) {
-      fsWrites.push(upsertTrainingApplicationToFirestore({ ...updated, ...testFields }).catch(() => false));
-    }
-    if (fsWrites.length > 0) {
-      await Promise.all(fsWrites);
-    }
+    broadcastSpreadsheetSync('hw_training_sync', {
+      type: 'test_submitted',
+      id: consolidatedUpdated?.id || updated?.id,
+      testType: canonicalTestType,
+      score
+    });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
+      const targetRecord = { ...(consolidatedUpdated || updated), ...testFields };
+      const testPayload = {
+        action: 'submitTestSubmission',
+        id: targetRecord.id,
+        testType: canonicalTestType,
+        score,
+        data: serializedData,
+        submittedAt,
+        email: targetRecord.email || '',
+        nama: targetRecord.nama || '',
+        pelatihanAkanDiikuti: targetRecord.pelatihanAkanDiikuti || '',
+        ...testFields
+      };
       try {
-        await this.post({
-          action: 'submitTestSubmission',
-          id: consolidatedUpdated?.id || updated.id,
-          testType: canonicalTestType,
-          score,
-          data: serializedData,
-          submittedAt,
-          ...testFields
-        });
-      } catch (e) {
-        console.warn('submitTestSubmission Sheets warning:', e);
+        await this.post(testPayload);
+      } catch (e: any) {
+        const msg = String(e?.message || e || '').toLowerCase();
+        if (msg.includes('not found')) {
+          try {
+            await this.post({ action: 'applyTraining', ...targetRecord });
+            await this.post(testPayload);
+          } catch (retryErr) {
+            console.warn('submitTestSubmission Sheets fallback warning:', retryErr);
+          }
+        } else {
+          console.warn('submitTestSubmission Sheets warning:', e);
+        }
       }
+      clearSheetsCache('trainingApplications');
     }
 
     return { success: true, application: { ...(consolidatedUpdated || updated), ...testFields } };
@@ -5234,11 +5123,9 @@ export const sheetsService = {
 
     let remoteSettings: any = null;
     updateApiUrlFromStorage();
-    const [apiRes, firestoreTrainingSettings, firestoreTestAccess] = await Promise.all([
-      IS_API_VALID ? fetchSheetsApi('getSettings', {}, 8000).catch(() => null) : Promise.resolve(null),
-      fetchTrainingSettingsFromFirestore().catch(() => null),
-      fetchTrainingTestAccessFromFirestore().catch(() => null)
-    ]);
+    const apiRes = IS_API_VALID
+      ? await fetchSheetsApi('getSettings', {}, 10000).catch(() => null)
+      : null;
     if (apiRes && typeof apiRes === 'object') {
       remoteSettings = apiRes;
     }
@@ -5272,16 +5159,13 @@ export const sheetsService = {
       trainingDates: ['12-14 Juli 2026', '1-3 Agustus 2026', '15-17 September 2026'],
       upgradeFees: DEFAULT_UPGRADE_FEES,
       ...(localParsed || {}),
-      ...(remoteSettings || {}),
-      ...(firestoreTrainingSettings || {})
+      ...(remoteSettings || {})
     };
 
-    // Pick the strictly freshest test access state across Firestore (dedicated doc & sync doc), Sheets, and recent localStorage
+    // Pick the strictly freshest test access state across Google Spreadsheet and recent localStorage
     const testCandidates = [
-      { src: remoteSettings, ts: extractTestTs(remoteSettings), priority: 1 },
-      { src: localParsed, ts: extractTestTs(localParsed), priority: 2 },
-      { src: firestoreTrainingSettings, ts: extractTestTs(firestoreTrainingSettings), priority: 3 },
-      { src: firestoreTestAccess, ts: extractTestTs(firestoreTestAccess), priority: 4 }
+      { src: localParsed, ts: extractTestTs(localParsed), priority: 1 },
+      { src: remoteSettings, ts: extractTestTs(remoteSettings), priority: 2 }
     ].filter((c) => c.src && typeof c.src === 'object' && (c.src.preTestSettings || c.src.postTestSettings || c.src.testAccessByTarget || c.src.testConfigsByTarget));
 
     testCandidates.sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.priority - a.priority));
@@ -5406,91 +5290,25 @@ export const sheetsService = {
   },
 
   subscribeToSettings(callback: (settings: any) => void): () => void {
-    this.getSettings().then(callback).catch(() => {});
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent)?.detail;
-      if (detail) {
-        callback(detail);
-        return;
-      }
-      try {
-        const stored = localStorage.getItem('hw_settings');
-        if (stored) callback(JSON.parse(stored));
-      } catch {}
-    };
-
-    const applyRealtimePatch = (patch: Record<string, any>) => {
-      try {
-        let base: any = {};
-        try {
-          const stored = localStorage.getItem('hw_settings');
-          if (stored) base = JSON.parse(stored);
-        } catch {}
-
-        const baseTs = new Date(base?.testSettingsUpdatedAt || 0).getTime() || 0;
-        const patchTs = new Date(patch?.testSettingsUpdatedAt || patch?.updatedAt || 0).getTime() || 0;
-        const usePatchTest = patchTs >= baseTs || !base?.testSettingsUpdatedAt;
-
-        const nextPre = parseTestScheduleSettings(
-          usePatchTest ? (patch.preTestSettings ?? base.preTestSettings) : (base.preTestSettings ?? patch.preTestSettings),
-          DEFAULT_PRE_TEST_SETTINGS
-        );
-        const nextPost = parseTestScheduleSettings(
-          usePatchTest ? (patch.postTestSettings ?? base.postTestSettings) : (base.postTestSettings ?? patch.postTestSettings),
-          DEFAULT_POST_TEST_SETTINGS
-        );
-
-        const nextTargets = {
-          ...(base?.testConfigsByTarget && typeof base.testConfigsByTarget === 'object' ? base.testConfigsByTarget : {}),
-          ...(patch?.testConfigsByTarget && typeof patch.testConfigsByTarget === 'object' ? patch.testConfigsByTarget : {})
-        };
-        const nextAccess = {
-          ...(base?.testAccessByTarget && typeof base.testAccessByTarget === 'object' ? base.testAccessByTarget : {}),
-          ...(usePatchTest && patch?.testAccessByTarget && typeof patch.testAccessByTarget === 'object' ? patch.testAccessByTarget : {})
-        };
-        for (const [tKey, accessEntry] of Object.entries(nextAccess)) {
-          if (accessEntry && typeof accessEntry === 'object') {
-            nextTargets[tKey] = {
-              ...(nextTargets[tKey] || { targetKey: tKey }),
-              ...((accessEntry as any).preTest ? { preTest: parseTestScheduleSettings((accessEntry as any).preTest, DEFAULT_PRE_TEST_SETTINGS) } : {}),
-              ...((accessEntry as any).postTest ? { postTest: parseTestScheduleSettings((accessEntry as any).postTest, DEFAULT_POST_TEST_SETTINGS) } : {})
-            };
+    if (!sharedSettingsChannel) {
+      sharedSettingsChannel = createSpreadsheetRealtimeChannel<any>({
+        channelName: 'hw_settings_sync',
+        intervalMs: 20000,
+        minFocusGapMs: 6000,
+        windowEventNames: ['hw_settings_updated'],
+        storageKeys: ['hw_settings'],
+        readLocal: () => {
+          try {
+            const stored = localStorage.getItem('hw_settings');
+            return stored ? JSON.parse(stored) : null;
+          } catch {
+            return null;
           }
-        }
-        nextTargets.global = {
-          ...(nextTargets.global || { targetKey: 'global' }),
-          preTest: nextPre,
-          postTest: nextPost
-        };
-        nextAccess.global = {
-          ...(nextAccess.global || {}),
-          preTest: nextPre,
-          postTest: nextPost
-        };
-
-        const merged = sanitizeTrainingSettingsObject({
-          ...base,
-          ...patch,
-          preTestSettings: nextPre,
-          postTestSettings: nextPost,
-          testAccessByTarget: nextAccess,
-          testConfigsByTarget: nextTargets,
-          testSettingsUpdatedAt: usePatchTest ? (patch.testSettingsUpdatedAt || patch.updatedAt || base.testSettingsUpdatedAt || '') : (base.testSettingsUpdatedAt || '')
-        });
-        safeStorageSet('hw_settings', merged);
-        callback(merged);
-      } catch {}
-    };
-
-    const unsubFirestoreSettings = subscribeFirestoreTrainingSettings(applyRealtimePatch);
-    const unsubFirestoreTestAccess = subscribeFirestoreTrainingTestAccess(applyRealtimePatch);
-
-    if (typeof window !== 'undefined') window.addEventListener('hw_settings_updated', handler);
-    return () => {
-      unsubFirestoreSettings();
-      unsubFirestoreTestAccess();
-      if (typeof window !== 'undefined') window.removeEventListener('hw_settings_updated', handler);
-    };
+        },
+        fetchRemote: () => this.getSettings(),
+      });
+    }
+    return sharedSettingsChannel.subscribe(callback);
   },
 
   async saveSettings(settings: any): Promise<any> {
@@ -5557,16 +5375,10 @@ export const sheetsService = {
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);
-
-    // Await Firestore realtime writes so Pre/Post Test open-close status is guaranteed persisted & broadcast live
-    const firestorePromise = Promise.allSettled([
-      saveTrainingTestAccessToFirestore(normalizedSettings),
-      saveTrainingSettingsToFirestore(normalizedSettings)
-    ]);
+    broadcastSpreadsheetSync('hw_settings_sync', { type: 'settings_saved' });
 
     updateApiUrlFromStorage();
     if (!IS_API_VALID) {
-      await firestorePromise;
       return { success: true };
     }
 
@@ -5611,13 +5423,9 @@ export const sheetsService = {
     }
 
     try {
-      const [, sheetsRes] = await Promise.all([
-        firestorePromise,
-        this.post({ action: 'saveSettings', settings: serializedSettings })
-      ]);
+      const sheetsRes = await this.post({ action: 'saveSettings', settings: serializedSettings });
       return sheetsRes;
     } catch (e) {
-      await firestorePromise;
       console.warn('saveSettings Sheets API error:', e);
       return { success: true };
     }
@@ -5906,73 +5714,27 @@ export const sheetsService = {
 
   // --- ACTIVITIES ---
   subscribeToActivities(callback: (activities: any[]) => void): () => void {
-    this.getActivities().then(callback).catch(() => callback(DEFAULT_ACTIVITIES));
-    const handler = () => {
-      try {
-        const stored = localStorage.getItem('hw_activities');
-        if (stored) callback(sortActivitiesNewestFirst(JSON.parse(stored)));
-      } catch {}
-    };
-
-    const unsubFirestore = subscribeFirestoreActivities((fsActs) => {
-      if (!Array.isArray(fsActs) || fsActs.length === 0) return;
-      try {
-        let deletedIds: string[] = [];
-        let deletedTitles: string[] = [];
-        try {
-          deletedIds = JSON.parse(localStorage.getItem('hw_deleted_activities') || '[]');
-          deletedTitles = JSON.parse(localStorage.getItem('hw_deleted_activity_titles') || '[]');
-        } catch {}
-
-        let currentLocal: any[] = [];
-        try {
-          currentLocal = JSON.parse(localStorage.getItem('hw_activities') || '[]');
-          if (!Array.isArray(currentLocal)) currentLocal = [];
-        } catch {}
-
-        const map = new Map<string, any>();
-        currentLocal.forEach((a) => {
-          if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
-            map.set(String(a.id).trim(), a);
-          }
-        });
-
-        fsActs.forEach((fsAct) => {
-          if (!fsAct || !fsAct.id || isActivityDeleted(fsAct, deletedIds, deletedTitles) || isLegacySoloOrPlainJayaMelati1Activity(fsAct)) return;
-          const actId = String(fsAct.id).trim();
-          const prev = map.get(actId);
-          const prevTs = prev?.updatedAt ? new Date(prev.updatedAt).getTime() : 0;
-          const fsTs = fsAct?.updatedAt ? new Date(fsAct.updatedAt).getTime() : 0;
-          if (!prev || fsTs >= prevTs) {
-            map.set(actId, {
-              ...(prev || {}),
-              ...fsAct,
-              id: actId,
-              nomorSuratPiagam: fsAct.nomorSuratPiagam !== undefined ? fsAct.nomorSuratPiagam : (prev?.nomorSuratPiagam || ''),
-              piagamTemplateUrl: fsAct.piagamTemplateUrl !== undefined ? fsAct.piagamTemplateUrl : (prev?.piagamTemplateUrl || '')
-            });
-          } else {
-            map.set(actId, {
-              ...fsAct,
-              ...prev,
-              id: actId,
-              nomorSuratPiagam: prev.nomorSuratPiagam || fsAct.nomorSuratPiagam || '',
-              piagamTemplateUrl: prev.piagamTemplateUrl || fsAct.piagamTemplateUrl || ''
-            });
-          }
-        });
-
-        const merged = sortActivitiesNewestFirst(Array.from(map.values()));
-        safeStorageSet('hw_activities', merged);
-        callback(merged);
-      } catch {}
-    });
-
-    if (typeof window !== 'undefined') window.addEventListener('hw_activities_updated', handler);
-    return () => {
-      unsubFirestore();
-      if (typeof window !== 'undefined') window.removeEventListener('hw_activities_updated', handler);
-    };
+    if (!sharedActivitiesChannel) {
+      sharedActivitiesChannel = createSpreadsheetRealtimeChannel<any[]>({
+        channelName: 'hw_activities_sync',
+        intervalMs: 30000,
+        minFocusGapMs: 8000,
+        windowEventNames: ['hw_activities_updated'],
+        storageKeys: ['hw_activities', 'hw_deleted_activities'],
+        readLocal: () => {
+          try {
+            const stored = localStorage.getItem('hw_activities');
+            if (stored) {
+              const parsed = JSON.parse(stored);
+              if (Array.isArray(parsed)) return sortActivitiesNewestFirst(parsed);
+            }
+          } catch {}
+          return null;
+        },
+        fetchRemote: () => this.getActivities(true),
+      });
+    }
+    return sharedActivitiesChannel.subscribe(callback);
   },
 
   async getActivities(forceRefresh = false): Promise<any[]> {
@@ -6002,19 +5764,9 @@ export const sheetsService = {
       let usedRemoteSheet = false;
 
       updateApiUrlFromStorage();
-      const [sheetData, firestoreActs] = await Promise.all([
-        IS_API_VALID ? fetchSheetsApi('getActivities', {}, 9000).catch(() => null) : Promise.resolve(null),
-        fetchFirestoreActivities().catch(() => [])
-      ]);
-
-      const firestoreMap = new Map<string, any>();
-      if (Array.isArray(firestoreActs)) {
-        firestoreActs.forEach((fa: any) => {
-          if (fa && fa.id && !isActivityDeleted(fa, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(fa)) {
-            firestoreMap.set(String(fa.id).trim(), fa);
-          }
-        });
-      }
+      const sheetData = IS_API_VALID
+        ? await fetchSheetsApi('getActivities', {}, 10000).catch(() => null)
+        : null;
 
       if (Array.isArray(sheetData)) {
         usedRemoteSheet = true;
@@ -6061,13 +5813,7 @@ export const sheetsService = {
 
           const actId = (sheetAct.id || sheetAct.Id || sheetAct.activityId || `keg-sheet-${idx}`).toString().trim();
           const localAct = localMap.get(actId);
-          const fsAct = firestoreMap.get(actId);
-          const bestOverlay = (() => {
-            const lTs = localAct?.updatedAt ? new Date(localAct.updatedAt).getTime() : 0;
-            const fTs = fsAct?.updatedAt ? new Date(fsAct.updatedAt).getTime() : 0;
-            if (fsAct && fTs >= lTs) return fsAct;
-            return localAct || fsAct || null;
-          })();
+          const bestOverlay = localAct || null;
 
           const rawReg =
             rawSheetRegType === 'external' || rawSheetRegType === 'eksternal'
@@ -6084,30 +5830,26 @@ export const sheetsService = {
           const preferOverlay = Boolean(
             bestOverlay &&
             overlayTime > 0 &&
-            ((sheetTime > 0 && overlayTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - overlayTime < 60000))
+            ((sheetTime > 0 && overlayTime > sheetTime + 1000) || (sheetTime === 0 && nowMs - overlayTime < 30000))
           );
 
-          const fsProposal = String(fsAct?.proposalUrl ?? fsAct?.linkProposal ?? fsAct?.proposal ?? fsAct?.silabusUrl ?? '').trim();
           const localProposal = String(localAct?.proposalUrl ?? localAct?.linkProposal ?? localAct?.proposal ?? localAct?.silabusUrl ?? '').trim();
-          const fsJadwal = String(fsAct?.jadwalUrl ?? fsAct?.jadwalPelatihanUrl ?? fsAct?.linkJadwal ?? '').trim();
           const localJadwal = String(localAct?.jadwalUrl ?? localAct?.jadwalPelatihanUrl ?? localAct?.linkJadwal ?? '').trim();
-          const fsNomorPiagam = String(fsAct?.nomorSuratPiagam ?? fsAct?.nomorPiagam ?? fsAct?.noSuratPiagam ?? '').trim();
-          const fsPiagamTemplate = String(fsAct?.piagamTemplateUrl ?? fsAct?.templatePiagamUrl ?? fsAct?.linkTemplatePiagam ?? '').trim();
           const localNomorPiagam = String(localAct?.nomorSuratPiagam ?? localAct?.nomorPiagam ?? localAct?.noSuratPiagam ?? '').trim();
           const localPiagamTemplate = String(localAct?.piagamTemplateUrl ?? localAct?.templatePiagamUrl ?? localAct?.linkTemplatePiagam ?? '').trim();
 
           const resolvedProposal = preferOverlay
             ? String(bestOverlay?.proposalUrl ?? bestOverlay?.linkProposal ?? bestOverlay?.proposal ?? '').trim()
-            : (sheetProposal || fsProposal || localProposal || '');
+            : (sheetProposal || localProposal || '');
           const resolvedJadwal = preferOverlay
             ? String(bestOverlay?.jadwalUrl ?? bestOverlay?.jadwalPelatihanUrl ?? bestOverlay?.linkJadwal ?? '').trim()
-            : (sheetJadwal || fsJadwal || localJadwal || '');
+            : (sheetJadwal || localJadwal || '');
           const resolvedNomorPiagam = preferOverlay
             ? String(bestOverlay?.nomorSuratPiagam ?? '').trim()
-            : (sheetNomorPiagam || fsNomorPiagam || localNomorPiagam || '');
+            : (sheetNomorPiagam || localNomorPiagam || '');
           const resolvedPiagamTemplate = preferOverlay
             ? String(bestOverlay?.piagamTemplateUrl ?? '').trim()
-            : (sheetPiagamTemplate || fsPiagamTemplate || localPiagamTemplate || '');
+            : (sheetPiagamTemplate || localPiagamTemplate || '');
 
           const normalizedSheetAct = {
             ...(bestOverlay || {}),
@@ -6167,16 +5909,6 @@ export const sheetsService = {
           }
         });
 
-        // Include activities newly saved in Firestore that have not yet appeared in Spreadsheet response
-        firestoreMap.forEach((fsItem, fsId) => {
-          if (!map.has(fsId)) {
-            const fsTs = fsItem?.updatedAt ? new Date(fsItem.updatedAt).getTime() : 0;
-            if (fsTs > 0 && nowMs - fsTs < 60000) {
-              map.set(fsId, fsItem);
-            }
-          }
-        });
-
         // Preserve brand-new local writes saved within the last 15 seconds while in-flight to Spreadsheet
         localMap.forEach((locItem, locId) => {
           if (!map.has(locId)) {
@@ -6189,9 +5921,6 @@ export const sheetsService = {
       }
 
       if (!usedRemoteSheet) {
-        if (firestoreMap.size > 0) {
-          firestoreMap.forEach((val, key) => map.set(key, val));
-        }
         if (localMap.size > 0) {
           localMap.forEach((val, key) => {
             if (!map.has(key)) map.set(key, val);
@@ -6368,9 +6097,7 @@ export const sheetsService = {
     } catch {}
 
     emitEvent('hw_activities_updated');
-
-    // Mirror activity (including nomorSuratPiagam & piagamTemplateUrl) to Firestore in realtime
-    const firestoreActivityPromise = upsertActivityToFirestore(normalizedPayload).catch(() => false);
+    broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_saved', id: actId });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
@@ -6382,17 +6109,11 @@ export const sheetsService = {
         linkEksternal: JSON.stringify(cleanedLinks)
       };
       try {
-        await Promise.all([
-          firestoreActivityPromise,
-          this.post({ action: 'saveActivity', ...sheetPayload })
-        ]);
+        await this.post({ action: 'saveActivity', ...sheetPayload });
         clearSheetsCache('activities');
       } catch (e) {
-        await firestoreActivityPromise;
         console.warn('saveActivity Sheets warning:', e);
       }
-    } else {
-      await firestoreActivityPromise;
     }
 
     return normalizedPayload;
@@ -6445,28 +6166,21 @@ export const sheetsService = {
     } catch {}
 
     emitEvent('hw_activities_updated');
-
-    const firestoreDeletePromise = deleteActivityFromFirestore(cleanId).catch(() => false);
+    broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_deleted', id: cleanId });
 
     updateApiUrlFromStorage();
     if (IS_API_VALID) {
       try {
-        await Promise.all([
-          firestoreDeletePromise,
-          this.post({
-            action: 'deleteActivity',
-            id: cleanId,
-            title: resolvedTitle,
-            namaKegiatan: resolvedTitle
-          })
-        ]);
+        await this.post({
+          action: 'deleteActivity',
+          id: cleanId,
+          title: resolvedTitle,
+          namaKegiatan: resolvedTitle
+        });
         clearSheetsCache('activities');
       } catch (e) {
-        await firestoreDeletePromise;
         console.warn('deleteActivity Sheets warning:', e);
       }
-    } else {
-      await firestoreDeletePromise;
     }
     return true;
   },
@@ -7155,111 +6869,8 @@ export const sheetsService = {
       return { purgedParticipants, purgedActivities };
     }
 
-    // 2. Purge Firestore live database + Google Sheets
+    // 2. Purge legacy Solo rows & activities directly in Google Sheets
     try {
-      const [fsBundle, fsActs, fsSettings, fsTestAccess] = await Promise.all([
-        fetchAllFirestoreTrainingApplications().catch(() => ({ active: [], deleted: [] })),
-        fetchFirestoreActivities().catch(() => []),
-        fetchTrainingSettingsFromFirestore().catch(() => null),
-        fetchTrainingTestAccessFromFirestore().catch(() => null)
-      ]);
-
-      const mergedNonLegacyActs = [
-        ...nonLegacyActs,
-        ...(Array.isArray(fsActs) ? fsActs : []),
-        ...(Array.isArray(fsSettings?.trainingActivities) ? fsSettings.trainingActivities : [])
-      ].filter((a: any) => a && !isLegacySoloOrPlainJayaMelati1Activity(a));
-
-      // 2a. Delete / tombstone Solo & orphaned plain-JM1 participants in Firestore
-      const fsActive = Array.isArray(fsBundle?.active) ? fsBundle.active : [];
-      const fsVictims = fsActive.filter(
-        (docItem: any) =>
-          isLegacySoloTrainingParticipant(docItem) ||
-          isPlainJayaMelati1OrphanParticipant(docItem, mergedNonLegacyActs)
-      );
-
-      if (fsVictims.length > 0) {
-        purgedParticipants += fsVictims.length;
-        const victimIds = fsVictims.map((v: any) => String(v?.id || '').trim()).filter(Boolean);
-        try {
-          const prevDelIds: string[] = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]').map(String);
-          safeStorageSet('hw_deleted_training_ids', Array.from(new Set([...prevDelIds, ...victimIds])));
-        } catch {}
-        purgeDeletedTrainingLocalCaches(fsVictims);
-
-        // Write deletion tombstones in batches of 15 so Firestore stays fast and reliable
-        for (let i = 0; i < fsVictims.length; i += 15) {
-          const chunk = fsVictims.slice(i, i + 15);
-          await Promise.allSettled(chunk.map((v) => markTrainingApplicationDeletedInFirestore(v)));
-        }
-
-        // Disconnect member profiles whose training was deleted
-        try {
-          const remainingActive = fsActive.filter((d) => !fsVictims.some((v) => v.id === d.id));
-          const membersList = await this.getMembers().catch(() => []);
-          if (Array.isArray(membersList) && membersList.length > 0) {
-            const cleanedMembersToSave: any[] = [];
-            for (const m of membersList) {
-              if (!m) continue;
-              const matchedForMember = fsVictims.filter((v) => doesTrainingRecordMatchMember(v, m));
-              if (matchedForMember.length === 0) continue;
-              const cleaned = computeMemberAfterTrainingDeletion(m, matchedForMember, remainingActive);
-              if (cleaned.changed) {
-                cleanedMembersToSave.push({
-                  ...m,
-                  pelatihan: cleaned.pelatihan,
-                  role: cleaned.role,
-                  roles: cleaned.roles,
-                  activeRole: cleaned.activeRole,
-                  trainingAppId: cleaned.trainingAppId
-                });
-              }
-            }
-            for (let i = 0; i < cleanedMembersToSave.length; i += 10) {
-              await Promise.allSettled(
-                cleanedMembersToSave.slice(i, i + 10).map((cm) =>
-                  this.saveMember(cm, { allowTrainingRoleRevoke: true })
-                )
-              );
-            }
-          }
-        } catch {}
-      }
-
-      // 2b. Delete Solo & plain JM1 entries from Firestore hw_activities
-      const fsLegacyActs = (Array.isArray(fsActs) ? fsActs : []).filter((a: any) =>
-        isLegacySoloOrPlainJayaMelati1Activity(a)
-      );
-      if (fsLegacyActs.length > 0) {
-        purgedActivities += fsLegacyActs.length;
-        await Promise.allSettled(
-          fsLegacyActs.map((a: any) => deleteActivityFromFirestore(String(a.id)))
-        );
-      }
-
-      // 2c. Clean Firestore settings/training_sync & settings/training_test_access
-      let settingsDirty = false;
-      if (fsSettings && typeof fsSettings === 'object') {
-        const cleanedFsSettings = sanitizeTrainingSettingsObject(fsSettings);
-        if (JSON.stringify(cleanedFsSettings) !== JSON.stringify(fsSettings)) {
-          settingsDirty = true;
-          purgedActivities++;
-          await saveTrainingSettingsToFirestore(cleanedFsSettings).catch(() => false);
-          safeStorageSet('hw_settings', {
-            ...(JSON.parse(localStorage.getItem('hw_settings') || '{}')),
-            ...cleanedFsSettings
-          });
-        }
-      }
-      if (fsTestAccess && typeof fsTestAccess === 'object') {
-        const cleanedTestAccess = sanitizeTrainingSettingsObject(fsTestAccess);
-        if (JSON.stringify(cleanedTestAccess) !== JSON.stringify(fsTestAccess)) {
-          settingsDirty = true;
-          await saveTrainingTestAccessToFirestore(cleanedTestAccess).catch(() => false);
-        }
-      }
-
-      // 2d. Purge Google Sheets rows & activities if connected
       updateApiUrlFromStorage();
       if (IS_API_VALID) {
         await Promise.allSettled([
@@ -7267,10 +6878,11 @@ export const sheetsService = {
           this.post({ action: 'deleteActivity', id: 'act-jm1-solo', title: 'Pelatihan Jaya Melati 1 Solo', namaKegiatan: 'Pelatihan Jaya Melati 1 Solo' }),
           this.post({ action: 'deleteActivity', id: 'act-jati1-default', title: 'Jaya Melati 1', namaKegiatan: 'Jaya Melati 1' })
         ]);
-        if (settingsDirty) {
-          const latestCleanSettings = await this.getSettings().catch(() => null);
-          if (latestCleanSettings) {
-            await this.saveSettings(sanitizeTrainingSettingsObject(latestCleanSettings)).catch(() => {});
+        const latestSettings = await this.getSettings().catch(() => null);
+        if (latestSettings) {
+          const cleaned = sanitizeTrainingSettingsObject(latestSettings);
+          if (JSON.stringify(cleaned) !== JSON.stringify(latestSettings)) {
+            await this.saveSettings(cleaned).catch(() => {});
           }
         }
       }
