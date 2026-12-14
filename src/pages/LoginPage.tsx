@@ -289,22 +289,32 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
 
   return (
     <div className="pt-2 pb-20">
-      <div className="flex justify-start mb-5">
+      {/* Top Back Button Row (Above Title & Cards) */}
+      <div className="flex items-center justify-between gap-3 mb-5">
         <button 
+          type="button"
           onClick={() => navigate(-1)}
-          className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-600 hover:text-teal-700 hover:border-teal-300 transition-colors text-xs font-bold cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-slate-700 hover:text-emerald-900 hover:border-emerald-400 shadow-2xs transition-colors text-xs font-semibold cursor-pointer"
         >
-          <ChevronLeft size={18} />
-          Kembali
+          <ChevronLeft size={16} />
+          <span>Kembali</span>
         </button>
+
+        <p className="text-slate-500 text-xs">
+          Belum punya akun?{' '}
+          <Link to="/register" className="text-emerald-800 font-bold hover:text-emerald-950 hover:underline">
+            Daftar
+          </Link>
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Right Branding & Benefits Panel */}
-        <div className="order-2 lg:order-2 lg:col-span-5 bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-600 text-white p-7 sm:p-9 rounded-3xl shadow-xl shadow-teal-600/15 space-y-6 relative overflow-hidden">
+        {/* Right Branding & Benefits Panel (Obsidian-Emerald Gold matching Footer) */}
+        <div className="order-2 lg:order-2 lg:col-span-5 bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 text-white p-7 sm:p-9 rounded-3xl border border-emerald-500/25 shadow-[0_22px_54px_rgba(2,6,23,0.22)] space-y-6 relative overflow-hidden">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/65 to-transparent" />
           <div className="relative z-10 space-y-5">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white/95 p-2 flex items-center justify-center shadow-md shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-white/95 p-2 flex items-center justify-center shadow-md ring-1 ring-amber-300/40 shrink-0">
                 <img
                   src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
                   alt="Logo HW"
@@ -312,16 +322,16 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                 />
               </div>
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-100">Kwarwil Jawa Tengah</p>
-                <h1 className="text-xl font-display font-black tracking-tight">SATU HW JATENG</h1>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-amber-300/90">Kwarwil Jawa Tengah</p>
+                <h1 className="text-xl font-display font-black tracking-tight text-white">SATU HW JATENG</h1>
               </div>
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-2xl font-display font-bold leading-snug">
-                Portal Terpadu Anggota & Pelatih Hizbul Wathan
+              <h2 className="text-2xl font-display font-bold leading-snug text-white">
+                Portal Terpadu Anggota &amp; Pelatih Hizbul Wathan
               </h2>
-              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
                 Masuk untuk mengakses materi kepanduan, pendaftaran &amp; ujian pelatihan, direktori Kwarda/PTMA, serta sinkronisasi data anggota.
               </p>
             </div>
@@ -332,41 +342,41 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                 'Portal Pelatihan, Presensi & Piagam Kelulusan',
                 'Akses Database Kwarda & Qabilah PTMA se-Jateng'
               ].map((item) => (
-                <div key={item} className="flex items-center gap-2.5 text-xs font-medium text-white/95 bg-white/10 px-3.5 py-2.5 rounded-xl border border-white/15">
-                  <CheckCircle2 size={15} className="text-emerald-200 shrink-0" />
+                <div key={item} className="flex items-center gap-2.5 text-xs font-medium text-slate-100 bg-white/[0.07] px-3.5 py-2.5 rounded-xl border border-white/12">
+                  <CheckCircle2 size={15} className="text-amber-300 shrink-0" />
                   <span>{item}</span>
                 </div>
               ))}
             </div>
           </div>
-          <div className="absolute -top-12 -right-12 w-44 h-44 bg-white/15 rounded-full blur-2xl pointer-events-none" />
-          <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-sky-900/20 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -top-12 -right-12 w-44 h-44 bg-amber-300/12 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-emerald-400/18 rounded-full blur-2xl pointer-events-none" />
         </div>
 
         {/* Left Login / Forgot Card */}
         <div className="order-1 lg:order-1 lg:col-span-7 flex flex-col items-center">
-          <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-8 flex flex-col items-center">
+          <div className="w-full max-w-lg bg-white rounded-3xl border border-slate-200/85 shadow-sm p-6 sm:p-8 flex flex-col items-center">
             <motion.div 
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              className="w-16 h-16 bg-gradient-to-br from-emerald-50 to-sky-50 border border-teal-100 rounded-2xl flex items-center justify-center mb-4"
+              className="w-16 h-16 bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 border border-emerald-500/30 rounded-2xl flex items-center justify-center mb-4 shadow-md shadow-emerald-950/15"
             >
-              <Lock className="text-teal-700" size={28} />
+              <Lock className="text-amber-300" size={26} />
             </motion.div>
             
             {isAuthenticated && user && (
-              <div className="w-full mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+              <div className="w-full mb-5 p-3.5 rounded-2xl bg-emerald-50/90 border border-emerald-200 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-emerald-950 truncate">
                     Sudah masuk: {user.namaLengkap || user.email}
                   </p>
-                  <p className="text-[11px] text-emerald-700">
+                  <p className="text-[11px] text-emerald-800">
                     Akses: {getMemberRoleLabel(user.role)}
                   </p>
                 </div>
                 <Link
                   to={isAdminPortalUser(user) ? '/admin' : '/'}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+                  className="px-3.5 py-2 rounded-xl bg-emerald-900 hover:bg-emerald-950 text-amber-200 text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
                 >
                   {isAdminPortalUser(user) ? 'Buka Dasbor Admin' : 'Ke Dasbor Anggota'}
                 </Link>
@@ -374,7 +384,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
             )}
 
             <div className="text-center mb-6">
-              <h2 className="text-2xl font-display font-bold text-slate-800">
+              <h2 className="text-2xl font-display font-extrabold text-slate-900 tracking-tight">
                 {showForgotModal ? 'Lupa Password' : 'Masuk ke Portal HW'}
               </h2>
               <p className="text-slate-500 text-xs sm:text-sm mt-1">
@@ -393,36 +403,36 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           )}
           
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Username / Email Terdaftar</label>
+            <label className="text-xs font-bold text-slate-600 ml-1 uppercase tracking-wider">Username / Email Terdaftar</label>
             <div className="relative">
-              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input 
                 type="text"
                 value={email || ''}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Masukkan username (admin) atau email..."
                 required
-                className="w-full bg-white border border-gray-200 rounded-2xl py-4 pl-12 pr-4 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none transition-all text-sm font-medium"
+                className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl py-4 pl-12 pr-4 focus:bg-white focus:ring-4 focus:ring-emerald-700/10 focus:border-emerald-700 outline-none transition-all text-sm font-medium"
               />
             </div>
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-bold text-gray-600 ml-1 uppercase tracking-wider">Password</label>
+            <label className="text-xs font-bold text-slate-600 ml-1 uppercase tracking-wider">Password</label>
             <div className="relative">
-              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input 
                 type={showPassword ? 'text' : 'password'}
                 value={password || ''}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 required
-                className="w-full bg-white border border-gray-200 rounded-2xl py-4 pl-12 pr-12 focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green outline-none transition-all text-sm font-medium"
+                className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl py-4 pl-12 pr-12 focus:bg-white focus:ring-4 focus:ring-emerald-700/10 focus:border-emerald-700 outline-none transition-all text-sm font-medium"
               />
               <button 
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer p-1"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-1"
               >
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -432,24 +442,24 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           <button 
             type="submit"
             disabled={isLoading || !email.trim() || !password.trim()}
-            className="w-full gradient-bg text-white font-bold py-4 rounded-2xl shadow-lg shadow-hw-green/20 hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-gradient-to-r from-slate-900 via-emerald-950 to-emerald-900 hover:from-slate-950 hover:to-emerald-950 border border-emerald-500/30 text-white font-bold py-4 rounded-2xl shadow-lg shadow-emerald-950/20 hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isLoading ? <Loader2 className="animate-spin" size={20} /> : 'Masuk Sekarang'}
+            {isLoading ? <Loader2 className="animate-spin text-amber-300" size={20} /> : <span>Masuk Sekarang</span>}
           </button>
 
           {/* Card Cek Status Akun / Email */}
-          <div className="w-full bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/50 border border-emerald-200/90 rounded-3xl p-4 my-3 shadow-sm">
-            <div className="flex items-center gap-2 mb-1 text-emerald-900">
-              <Search size={16} className="text-emerald-700" />
+          <div className="w-full bg-gradient-to-br from-slate-50 via-white to-emerald-50/50 border border-emerald-200/80 rounded-2xl p-4 my-3 shadow-xs">
+            <div className="flex items-center gap-2 mb-1 text-emerald-950">
+              <Search size={16} className="text-emerald-800" />
               <h3 className="text-xs font-extrabold font-display">Cek Status Akun / Email</h3>
             </div>
-            <p className="text-[11px] text-gray-600 mb-2.5 leading-relaxed">
+            <p className="text-[11px] text-slate-600 mb-2.5 leading-relaxed">
               Ketik email Anda untuk mendeteksi apakah akun Anggota HW sudah aktif di aplikasi.
             </p>
 
             <div className="flex gap-2">
               <div className="relative flex-1">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                 <input
                   type="email"
                   value={checkEmailInput || ''}
@@ -464,7 +474,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                     }
                   }}
                   placeholder="nama@email.com"
-                  className="w-full bg-white border border-emerald-200 rounded-xl py-2.5 pl-8 pr-7 text-xs font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+                  className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-8 pr-7 text-xs font-medium focus:ring-2 focus:ring-emerald-700/15 focus:border-emerald-700 outline-none transition-all"
                 />
                 {checkEmailInput && (
                   <button
@@ -473,7 +483,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                       setCheckEmailInput('');
                       if (checkResult) setCheckResult(null);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-emerald-700 transition-colors cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-800 transition-colors cursor-pointer"
                   >
                     <X size={14} />
                   </button>
@@ -483,7 +493,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
                 type="button"
                 onClick={(e) => handleCheckEmailStatus(e)}
                 disabled={isCheckingEmail}
-                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                className="bg-emerald-900 hover:bg-emerald-950 text-amber-200 font-bold text-xs px-3.5 py-2.5 rounded-xl shadow-xs transition-all flex items-center justify-center gap-1 shrink-0 cursor-pointer"
               >
                 {isCheckingEmail ? <Loader2 size={14} className="animate-spin" /> : 'Cek Status'}
               </button>
@@ -582,9 +592,9 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
               <button 
                 type="submit"
                 disabled={isCheckingForgot}
-                className="w-full gradient-bg text-white font-bold py-4 rounded-2xl shadow-lg shadow-hw-green/20 hover:opacity-90 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full bg-gradient-to-r from-slate-900 via-emerald-950 to-emerald-900 hover:from-slate-950 hover:to-emerald-950 border border-emerald-500/30 text-white font-bold py-4 rounded-2xl shadow-lg shadow-emerald-950/20 hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
-                {isCheckingForgot ? <Loader2 className="animate-spin" size={20} /> : <><Key size={18} /> Cek Password Akun</>}
+                {isCheckingForgot ? <Loader2 className="animate-spin text-amber-300" size={20} /> : <><Key size={18} className="text-amber-300" /> <span>Cek Password Akun</span></>}
               </button>
             </form>
           ) : (
@@ -799,7 +809,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
       <div className="mt-8 mb-2 text-center flex flex-col gap-3 pt-5 border-t border-slate-100 w-full">
         <p className="text-slate-600 text-sm font-medium">
           Belum punya akun?{' '}
-          <Link to="/register" className="text-teal-700 font-extrabold hover:underline">
+          <Link to="/register" className="text-emerald-800 font-extrabold hover:text-emerald-950 hover:underline">
             Daftar Sekarang
           </Link>
         </p>
@@ -807,7 +817,7 @@ Mohon bantuan verifikasi akun saya. Terima kasih.`);
           <button 
             type="button"
             onClick={() => setShowForgotModal(true)}
-            className="text-xs font-bold text-teal-700 hover:text-teal-900 hover:underline uppercase tracking-wider cursor-pointer py-2 px-4 bg-emerald-50/70 hover:bg-emerald-50 rounded-xl border border-teal-200/70 transition-all inline-block mx-auto"
+            className="text-xs font-bold text-slate-700 hover:text-emerald-950 uppercase tracking-wider cursor-pointer py-2 px-4 bg-slate-50 hover:bg-emerald-50/70 rounded-xl border border-slate-200 hover:border-emerald-300 transition-all inline-block mx-auto"
           >
             Lupa Password / Hubungi Admin
           </button>
