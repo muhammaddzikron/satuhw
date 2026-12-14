@@ -624,7 +624,7 @@ function handleSyncDatabase() {
   ensureHeaders('Materi', ['id', 'judul', 'konten', 'kategori', 'tanggal', 'coverImage', 'driveUrl']);
   ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'lirik', 'audioUrl']);
   ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
-  ensureHeaders('Training_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota', 'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt']);
+  ensureHeaders('Training_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'statusPembayaran', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'activityId', 'jenisPelatihan', 'biayaPelatihan', 'noKta', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota', 'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt', 'updatedAt']);
   ensureHeaders('Activity_Applications', ['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
@@ -3015,6 +3015,11 @@ function handleGetTrainingApplications() {
             pelatihanAkanDiikuti: rPelatihan,
             asalDaerah: getRobustValue(row, ['asalDaerah', 'asaldaerah', 'asalKwarda', 'asalkwarda', 'kwarda', 'kwarcab', 'Asal Daerah', 'Asal Kwarda']) || '',
             status: getRobustValue(row, ['status', 'Status']) || 'approved',
+            statusPembayaran: getRobustValue(row, ['statusPembayaran', 'statuspembayaran', 'Status Pembayaran', 'pembayaran']) || '',
+            activityId: getRobustValue(row, ['activityId', 'activityid']) || '',
+            jenisPelatihan: getRobustValue(row, ['jenisPelatihan', 'jenispelatihan']) || '',
+            biayaPelatihan: getRobustValue(row, ['biayaPelatihan', 'biayapelatihan', 'biaya']) || '',
+            noKta: getRobustValue(row, ['noKta', 'nokta', 'nomorKta', 'nomorkta', 'nbm']) || '',
             tanggalAjuan: formatDateVal(getRobustValue(row, ['tanggalAjuan', 'tanggalajuan', 'tanggalDaftar', 'tanggaldaftar', 'Tanggal'])) || new Date().toISOString(),
             tempatLahir: getRobustValue(row, ['tempatLahir', 'tempatlahir', 'Tempat Lahir']) || '',
             tanggalLahir: formatDateVal(getRobustValue(row, ['tanggalLahir', 'tanggallahir', 'Tanggal Lahir'])),
@@ -3034,7 +3039,8 @@ function handleGetTrainingApplications() {
             preTestSubmittedAt: formatDateVal(getRobustValue(row, ['preTestSubmittedAt', 'pretestsubmittedat'])),
             postTestScore: getRobustValue(row, ['postTestScore', 'posttestscore', 'postTest', 'posttest']),
             postTestData: getRobustValue(row, ['postTestData', 'posttestdata']),
-            postTestSubmittedAt: formatDateVal(getRobustValue(row, ['postTestSubmittedAt', 'posttestsubmittedat']))
+            postTestSubmittedAt: formatDateVal(getRobustValue(row, ['postTestSubmittedAt', 'posttestsubmittedat'])),
+            updatedAt: formatDateVal(getRobustValue(row, ['updatedAt', 'updatedat']))
           };
 
           allTrainApps.push(cleanApp);
@@ -3473,6 +3479,13 @@ function handleSaveTrainingApplication(data) {
   if (data.asalDaerah !== undefined) app.asaldaerah = data.asalDaerah;
   if (data.pelatihGolongan !== undefined) app.pelatihgolongan = data.pelatihGolongan;
   if (data.golonganAnggota !== undefined) app.golongananggota = data.golonganAnggota;
+  if (data.status !== undefined) app.status = data.status;
+  if (data.statusPembayaran !== undefined) app.statuspembayaran = data.statusPembayaran;
+  if (data.activityId !== undefined) app.activityid = data.activityId;
+  if (data.jenisPelatihan !== undefined) app.jenispelatihan = data.jenisPelatihan;
+  if (data.biayaPelatihan !== undefined) app.biayapelatihan = data.biayaPelatihan;
+  if (data.noKta !== undefined || data.nomorKta !== undefined) app.nokta = data.noKta || data.nomorKta;
+  app.updatedat = data.updatedAt || new Date().toISOString();
   
   var rowData = new Array(headers.length).fill("");
   headers.forEach(function(header, i) {
@@ -3491,6 +3504,12 @@ function handleSaveTrainingApplication(data) {
       else if (header === 'tanggalpelatihan') val = app.tanggalPelatihan || app.TanggalPelatihan;
       else if (header === 'pelatihgolongan') val = app.pelatihGolongan || app.PelatihGolongan;
       else if (header === 'golongananggota') val = app.golonganAnggota || app.GolonganAnggota;
+      else if (header === 'statuspembayaran') val = app.statusPembayaran || app.StatusPembayaran;
+      else if (header === 'activityid') val = app.activityId || app.ActivityId;
+      else if (header === 'jenispelatihan') val = app.jenisPelatihan || app.JenisPelatihan;
+      else if (header === 'biayapelatihan') val = app.biayaPelatihan || app.BiayaPelatihan;
+      else if (header === 'nokta') val = app.noKta || app.NoKta || app.nomorKta;
+      else if (header === 'updatedat') val = app.updatedAt || app.UpdatedAt;
     }
     rowData[i] = val !== undefined ? val : "";
   });

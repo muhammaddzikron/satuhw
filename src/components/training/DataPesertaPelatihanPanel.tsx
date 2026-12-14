@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search, Plus, FileSpreadsheet, FileText, CheckCircle2, Clock, XCircle,
-  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft
+  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft, Loader2
 } from 'lucide-react';
 import {
   normalizeTrainingKey,
@@ -32,10 +32,10 @@ interface DataPesertaPelatihanPanelProps {
   onReject: (app: any) => void;
   onTogglePayment: (app: any) => Promise<void>;
   onDelete: (app: any) => Promise<void>;
-  onBulkUpdateStatus?: (apps: any[], nextStatus: 'approved' | 'pending') => Promise<void>;
-  onBulkUpdatePayment?: (apps: any[], nextPayment: 'Lunas' | 'Belum Lunas') => Promise<void>;
-  onBulkMoveTraining?: (apps: any[], targetActivity: any) => Promise<void>;
-  onBulkDelete?: (apps: any[]) => Promise<void>;
+  onBulkUpdateStatus?: (apps: any[], nextStatus: 'approved' | 'pending', onProgress?: (done: number, total: number) => void) => Promise<void>;
+  onBulkUpdatePayment?: (apps: any[], nextPayment: 'Lunas' | 'Belum Lunas', onProgress?: (done: number, total: number) => void) => Promise<void>;
+  onBulkMoveTraining?: (apps: any[], targetActivity: any, onProgress?: (done: number, total: number) => void) => Promise<void>;
+  onBulkDelete?: (apps: any[], onProgress?: (done: number, total: number) => void) => Promise<void>;
   onSendWaTagihan: (app: any) => void;
   onExportExcel: (filteredRows: any[]) => void;
   onExportPdf: (filteredRows: any[]) => void;
@@ -84,8 +84,10 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   // Bulk selection state
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgressText, setBulkProgressText] = useState<string | null>(null);
   const [bulkTargetActivityId, setBulkTargetActivityId] = useState('');
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
+  const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
 
   const resolveMember = (app: any) => {
     if (!app) return null;
@@ -268,17 +270,27 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   };
 
   const validSelectedIds = useMemo(() => {
-    const existing = new Set(visibleTrainingApps.map(a => String(a.id)));
+    const existing = new Set(filteredApps.map(a => String(a.id)));
     return selectedIds.filter(id => existing.has(id));
-  }, [selectedIds, visibleTrainingApps]);
+  }, [selectedIds, filteredApps]);
 
   const selectedApps = useMemo(() => {
     const set = new Set(validSelectedIds);
-    return visibleTrainingApps.filter(a => set.has(String(a.id)));
-  }, [visibleTrainingApps, validSelectedIds]);
+    return filteredApps.filter(a => set.has(String(a.id)));
+  }, [filteredApps, validSelectedIds]);
 
   const allPageSelected =
     paginatedRows.length > 0 && paginatedRows.every(row => validSelectedIds.includes(String(row.id)));
+  const somePageSelected =
+    paginatedRows.some(row => validSelectedIds.includes(String(row.id))) && !allPageSelected;
+  const allFilteredSelected =
+    filteredApps.length > 0 && validSelectedIds.length === filteredApps.length;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = somePageSelected;
+    }
+  }, [somePageSelected]);
 
   const toggleSelectPage = () => {
     const pageIds = paginatedRows.map(r => String(r.id));
@@ -299,14 +311,24 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       : [];
   }, [settings?.trainingActivities]);
 
-  const runBulkAction = async (fn: () => Promise<void>, clearSelection = true) => {
+  const runBulkAction = async (
+    label: string,
+    fn: (onProgress: (done: number, total: number) => void) => Promise<void>,
+    clearSelection = true
+  ) => {
     if (selectedApps.length === 0 || bulkBusy) return;
     setBulkBusy(true);
+    setBulkProgressText(`${label} (${selectedApps.length} peserta)...`);
     try {
-      await fn();
+      await fn((done, total) => {
+        setBulkProgressText(`${label} (${done}/${total} peserta)...`);
+      });
       if (clearSelection) setSelectedIds([]);
+    } catch (err) {
+      console.error('Bulk training action error:', err);
     } finally {
       setBulkBusy(false);
+      setBulkProgressText(null);
     }
   };
 
@@ -571,41 +593,58 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       </div>
 
       {/* Bulk Action Bar */}
-      {validSelectedIds.length > 0 && (
+      {(validSelectedIds.length > 0 || bulkBusy) && (
         <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-3.5 shadow-xs flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold tabular-nums">
                 {validSelectedIds.length} dipilih
               </span>
-              {filteredApps.length > paginatedRows.length && validSelectedIds.length < filteredApps.length && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(filteredApps.map(a => String(a.id)))}
-                  className="text-emerald-800 hover:underline font-semibold cursor-pointer"
-                >
-                  Pilih semua {filteredApps.length} hasil filter
-                </button>
+              {bulkBusy && bulkProgressText ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-semibold tabular-nums">
+                  <Loader2 size={13} className="animate-spin text-emerald-700" />
+                  {bulkProgressText}
+                </span>
+              ) : (
+                <>
+                  {filteredApps.length > paginatedRows.length && !allFilteredSelected && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(filteredApps.map(a => String(a.id)))}
+                      className="text-emerald-800 hover:underline font-semibold cursor-pointer"
+                    >
+                      Pilih semua {filteredApps.length} hasil filter
+                    </button>
+                  )}
+                  {allFilteredSelected && filteredApps.length > paginatedRows.length && (
+                    <span className="text-emerald-800 font-semibold">
+                      Semua {filteredApps.length} hasil filter dipilih
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+                  >
+                    Batal Pilih
+                  </button>
+                </>
               )}
-              <button
-                type="button"
-                onClick={() => setSelectedIds([])}
-                className="text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
-              >
-                Batal Pilih
-              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={bulkBusy}
+                disabled={bulkBusy || selectedApps.length === 0}
                 onClick={() =>
-                  runBulkAction(async () => {
+                  runBulkAction('Mengaktifkan peserta', async (onProgress) => {
                     if (onBulkUpdateStatus) {
-                      await onBulkUpdateStatus(selectedApps, 'approved');
+                      await onBulkUpdateStatus(selectedApps, 'approved', onProgress);
                     } else {
-                      for (const app of selectedApps) await onApprove(app);
+                      for (let i = 0; i < selectedApps.length; i++) {
+                        await onApprove(selectedApps[i]);
+                        onProgress(i + 1, selectedApps.length);
+                      }
                     }
                   })
                 }
@@ -615,13 +654,16 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               </button>
               <button
                 type="button"
-                disabled={bulkBusy}
+                disabled={bulkBusy || selectedApps.length === 0}
                 onClick={() =>
-                  runBulkAction(async () => {
+                  runBulkAction('Mengubah ke Menunggu', async (onProgress) => {
                     if (onBulkUpdateStatus) {
-                      await onBulkUpdateStatus(selectedApps, 'pending');
+                      await onBulkUpdateStatus(selectedApps, 'pending', onProgress);
                     } else {
-                      for (const app of selectedApps) await onSetPending(app);
+                      for (let i = 0; i < selectedApps.length; i++) {
+                        await onSetPending(selectedApps[i]);
+                        onProgress(i + 1, selectedApps.length);
+                      }
                     }
                   })
                 }
@@ -633,16 +675,24 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                 <>
                   <button
                     type="button"
-                    disabled={bulkBusy}
-                    onClick={() => runBulkAction(() => onBulkUpdatePayment(selectedApps, 'Lunas'))}
+                    disabled={bulkBusy || selectedApps.length === 0}
+                    onClick={() =>
+                      runBulkAction('Menandai Lunas', (onProgress) =>
+                        onBulkUpdatePayment(selectedApps, 'Lunas', onProgress)
+                      )
+                    }
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
                     <Wallet size={13} /> Lunas
                   </button>
                   <button
                     type="button"
-                    disabled={bulkBusy}
-                    onClick={() => runBulkAction(() => onBulkUpdatePayment(selectedApps, 'Belum Lunas'))}
+                    disabled={bulkBusy || selectedApps.length === 0}
+                    onClick={() =>
+                      runBulkAction('Menandai Belum Lunas', (onProgress) =>
+                        onBulkUpdatePayment(selectedApps, 'Belum Lunas', onProgress)
+                      )
+                    }
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                   >
                     Belum Lunas
@@ -652,7 +702,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               {canDeleteParticipant && (
                 <button
                   type="button"
-                  disabled={bulkBusy}
+                  disabled={bulkBusy || selectedApps.length === 0}
                   onClick={() => setConfirmBulkDeleteOpen(true)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                 >
@@ -670,6 +720,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               <select
                 value={bulkTargetActivityId}
                 onChange={(e) => setBulkTargetActivityId(e.target.value)}
+                disabled={bulkBusy}
                 className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-xs font-semibold text-slate-800 outline-none max-w-xs"
               >
                 <option value="">-- Pilih Pelatihan Tujuan --</option>
@@ -681,14 +732,14 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               </select>
               <button
                 type="button"
-                disabled={bulkBusy || !bulkTargetActivityId}
+                disabled={bulkBusy || !bulkTargetActivityId || selectedApps.length === 0}
                 onClick={() => {
                   const targetAct = availableTrainingActivities.find(
                     (a: any) => String(a.id || a.namaKegiatan) === bulkTargetActivityId
                   );
                   if (!targetAct) return;
-                  runBulkAction(async () => {
-                    await onBulkMoveTraining(selectedApps, targetAct);
+                  runBulkAction('Memindahkan peserta', async (onProgress) => {
+                    await onBulkMoveTraining(selectedApps, targetAct, onProgress);
                     setBulkTargetActivityId('');
                   });
                 }}
@@ -709,11 +760,13 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
                 <th className="py-3 pl-4 pr-2 w-10">
                   <input
+                    ref={selectAllCheckboxRef}
                     type="checkbox"
                     checked={allPageSelected}
                     onChange={toggleSelectPage}
+                    disabled={bulkBusy || paginatedRows.length === 0}
                     aria-label="Pilih semua peserta pelatihan di halaman ini"
-                    className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                    className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 disabled:opacity-50"
                   />
                 </th>
                 <th className="py-3 px-2 w-10 text-center">No</th>
@@ -1153,18 +1206,21 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                 type="button"
                 disabled={bulkBusy}
                 onClick={() =>
-                  runBulkAction(async () => {
+                  runBulkAction('Menghapus peserta', async (onProgress) => {
                     if (onBulkDelete) {
-                      await onBulkDelete(selectedApps);
+                      await onBulkDelete(selectedApps, onProgress);
                     } else {
-                      for (const app of selectedApps) await onDelete(app);
+                      for (let i = 0; i < selectedApps.length; i++) {
+                        await onDelete(selectedApps[i]);
+                        onProgress(i + 1, selectedApps.length);
+                      }
                     }
                     setConfirmBulkDeleteOpen(false);
                   })
                 }
                 className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {bulkBusy ? 'Menghapus...' : `Ya, Hapus ${validSelectedIds.length} Peserta`}
+                {bulkBusy ? (bulkProgressText || 'Menghapus...') : `Ya, Hapus ${validSelectedIds.length} Peserta`}
               </button>
             </div>
           </div>

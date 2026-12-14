@@ -80,6 +80,110 @@ let sharedTrainingAppsChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
 let sharedSettingsChannel: SpreadsheetRealtimeChannel<any> | null = null;
 let sharedActivitiesChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
 
+const TRAINING_PAYMENT_MAP_LOCAL_KEY = 'hw_training_payment_map';
+const TRAINING_PAYMENT_MAP_TS_KEY = 'hw_training_payment_map_ts';
+let TRAINING_BULK_WRITE_LOCK_UNTIL = 0;
+
+function normalizeTrainingPaymentStatus(raw: unknown): 'Lunas' | 'Belum Lunas' | '' {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  if (s === 'l' || (s.includes('lunas') && !s.includes('belum'))) return 'Lunas';
+  if (s === 'b' || s.includes('belum')) return 'Belum Lunas';
+  return '';
+}
+
+function parseTrainingPaymentMap(raw: unknown): Record<string, 'Lunas' | 'Belum Lunas'> {
+  const result: Record<string, 'Lunas' | 'Belum Lunas'> = {};
+  let obj: any = null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    obj = raw;
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) obj = parsed;
+      } catch {}
+    }
+  }
+  if (!obj) return result;
+  Object.entries(obj).forEach(([k, v]) => {
+    const key = String(k || '').trim();
+    const norm = normalizeTrainingPaymentStatus(v);
+    if (key && norm) result[key] = norm;
+  });
+  return result;
+}
+
+function serializeCompactTrainingPaymentMap(map: Record<string, 'Lunas' | 'Belum Lunas'>): string {
+  const compact: Record<string, 'L' | 'B'> = {};
+  Object.entries(map || {}).forEach(([k, v]) => {
+    const key = String(k || '').trim();
+    const norm = normalizeTrainingPaymentStatus(v);
+    if (key && norm) {
+      compact[key] = norm === 'Lunas' ? 'L' : 'B';
+    }
+  });
+  return JSON.stringify(compact);
+}
+
+function readLocalTrainingPaymentMap(): Record<string, 'Lunas' | 'Belum Lunas'> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(TRAINING_PAYMENT_MAP_LOCAL_KEY);
+    if (raw) {
+      const parsed = parseTrainingPaymentMap(raw);
+      if (Object.keys(parsed).length > 0) return parsed;
+    }
+  } catch {}
+  try {
+    const rawSettings = localStorage.getItem('hw_settings');
+    if (rawSettings) {
+      const parsedSettings = JSON.parse(rawSettings);
+      if (parsedSettings?.trainingPaymentMap) {
+        return parseTrainingPaymentMap(parsedSettings.trainingPaymentMap);
+      }
+    }
+  } catch {}
+  return {};
+}
+
+function readLocalTrainingPaymentMapTs(): number {
+  if (typeof localStorage === 'undefined') return 0;
+  try {
+    return Number(localStorage.getItem(TRAINING_PAYMENT_MAP_TS_KEY) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLocalTrainingPaymentMap(
+  map: Record<string, 'Lunas' | 'Belum Lunas'>,
+  ts: number = Date.now()
+): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(TRAINING_PAYMENT_MAP_LOCAL_KEY, serializeCompactTrainingPaymentMap(map));
+    localStorage.setItem(TRAINING_PAYMENT_MAP_TS_KEY, String(ts));
+  } catch {}
+}
+
+function applyTrainingPaymentMapToList(
+  list: any[],
+  paymentMap?: Record<string, 'Lunas' | 'Belum Lunas'>
+): any[] {
+  if (!Array.isArray(list)) return [];
+  const map = paymentMap || readLocalTrainingPaymentMap();
+  if (!map || Object.keys(map).length === 0) return list;
+  return list.map((item) => {
+    if (!item || !item.id) return item;
+    const mapped = map[String(item.id).trim()];
+    if (!mapped) return item;
+    if (item.statusPembayaran === mapped) return item;
+    return { ...item, statusPembayaran: mapped };
+  });
+}
+
 export { API_URL, IS_API_VALID, updateApiUrlFromStorage, fetchSheetsApi };
 export { parseRolesField, applyMemberOverrides, applyMemberListOverrides, invalidateMemberOverridesCache };
 
@@ -3267,8 +3371,12 @@ export const sheetsService = {
       }
 
       combined = filterDeletedTrainingApps(combined, [], deletedIds);
-      const cleanTrainings = consolidateTrainingApplications(combined).filter(
-        (t: any) => !isLegacySoloTrainingParticipant(t)
+      const paymentMap = readLocalTrainingPaymentMap();
+      const cleanTrainings = applyTrainingPaymentMapToList(
+        consolidateTrainingApplications(combined).filter(
+          (t: any) => !isLegacySoloTrainingParticipant(t)
+        ),
+        paymentMap
       );
       safeStorageSet('training_applications', cleanTrainings);
       MEMORY_CACHE.set('trainingApplications', { data: cleanTrainings, timestamp: Date.now() });
@@ -3315,16 +3423,18 @@ export const sheetsService = {
         if (!Array.isArray(parsed)) return null;
         const deletedIds = readDeletedIds();
         const nonLegacyActs = readNonLegacyActs();
-        const consolidated = consolidateTrainingApplications(
-          parsed
-            .filter(
-              (t: any) =>
-                t &&
-                !isLegacySoloTrainingParticipant(t) &&
-                !isTrainingRecordBlockedByTombstone(t, [], deletedIds) &&
-                !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
-            )
-            .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs))
+        const consolidated = applyTrainingPaymentMapToList(
+          consolidateTrainingApplications(
+            parsed
+              .filter(
+                (t: any) =>
+                  t &&
+                  !isLegacySoloTrainingParticipant(t) &&
+                  !isTrainingRecordBlockedByTombstone(t, [], deletedIds) &&
+                  !isPlainJayaMelati1OrphanParticipant(t, nonLegacyActs)
+              )
+              .map((t: any) => normalizeParticipantProgramWithActivities(t, nonLegacyActs))
+          )
         );
         MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
         return consolidated;
@@ -3339,9 +3449,14 @@ export const sheetsService = {
         intervalMs: 15000,
         minFocusGapMs: 5000,
         windowEventNames: ['training_applications_updated'],
-        storageKeys: ['training_applications', 'hw_deleted_training_ids'],
+        storageKeys: ['training_applications', 'hw_deleted_training_ids', TRAINING_PAYMENT_MAP_LOCAL_KEY],
         readLocal: readLocalConsolidated,
-        fetchRemote: () => this.getTrainingApplications(true),
+        fetchRemote: async () => {
+          if (Date.now() < TRAINING_BULK_WRITE_LOCK_UNTIL) {
+            return null;
+          }
+          return this.getTrainingApplications(true);
+        },
       });
     }
 
@@ -3442,6 +3557,11 @@ export const sheetsService = {
     });
     filtered.unshift(newApp);
     const consolidated = consolidateTrainingApplications(filtered);
+    const explicitPay = normalizeTrainingPaymentStatus(newApp.statusPembayaran);
+    if (explicitPay && newApp.id) {
+      const nextPayMap = { ...readLocalTrainingPaymentMap(), [String(newApp.id).trim()]: explicitPay };
+      writeLocalTrainingPaymentMap(nextPayMap, Date.now());
+    }
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
@@ -3891,6 +4011,618 @@ export const sheetsService = {
     }
 
     return { success: true, application: updated };
+  },
+
+  async bulkUpdateTrainingStatus(
+    apps: any[],
+    nextStatus: 'approved' | 'pending',
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ success: boolean; total: number; syncedCount: number; failedCount: number }> {
+    const targets = Array.isArray(apps) ? apps.filter((a) => a && a.id) : [];
+    const total = targets.length;
+    if (total === 0) return { success: true, total: 0, syncedCount: 0, failedCount: 0 };
+
+    const nowIso = new Date().toISOString();
+    TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + Math.max(45000, total * 2500);
+    clearSheetsCache('trainingApplications');
+
+    try {
+      // 1. Atomic local update
+      let localList: any[] = [];
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) localList = parsed;
+        }
+      } catch {}
+      if (localList.length === 0) {
+        const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+        if (Array.isArray(cached)) localList = [...cached];
+      }
+
+      const targetMap = new Map<string, any>();
+      targets.forEach((a) => {
+        targetMap.set(String(a.id).trim(), { ...a, status: nextStatus, updatedAt: nowIso });
+      });
+
+      const updatedLocal = localList.map((item: any) => {
+        const key = String(item?.id || '').trim();
+        return targetMap.has(key) ? { ...item, status: nextStatus, updatedAt: nowIso } : item;
+      });
+      targetMap.forEach((val, key) => {
+        if (!updatedLocal.some((item: any) => String(item?.id || '').trim() === key)) {
+          updatedLocal.unshift(val);
+        }
+      });
+
+      const consolidated = applyTrainingPaymentMapToList(consolidateTrainingApplications(updatedLocal));
+      safeStorageSet('training_applications', consolidated);
+      MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_status_updated', status: nextStatus, count: total });
+
+      // 2. Concurrent Google Sheets writes via updateTrainingStatus (actually updates the `status` column!)
+      updateApiUrlFromStorage();
+      let syncedCount = 0;
+      let failedCount = 0;
+      let done = 0;
+      onProgress?.(0, total);
+
+      if (IS_API_VALID) {
+        const batchSize = 6;
+        for (let i = 0; i < targets.length; i += batchSize) {
+          const chunk = targets.slice(i, i + batchSize);
+          const results = await Promise.allSettled(
+            chunk.map(async (app) => {
+              const id = String(app.id).trim();
+              await this.post({
+                action: 'updateTrainingStatus',
+                id,
+                status: nextStatus
+              });
+              return id;
+            })
+          );
+          results.forEach((r) => {
+            if (r.status === 'fulfilled') syncedCount += 1;
+            else failedCount += 1;
+          });
+          done += chunk.length;
+          onProgress?.(done, total);
+        }
+
+        // 3. When approving in bulk, fetch members ONCE and sync only members needing jati1 role / pelatihan
+        if (nextStatus === 'approved') {
+          try {
+            const members = await this.getMembers();
+            const normalizeKta = (v: unknown): string => {
+              const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+              return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+            };
+            const isBasicRole = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+
+            const memberUpdates: any[] = [];
+            const seenMemberIds = new Set<string>();
+
+            targets.forEach((app) => {
+              const appUid = String(app.userId || '').trim();
+              const appEmail = String(app.email || '').toLowerCase().trim();
+              const appKta = normalizeKta(app.noKta || app.nomorKta || app.nbm);
+              const appNama = String(app.nama || app.namaLengkap || '').toLowerCase().trim();
+
+              const m = members.find((x: any) => {
+                if (appUid && String(x.id) === appUid) return true;
+                if (appEmail && x.email && String(x.email).toLowerCase().trim() === appEmail) return true;
+                if (appKta) {
+                  const cands = [x.noKta, x.nomorKta, x.nbm, (x as any).nomorKtaHwJateng];
+                  if (cands.some((c) => normalizeKta(c) === appKta)) return true;
+                }
+                if (appNama && String(x.namaLengkap || (x as any).nama || '').toLowerCase().trim() === appNama) return true;
+                return false;
+              });
+
+              if (!m || seenMemberIds.has(String(m.id))) return;
+              seenMemberIds.add(String(m.id));
+
+              const pelatihanList: string[] = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
+              let changed = false;
+              if (app.pelatihanAkanDiikuti && !pelatihanList.includes(app.pelatihanAkanDiikuti)) {
+                pelatihanList.push(app.pelatihanAkanDiikuti);
+                changed = true;
+              }
+              if (!pelatihanList.some((p) => normalizeTrainingKey(p) === 'jati1')) {
+                pelatihanList.push('Jati 1');
+                changed = true;
+              }
+
+              const existingRoles = parseRolesField(m.roles, m.role);
+              const nextRoles = Array.from(new Set([...existingRoles, 'jati1']));
+              if (nextRoles.length !== existingRoles.length) changed = true;
+
+              const curPrimary = String(m.role || '').trim().toLowerCase();
+              const curActive = String(m.activeRole || '').trim().toLowerCase();
+              if (isBasicRole(curPrimary) || isBasicRole(curActive) || !m.isVerified || m.status !== 'approved') {
+                changed = true;
+              }
+
+              if (changed) {
+                memberUpdates.push({
+                  ...m,
+                  role: isBasicRole(curPrimary) ? 'jati1' : m.role,
+                  roles: nextRoles,
+                  activeRole: isBasicRole(curActive) ? 'jati1' : m.activeRole,
+                  statusAktivasi: 'Aktif',
+                  status: 'approved',
+                  isVerified: true,
+                  pelatihan: pelatihanList
+                });
+              }
+            });
+
+            if (memberUpdates.length > 0) {
+              const memberBatchSize = 6;
+              for (let i = 0; i < memberUpdates.length; i += memberBatchSize) {
+                const chunk = memberUpdates.slice(i, i + memberBatchSize);
+                await Promise.allSettled(
+                  chunk.map((mu) => this.saveMember(mu, { allowTrainingRoleGrant: true }))
+                );
+              }
+              clearSheetsCache('members');
+            }
+          } catch (memberSyncErr) {
+            console.warn('Bulk member role sync warning:', memberSyncErr);
+          }
+        }
+      } else {
+        syncedCount = total;
+        onProgress?.(total, total);
+      }
+
+      clearSheetsCache('trainingApplications');
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_status_done', status: nextStatus, count: total });
+
+      return { success: true, total, syncedCount, failedCount };
+    } finally {
+      TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + 3000;
+    }
+  },
+
+  async bulkUpdateTrainingPayment(
+    apps: any[],
+    nextPayment: 'Lunas' | 'Belum Lunas',
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ success: boolean; total: number; syncedCount: number }> {
+    const targets = Array.isArray(apps) ? apps.filter((a) => a && a.id) : [];
+    const total = targets.length;
+    if (total === 0) return { success: true, total: 0, syncedCount: 0 };
+
+    const nowTs = Date.now();
+    const nowIso = new Date(nowTs).toISOString();
+    TRAINING_BULK_WRITE_LOCK_UNTIL = nowTs + 60000;
+    clearSheetsCache('trainingApplications');
+
+    try {
+      // 1. Atomic local update (training_applications + hw_training_payment_map + hw_settings)
+      const nextPaymentMap: Record<string, 'Lunas' | 'Belum Lunas'> = {
+        ...readLocalTrainingPaymentMap()
+      };
+      const targetIds = new Set<string>();
+      targets.forEach((a) => {
+        const id = String(a.id).trim();
+        if (id) {
+          targetIds.add(id);
+          nextPaymentMap[id] = nextPayment;
+        }
+      });
+      writeLocalTrainingPaymentMap(nextPaymentMap, nowTs);
+
+      try {
+        const storedSettings = localStorage.getItem('hw_settings');
+        if (storedSettings) {
+          const parsedSettings = JSON.parse(storedSettings);
+          if (parsedSettings && typeof parsedSettings === 'object') {
+            safeStorageSet('hw_settings', {
+              ...parsedSettings,
+              trainingPaymentMap: nextPaymentMap,
+              trainingPaymentMapUpdatedAt: String(nowTs)
+            });
+          }
+        }
+      } catch {}
+
+      let localList: any[] = [];
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) localList = parsed;
+        }
+      } catch {}
+      if (localList.length === 0) {
+        const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+        if (Array.isArray(cached)) localList = [...cached];
+      }
+
+      const updatedLocal = localList.map((item: any) => {
+        const key = String(item?.id || '').trim();
+        return targetIds.has(key) ? { ...item, statusPembayaran: nextPayment, updatedAt: nowIso } : item;
+      });
+      targets.forEach((a) => {
+        const key = String(a.id).trim();
+        if (!updatedLocal.some((item: any) => String(item?.id || '').trim() === key)) {
+          updatedLocal.unshift({ ...a, statusPembayaran: nextPayment, updatedAt: nowIso });
+        }
+      });
+
+      const consolidated = applyTrainingPaymentMapToList(consolidateTrainingApplications(updatedLocal), nextPaymentMap);
+      safeStorageSet('training_applications', consolidated);
+      MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_payment_updated', payment: nextPayment, count: total });
+
+      onProgress?.(Math.max(1, Math.floor(total * 0.4)), total);
+
+      // 2. ONE single Google Spreadsheet POST saves ALL payment statuses atomically & persistently!
+      updateApiUrlFromStorage();
+      if (IS_API_VALID) {
+        await this.post({
+          action: 'saveSettings',
+          settings: {
+            trainingPaymentMap: serializeCompactTrainingPaymentMap(nextPaymentMap),
+            trainingPaymentMapUpdatedAt: String(nowTs)
+          }
+        });
+        onProgress?.(Math.max(1, Math.floor(total * 0.8)), total);
+
+        // 3. Best-effort sync to linked Users records (fetched ONCE, updated in parallel chunks of 6)
+        try {
+          const members = await this.getMembers();
+          const normalizeKta = (v: unknown): string => {
+            const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+            return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+          };
+          const memberPayVal = nextPayment === 'Lunas' ? 'Lunas' : 'Belum Bayar';
+          const toSync: any[] = [];
+          const seenMemberIds = new Set<string>();
+
+          targets.forEach((app) => {
+            const appUid = String(app.userId || '').trim();
+            const appEmail = String(app.email || '').toLowerCase().trim();
+            const appKta = normalizeKta(app.noKta || app.nomorKta || app.nbm);
+            const appNama = String(app.nama || app.namaLengkap || '').toLowerCase().trim();
+
+            const m = members.find((x: any) => {
+              if (appUid && String(x.id) === appUid) return true;
+              if (appEmail && x.email && String(x.email).toLowerCase().trim() === appEmail) return true;
+              if (appKta) {
+                const cands = [x.noKta, x.nomorKta, x.nbm, (x as any).nomorKtaHwJateng];
+                if (cands.some((c) => normalizeKta(c) === appKta)) return true;
+              }
+              if (appNama && String(x.namaLengkap || (x as any).nama || '').toLowerCase().trim() === appNama) return true;
+              return false;
+            });
+
+            if (!m || seenMemberIds.has(String(m.id))) return;
+            seenMemberIds.add(String(m.id));
+            const curNorm = normalizeTrainingPaymentStatus(m.statusPembayaran);
+            if (curNorm !== nextPayment) {
+              toSync.push({ ...m, statusPembayaran: memberPayVal });
+            }
+          });
+
+          if (toSync.length > 0) {
+            const batchSize = 6;
+            for (let i = 0; i < toSync.length; i += batchSize) {
+              const chunk = toSync.slice(i, i + batchSize);
+              await Promise.allSettled(
+                chunk.map((mu) => this.saveMember(mu, { allowRoleAndActivationChange: false }))
+              );
+            }
+            clearSheetsCache('members');
+          }
+        } catch (memberPayErr) {
+          console.warn('Bulk member payment sync warning:', memberPayErr);
+        }
+      }
+
+      onProgress?.(total, total);
+      clearSheetsCache('trainingApplications');
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_payment_done', payment: nextPayment, count: total });
+      broadcastSpreadsheetSync('hw_settings_sync', { type: 'payment_map_updated', ts: nowTs });
+
+      return { success: true, total, syncedCount: total };
+    } finally {
+      TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + 3000;
+    }
+  },
+
+  async bulkMoveTrainingParticipants(
+    apps: any[],
+    targetActivity: any,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ success: boolean; total: number; syncedCount: number; failedCount: number }> {
+    const targets = Array.isArray(apps) ? apps.filter((a) => a && a.id) : [];
+    const total = targets.length;
+    if (total === 0 || !targetActivity) return { success: true, total: 0, syncedCount: 0, failedCount: 0 };
+
+    const nowIso = new Date().toISOString();
+    TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + Math.max(45000, total * 2500);
+    clearSheetsCache('trainingApplications');
+
+    try {
+      const patchApp = (a: any) => ({
+        ...a,
+        activityId: targetActivity.id || a.activityId,
+        pelatihanAkanDiikuti: targetActivity.namaKegiatan || a.pelatihanAkanDiikuti,
+        jenisPelatihan: targetActivity.jenisPelatihan || a.jenisPelatihan,
+        lokasiPelatihan: targetActivity.lokasi || a.lokasiPelatihan,
+        tanggalPelatihan: targetActivity.tanggal || a.tanggalPelatihan,
+        biayaPelatihan: targetActivity.biaya || a.biayaPelatihan,
+        updatedAt: nowIso
+      });
+
+      const patchedTargets = targets.map(patchApp);
+      const patchedMap = new Map<string, any>();
+      patchedTargets.forEach((p) => patchedMap.set(String(p.id).trim(), p));
+
+      let localList: any[] = [];
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) localList = parsed;
+        }
+      } catch {}
+      if (localList.length === 0) {
+        const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+        if (Array.isArray(cached)) localList = [...cached];
+      }
+
+      const updatedLocal = localList.map((item: any) => {
+        const key = String(item?.id || '').trim();
+        return patchedMap.get(key) || item;
+      });
+      const consolidated = applyTrainingPaymentMapToList(consolidateTrainingApplications(updatedLocal));
+      safeStorageSet('training_applications', consolidated);
+      MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_moved', count: total });
+
+      updateApiUrlFromStorage();
+      let syncedCount = 0;
+      let failedCount = 0;
+      let done = 0;
+      onProgress?.(0, total);
+
+      if (IS_API_VALID) {
+        const batchSize = 6;
+        for (let i = 0; i < patchedTargets.length; i += batchSize) {
+          const chunk = patchedTargets.slice(i, i + batchSize);
+          const results = await Promise.allSettled(
+            chunk.map(async (item) => {
+              try {
+                await this.post({ action: 'saveTrainingApplication', ...cleanData(item) });
+              } catch (err: any) {
+                const msg = String(err?.message || err || '').toLowerCase();
+                if (msg.includes('not found')) {
+                  await this.post({ action: 'applyTraining', ...cleanData(item), isNewParticipant: false });
+                } else {
+                  throw err;
+                }
+              }
+            })
+          );
+          results.forEach((r) => {
+            if (r.status === 'fulfilled') syncedCount += 1;
+            else failedCount += 1;
+          });
+          done += chunk.length;
+          onProgress?.(done, total);
+        }
+      } else {
+        syncedCount = total;
+        onProgress?.(total, total);
+      }
+
+      clearSheetsCache('trainingApplications');
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_moved_done', count: total });
+
+      return { success: true, total, syncedCount, failedCount };
+    } finally {
+      TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + 3000;
+    }
+  },
+
+  async bulkDeleteTrainingParticipants(
+    apps: any[],
+    onProgress?: (done: number, total: number) => void
+  ): Promise<{ success: boolean; total: number; syncedCount: number; failedCount: number }> {
+    const targets = Array.isArray(apps) ? apps.filter((a) => a && a.id) : [];
+    const total = targets.length;
+    if (total === 0) return { success: true, total: 0, syncedCount: 0, failedCount: 0 };
+
+    TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + Math.max(45000, total * 2500);
+    clearSheetsCache('trainingApplications');
+    clearSheetsCache('members');
+
+    try {
+      let localList: any[] = [];
+      try {
+        const stored = localStorage.getItem('training_applications');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) localList = parsed;
+        }
+      } catch {}
+      if (localList.length === 0) {
+        const cached = MEMORY_CACHE.get('trainingApplications')?.data;
+        if (Array.isArray(cached)) localList = [...cached];
+      }
+
+      const targetIds = new Set<string>(targets.map((a) => String(a.id).trim()));
+      const isVictim = (row: any) =>
+        row &&
+        (targetIds.has(String(row.id || '').trim()) ||
+          targets.some((t) => isSameTrainingParticipant(row, t)));
+
+      const allVictimRows = localList.filter(isVictim);
+      const allVictimIds = Array.from(
+        new Set([
+          ...Array.from(targetIds),
+          ...allVictimRows.map((r: any) => String(r?.id || '').trim()).filter(Boolean)
+        ])
+      );
+
+      // 1. Atomic local purge + tombstones + payment map cleanup
+      let remainingLocal: any[] = [];
+      let paymentMapDirty = false;
+      const nextPaymentMap = { ...readLocalTrainingPaymentMap() };
+      allVictimIds.forEach((vid) => {
+        if (nextPaymentMap[vid]) {
+          delete nextPaymentMap[vid];
+          paymentMapDirty = true;
+        }
+      });
+      if (paymentMapDirty) {
+        writeLocalTrainingPaymentMap(nextPaymentMap, Date.now());
+      }
+
+      try {
+        const dStr = localStorage.getItem('hw_deleted_training_ids');
+        const prevDeleted: string[] = dStr ? JSON.parse(dStr).map(String) : [];
+        safeStorageSet('hw_deleted_training_ids', Array.from(new Set([...prevDeleted, ...allVictimIds])));
+
+        remainingLocal = localList.filter((row: any) => !isVictim(row));
+        safeStorageSet('training_applications', remainingLocal);
+        MEMORY_CACHE.set('trainingApplications', { data: remainingLocal, timestamp: Date.now() });
+        purgeDeletedTrainingLocalCaches([...targets, ...allVictimRows]);
+      } catch {}
+
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_deleted', ids: allVictimIds });
+
+      // 2. Concurrent Google Sheets deletes
+      updateApiUrlFromStorage();
+      let syncedCount = 0;
+      let failedCount = 0;
+      let done = 0;
+      onProgress?.(0, total);
+
+      if (IS_API_VALID) {
+        const batchSize = 6;
+        for (let i = 0; i < targets.length; i += batchSize) {
+          const chunk = targets.slice(i, i + batchSize);
+          const results = await Promise.allSettled(
+            chunk.map(async (app) => {
+              const id = String(app.id).trim();
+              await this.post({
+                action: 'deleteTrainingApplication',
+                id,
+                userId: app.userId || '',
+                email: app.email || '',
+                noKta: app.noKta || app.nomorKta || app.nbm || '',
+                noWa: app.noWa || app.noHp || '',
+                nama: app.nama || app.namaLengkap || '',
+                activityId: app.activityId || '',
+                pelatihanAkanDiikuti: app.pelatihanAkanDiikuti || ''
+              });
+            })
+          );
+          results.forEach((r) => {
+            if (r.status === 'fulfilled') syncedCount += 1;
+            else failedCount += 1;
+          });
+          done += chunk.length;
+          onProgress?.(done, total);
+        }
+
+        if (paymentMapDirty) {
+          const nowTs = Date.now();
+          this.post({
+            action: 'saveSettings',
+            settings: {
+              trainingPaymentMap: serializeCompactTrainingPaymentMap(nextPaymentMap),
+              trainingPaymentMapUpdatedAt: String(nowTs)
+            }
+          }).catch(() => {});
+        }
+
+        // 3. Clean linked members ONCE (not N times!)
+        try {
+          const members = await this.getMembers();
+          const normalizeKta = (v: unknown): string => {
+            const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+            return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+          };
+
+          const memberCleanupMap = new Map<string, { member: any; victims: any[] }>();
+          targets.forEach((victim) => {
+            const vUid = String(victim.userId || '').trim();
+            const vEmail = String(victim.email || '').trim().toLowerCase();
+            const vKta = normalizeKta(victim.noKta || victim.nomorKta || victim.nbm);
+
+            const m = members.find((x: any) => {
+              if (doesTrainingRecordMatchMember(victim, x)) return true;
+              if (vUid && !vUid.startsWith('user-manual-') && String(x.id || '').trim() === vUid) return true;
+              if (vEmail && vEmail.includes('@') && String(x.email || '').trim().toLowerCase() === vEmail) return true;
+              if (vKta) {
+                const cands = [x.noKta, x.nomorKta, x.nbm, (x as any).nomorKtaHwJateng];
+                if (cands.some((c) => normalizeKta(c) === vKta)) return true;
+              }
+              return false;
+            });
+
+            if (m) {
+              const mId = String(m.id);
+              const existing = memberCleanupMap.get(mId);
+              if (existing) existing.victims.push(victim);
+              else memberCleanupMap.set(mId, { member: m, victims: [victim] });
+            }
+          });
+
+          const cleanupEntries = Array.from(memberCleanupMap.values());
+          for (let i = 0; i < cleanupEntries.length; i += 6) {
+            const chunk = cleanupEntries.slice(i, i + 6);
+            await Promise.allSettled(
+              chunk.map(async ({ member, victims }) => {
+                const cleaned = computeMemberAfterTrainingDeletion(member, victims, remainingLocal);
+                await this.saveMember(
+                  {
+                    ...member,
+                    pelatihan: cleaned.pelatihan,
+                    role: cleaned.role,
+                    roles: cleaned.roles,
+                    activeRole: cleaned.activeRole,
+                    trainingAppId: cleaned.trainingAppId
+                  },
+                  { allowTrainingRoleRevoke: true }
+                );
+              })
+            );
+          }
+          if (cleanupEntries.length > 0) {
+            clearSheetsCache('members');
+          }
+        } catch (cleanupErr) {
+          console.warn('Bulk member cleanup warning:', cleanupErr);
+        }
+      } else {
+        syncedCount = total;
+        onProgress?.(total, total);
+      }
+
+      clearSheetsCache('trainingApplications');
+      emitEvent('training_applications_updated');
+      broadcastSpreadsheetSync('hw_training_sync', { type: 'bulk_deleted_done', count: total });
+
+      return { success: true, total, syncedCount, failedCount };
+    } finally {
+      TRAINING_BULK_WRITE_LOCK_UNTIL = Date.now() + 3000;
+    }
   },
 
   async bulkSetAllTrainingParticipantsToActivity(activityData?: any): Promise<{ success: boolean; count: number }> {
@@ -5256,6 +5988,34 @@ export const sheetsService = {
       } catch {}
     }
 
+    const localPaymentMapTs = readLocalTrainingPaymentMapTs();
+    const remotePaymentMapTs = Number(remoteSettings?.trainingPaymentMapUpdatedAt || 0) || 0;
+    const isFreshLocalPaymentMap =
+      localPaymentMapTs > remotePaymentMapTs && Date.now() - localPaymentMapTs < 120000;
+    let resolvedTrainingPaymentMap = readLocalTrainingPaymentMap();
+    let resolvedTrainingPaymentMapTs = String(localPaymentMapTs || remotePaymentMapTs || '');
+    if (!isFreshLocalPaymentMap && remoteSettings && remoteSettings.trainingPaymentMap !== undefined) {
+      const remoteMap = parseTrainingPaymentMap(remoteSettings.trainingPaymentMap);
+      const prevSerialized = serializeCompactTrainingPaymentMap(resolvedTrainingPaymentMap);
+      resolvedTrainingPaymentMap = remoteMap;
+      resolvedTrainingPaymentMapTs = String(remotePaymentMapTs || Date.now());
+      writeLocalTrainingPaymentMap(remoteMap, Number(resolvedTrainingPaymentMapTs) || Date.now());
+      if (serializeCompactTrainingPaymentMap(remoteMap) !== prevSerialized) {
+        try {
+          const cachedAppsRaw = localStorage.getItem('training_applications');
+          if (cachedAppsRaw) {
+            const cachedApps = JSON.parse(cachedAppsRaw);
+            if (Array.isArray(cachedApps)) {
+              const overlaid = applyTrainingPaymentMapToList(cachedApps, remoteMap);
+              safeStorageSet('training_applications', overlaid);
+              MEMORY_CACHE.set('trainingApplications', { data: overlaid, timestamp: Date.now() });
+              emitEvent('training_applications_updated');
+            }
+          }
+        } catch {}
+      }
+    }
+
     const rawResult = {
       ...parsed,
       trainingTypes: safeParse(parsed.trainingTypes, DEFAULT_TRAINING_TYPES),
@@ -5275,6 +6035,8 @@ export const sheetsService = {
       trainingCurricula: safeParse(parsed.trainingCurricula, {}),
       trainingTrainerConfigs: safeParse(parsed.trainingTrainerConfigs, {}),
       trainingPaymentConfigs: safeParse(parsed.trainingPaymentConfigs, {}),
+      trainingPaymentMap: resolvedTrainingPaymentMap,
+      trainingPaymentMapUpdatedAt: resolvedTrainingPaymentMapTs,
       assignedTasks: safeParse(parsed.assignedTasks, []),
       panduAdminAccounts: resolvedPanduAdmins,
       panduAdminAccountsUpdatedAt: resolvedPanduTs,
@@ -5335,6 +6097,17 @@ export const sheetsService = {
         : readLocalPelatihQabilahAccounts();
     const preservedPelatihQabilahTs =
       settings?.pelatihQabilahAccountsUpdatedAt || String(readLocalPelatihQabilahTs() || Date.now());
+    const localPayMap = readLocalTrainingPaymentMap();
+    const incomingPayMap =
+      settings?.trainingPaymentMap !== undefined
+        ? parseTrainingPaymentMap(settings.trainingPaymentMap)
+        : {};
+    const preservedTrainingPaymentMap =
+      Object.keys(localPayMap).length > 0 || Object.keys(incomingPayMap).length > 0
+        ? { ...incomingPayMap, ...localPayMap }
+        : {};
+    const preservedTrainingPaymentMapTs =
+      String(Math.max(readLocalTrainingPaymentMapTs(), Number(settings?.trainingPaymentMapUpdatedAt || 0) || 0) || '');
 
     const nowIso = new Date().toISOString();
     const normalizedPre = parseTestScheduleSettings(settings.preTestSettings, DEFAULT_PRE_TEST_SETTINGS);
@@ -5371,7 +6144,9 @@ export const sheetsService = {
       bendaharaAdminAccounts: preservedBendaharaAdmins,
       bendaharaAdminAccountsUpdatedAt: preservedBendaharaTs,
       pelatihQabilahAccounts: preservedPelatihQabilah,
-      pelatihQabilahAccountsUpdatedAt: preservedPelatihQabilahTs
+      pelatihQabilahAccountsUpdatedAt: preservedPelatihQabilahTs,
+      trainingPaymentMap: preservedTrainingPaymentMap,
+      trainingPaymentMapUpdatedAt: preservedTrainingPaymentMapTs
     };
     safeStorageSet('hw_settings', normalizedSettings);
     emitEvent('hw_settings_updated', normalizedSettings);
@@ -5388,7 +6163,13 @@ export const sheetsService = {
       testSettingsUpdatedAt: normalizedSettings.testSettingsUpdatedAt,
       preTestSettings: JSON.stringify(normalizedSettings.preTestSettings),
       postTestSettings: JSON.stringify(normalizedSettings.postTestSettings),
-      testAccessByTarget: JSON.stringify(normalizedSettings.testAccessByTarget)
+      testAccessByTarget: JSON.stringify(normalizedSettings.testAccessByTarget),
+      ...(Object.keys(preservedTrainingPaymentMap).length > 0
+        ? {
+            trainingPaymentMap: serializeCompactTrainingPaymentMap(preservedTrainingPaymentMap),
+            trainingPaymentMapUpdatedAt: preservedTrainingPaymentMapTs || String(Date.now())
+          }
+        : {})
     };
 
     for (const key in normalizedSettings) {

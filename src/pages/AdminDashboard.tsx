@@ -8864,62 +8864,87 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       onSetPending={(app) => handlePendingTraining(app.id)}
                       onReject={(app) => handleOpenRejectTraining(app.id)}
                       onTogglePayment={async (app) => {
-                        const isCurrentlyLunas = String(app.statusPembayaran || '').toLowerCase() === 'lunas';
-                        const nextPay = isCurrentlyLunas ? 'Belum Lunas' : 'Lunas';
-                        const updatedApp = { ...app, statusPembayaran: nextPay };
+                        const payStr = String(app.statusPembayaran || '').toLowerCase();
+                        const isCurrentlyLunas = payStr.includes('lunas') && !payStr.includes('belum');
+                        const nextPay: 'Lunas' | 'Belum Lunas' = isCurrentlyLunas ? 'Belum Lunas' : 'Lunas';
+                        const updatedApp = { ...app, statusPembayaran: nextPay, updatedAt: new Date().toISOString() };
                         setTrainingApps(prev =>
                           prev.map(x => (String(x.id) === String(app.id) ? updatedApp : x))
                         );
-                        await sheetsService.saveTrainingApplicationAndSyncMember(updatedApp);
-                        showToast('success', `Status pembayaran diubah menjadi ${nextPay}.`);
+                        try {
+                          await sheetsService.bulkUpdateTrainingPayment([updatedApp], nextPay);
+                          showToast('success', `Status pembayaran diubah menjadi ${nextPay} & tersimpan ke Spreadsheet.`);
+                        } catch (err: any) {
+                          showToast('error', `Gagal menyimpan status pembayaran: ${err?.message || 'Cek koneksi internet'}`);
+                        }
                       }}
                       onDelete={(app) => handleDeleteTrainingParticipant(app.id, app.nama || app.namaLengkap)}
-                      onBulkUpdateStatus={async (apps, nextStatus) => {
-                        setBackgroundProcessingText(`Memperbarui status ${apps.length} peserta pelatihan...`);
+                      onBulkUpdateStatus={async (apps, nextStatus, onProgress) => {
+                        setBackgroundProcessingText(`Memperbarui status 0/${apps.length} peserta pelatihan...`);
                         try {
+                          const nowIso = new Date().toISOString();
                           const updatesMap = new Map<string, any>();
                           apps.forEach(a => {
-                            updatesMap.set(String(a.id), { ...a, status: nextStatus, updatedAt: new Date().toISOString() });
+                            updatesMap.set(String(a.id), { ...a, status: nextStatus, updatedAt: nowIso });
                           });
                           setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
-                          for (const updated of updatesMap.values()) {
-                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
-                          }
+
+                          const res = await sheetsService.bulkUpdateTrainingStatus(apps, nextStatus, (done, total) => {
+                            setBackgroundProcessingText(`Memperbarui status ${done}/${total} peserta pelatihan...`);
+                            onProgress?.(done, total);
+                          });
+
                           if (nextStatus === 'approved') {
                             const mData = await sheetsService.getMembers().catch(() => null);
                             if (Array.isArray(mData) && mData.length > 0) {
                               setMembers(mData);
                             }
                           }
-                          showToast(
-                            'success',
-                            nextStatus === 'approved'
-                              ? `${apps.length} peserta pelatihan disetujui & otomatis mendapatkan role akses Jaya Melati 1 (Jati 1)!`
-                              : `${apps.length} peserta pelatihan berhasil diubah menjadi Menunggu!`
-                          );
+                          if (res.failedCount > 0) {
+                            showToast(
+                              'info',
+                              `${res.syncedCount}/${res.total} peserta berhasil diperbarui (${res.failedCount} gagal disinkronkan, silakan coba ulang).`
+                            );
+                          } else {
+                            showToast(
+                              'success',
+                              nextStatus === 'approved'
+                                ? `${res.total} peserta pelatihan disetujui & tersimpan ke Spreadsheet!`
+                                : `${res.total} peserta pelatihan berhasil diubah menjadi Menunggu & tersimpan!`
+                            );
+                          }
+                        } catch (err: any) {
+                          showToast('error', `Gagal memperbarui status massal: ${err?.message || 'Cek koneksi'}`);
                         } finally {
                           setBackgroundProcessingText(null);
                         }
                       }}
-                      onBulkUpdatePayment={async (apps, nextPayment) => {
-                        setBackgroundProcessingText(`Memperbarui status pembayaran ${apps.length} peserta...`);
+                      onBulkUpdatePayment={async (apps, nextPayment, onProgress) => {
+                        setBackgroundProcessingText(`Memperbarui pembayaran ${apps.length} peserta menjadi ${nextPayment}...`);
                         try {
+                          const nowIso = new Date().toISOString();
                           const updatesMap = new Map<string, any>();
                           apps.forEach(a => {
-                            updatesMap.set(String(a.id), { ...a, statusPembayaran: nextPayment, updatedAt: new Date().toISOString() });
+                            updatesMap.set(String(a.id), { ...a, statusPembayaran: nextPayment, updatedAt: nowIso });
                           });
                           setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
-                          for (const updated of updatesMap.values()) {
-                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
-                          }
-                          showToast('success', `Pembayaran ${apps.length} peserta diubah menjadi ${nextPayment}!`);
+
+                          await sheetsService.bulkUpdateTrainingPayment(apps, nextPayment, (done, total) => {
+                            setBackgroundProcessingText(`Menyimpan pembayaran ${done}/${total} peserta (${nextPayment})...`);
+                            onProgress?.(done, total);
+                          });
+
+                          showToast('success', `Pembayaran ${apps.length} peserta diubah menjadi ${nextPayment} & tersimpan permanen ke Spreadsheet!`);
+                        } catch (err: any) {
+                          showToast('error', `Gagal memperbarui status pembayaran massal: ${err?.message || 'Cek koneksi'}`);
                         } finally {
                           setBackgroundProcessingText(null);
                         }
                       }}
-                      onBulkMoveTraining={isPelatihOnly ? undefined : async (apps, targetActivity) => {
-                        setBackgroundProcessingText(`Memindahkan ${apps.length} peserta ke ${targetActivity.namaKegiatan}...`);
+                      onBulkMoveTraining={isPelatihOnly ? undefined : async (apps, targetActivity, onProgress) => {
+                        setBackgroundProcessingText(`Memindahkan 0/${apps.length} peserta ke ${targetActivity.namaKegiatan}...`);
                         try {
+                          const nowIso = new Date().toISOString();
                           const updatesMap = new Map<string, any>();
                           apps.forEach(a => {
                             updatesMap.set(String(a.id), {
@@ -8930,39 +8955,58 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               lokasiPelatihan: targetActivity.lokasi || a.lokasiPelatihan,
                               tanggalPelatihan: targetActivity.tanggal || a.tanggalPelatihan,
                               biayaPelatihan: targetActivity.biaya || a.biayaPelatihan,
-                              updatedAt: new Date().toISOString()
+                              updatedAt: nowIso
                             });
                           });
                           setTrainingApps(prev => prev.map(x => updatesMap.get(String(x.id)) || x));
-                          for (const updated of updatesMap.values()) {
-                            await sheetsService.saveTrainingApplicationAndSyncMember(updated);
+
+                          const res = await sheetsService.bulkMoveTrainingParticipants(apps, targetActivity, (done, total) => {
+                            setBackgroundProcessingText(`Memindahkan ${done}/${total} peserta ke ${targetActivity.namaKegiatan}...`);
+                            onProgress?.(done, total);
+                          });
+
+                          if (res.failedCount > 0) {
+                            showToast('info', `${res.syncedCount}/${res.total} peserta berhasil dipindahkan (${res.failedCount} gagal disinkronkan).`);
+                          } else {
+                            showToast('success', `${res.total} peserta berhasil dipindahkan ke "${targetActivity.namaKegiatan}"!`);
                           }
-                          showToast('success', `${apps.length} peserta berhasil dipindahkan ke "${targetActivity.namaKegiatan}"!`);
+                        } catch (err: any) {
+                          showToast('error', `Gagal memindahkan peserta massal: ${err?.message || 'Cek koneksi'}`);
                         } finally {
                           setBackgroundProcessingText(null);
                         }
                       }}
-                      onBulkDelete={isPelatihOnly ? undefined : async (apps) => {
+                      onBulkDelete={isPelatihOnly ? undefined : async (apps, onProgress) => {
                         if (isPelatihOnly) {
                           showToast('error', 'Pelatih dan Asisten Pelatih tidak diizinkan menghapus peserta pelatihan.');
                           return;
                         }
-                        setBackgroundProcessingText(`Menghapus ${apps.length} peserta pelatihan...`);
+                        setBackgroundProcessingText(`Menghapus 0/${apps.length} peserta pelatihan...`);
                         try {
                           const delIds = new Set(apps.map(a => String(a.id)));
                           setTrainingApps(prev =>
                             prev.filter(x => !delIds.has(String(x.id)) && !apps.some(a => isSameTrainingParticipant(x, a)))
                           );
-                          for (const app of apps) {
-                            await sheetsService.updateTrainingStatus(String(app.id), 'deleted', undefined, undefined, app);
-                          }
+
+                          const res = await sheetsService.bulkDeleteTrainingParticipants(apps, (done, total) => {
+                            setBackgroundProcessingText(`Menghapus ${done}/${total} peserta pelatihan...`);
+                            onProgress?.(done, total);
+                          });
+
                           const [tApps, mData] = await Promise.all([
                             sheetsService.getTrainingApplications(true).catch(() => null),
                             sheetsService.getMembers(true).catch(() => null)
                           ]);
                           if (Array.isArray(tApps)) setTrainingApps(tApps);
                           if (Array.isArray(mData)) setMembers(mData);
-                          showToast('success', `${apps.length} peserta pelatihan berhasil dihapus!`);
+
+                          if (res.failedCount > 0) {
+                            showToast('info', `${res.syncedCount}/${res.total} peserta berhasil dihapus (${res.failedCount} gagal dihapus dari Spreadsheet).`);
+                          } else {
+                            showToast('success', `${res.total} peserta pelatihan berhasil dihapus!`);
+                          }
+                        } catch (err: any) {
+                          showToast('error', `Gagal menghapus peserta massal: ${err?.message || 'Cek koneksi'}`);
                         } finally {
                           setBackgroundProcessingText(null);
                         }

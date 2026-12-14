@@ -16,6 +16,7 @@ import {
   ListOrdered,
   Link2,
   Image as ImageIcon,
+  Youtube,
   Quote,
   Undo2,
   Redo2,
@@ -27,7 +28,7 @@ import {
   Check
 } from 'lucide-react';
 import { articleService } from '../../services/articleService';
-import { isSafeHttpUrl, sanitizeArticleHtml } from '../../utils/articleUtils';
+import { buildSafeYouTubeEmbedUrl, isSafeHttpUrl, sanitizeArticleHtml } from '../../utils/articleUtils';
 
 interface RichTextEditorProps {
   value: string;
@@ -63,6 +64,15 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState('');
 
+  // YouTube dialog state
+  const [showYoutubeModal, setShowYoutubeModal] = useState(false);
+  const [youtubeUrl, setYoutubeUrl] = useState('');
+  const [youtubeTitle, setYoutubeTitle] = useState('');
+  const [youtubeCaption, setYoutubeCaption] = useState('');
+  const [youtubeSize, setYoutubeSize] = useState<'100%' | '75%' | '50%'>('100%');
+  const [youtubeAlign, setYoutubeAlign] = useState<'left' | 'center' | 'right'>('center');
+  const [youtubeError, setYoutubeError] = useState('');
+
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
@@ -88,9 +98,15 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     if (!el) return;
     el.focus();
     const sel = window.getSelection();
-    if (sel && savedRangeRef.current) {
+    if (sel && savedRangeRef.current && el.contains(savedRangeRef.current.startContainer)) {
       sel.removeAllRanges();
       sel.addRange(savedRangeRef.current);
+    } else if (sel && (!sel.rangeCount || !el.contains(sel.anchorNode))) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      sel.removeAllRanges();
+      sel.addRange(range);
     }
   };
 
@@ -221,6 +237,58 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     setShowImageModal(false);
   };
 
+  const handleOpenYoutubeModal = () => {
+    saveSelection();
+    setYoutubeUrl('');
+    setYoutubeTitle('');
+    setYoutubeCaption('');
+    setYoutubeSize('100%');
+    setYoutubeAlign('center');
+    setYoutubeError('');
+    setShowYoutubeModal(true);
+  };
+
+  const youtubeEmbedPreviewUrl = buildSafeYouTubeEmbedUrl(youtubeUrl);
+
+  const handleInsertYoutube = () => {
+    const safeEmbedUrl = buildSafeYouTubeEmbedUrl(youtubeUrl);
+    if (!safeEmbedUrl) {
+      setYoutubeError(
+        'Masukkan link YouTube yang valid (contoh: https://www.youtube.com/watch?v=... atau https://youtu.be/...).'
+      );
+      return;
+    }
+
+    const cleanTitle = (youtubeTitle.trim() || `Video YouTube ${titleHint || 'Artikel SATU HW'}`)
+      .slice(0, 150)
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    const cleanCaption = youtubeCaption
+      .trim()
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+    const alignMargin =
+      youtubeAlign === 'left'
+        ? 'margin-left: 0; margin-right: auto;'
+        : youtubeAlign === 'right'
+          ? 'margin-left: auto; margin-right: 0;'
+          : 'margin-left: auto; margin-right: auto;';
+
+    const figureStyle = `width: ${youtubeSize}; max-width: 100%; display: block; ${alignMargin}`;
+
+    const html = `<figure class="article-video-figure" style="${figureStyle}"><div class="article-video-embed"><iframe src="${safeEmbedUrl}" title="${cleanTitle}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${
+      cleanCaption ? `<figcaption style="text-align: ${youtubeAlign};">${cleanCaption}</figcaption>` : ''
+    }</figure><p><br /></p>`;
+
+    runCommand('insertHTML', html);
+    setShowYoutubeModal(false);
+  };
+
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const html = e.clipboardData.getData('text/html');
     if (html) {
@@ -329,6 +397,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </ToolbarBtn>
         <ToolbarBtn onClick={handleOpenImageModal} title="Sisipkan Gambar (Upload Drive / URL)">
           <ImageIcon size={15} />
+        </ToolbarBtn>
+        <ToolbarBtn onClick={handleOpenYoutubeModal} title="Sisipkan Video YouTube">
+          <Youtube size={15} className="text-rose-600" />
         </ToolbarBtn>
 
         <Divider />
@@ -592,6 +663,166 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Check size={14} /> Sisipkan Gambar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Insert YouTube Video Modal */}
+      {showYoutubeModal && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => setShowYoutubeModal(false)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-5 space-y-4 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <Youtube size={17} />
+                </div>
+                <div>
+                  <h4 className="font-display font-bold text-sm text-slate-900">Sisipkan Video YouTube</h4>
+                  <p className="text-[11px] text-slate-500">
+                    Video akan tampil responsif (16:9) langsung di dalam isi artikel.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowYoutubeModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                aria-label="Tutup modal YouTube"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">Link Video YouTube</label>
+                <div className="relative">
+                  <input
+                    type="url"
+                    value={youtubeUrl}
+                    onChange={(e) => {
+                      setYoutubeUrl(e.target.value);
+                      setYoutubeError('');
+                    }}
+                    placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
+                    className="w-full pl-3.5 pr-9 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+                    autoFocus
+                  />
+                  {youtubeUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setYoutubeUrl('');
+                        setYoutubeError('');
+                      }}
+                      aria-label="Hapus link YouTube"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-md cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Mendukung format YouTube Watch, youtu.be, Shorts, Live, dan Embed.
+                </p>
+              </div>
+
+              {youtubeEmbedPreviewUrl ? (
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 aspect-video">
+                  <iframe
+                    src={youtubeEmbedPreviewUrl}
+                    title={youtubeTitle || 'Pratinjau Video YouTube'}
+                    className="w-full h-full border-0 block"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    loading="lazy"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                </div>
+              ) : (
+                youtubeUrl.trim().length > 0 && (
+                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    Link belum dikenali sebagai URL video YouTube yang valid. Pastikan link berasal dari youtube.com atau youtu.be.
+                  </p>
+                )
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Ukuran Video</label>
+                  <select
+                    value={youtubeSize}
+                    onChange={(e) => setYoutubeSize(e.target.value as '100%' | '75%' | '50%')}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+                  >
+                    <option value="100%">Penuh (100%)</option>
+                    <option value="75%">Besar (75%)</option>
+                    <option value="50%">Sedang (50%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Perataan Video</label>
+                  <select
+                    value={youtubeAlign}
+                    onChange={(e) => setYoutubeAlign(e.target.value as 'left' | 'center' | 'right')}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+                  >
+                    <option value="center">Tengah (Center)</option>
+                    <option value="left">Rata Kiri (Left)</option>
+                    <option value="right">Rata Kanan (Right)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Judul Video (Opsional)</label>
+                  <input
+                    type="text"
+                    value={youtubeTitle}
+                    onChange={(e) => setYoutubeTitle(e.target.value)}
+                    placeholder="Contoh: Dokumentasi Pelatihan HW"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Keterangan Video (Opsional)</label>
+                  <input
+                    type="text"
+                    value={youtubeCaption}
+                    onChange={(e) => setYoutubeCaption(e.target.value)}
+                    placeholder="Keterangan singkat di bawah video"
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              {youtubeError && <p className="text-xs text-rose-600 font-medium">{youtubeError}</p>}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowYoutubeModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!youtubeEmbedPreviewUrl}
+                onClick={handleInsertYoutube}
+                className="px-4 py-2 text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check size={14} /> Sisipkan Video
               </button>
             </div>
           </div>

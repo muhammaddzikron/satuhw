@@ -9,12 +9,31 @@ const DEFAULT_SITE_IMAGE = 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_
 
 const ALLOWED_HTML_TAGS = [
   'h1', 'h2', 'h3', 'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del',
-  'ul', 'ol', 'li', 'blockquote', 'a', 'img', 'figure', 'figcaption', 'hr', 'div', 'span'
+  'ul', 'ol', 'li', 'blockquote', 'a', 'img', 'figure', 'figcaption', 'hr', 'div', 'span', 'iframe'
 ];
 
 const ALLOWED_HTML_ATTR = [
-  'href', 'target', 'rel', 'src', 'alt', 'title', 'width', 'height', 'style', 'class', 'loading', 'referrerpolicy', 'align'
+  'href', 'target', 'rel', 'src', 'alt', 'title', 'width', 'height', 'style', 'class',
+  'loading', 'referrerpolicy', 'align', 'allow', 'allowfullscreen', 'frameborder'
 ];
+
+const ALLOWED_CSS_CLASSES = new Set([
+  'article-video-figure',
+  'article-video-embed'
+]);
+
+const YOUTUBE_ALLOWED_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+  'www.youtu.be',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com'
+]);
+
+const YOUTUBE_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
 
 const ALLOWED_STYLE_PROPS = new Set([
   'text-align',
@@ -44,6 +63,68 @@ export function isSafeHttpUrl(raw?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Extracts and strictly validates an 11-character YouTube video ID from official YouTube URLs.
+ * Supports youtube.com/watch?v=, youtu.be/, youtube.com/shorts/, youtube.com/live/, and /embed/.
+ */
+export function extractYouTubeVideoId(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  if (/^(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(trimmed)) {
+    trimmed = `https://${trimmed}`;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!YOUTUBE_ALLOWED_HOSTS.has(host)) {
+    return null;
+  }
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  let candidate: string | null = null;
+
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    candidate = segments[0] || null;
+  } else {
+    const queryV = parsed.searchParams.get('v');
+    if (queryV) {
+      candidate = queryV;
+    } else if (
+      segments.length >= 2 &&
+      ['embed', 'shorts', 'live', 'v', 'e'].includes(segments[0].toLowerCase())
+    ) {
+      candidate = segments[1];
+    }
+  }
+
+  if (!candidate || !YOUTUBE_VIDEO_ID_REGEX.test(candidate)) {
+    return null;
+  }
+
+  return candidate;
+}
+
+/**
+ * Builds a canonical, safe HTTPS YouTube embed URL from any valid YouTube link.
+ */
+export function buildSafeYouTubeEmbedUrl(rawUrl?: string | null): string | null {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  if (!videoId) return null;
+  return `https://www.youtube.com/embed/${videoId}`;
 }
 
 /**
@@ -88,20 +169,26 @@ function sanitizeInlineStyle(rawStyle: string): string {
 }
 
 /**
- * Sanitizes Rich Text article HTML with DOMPurify and strict URL/style allowlisting to prevent XSS.
+ * Sanitizes Rich Text article HTML with DOMPurify and strict URL/style/iframe allowlisting to prevent XSS.
  */
 export function sanitizeArticleHtml(dirtyHtml?: string | null): string {
   if (!dirtyHtml || typeof dirtyHtml !== 'string') return '';
 
+  const hasDomParser = typeof window !== 'undefined' && typeof DOMParser !== 'undefined';
+
   const clean = DOMPurify.sanitize(dirtyHtml, {
-    ALLOWED_TAGS: ALLOWED_HTML_TAGS,
+    ALLOWED_TAGS: hasDomParser
+      ? ALLOWED_HTML_TAGS
+      : ALLOWED_HTML_TAGS.filter((tag) => tag !== 'iframe'),
     ALLOWED_ATTR: ALLOWED_HTML_ATTR,
     ALLOW_DATA_ATTR: false,
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'textarea', 'svg', 'math'],
+    FORBID_TAGS: hasDomParser
+      ? ['script', 'style', 'object', 'embed', 'form', 'input', 'textarea', 'svg', 'math']
+      : ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'textarea', 'svg', 'math'],
     FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'srcdoc']
   });
 
-  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+  if (!hasDomParser) {
     return clean;
   }
 
@@ -115,6 +202,18 @@ export function sanitizeArticleHtml(dirtyHtml?: string | null): string {
       const legacyAlign = (el.getAttribute('align') || '').trim().toLowerCase();
       if (legacyAlign) {
         el.removeAttribute('align');
+      }
+
+      const rawClass = (el.getAttribute('class') || '').trim();
+      if (rawClass) {
+        const safeClasses = rawClass
+          .split(/\s+/)
+          .filter((cls) => ALLOWED_CSS_CLASSES.has(cls));
+        if (safeClasses.length > 0) {
+          el.setAttribute('class', safeClasses.join(' '));
+        } else {
+          el.removeAttribute('class');
+        }
       }
 
       const styleAttr = el.getAttribute('style') || '';
@@ -151,11 +250,41 @@ export function sanitizeArticleHtml(dirtyHtml?: string | null): string {
           el.setAttribute('alt', 'Ilustrasi artikel SATU HW');
         }
       }
+
+      if (el.tagName === 'IFRAME') {
+        const rawSrc = (el.getAttribute('src') || '').trim();
+        const safeEmbedUrl = buildSafeYouTubeEmbedUrl(rawSrc);
+        if (!safeEmbedUrl) {
+          el.remove();
+          return;
+        }
+        const safeTitle = (el.getAttribute('title') || '').trim().slice(0, 150) || 'Video YouTube Artikel SATU HW';
+        Array.from(el.attributes).forEach((attr) => {
+          el.removeAttribute(attr.name);
+        });
+        el.setAttribute('src', safeEmbedUrl);
+        el.setAttribute('title', safeTitle);
+        el.setAttribute('frameborder', '0');
+        el.setAttribute(
+          'allow',
+          'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
+        );
+        el.setAttribute('allowfullscreen', '');
+        el.setAttribute('loading', 'lazy');
+        el.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        el.innerHTML = '';
+      }
     });
 
     return wrapper.innerHTML;
   } catch {
-    return clean;
+    return DOMPurify.sanitize(dirtyHtml, {
+      ALLOWED_TAGS: ALLOWED_HTML_TAGS.filter((tag) => tag !== 'iframe'),
+      ALLOWED_ATTR: ALLOWED_HTML_ATTR,
+      ALLOW_DATA_ATTR: false,
+      FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'textarea', 'svg', 'math'],
+      FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'srcdoc']
+    });
   }
 }
 
