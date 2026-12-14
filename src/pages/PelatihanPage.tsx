@@ -201,6 +201,7 @@ export default function PelatihanPage() {
   // Attendance interactive states
   const [activeEditSession, setActiveEditSession] = useState<string | null>(null);
   const [savingAttendance, setSavingAttendance] = useState<Record<string, boolean>>({});
+  const [presensiSearchQuery, setPresensiSearchQuery] = useState('');
 
   // Pre Test & Post Test states
   const [activeTestModal, setActiveTestModal] = useState<{ type: 'pre_test' | 'post_test'; mode: 'take' | 'review' } | null>(null);
@@ -2727,26 +2728,87 @@ export default function PelatihanPage() {
                             </div>
 
                             {/* Daftar Sesi Materi Kurikulum */}
-                            <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-2">
-                              <div className="flex items-center justify-between">
-                                <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
-                                  Daftar Sesi Materi Kurikulum ({program.sessions.length} Sesi)
-                                </h4>
-                                <span className="text-[9px] font-black bg-gray-100 text-gray-600 px-2.5 py-1 rounded-md uppercase">
-                                  Silabus Lengkap
-                                </span>
-                              </div>
-                              <p className="text-xs text-gray-500">
-                                Klik tombol presensi pada sesi materi yang diikuti. Anda juga dapat mengubah status atau membatalkan presensi kapan saja dan perubahannya tersinkron real-time ke dasbor Admin.
-                              </p>
-                            </div>
+                            {(() => {
+                              const normalizedPresensiQuery = presensiSearchQuery.trim().toLowerCase();
+                              const filteredPresensiSessions = normalizedPresensiQuery
+                                ? program.sessions.filter((ses, idx) => {
+                                    const haystack = `${ses.id || ''} sesi ${idx + 1} materi ${idx + 1} ${ses.title || ''} ${ses.description || ''}`.toLowerCase();
+                                    return haystack.includes(normalizedPresensiQuery);
+                                  })
+                                : program.sessions;
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                              {program.sessions.map((ses) => {
-                                const status = getAttendanceStatus(attendanceMap, ses.id);
-                                const timestamp = getAttendanceTimestamp(attendanceMap, ses.id);
-                                const isEditing = activeEditSession === ses.id;
-                                const isBusy = Boolean(savingAttendance[ses.id]);
+                              return (
+                                <>
+                                  <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider font-display">
+                                        Daftar Sesi Materi Kurikulum ({program.sessions.length} Sesi)
+                                      </h4>
+                                      <span className="text-[10px] font-bold text-gray-500 tabular-nums">
+                                        {normalizedPresensiQuery
+                                          ? `Menampilkan ${filteredPresensiSessions.length} dari ${program.sessions.length} Sesi`
+                                          : 'Silabus Lengkap'}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-gray-500">
+                                      Klik tombol presensi pada sesi materi yang diikuti. Anda juga dapat mengubah status atau membatalkan presensi kapan saja dan perubahannya tersinkron real-time ke dasbor Admin.
+                                    </p>
+
+                                    {/* Kolom Pencarian Nama Materi Pelatihan + Tombol X Clear All */}
+                                    <div className="relative pt-1">
+                                      <Search
+                                        size={16}
+                                        className="absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5 text-slate-400 pointer-events-none"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={presensiSearchQuery}
+                                        onChange={(e) => setPresensiSearchQuery(e.target.value)}
+                                        placeholder="Cari nama materi pelatihan atau nomor sesi (contoh: Sasaran, Semboyan, Sesi 5)..."
+                                        aria-label="Cari nama materi pelatihan untuk presensi"
+                                        className="w-full pl-10 pr-10 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition-all"
+                                      />
+                                      {presensiSearchQuery && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setPresensiSearchQuery('')}
+                                          aria-label="Hapus pencarian materi"
+                                          title="Hapus semua pencarian"
+                                          className="absolute right-2.5 top-1/2 -translate-y-1/2 mt-0.5 w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                        >
+                                          <X size={15} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {filteredPresensiSessions.length === 0 ? (
+                                    <div className="bg-white p-8 rounded-3xl border border-dashed border-slate-200 text-center space-y-3">
+                                      <Search size={26} className="mx-auto text-slate-300" />
+                                      <div className="space-y-1">
+                                        <p className="text-sm font-bold text-slate-800">
+                                          Materi "{presensiSearchQuery.trim()}" tidak ditemukan
+                                        </p>
+                                        <p className="text-xs text-slate-500">
+                                          Coba kata kunci lain atau hapus pencarian untuk menampilkan seluruh {program.sessions.length} sesi materi.
+                                        </p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => setPresensiSearchQuery('')}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                                      >
+                                        <X size={14} />
+                                        <span>Hapus Pencarian</span>
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                                      {filteredPresensiSessions.map((ses) => {
+                                        const status = getAttendanceStatus(attendanceMap, ses.id);
+                                        const timestamp = getAttendanceTimestamp(attendanceMap, ses.id);
+                                        const isEditing = activeEditSession === ses.id;
+                                        const isBusy = Boolean(savingAttendance[ses.id]);
                                 
                                 return (
                                   <div 
@@ -2902,9 +2964,13 @@ export default function PelatihanPage() {
                                       </div>
                                     )}
                                   </div>
-                                );
-                              })}
-                            </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                           </motion.div>
                         );
                       })()}
