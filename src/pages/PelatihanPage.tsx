@@ -2159,26 +2159,28 @@ export default function PelatihanPage() {
                 const hasPostScore = postScore !== null;
 
                 return (
-                  <div className="bg-white p-4 sm:p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4 text-left w-full overflow-hidden">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3.5">
+                  <div className="relative bg-gradient-to-br from-orange-50/85 via-amber-50/75 to-yellow-50/85 p-4 sm:p-5 md:p-6 rounded-3xl border border-amber-300/75 shadow-sm space-y-4 text-left w-full overflow-hidden">
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-400 via-amber-400 to-yellow-400" />
+                    <div className="pointer-events-none absolute -top-20 -right-16 w-56 h-56 rounded-full bg-orange-300/20 blur-2xl" />
+                    <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-200/80 pb-3.5">
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-850 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                          <span className="text-[10px] font-black uppercase tracking-widest text-amber-900 bg-white/85 px-2.5 py-0.5 rounded-full border border-amber-300/80 shadow-2xs">
                             Dasbor Rekap Akademik & Kehadiran Peserta
                           </span>
-                          <span className="text-[10px] text-gray-400 font-semibold">• Real-time Sync</span>
+                          <span className="text-[10px] text-amber-800/75 font-semibold">• Real-time Sync</span>
                         </div>
-                        <h4 className="text-base sm:text-lg font-black text-gray-850 font-display tracking-tight leading-snug">
+                        <h4 className="text-base sm:text-lg font-black text-amber-950 font-display tracking-tight leading-snug">
                           Ringkasan Status Kehadiran & Rekap Nilai Ujian
                         </h4>
                       </div>
                       {unrecordedSessionsCount > 0 ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-900 border border-amber-200 rounded-full text-xs font-bold self-start sm:self-auto shrink-0 shadow-2xs">
-                          <AlertCircle size={14} className="text-amber-600 shrink-0" />
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/90 text-amber-900 border border-amber-300 rounded-full text-xs font-bold self-start sm:self-auto shrink-0 shadow-2xs">
+                          <AlertCircle size={14} className="text-orange-500 shrink-0" />
                           <span>{unrecordedSessionsCount} Sesi Belum Presensi</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-full text-xs font-bold self-start sm:self-auto shrink-0 shadow-2xs">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/90 text-emerald-900 border border-emerald-300 rounded-full text-xs font-bold self-start sm:self-auto shrink-0 shadow-2xs">
                           <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
                           <span>Presensi Lengkap ({totalCurriculumSessions}/{totalCurriculumSessions})</span>
                         </span>
@@ -2186,12 +2188,12 @@ export default function PelatihanPage() {
                     </div>
 
                     {/* 4 Responsive Stat Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-3.5">
+                    <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-3.5">
                       
                       {/* CARD 1: STATUS PRESENSI */}
                       <div 
                         onClick={() => setActiveTab('presensi')}
-                        className="bg-gradient-to-br from-emerald-50/90 to-teal-50/70 p-4 rounded-2xl border border-emerald-200/90 hover:border-emerald-400 cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
+                        className="bg-gradient-to-br from-white via-emerald-50/85 to-teal-50/75 p-4 rounded-2xl border border-emerald-200/90 hover:border-emerald-400 shadow-2xs cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2225,7 +2227,7 @@ export default function PelatihanPage() {
                       {/* CARD 2: HASIL PRE TEST */}
                       <div 
                         onClick={() => setActiveTab('tugas')}
-                        className="bg-gradient-to-br from-teal-50/90 to-cyan-50/70 p-4 rounded-2xl border border-teal-200/90 hover:border-teal-400 cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
+                        className="bg-gradient-to-br from-white via-teal-50/85 to-cyan-50/75 p-4 rounded-2xl border border-teal-200/90 hover:border-teal-400 shadow-2xs cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2259,7 +2261,7 @@ export default function PelatihanPage() {
                       {/* CARD 3: HASIL POST TEST */}
                       <div 
                         onClick={() => setActiveTab('tugas')}
-                        className="bg-gradient-to-br from-blue-50/90 to-indigo-50/70 p-4 rounded-2xl border border-blue-200/90 hover:border-blue-400 cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
+                        className="bg-gradient-to-br from-white via-blue-50/85 to-indigo-50/75 p-4 rounded-2xl border border-blue-200/90 hover:border-blue-400 shadow-2xs cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -2296,7 +2298,7 @@ export default function PelatihanPage() {
                       {/* CARD 4: STATUS AKHIR */}
                       <div 
                         onClick={() => setActiveTab('piagam')}
-                        className="bg-gradient-to-br from-amber-50/90 to-yellow-50/70 p-4 rounded-2xl border border-amber-200/90 hover:border-amber-400 cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
+                        className="bg-gradient-to-br from-white via-amber-50/90 to-orange-50/75 p-4 rounded-2xl border border-amber-300/85 hover:border-amber-500 shadow-2xs cursor-pointer transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 group flex flex-col justify-between min-w-0 overflow-hidden min-h-[145px]"
                       >
                         <div className="flex items-center justify-between gap-2 min-w-0">
                           <div className="flex items-center gap-2 min-w-0 flex-1">
