@@ -6,8 +6,10 @@ import {
   AttendanceStatsResult,
   EVALUATION_WEIGHTS,
   PenugasanWajib2Extract,
+  buildUnifiedParticipantExcelRecord,
   getAppPostTestScore,
-  getAppPreTestScore
+  getAppPreTestScore,
+  getUnifiedParticipantIdentity
 } from './trainingUtils';
 
 export const PW2_REFLEKSI_LABELS = [
@@ -39,22 +41,8 @@ const getTodayStamp = (): string => new Date().toISOString().split('T')[0];
 const getNowLocaleString = (): string =>
   new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
-const getParticipantKta = (app: any, memberLookupMap?: Map<string, any>): string => {
-  if (app?.noKta || app?.nomorKta || app?.nbm) {
-    return String(app.noKta || app.nomorKta || app.nbm);
-  }
-  if (memberLookupMap) {
-    if (app?.userId && memberLookupMap.has(`id:${app.userId}`)) {
-      const m = memberLookupMap.get(`id:${app.userId}`);
-      if (m?.noKta || m?.nbm) return String(m.noKta || m.nbm);
-    }
-    if (app?.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
-      const m = memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`);
-      if (m?.noKta || m?.nbm) return String(m.noKta || m.nbm);
-    }
-  }
-  return '-';
-};
+const getParticipantKta = (app: any, memberLookupMap?: Map<string, any>): string =>
+  getUnifiedParticipantIdentity(app, memberLookupMap).noKta;
 
 const formatDateTimeCell = (raw: any): string => {
   if (!raw) return '-';
@@ -148,13 +136,8 @@ export const exportAttendanceSummaryExcel = (
   memberLookupMap?: Map<string, any>
 ) => {
   const summaryRows = rows.map((r, idx) => ({
-    No: idx + 1,
-    'Nama Peserta': r.app.nama || r.app.namaLengkap || '-',
-    'Nomor KTA HW Jateng': getParticipantKta(r.app, memberLookupMap),
-    'Program Pelatihan': r.app.pelatihanAkanDiikuti || r.app.jenisPelatihan || '-',
-    'Kurikulum': r.curriculum.subtitle || r.curriculum.id,
-    'Asal Daerah / Kwarda': r.app.asalDaerah || '-',
-    Qabilah: r.app.qabilah || '-',
+    ...buildUnifiedParticipantExcelRecord(r.app, idx, memberLookupMap),
+    Kurikulum: r.curriculum.subtitle || r.curriculum.id,
     Hadir: r.stats.hadirCount,
     Izin: r.stats.izinCount,
     'Tidak Hadir': r.stats.absenCount,
@@ -169,10 +152,7 @@ export const exportAttendanceSummaryExcel = (
   const primarySessions = rows[0]?.curriculum?.sessions || [];
   const matrixRows = rows.map((r, idx) => {
     const rec: Record<string, any> = {
-      No: idx + 1,
-      'Nama Peserta': r.app.nama || r.app.namaLengkap || '-',
-      'Nomor KTA HW Jateng': getParticipantKta(r.app, memberLookupMap),
-      'Program Pelatihan': r.app.pelatihanAkanDiikuti || r.app.jenisPelatihan || '-'
+      ...buildUnifiedParticipantExcelRecord(r.app, idx, memberLookupMap)
     };
     const statusById = new Map(r.stats.sessionStatuses.map((s) => [s.sessionId, s.status]));
     const sessionsToUse = primarySessions.length > 0 ? primarySessions : r.curriculum.sessions;
@@ -224,38 +204,43 @@ export const exportAttendanceSummaryPdf = (
     ]
   );
 
-  const body = rows.map((r, idx) => [
-    idx + 1,
-    r.app.nama || r.app.namaLengkap || '-',
-    getParticipantKta(r.app, memberLookupMap),
-    r.app.pelatihanAkanDiikuti || r.app.jenisPelatihan || '-',
-    r.app.asalDaerah || '-',
-    `${r.stats.hadirCount}/${r.stats.totalSessions}`,
-    r.stats.izinCount,
-    r.stats.absenCount,
-    r.stats.unrecordedCount,
-    `${r.stats.percentage}%`,
-    r.meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'
-  ]);
+  const body = rows.map((r, idx) => {
+    const idn = getUnifiedParticipantIdentity(r.app, memberLookupMap);
+    return [
+      idx + 1,
+      idn.nama,
+      idn.noKta,
+      idn.genderShort,
+      `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+      idn.programPelatihan,
+      `${r.stats.hadirCount}/${r.stats.totalSessions}`,
+      r.stats.izinCount,
+      r.stats.absenCount,
+      r.stats.unrecordedCount,
+      `${r.stats.percentage}%`,
+      r.meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'
+    ];
+  });
 
   autoTable(doc, {
     head: [[
-      'No', 'Nama Peserta', 'No KTA HW', 'Program Pelatihan', 'Asal Daerah',
+      'No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan',
       'Hadir/Sesi', 'Izin', 'Absen', 'Belum', '% Hadir', 'Status Syarat'
     ]],
-    body: body.length > 0 ? body : [['-', 'Tidak ada data presensi peserta', '', '', '', '', '', '', '', '', '']],
+    body: body.length > 0 ? body : [['-', 'Tidak ada data presensi peserta', '', '', '', '', '', '', '', '', '', '']],
     startY,
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.2, overflow: 'linebreak' },
+    styles: { fontSize: 7.5, cellPadding: 2, overflow: 'linebreak' },
     headStyles: { fillColor: [20, 83, 45], textColor: 255, fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      5: { halign: 'center', cellWidth: 20 },
-      6: { halign: 'center', cellWidth: 13 },
-      7: { halign: 'center', cellWidth: 15 },
-      8: { halign: 'center', cellWidth: 15 },
-      9: { halign: 'center', cellWidth: 17, fontStyle: 'bold' },
-      10: { halign: 'center', cellWidth: 28 }
+      0: { halign: 'center', cellWidth: 9 },
+      3: { halign: 'center', cellWidth: 13 },
+      6: { halign: 'center', cellWidth: 18 },
+      7: { halign: 'center', cellWidth: 12 },
+      8: { halign: 'center', cellWidth: 13 },
+      9: { halign: 'center', cellWidth: 13 },
+      10: { halign: 'center', cellWidth: 16, fontStyle: 'bold' },
+      11: { halign: 'center', cellWidth: 26 }
     }
   });
 
@@ -266,14 +251,18 @@ export const exportParticipantAttendanceDetailExcel = (
   row: AttendanceExportRow,
   memberLookupMap?: Map<string, any>
 ) => {
-  const nama = row.app.nama || row.app.namaLengkap || 'Peserta';
-  const kta = getParticipantKta(row.app, memberLookupMap);
+  const idn = getUnifiedParticipantIdentity(row.app, memberLookupMap);
+  const nama = idn.nama;
 
   const infoRows = [
-    { Keterangan: 'Nama Peserta', Nilai: nama },
-    { Keterangan: 'Nomor KTA HW Jateng', Nilai: kta },
-    { Keterangan: 'Program Pelatihan', Nilai: row.app.pelatihanAkanDiikuti || row.app.jenisPelatihan || '-' },
-    { Keterangan: 'Asal Daerah / Kwarda', Nilai: row.app.asalDaerah || '-' },
+    { Keterangan: 'Nama Lengkap', Nilai: idn.nama },
+    { Keterangan: 'Nomor KTA HW Jateng', Nilai: idn.noKta },
+    { Keterangan: 'Jenis Kelamin', Nilai: idn.genderLabel },
+    { Keterangan: 'No. WhatsApp', Nilai: idn.noWa },
+    { Keterangan: 'Email', Nilai: idn.email },
+    { Keterangan: 'Asal Kwarda / Daerah', Nilai: idn.asalDaerah },
+    { Keterangan: 'Qabilah', Nilai: idn.qabilah },
+    { Keterangan: 'Program Pelatihan', Nilai: idn.programPelatihan },
     { Keterangan: 'Kurikulum', Nilai: row.curriculum.subtitle || row.curriculum.id },
     { Keterangan: 'Hadir / Total Sesi', Nilai: `${row.stats.hadirCount} / ${row.stats.totalSessions} Sesi (${row.stats.percentage}%)` },
     { Keterangan: 'Izin / Tidak Hadir / Belum Isi', Nilai: `Izin: ${row.stats.izinCount} | Tidak Hadir: ${row.stats.absenCount} | Belum Isi: ${row.stats.unrecordedCount}` },
@@ -315,16 +304,17 @@ export const exportParticipantAttendanceDetailPdf = (
   row: AttendanceExportRow,
   memberLookupMap?: Map<string, any>
 ) => {
-  const nama = row.app.nama || row.app.namaLengkap || 'Peserta';
-  const kta = getParticipantKta(row.app, memberLookupMap);
+  const idn = getUnifiedParticipantIdentity(row.app, memberLookupMap);
+  const nama = idn.nama;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   const startY = drawPdfHeader(
     doc,
     `DETAIL PRESENSI PER MATERI — ${nama.toUpperCase()}`,
     [
-      `Nomor KTA HW Jateng: ${kta}  |  Asal Daerah: ${row.app.asalDaerah || '-'}`,
-      `Program: ${row.app.pelatihanAkanDiikuti || '-'}  |  Kurikulum: ${row.curriculum.subtitle}`,
+      `Nomor KTA HW Jateng: ${idn.noKta}  |  JK: ${idn.genderLabel}  |  No. WA: ${idn.noWa}`,
+      `Asal Kwarda: ${idn.asalDaerah}  |  Qabilah: ${idn.qabilah}`,
+      `Program: ${idn.programPelatihan}  |  Kurikulum: ${row.curriculum.subtitle}`,
       `Kehadiran: ${row.stats.hadirCount}/${row.stats.totalSessions} Sesi (${row.stats.percentage}%)  |  Izin: ${row.stats.izinCount}  |  Absen: ${row.stats.absenCount}  |  Status: ${row.meetsMin ? 'Memenuhi Syarat' : 'Belum Memenuhi'}`
     ]
   );
@@ -367,7 +357,8 @@ export const exportParticipantAttendanceDetailPdf = (
 export const exportPw1ExamRecapExcel = (
   apps: any[],
   postKkm: number,
-  targetLabel: string
+  targetLabel: string,
+  memberLookupMap?: Map<string, any>
 ) => {
   const rows = apps.map((app, idx) => {
     const pre = getAppPreTestScore(app);
@@ -380,11 +371,7 @@ export const exportPw1ExamRecapExcel = (
       post === null ? 'Belum Mengerjakan' : post >= postKkm ? `Lulus KKM (>= ${postKkm})` : `Di Bawah KKM (< ${postKkm})`;
 
     return {
-      No: idx + 1,
-      'Nama Peserta': app.nama || app.namaLengkap || '-',
-      'Nomor KTA HW Jateng': getParticipantKta(app),
-      'Program Pelatihan': app.pelatihanAkanDiikuti || app.jenisPelatihan || '-',
-      'Asal Daerah / Kwarda': app.asalDaerah || '-',
+      ...buildUnifiedParticipantExcelRecord(app, idx, memberLookupMap),
       [`Nilai Pre Test (${EVALUATION_WEIGHTS.preTest}%)`]: pre !== null ? pre : 'Belum',
       'Status Pre Test': pre !== null ? 'Selesai' : 'Belum',
       'Waktu Submit Pre Test': pre !== null ? extractTestSubmittedAt(app, 'pre_test') : '-',
@@ -408,7 +395,8 @@ export const exportPw1ExamRecapExcel = (
 export const exportPw1ExamRecapPdf = (
   apps: any[],
   postKkm: number,
-  targetLabel: string
+  targetLabel: string,
+  memberLookupMap?: Map<string, any>
 ) => {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const preDone = apps.filter((a) => getAppPreTestScore(a) !== null).length;
@@ -428,6 +416,7 @@ export const exportPw1ExamRecapPdf = (
   );
 
   const body = apps.map((app, idx) => {
+    const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
     const pre = getAppPreTestScore(app);
     const post = getAppPostTestScore(app);
     const pw1Score = Math.round(
@@ -439,10 +428,11 @@ export const exportPw1ExamRecapPdf = (
 
     return [
       idx + 1,
-      app.nama || app.namaLengkap || '-',
-      getParticipantKta(app),
-      app.pelatihanAkanDiikuti || app.jenisPelatihan || '-',
-      app.asalDaerah || '-',
+      idn.nama,
+      idn.noKta,
+      idn.genderShort,
+      `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+      idn.programPelatihan,
       pre !== null ? String(pre) : 'Belum',
       post !== null ? String(post) : 'Belum',
       postStatus,
@@ -452,20 +442,21 @@ export const exportPw1ExamRecapPdf = (
 
   autoTable(doc, {
     head: [[
-      'No', 'Nama Peserta', 'No KTA HW', 'Program Pelatihan', 'Asal Daerah',
+      'No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan',
       `Pre Test (${EVALUATION_WEIGHTS.preTest}%)`, `Post Test (${EVALUATION_WEIGHTS.postTest}%)`, 'Status KKM', 'Skor PW1'
     ]],
-    body: body.length > 0 ? body : [['-', 'Tidak ada data ujian peserta', '', '', '', '', '', '', '']],
+    body: body.length > 0 ? body : [['-', 'Tidak ada data ujian peserta', '', '', '', '', '', '', '', '']],
     startY,
     theme: 'grid',
-    styles: { fontSize: 8, cellPadding: 2.3, overflow: 'linebreak' },
+    styles: { fontSize: 7.5, cellPadding: 2.1, overflow: 'linebreak' },
     headStyles: { fillColor: [20, 83, 45], textColor: 255, fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 10 },
-      5: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
-      6: { halign: 'center', cellWidth: 24, fontStyle: 'bold' },
-      7: { halign: 'center', cellWidth: 24 },
-      8: { halign: 'center', cellWidth: 20, fontStyle: 'bold' }
+      0: { halign: 'center', cellWidth: 9 },
+      3: { halign: 'center', cellWidth: 13 },
+      6: { halign: 'center', cellWidth: 20, fontStyle: 'bold' },
+      7: { halign: 'center', cellWidth: 22, fontStyle: 'bold' },
+      8: { halign: 'center', cellWidth: 22 },
+      9: { halign: 'center', cellWidth: 18, fontStyle: 'bold' }
     }
   });
 
@@ -579,11 +570,7 @@ export const exportPw2RecapExcel = (
   memberLookupMap?: Map<string, any>
 ) => {
   const summaryRows = rows.map(({ app, pw2 }, idx) => ({
-    No: idx + 1,
-    'Nama Peserta': app.nama || app.namaLengkap || '-',
-    'Nomor KTA HW Jateng': getParticipantKta(app, memberLookupMap),
-    'Asal Daerah / Kwarda': app.asalDaerah || '-',
-    'Program Pelatihan': app.pelatihanAkanDiikuti || app.jenisPelatihan || '-',
+    ...buildUnifiedParticipantExcelRecord(app, idx, memberLookupMap),
     '1. Syiar (%)': `${pw2.scores.syiar}%`,
     'Medsos Syiar (IG/TT/YT)': formatSyiarSummary(pw2),
     '2. Refleksi 1 (%)': `${pw2.scores.refleksi1}%`,
@@ -604,11 +591,9 @@ export const exportPw2RecapExcel = (
     const r1 = pw2.refleksi1?.data || {};
     const r2 = pw2.refleksi2?.data || {};
     const rtl = pw2.rtl?.data || {};
+    const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
     return {
-      No: idx + 1,
-      'Nama Peserta': app.nama || app.namaLengkap || '-',
-      'Nomor KTA HW Jateng': getParticipantKta(app, memberLookupMap),
-      'Program Pelatihan': app.pelatihanAkanDiikuti || '-',
+      ...buildUnifiedParticipantExcelRecord(app, idx, memberLookupMap),
       'Syiar IG': pw2.syiar?.data?.instagram ? 'Sudah' : 'Belum',
       'Syiar TikTok': pw2.syiar?.data?.tiktok ? 'Sudah' : 'Belum',
       'Syiar YouTube': pw2.syiar?.data?.youtube ? 'Sudah' : 'Belum',
@@ -622,7 +607,7 @@ export const exportPw2RecapExcel = (
       'Refleksi 2 - Q3': r2.q3 || '-',
       'Refleksi 2 - Q4': r2.q4 || '-',
       'Refleksi 2 - Q5': r2.q5 || '-',
-      'RTL - Penyelenggara': rtl.penyelenggara || app.pelatihanAkanDiikuti || '-',
+      'RTL - Penyelenggara': rtl.penyelenggara || idn.programPelatihan || '-',
       'RTL - Pelatih Pemantau': rtl.pelatihMonitoring || '-',
       'RTL - Q1 (Langkah)': rtl.q1 || '-',
       'RTL - Q2 (Potensi/Dukungan)': rtl.q2 || '-',
@@ -667,39 +652,44 @@ export const exportPw2RecapPdf = (
     ]
   );
 
-  const body = rows.map(({ app, pw2 }, idx) => [
-    idx + 1,
-    app.nama || app.namaLengkap || '-',
-    getParticipantKta(app, memberLookupMap),
-    app.asalDaerah || '-',
-    app.pelatihanAkanDiikuti || app.jenisPelatihan || '-',
-    `${pw2.scores.syiar}%\n(${formatSyiarSummary(pw2)})`,
-    `${pw2.scores.refleksi1}%`,
-    `${pw2.scores.refleksi2}%`,
-    `${pw2.scores.rtl}%`,
-    pw2.rtl?.data?.pelatihMonitoring || '-',
-    `${pw2.scores.completedCount}/4`,
-    `${pw2.scores.overall}%`
-  ]);
+  const body = rows.map(({ app, pw2 }, idx) => {
+    const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+    return [
+      idx + 1,
+      idn.nama,
+      idn.noKta,
+      idn.genderShort,
+      `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+      idn.programPelatihan,
+      `${pw2.scores.syiar}%\n(${formatSyiarSummary(pw2)})`,
+      `${pw2.scores.refleksi1}%`,
+      `${pw2.scores.refleksi2}%`,
+      `${pw2.scores.rtl}%`,
+      pw2.rtl?.data?.pelatihMonitoring || '-',
+      `${pw2.scores.completedCount}/4`,
+      `${pw2.scores.overall}%`
+    ];
+  });
 
   autoTable(doc, {
     head: [[
-      'No', 'Nama Peserta', 'No KTA HW', 'Asal Daerah', 'Program Pelatihan',
+      'No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan',
       '1. Syiar', '2. Refl. 1', '3. Refl. 2', '4. RTL', 'Pelatih Pemantau RTL', 'Item', 'Total PW2'
     ]],
-    body: body.length > 0 ? body : [['-', 'Belum ada data Penugasan Wajib 2', '', '', '', '', '', '', '', '', '', '']],
+    body: body.length > 0 ? body : [['-', 'Belum ada data Penugasan Wajib 2', '', '', '', '', '', '', '', '', '', '', '']],
     startY,
     theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 2, overflow: 'linebreak' },
+    styles: { fontSize: 7.2, cellPadding: 1.8, overflow: 'linebreak' },
     headStyles: { fillColor: [20, 83, 45], textColor: 255, fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 9 },
-      5: { halign: 'center', cellWidth: 22 },
-      6: { halign: 'center', cellWidth: 16 },
-      7: { halign: 'center', cellWidth: 16 },
-      8: { halign: 'center', cellWidth: 15 },
-      10: { halign: 'center', cellWidth: 13 },
-      11: { halign: 'center', cellWidth: 18, fontStyle: 'bold' }
+      0: { halign: 'center', cellWidth: 8 },
+      3: { halign: 'center', cellWidth: 12 },
+      6: { halign: 'center', cellWidth: 20 },
+      7: { halign: 'center', cellWidth: 14 },
+      8: { halign: 'center', cellWidth: 14 },
+      9: { halign: 'center', cellWidth: 14 },
+      11: { halign: 'center', cellWidth: 12 },
+      12: { halign: 'center', cellWidth: 16, fontStyle: 'bold' }
     }
   });
 
@@ -711,18 +701,22 @@ export const exportPw2ParticipantDetailExcel = (
   pw2: PenugasanWajib2Extract,
   memberLookupMap?: Map<string, any>
 ) => {
-  const nama = app?.nama || app?.namaLengkap || 'Peserta';
-  const kta = getParticipantKta(app, memberLookupMap);
+  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+  const nama = idn.nama;
   const syiarData = pw2.syiar?.data || {};
   const r1Data = pw2.refleksi1?.data || null;
   const r2Data = pw2.refleksi2?.data || null;
   const rtlData = pw2.rtl?.data || null;
 
   const detailRows: { Bagian: string; Item_Pertanyaan: string; Jawaban_Status: string }[] = [
-    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Nama Lengkap', Jawaban_Status: nama },
-    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Nomor KTA HW Jateng', Jawaban_Status: kta },
-    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Asal Daerah / Kwarda', Jawaban_Status: app?.asalDaerah || '-' },
-    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Program Pelatihan', Jawaban_Status: app?.pelatihanAkanDiikuti || app?.jenisPelatihan || '-' },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Nama Lengkap', Jawaban_Status: idn.nama },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Nomor KTA HW Jateng', Jawaban_Status: idn.noKta },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Jenis Kelamin', Jawaban_Status: idn.genderLabel },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'No. WhatsApp', Jawaban_Status: idn.noWa },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Email', Jawaban_Status: idn.email },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Asal Kwarda / Daerah', Jawaban_Status: idn.asalDaerah },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Qabilah', Jawaban_Status: idn.qabilah },
+    { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Program Pelatihan', Jawaban_Status: idn.programPelatihan },
     { Bagian: 'IDENTITAS PESERTA', Item_Pertanyaan: 'Skor Total Penugasan Wajib 2', Jawaban_Status: `${pw2.scores.overall}% (${pw2.scores.completedCount}/4 Lengkap)` },
 
     { Bagian: '1. SYIAR MEDSOS', Item_Pertanyaan: 'Skor Syiar', Jawaban_Status: `${pw2.scores.syiar}%` },
@@ -773,8 +767,8 @@ export const exportPw2ParticipantDetailPdf = (
   pw2: PenugasanWajib2Extract,
   memberLookupMap?: Map<string, any>
 ) => {
-  const nama = app?.nama || app?.namaLengkap || 'Peserta';
-  const kta = getParticipantKta(app, memberLookupMap);
+  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+  const nama = idn.nama;
   const syiarData = pw2.syiar?.data || {};
   const r1Data = pw2.refleksi1?.data || null;
   const r2Data = pw2.refleksi2?.data || null;
@@ -785,9 +779,9 @@ export const exportPw2ParticipantDetailPdf = (
     doc,
     `DETAIL PENUGASAN WAJIB 2 — ${nama.toUpperCase()}`,
     [
-      `Nomor KTA HW Jateng: ${kta}  |  Asal Daerah: ${app?.asalDaerah || '-'}`,
-      `Program Pelatihan: ${app?.pelatihanAkanDiikuti || app?.jenisPelatihan || '-'}`,
-      `Skor Total PW2: ${pw2.scores.overall}% (${pw2.scores.completedCount}/4 Lengkap)`
+      `Nomor KTA HW Jateng: ${idn.noKta}  |  JK: ${idn.genderLabel}  |  No. WA: ${idn.noWa}`,
+      `Asal Kwarda: ${idn.asalDaerah}  |  Qabilah: ${idn.qabilah}`,
+      `Program Pelatihan: ${idn.programPelatihan}  |  Skor Total PW2: ${pw2.scores.overall}% (${pw2.scores.completedCount}/4 Lengkap)`
     ]
   );
 

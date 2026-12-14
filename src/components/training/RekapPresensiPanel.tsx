@@ -11,7 +11,8 @@ import {
   getAttendanceStatsForApp,
   normalizeTrainingKey,
   isLegacySoloOrPlainJayaMelati1Activity,
-  isLegacySoloTrainingParticipant
+  isLegacySoloTrainingParticipant,
+  getUnifiedParticipantIdentity
 } from '../../utils/trainingUtils';
 import {
   exportAttendanceSummaryExcel,
@@ -103,11 +104,16 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
         }
 
         if (q) {
-          const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
-          const kwarda = String(app.asalDaerah || '').toLowerCase();
-          const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
-          const prog = String(app.pelatihanAkanDiikuti || '').toLowerCase();
-          if (!nama.includes(q) && !kwarda.includes(q) && !kta.includes(q) && !prog.includes(q)) return false;
+          const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+          const matchAny =
+            idn.nama.toLowerCase().includes(q) ||
+            idn.noKta.toLowerCase().includes(q) ||
+            idn.noWa.toLowerCase().includes(q) ||
+            idn.email.toLowerCase().includes(q) ||
+            idn.asalDaerah.toLowerCase().includes(q) ||
+            idn.qabilah.toLowerCase().includes(q) ||
+            idn.programPelatihan.toLowerCase().includes(q);
+          if (!matchAny) return false;
         }
         return true;
       })
@@ -130,7 +136,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
         if (statusFilter === 'kurang') return !row.meetsMin;
         return true;
       });
-  }, [trainingApps, settings, selectedJenjang, selectedActivity, searchQuery, statusFilter]);
+  }, [trainingApps, settings, selectedJenjang, selectedActivity, searchQuery, statusFilter, memberLookupMap]);
 
   const summaryKpi = useMemo(() => {
     const total = approvedParticipants.length;
@@ -150,17 +156,6 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
     if (!detailAppId) return null;
     return approvedParticipants.find((r) => String(r.app.id) === String(detailAppId)) || null;
   }, [approvedParticipants, detailAppId]);
-
-  const resolveMemberPhoto = (app: any) => {
-    if (app.photo) return app.photo;
-    if (app.userId && memberLookupMap.has(`id:${app.userId}`)) {
-      return memberLookupMap.get(`id:${app.userId}`)?.photo || '';
-    }
-    if (app.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
-      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`)?.photo || '';
-    }
-    return '';
-  };
 
   const handleToggleSessionStatus = async (
     app: any,
@@ -358,6 +353,7 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-3 w-10 text-center">No</th>
                 <th className="py-3 px-4">Peserta</th>
                 <th className="py-3 px-4">Kegiatan &amp; Kwarda</th>
                 <th className="py-3 px-4">Hadir / Sesi</th>
@@ -370,30 +366,38 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
             <tbody className="divide-y divide-slate-100 text-xs">
               {approvedParticipants.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                  <td colSpan={8} className="py-10 text-center text-slate-500">
                     Belum ada peserta terverifikasi pada jenjang {activeCurriculum.subtitle}.
                   </td>
                 </tr>
               ) : (
-                approvedParticipants.map(({ app, stats, meetsMin }) => {
-                  const photo = resolveMemberPhoto(app);
-                  const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
+                approvedParticipants.map(({ app, stats, meetsMin }, idx) => {
+                  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-3 text-center font-semibold text-slate-500 tabular-nums">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
-                            {photo ? <img src={photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0)}
+                            {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-900">{nama}</div>
-                            <div className="text-[11px] text-slate-500 tabular-nums">KTA HW Jateng: {app.noKta || app.nomorKta || app.nbm || '-'}</div>
+                            <div className="font-semibold text-slate-900">{idn.nama}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium text-slate-800 max-w-[200px] truncate">{app.pelatihanAkanDiikuti}</div>
-                        <div className="text-[11px] text-slate-500">{app.asalDaerah || '-'}</div>
+                        <div className="font-medium text-slate-800 max-w-[200px] truncate" title={idn.programPelatihan}>
+                          {idn.programPelatihan}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                          {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
+                        </div>
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-900 tabular-nums">
                         {stats.hadirCount} / {stats.totalSessions} Sesi
@@ -451,10 +455,10 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-slate-900">
-                    Presensi Per Materi — {detailRow.app.nama || detailRow.app.namaLengkap}
+                    Presensi Per Materi — {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).nama}
                   </h4>
                   <p className="text-xs text-slate-500 tabular-nums">
-                    Kurikulum {detailRow.curriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
+                    KTA HW Jateng: {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).noKta} · Kurikulum {detailRow.curriculum.subtitle} · Hadir {detailRow.stats.hadirCount}/{detailRow.stats.totalSessions} Sesi ({detailRow.stats.percentage}%)
                   </p>
                 </div>
               </div>

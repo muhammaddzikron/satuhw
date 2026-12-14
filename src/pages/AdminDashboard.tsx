@@ -45,7 +45,12 @@ import {
   extractAttendanceStatus,
   extractPenugasanWajib2,
   getAssignedTrainingActivitiesForUser,
-  doesTrainingAppMatchActivity
+  doesTrainingAppMatchActivity,
+  buildTrainingMemberLookupMap,
+  enrichTrainingAppWithMember,
+  getUnifiedParticipantIdentity,
+  UNIFIED_PARTICIPANT_EXCEL_HEADERS,
+  buildUnifiedParticipantExcelRowValues
 } from '../utils/trainingUtils';
 import { DEFAULT_50_QUESTIONS, getQuestionsForTarget, getTestConfigForTarget } from '../data/trainingQuestions';
 import { 
@@ -1301,15 +1306,23 @@ export default function AdminDashboard() {
     return assignedTrainingEntries.map((e) => e.activity).filter(Boolean);
   }, [isPelatihOnly, assignedTrainingEntries, allTrainingActivitiesList]);
 
+  const trainingMemberLookupMap = useMemo(
+    () => buildTrainingMemberLookupMap(members),
+    [members]
+  );
+
   const scopedTrainingApps = useMemo(() => {
-    if (!isPelatihOnly) return trainingApps;
-    if (scopedTrainingActivities.length === 0) return [];
-    return trainingApps.filter((app) =>
-      scopedTrainingActivities.some((act) =>
-        doesTrainingAppMatchActivity(app, act, allTrainingActivitiesList)
-      )
-    );
-  }, [isPelatihOnly, trainingApps, scopedTrainingActivities, allTrainingActivitiesList]);
+    const baseApps = !isPelatihOnly
+      ? trainingApps
+      : scopedTrainingActivities.length === 0
+        ? []
+        : trainingApps.filter((app) =>
+            scopedTrainingActivities.some((act) =>
+              doesTrainingAppMatchActivity(app, act, allTrainingActivitiesList)
+            )
+          );
+    return baseApps.map((app) => enrichTrainingAppWithMember(app, trainingMemberLookupMap));
+  }, [isPelatihOnly, trainingApps, scopedTrainingActivities, allTrainingActivitiesList, trainingMemberLookupMap]);
 
   const scopedSettings = useMemo(() => {
     if (!isPelatihOnly) return settings;
@@ -5502,35 +5515,29 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingParticipantsToExcel = (customRows?: any[]) => {
     const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
-    const headers = ['No', 'Nama Lengkap', 'Email', 'No. WhatsApp', 'Nomor KTA HW Jateng', 'Tempat Lahir', 'Tanggal Lahir', 'Jenis Kelamin', 'Asal Kwarda / Daerah', 'Qabilah', 'Program Pelatihan', 'Pelatih Golongan', 'Status Pendaftaran', 'Status Pembayaran', 'Tanggal Ajuan'];
+    const headers = [
+      ...UNIFIED_PARTICIPANT_EXCEL_HEADERS,
+      'Tempat Lahir',
+      'Tanggal Lahir',
+      'Pelatih Golongan',
+      'Status Pendaftaran',
+      'Status Pembayaran',
+      'Tanggal Ajuan'
+    ];
     const data = list.map((app, idx) => {
-      const matchMember = members.find(m =>
-        (m.id && app.userId && String(m.id) === String(app.userId)) ||
-        (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()) ||
-        (m.namaLengkap && app.nama && String(m.namaLengkap).toLowerCase().trim() === String(app.nama).toLowerCase().trim())
-      );
-
-      const dispTempat = app.tempatLahir || matchMember?.tempatLahir || (matchMember?.alamat ? cleanTempatLahir(matchMember.alamat) : '') || '-';
-      const dispTanggal = app.tanggalLahir || matchMember?.tanggalLahir || '-';
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
-      const dispJkRaw = app.jenisKelamin || matchMember?.jenisKelamin || 'L';
-      const dispJk = (dispJkRaw === 'P' || dispJkRaw === 'Perempuan') ? 'Perempuan' : 'Laki-Laki';
+      const idn = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
+      const dispTempat =
+        idn.tempatLahir !== '-'
+          ? idn.tempatLahir
+          : (idn.member?.alamat ? cleanTempatLahir(idn.member.alamat) : '') || '-';
 
       return [
-        idx + 1,
-        app.nama || app.namaLengkap || '-',
-        app.email || '-',
-        app.noWa || matchMember?.noHp || '-',
-        dispKta,
+        ...buildUnifiedParticipantExcelRowValues(app, idx, trainingMemberLookupMap),
         dispTempat,
-        dispTanggal,
-        dispJk,
-        app.asalDaerah || matchMember?.asalKwarda || '-',
-        app.qabilah || matchMember?.qabilah || '-',
-        app.pelatihanAkanDiikuti || 'Jaya Melati 1',
+        idn.tanggalLahir,
         app.pelatihGolongan || '-',
         app.status === 'pending' ? 'Menunggu' : app.status === 'approved' ? 'Disetujui' : 'Ditolak',
-        app.statusPembayaran || 'Lunas',
+        app.statusPembayaran || 'Belum Lunas',
         app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : '-'
       ];
     });
@@ -5542,17 +5549,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const exportTrainingParticipantsToPDF = (customRows?: any[]) => {
     const list = Array.isArray(customRows) ? customRows : filteredTrainingAppsList;
 
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'KTA HW Jateng / WA', 'Asal Daerah / Qabilah', 'Program Pelatihan', 'Status']];
+    const doc = new jsPDF({ orientation: 'landscape' }) as any;
+    const headers = [['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'No. WhatsApp / Email', 'Asal Kwarda / Qabilah', 'Program Pelatihan', 'Pembayaran', 'Status']];
     const data = list.map((app, idx) => {
-      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
+      const idn = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
       return [
         idx + 1,
-        app.nama || app.namaLengkap || '-',
-        `${dispKta} / ${app.noWa || '-'}`,
-        `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
-        app.pelatihanAkanDiikuti || 'Jaya Melati 1',
+        idn.nama,
+        idn.noKta,
+        idn.genderShort,
+        `${idn.noWa}${idn.email !== '-' ? `\n${idn.email}` : ''}`,
+        `${idn.asalDaerah}${idn.qabilah !== '-' ? `\n${idn.qabilah}` : ''}`,
+        idn.programPelatihan,
+        app.statusPembayaran || 'Belum Lunas',
         app.status === 'pending' ? 'Menunggu' : app.status === 'approved' ? 'Disetujui' : 'Ditolak'
       ];
     });
@@ -5568,7 +5577,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       body: data,
       startY: 32,
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: '#1a413d', textColor: '#ffffff', fontStyle: 'bold' }
     });
 
@@ -5586,7 +5595,17 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const sessionHeaders = sessionList.map(s => `${s.id} (${s.title})`);
-    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', ...sessionHeaders, 'Hadir', 'Izin', 'Tidak Hadir', 'Belum Isi', 'Total Sesi', 'Persentase Kehadiran (%)', 'Status Syarat'];
+    const headers = [
+      ...UNIFIED_PARTICIPANT_EXCEL_HEADERS,
+      ...sessionHeaders,
+      'Hadir',
+      'Izin',
+      'Tidak Hadir',
+      'Belum Isi',
+      'Total Sesi',
+      'Persentase Kehadiran (%)',
+      'Status Syarat'
+    ];
 
     const data = enrolled.map((app, idx) => {
       const rowCurriculum = resolveProgramAndCurriculum(
@@ -5603,16 +5622,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         return 'Belum';
       });
 
-      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
-
       return [
-        idx + 1,
-        app.nama || app.namaLengkap || '-',
-        dispKta,
-        app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan HW',
-        app.asalDaerah || '-',
-        app.qabilah || '-',
+        ...buildUnifiedParticipantExcelRowValues(app, idx, trainingMemberLookupMap),
         ...sessionStatuses,
         stats.hadirCount,
         stats.izinCount,
@@ -5638,7 +5649,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
     const doc = new jsPDF({ orientation: 'landscape' }) as any;
-    const headers = [['No', 'Nama Peserta', 'No KTA HW', 'Pelatihan', 'Asal Daerah / Qabilah', 'Hadir/Sesi', 'Izin', 'Absen', '% Kehadiran', 'Status Syarat']];
+    const headers = [['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan', 'Hadir/Sesi', 'Izin', 'Absen', '% Kehadiran', 'Status Syarat']];
     const data = enrolled.map((app, idx) => {
       const rowCurriculum = resolveProgramAndCurriculum(
         settings,
@@ -5646,15 +5657,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       );
       const stats = getAttendanceStatsForApp(app, rowCurriculum.sessions);
       const meetsMin = stats.percentage >= rowCurriculum.minAttendancePercent;
-      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
+      const idn = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
 
       return [
         idx + 1,
-        app.nama || app.namaLengkap || '-',
-        dispKta,
-        app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan HW',
-        `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
+        idn.nama,
+        idn.noKta,
+        idn.genderShort,
+        `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+        idn.programPelatihan,
         `${stats.hadirCount}/${stats.totalSessions}`,
         stats.izinCount,
         stats.absenCount,
@@ -5674,7 +5685,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       body: data,
       startY: 32,
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: '#1a413d', textColor: '#ffffff', fontStyle: 'bold' }
     });
 
@@ -5688,25 +5699,31 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       ? customRows
       : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
-    const headers = ['No', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Asal Daerah', 'Qabilah', 'Presensi (%)', 'Pre-Test', 'Post-Test', 'Nilai Akhir', 'Status Kelulusan', 'Catatan / Ulasan Pelatih'];
+    const headers = [
+      ...UNIFIED_PARTICIPANT_EXCEL_HEADERS,
+      'Presensi (%)',
+      'Pre-Test',
+      'Post-Test',
+      'Penugasan Wajib 2 (%)',
+      'Nilai Akhir',
+      'Status Kelulusan',
+      'Validasi Piagam',
+      'Catatan / Ulasan Pelatih'
+    ];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
-      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
-      const progName = app.pelatihanAkanDiikuti || app.jenisPelatihan || 'Pelatihan';
+      const pw2 = extractPenugasanWajib2(app);
+      const piagamStatus = (app.validasiPiagam === true || app.validasiPiagam === 'true') ? 'Terbit' : 'Belum Terbit';
 
       return [
-        idx + 1,
-        app.nama || app.namaLengkap || '-',
-        dispKta,
-        progName,
-        app.asalDaerah || '-',
-        app.qabilah || '-',
+        ...buildUnifiedParticipantExcelRowValues(app, idx, trainingMemberLookupMap),
         `${calc.attendancePercentage}%`,
         calc.preTestScore !== null ? calc.preTestScore : '-',
         calc.postTestScore !== null ? calc.postTestScore : '-',
+        `${pw2.scores.overall}%`,
         app.nilai || `${calc.finalPercentage}`,
         app.statusKelulusan || calc.calculatedStatus || 'Proses',
+        piagamStatus,
         app.remark || '-'
       ];
     });
@@ -5720,16 +5737,22 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       ? customRows
       : scopedTrainingApps.filter(app => isApprovedParticipant(app));
 
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'Nama Peserta', 'Asal Daerah / Qabilah', 'Presensi', 'Pre / Post', 'Nilai Akhir', 'Status Kelulusan']];
+    const doc = new jsPDF({ orientation: 'landscape' }) as any;
+    const headers = [['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan', 'Presensi', 'Pre / Post', 'PW2', 'Nilai Akhir', 'Status Kelulusan']];
     const data = enrolled.map((app, idx) => {
       const calc = getCalculatedGrading(app);
+      const pw2 = extractPenugasanWajib2(app);
+      const idn = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
       return [
         idx + 1,
-        app.nama || app.namaLengkap || '-',
-        `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
+        idn.nama,
+        idn.noKta,
+        idn.genderShort,
+        `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+        idn.programPelatihan,
         `${calc.attendancePercentage}%`,
         `${calc.preTestScore ?? '-'} / ${calc.postTestScore ?? '-'}`,
+        `${pw2.scores.overall}%`,
         app.nilai || `${calc.finalPercentage}`,
         app.statusKelulusan || calc.calculatedStatus || 'Proses'
       ];
@@ -5746,7 +5769,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       body: data,
       startY: 32,
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: '#1a413d', textColor: '#ffffff', fontStyle: 'bold' }
     });
 
@@ -5765,23 +5788,22 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       return isApprovedParticipant(app) && isGrad;
     });
 
-    const headers = ['No', 'No. Seri Piagam', 'Nama Peserta', 'Nomor KTA HW Jateng', 'Program Pelatihan', 'Predikat Nilai', 'Asal Daerah', 'Qabilah', 'Status Validasi', 'Tanggal Terbit', 'URL Verifikasi'];
+    const headers = [
+      ...UNIFIED_PARTICIPANT_EXCEL_HEADERS,
+      'No. Seri Piagam',
+      'Predikat Nilai',
+      'Status Validasi',
+      'Tanggal Terbit',
+      'URL Verifikasi'
+    ];
     const data = graduates.map((app, idx) => {
-      const matchMember = members.find(m => (m.id && app.userId && String(m.id) === String(app.userId)) || (m.email && app.email && String(m.email).toLowerCase().trim() === String(app.email).toLowerCase().trim()));
-      const dispKta = app.noKta || app.nomorKta || app.nbm || matchMember?.noKta || matchMember?.nbm || '-';
       const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(app.id || idx).slice(0, 4).toUpperCase()}`;
       const verifyUrl = `${window.location.origin}/pelatihan?verify=${app.id}`;
-      const progName = app.pelatihanAkanDiikuti || app.trainingTitle || app.program || app.tingkat || 'Pelatihan HW';
 
       return [
-        idx + 1,
+        ...buildUnifiedParticipantExcelRowValues(app, idx, trainingMemberLookupMap),
         serialNo,
-        app.nama || app.namaLengkap || '-',
-        dispKta,
-        progName,
         app.nilai || 'A',
-        app.asalDaerah || '-',
-        app.qabilah || '-',
         'Tervalidasi / Valid (Sah Kwarwil HW Jateng)',
         app.updatedAt ? new Date(app.updatedAt).toLocaleDateString('id-ID') : new Date().toLocaleDateString('id-ID'),
         verifyUrl
@@ -5802,16 +5824,20 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       return isApprovedParticipant(app) && isGrad;
     });
 
-    const doc = new jsPDF() as any;
-    const headers = [['No', 'No. Seri Piagam', 'Nama Peserta', 'Predikat', 'Asal Daerah / Qabilah', 'Status Validasi']];
+    const doc = new jsPDF({ orientation: 'landscape' }) as any;
+    const headers = [['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'JK', 'Asal Kwarda / Qabilah', 'Program Pelatihan', 'No. Seri Piagam', 'Predikat', 'Status Validasi']];
     const data = graduates.map((app, idx) => {
+      const idn = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
       const serialNo = `HW-JT/PLT/${new Date().getFullYear()}/${String(app.id || idx).slice(0, 4).toUpperCase()}`;
       return [
         idx + 1,
+        idn.nama,
+        idn.noKta,
+        idn.genderShort,
+        `${idn.asalDaerah}${idn.qabilah !== '-' ? ` (${idn.qabilah})` : ''}`,
+        idn.programPelatihan,
         serialNo,
-        app.nama || app.namaLengkap || '-',
         app.nilai || 'A',
-        `${app.asalDaerah || '-'}${app.qabilah ? ` (${app.qabilah})` : ''}`,
         'TERVALIDASI'
       ];
     });
@@ -5827,7 +5853,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       body: data,
       startY: 32,
       theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
+      styles: { fontSize: 7.5, cellPadding: 2 },
       headStyles: { fillColor: '#1a413d', textColor: '#ffffff', fontStyle: 'bold' }
     });
 
@@ -5860,18 +5886,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     return map;
   }, [members]);
 
-  const trainingMemberLookupMap = useMemo(() => {
-    const map = new Map<string, any>();
-    for (const m of members) {
-      if (m.id) map.set(`id:${String(m.id)}`, m);
-      if (m.email) map.set(`email:${String(m.email).toLowerCase().trim()}`, m);
-      const cleanWa = String(m.noHp || m.noWa || '').replace(/[^0-9]/g, '');
-      if (cleanWa) map.set(`wa:${cleanWa}`, m);
-      const cleanName = String(m.namaLengkap || m.nama || '').toLowerCase().trim();
-      if (cleanName) map.set(`name:${cleanName}`, m);
-    }
-    return map;
-  }, [members]);
+  // trainingMemberLookupMap is defined earlier alongside scopedTrainingApps using buildTrainingMemberLookupMap(members)
 
   const filteredTrainingAppsList = useMemo(() => {
     const sysEmails = ['admin@hwjateng.com', 'materihw@gmail.com', 'medkom@hwjateng.com', 'admin@hw.org'];
@@ -9039,6 +9054,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     <TestManagementPanel
                       settings={scopedSettings}
                       applications={scopedTrainingApps}
+                      memberLookupMap={trainingMemberLookupMap}
                       isPelatihScoped={isPelatihOnly}
                       onViewTestApp={(app) => setViewingTestApp(app)}
                       onRefreshLive={async () => {

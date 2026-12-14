@@ -2727,4 +2727,293 @@ export const buildTrainingShareWhatsAppUrl = (training: any): string => {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 };
 
+const cleanIdentityValue = (val: any): string => {
+  if (val === undefined || val === null) return '';
+  const str = String(val).trim();
+  if (!str || str === '-' || str === '--' || str.toLowerCase() === 'null' || str.toLowerCase() === 'undefined' || str.toLowerCase() === 'n/a') {
+    return '';
+  }
+  return str;
+};
+
+const normalizeGenderCode = (raw: any): 'L' | 'P' => {
+  const s = String(raw || '').trim().toLowerCase();
+  if (
+    s === 'p' ||
+    s.startsWith('perempuan') ||
+    s.startsWith('putri') ||
+    s.startsWith('wanita') ||
+    s.startsWith('female')
+  ) {
+    return 'P';
+  }
+  return 'L';
+};
+
+/**
+ * Builds a comprehensive O(1) lookup map from members using ID, Email, WhatsApp (raw & 62-normalized),
+ * KTA HW Jateng, and Nama Lengkap (exact lowercase & alphanumeric-normalized).
+ */
+export const buildTrainingMemberLookupMap = (members: any[]): Map<string, any> => {
+  const map = new Map<string, any>();
+  if (!Array.isArray(members)) return map;
+
+  for (const m of members) {
+    if (!m) continue;
+    const id = cleanIdentityValue(m.id);
+    if (id) map.set(`id:${id}`, m);
+
+    const email = cleanIdentityValue(m.email).toLowerCase();
+    if (email) map.set(`email:${email}`, m);
+
+    const rawWa = String(m.noHp || m.noWa || m.whatsapp || '').replace(/[^0-9]/g, '');
+    if (rawWa) {
+      map.set(`wa:${rawWa}`, m);
+      const normWa = normalizePhoneForMatch(rawWa);
+      if (normWa) map.set(`wa:${normWa}`, m);
+    }
+
+    const ktaNorm = normalizeKtaForMatch(m.noKta || m.nomorKta || m.nbm || m.nomorKtaHwJateng);
+    if (ktaNorm && ktaNorm.length >= 4) {
+      map.set(`kta:${ktaNorm}`, m);
+    }
+
+    const rawName = cleanIdentityValue(m.namaLengkap || m.nama).toLowerCase();
+    if (rawName) {
+      map.set(`name:${rawName}`, m);
+      const normName = normalizeParticipantName(rawName);
+      if (normName && normName.length >= 3) {
+        map.set(`nameNorm:${normName}`, m);
+      }
+    }
+  }
+  return map;
+};
+
+/**
+ * Resolves the linked Member record for a training application using the same priority
+ * as Data Peserta Pelatihan (ID -> Email -> WhatsApp -> KTA -> Nama Lengkap).
+ */
+export const resolveTrainingMember = (
+  app: any,
+  memberLookupMap?: Map<string, any>
+): any | null => {
+  if (!app || !memberLookupMap || memberLookupMap.size === 0) return null;
+
+  const uid = cleanIdentityValue(app.userId);
+  if (uid && memberLookupMap.has(`id:${uid}`)) {
+    return memberLookupMap.get(`id:${uid}`);
+  }
+
+  const email = cleanIdentityValue(app.email).toLowerCase();
+  if (email && memberLookupMap.has(`email:${email}`)) {
+    return memberLookupMap.get(`email:${email}`);
+  }
+
+  const rawWa = String(app.noWa || app.noHp || app.whatsapp || '').replace(/[^0-9]/g, '');
+  if (rawWa) {
+    if (memberLookupMap.has(`wa:${rawWa}`)) return memberLookupMap.get(`wa:${rawWa}`);
+    const normWa = normalizePhoneForMatch(rawWa);
+    if (normWa && memberLookupMap.has(`wa:${normWa}`)) return memberLookupMap.get(`wa:${normWa}`);
+  }
+
+  const ktaNorm = normalizeKtaForMatch(app.noKta || app.nomorKta || app.nbm);
+  if (ktaNorm && ktaNorm.length >= 4 && memberLookupMap.has(`kta:${ktaNorm}`)) {
+    return memberLookupMap.get(`kta:${ktaNorm}`);
+  }
+
+  const rawName = cleanIdentityValue(app.nama || app.namaLengkap).toLowerCase();
+  if (rawName) {
+    if (memberLookupMap.has(`name:${rawName}`)) return memberLookupMap.get(`name:${rawName}`);
+    const normName = normalizeParticipantName(rawName);
+    if (normName && normName.length >= 3 && memberLookupMap.has(`nameNorm:${normName}`)) {
+      return memberLookupMap.get(`nameNorm:${normName}`);
+    }
+  }
+
+  return null;
+};
+
+export interface UnifiedParticipantIdentity {
+  member: any | null;
+  nama: string;
+  noKta: string;
+  email: string;
+  noWa: string;
+  genderCode: 'L' | 'P';
+  genderShort: 'Putra' | 'Putri';
+  genderLabel: 'Laki-Laki' | 'Perempuan';
+  asalDaerah: string;
+  qabilah: string;
+  tempatLahir: string;
+  tanggalLahir: string;
+  programPelatihan: string;
+  photo: string;
+}
+
+/**
+ * Single source of truth for participant identity fields across all 5 training tabs
+ * (Data Peserta, Rekap Presensi, Penugasan Wajib 1, Penugasan Wajib 2, Evaluasi & Piagam)
+ * and all Excel / PDF exports.
+ */
+export const getUnifiedParticipantIdentity = (
+  app: any,
+  memberLookupMap?: Map<string, any>
+): UnifiedParticipantIdentity => {
+  const m = resolveTrainingMember(app, memberLookupMap);
+
+  const nama =
+    cleanIdentityValue(m?.namaLengkap) ||
+    cleanIdentityValue(app?.nama) ||
+    cleanIdentityValue(app?.namaLengkap) ||
+    'Tanpa Nama';
+
+  const noKta =
+    cleanIdentityValue(app?.noKta) ||
+    cleanIdentityValue(app?.nomorKta) ||
+    cleanIdentityValue(app?.nbm) ||
+    cleanIdentityValue(m?.noKta) ||
+    cleanIdentityValue(m?.nomorKta) ||
+    cleanIdentityValue(m?.nbm) ||
+    cleanIdentityValue(m?.nomorKtaHwJateng) ||
+    '-';
+
+  const email = cleanIdentityValue(app?.email) || cleanIdentityValue(m?.email) || '-';
+  const noWa =
+    cleanIdentityValue(app?.noWa) ||
+    cleanIdentityValue(app?.noHp) ||
+    cleanIdentityValue(m?.noHp) ||
+    cleanIdentityValue(m?.noWa) ||
+    '-';
+
+  const genderCode = normalizeGenderCode(
+    cleanIdentityValue(app?.jenisKelamin) ||
+      cleanIdentityValue(app?.gender) ||
+      cleanIdentityValue(m?.jenisKelamin) ||
+      cleanIdentityValue(m?.gender) ||
+      'L'
+  );
+
+  const asalDaerah =
+    cleanIdentityValue(app?.asalDaerah) ||
+    cleanIdentityValue(m?.asalKwarda) ||
+    cleanIdentityValue(m?.asalDaerah) ||
+    '-';
+
+  const qabilah = cleanIdentityValue(app?.qabilah) || cleanIdentityValue(m?.qabilah) || '-';
+  const tempatLahir = cleanIdentityValue(app?.tempatLahir) || cleanIdentityValue(m?.tempatLahir) || '-';
+  const tanggalLahir = cleanIdentityValue(app?.tanggalLahir) || cleanIdentityValue(m?.tanggalLahir) || '-';
+  const programPelatihan =
+    cleanIdentityValue(app?.pelatihanAkanDiikuti) ||
+    cleanIdentityValue(app?.jenisPelatihan) ||
+    cleanIdentityValue(app?.tingkatan) ||
+    'Pelatihan HW';
+  const photo = cleanIdentityValue(app?.photo) || cleanIdentityValue(m?.photo) || '';
+
+  return {
+    member: m,
+    nama,
+    noKta,
+    email,
+    noWa,
+    genderCode,
+    genderShort: genderCode === 'P' ? 'Putri' : 'Putra',
+    genderLabel: genderCode === 'P' ? 'Perempuan' : 'Laki-Laki',
+    asalDaerah,
+    qabilah,
+    tempatLahir,
+    tanggalLahir,
+    programPelatihan,
+    photo
+  };
+};
+
+/**
+ * Enriches a training application object with unified identity fields from the linked member
+ * so every tab, modal, search filter, and export sees the exact same participant data.
+ */
+export const enrichTrainingAppWithMember = (
+  app: any,
+  memberLookupMap?: Map<string, any>
+): any => {
+  if (!app) return app;
+  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+  const ktaVal = idn.noKta !== '-' ? idn.noKta : '';
+  const emailVal = idn.email !== '-' ? idn.email : '';
+  const waVal = idn.noWa !== '-' ? idn.noWa : '';
+  const daerahVal = idn.asalDaerah !== '-' ? idn.asalDaerah : '';
+  const qabilahVal = idn.qabilah !== '-' ? idn.qabilah : '';
+  const tempatVal = idn.tempatLahir !== '-' ? idn.tempatLahir : '';
+  const tanggalVal = idn.tanggalLahir !== '-' ? idn.tanggalLahir : '';
+
+  return {
+    ...app,
+    nama: idn.nama,
+    namaLengkap: idn.nama,
+    noKta: ktaVal,
+    nomorKta: ktaVal,
+    nbm: ktaVal || app.nbm || '',
+    email: emailVal,
+    noWa: waVal,
+    noHp: waVal,
+    jenisKelamin: idn.genderCode,
+    asalDaerah: daerahVal,
+    qabilah: qabilahVal,
+    tempatLahir: tempatVal,
+    tanggalLahir: tanggalVal,
+    photo: idn.photo || app.photo || ''
+  };
+};
+
+export const UNIFIED_PARTICIPANT_EXCEL_HEADERS = [
+  'No',
+  'Nama Lengkap',
+  'Nomor KTA HW Jateng',
+  'Jenis Kelamin',
+  'No. WhatsApp',
+  'Email',
+  'Asal Kwarda / Daerah',
+  'Qabilah',
+  'Program Pelatihan'
+] as const;
+
+export const buildUnifiedParticipantExcelRecord = (
+  app: any,
+  index: number,
+  memberLookupMap?: Map<string, any>
+): Record<string, any> => {
+  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+  return {
+    No: index + 1,
+    'Nama Lengkap': idn.nama,
+    'Nomor KTA HW Jateng': idn.noKta,
+    'Jenis Kelamin': idn.genderLabel,
+    'No. WhatsApp': idn.noWa,
+    Email: idn.email,
+    'Asal Kwarda / Daerah': idn.asalDaerah,
+    Qabilah: idn.qabilah,
+    'Program Pelatihan': idn.programPelatihan
+  };
+};
+
+export const buildUnifiedParticipantExcelRowValues = (
+  app: any,
+  index: number,
+  memberLookupMap?: Map<string, any>
+): any[] => {
+  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+  return [
+    index + 1,
+    idn.nama,
+    idn.noKta,
+    idn.genderLabel,
+    idn.noWa,
+    idn.email,
+    idn.asalDaerah,
+    idn.qabilah,
+    idn.programPelatihan
+  ];
+};
+
+
 

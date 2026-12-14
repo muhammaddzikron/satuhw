@@ -5,7 +5,8 @@ import {
 import {
   extractPenugasanWajib2,
   isLegacySoloOrPlainJayaMelati1Activity,
-  isLegacySoloTrainingParticipant
+  isLegacySoloTrainingParticipant,
+  getUnifiedParticipantIdentity
 } from '../../utils/trainingUtils';
 import {
   exportPw2RecapExcel,
@@ -91,15 +92,20 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
         if (filterCompletion === 'belum' && pw2.scores.overall > 0) return false;
 
         if (q) {
-          const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
-          const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
-          const kwarda = String(app.asalDaerah || '').toLowerCase();
-          const prog = String(app.pelatihanAkanDiikuti || '').toLowerCase();
-          if (!nama.includes(q) && !kta.includes(q) && !kwarda.includes(q) && !prog.includes(q)) return false;
+          const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+          const matchAny =
+            idn.nama.toLowerCase().includes(q) ||
+            idn.noKta.toLowerCase().includes(q) ||
+            idn.noWa.toLowerCase().includes(q) ||
+            idn.email.toLowerCase().includes(q) ||
+            idn.asalDaerah.toLowerCase().includes(q) ||
+            idn.qabilah.toLowerCase().includes(q) ||
+            idn.programPelatihan.toLowerCase().includes(q);
+          if (!matchAny) return false;
         }
         return true;
       });
-  }, [trainingApps, filterActivity, filterCompletion, searchQuery]);
+  }, [trainingApps, filterActivity, filterCompletion, searchQuery, memberLookupMap]);
 
   const kpi = useMemo(() => {
     const total = rows.length;
@@ -120,17 +126,6 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
     if (!found) return null;
     return { app: found, pw2: extractPenugasanWajib2(found) };
   }, [trainingApps, detailAppId]);
-
-  const resolveMemberPhoto = (app: any) => {
-    if (app?.photo) return app.photo;
-    if (app?.userId && memberLookupMap.has(`id:${app.userId}`)) {
-      return memberLookupMap.get(`id:${app.userId}`)?.photo || '';
-    }
-    if (app?.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
-      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`)?.photo || '';
-    }
-    return '';
-  };
 
   const renderScoreBadge = (score: number, subLabel?: string) => (
     <div className="inline-flex flex-col items-center gap-0.5">
@@ -290,6 +285,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-3 w-10 text-center">No</th>
                 <th className="py-3 px-4">Peserta</th>
                 <th className="py-3 px-4">Program Pelatihan</th>
                 <th className="py-3 px-3 text-center">1. Syiar</th>
@@ -303,14 +299,14 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
             <tbody className="divide-y divide-slate-100 text-xs">
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-500">
+                  <td colSpan={9} className="py-10 text-center text-slate-500">
                     Belum ada peserta aktif yang sesuai filter Penugasan Wajib 2.
                   </td>
                 </tr>
               ) : (
-                rows.map(({ app, pw2 }) => {
-                  const photo = resolveMemberPhoto(app);
-                  const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
+                rows.map(({ app, pw2 }, idx) => {
+                  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+                  const nama = idn.nama;
                   const syiarData = pw2.syiar?.data || {};
                   const syiarChips = [
                     syiarData.instagram ? 'IG' : '',
@@ -328,25 +324,28 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
 
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-3 text-center font-semibold text-slate-500 tabular-nums">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
-                            {photo ? <img src={photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0)}
+                            {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <div className="font-semibold text-slate-900">{nama}</div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
-                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'} · {app.asalDaerah || '-'}
+                              KTA HW Jateng: {idn.noKta} · {idn.genderShort}
                             </div>
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium text-slate-800 max-w-[190px] truncate" title={app.pelatihanAkanDiikuti}>
-                          {app.pelatihanAkanDiikuti || '-'}
+                        <div className="font-medium text-slate-800 max-w-[190px] truncate" title={idn.programPelatihan}>
+                          {idn.programPelatihan}
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          Selesai: {pw2.scores.completedCount}/4 item
+                        <div className="text-[11px] text-slate-500 truncate max-w-[190px]">
+                          {idn.asalDaerah} · Selesai: {pw2.scores.completedCount}/4
                         </div>
                       </td>
                       <td className="py-3 px-3 text-center">
@@ -429,10 +428,10 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-emerald-50/50">
               <div>
                 <h4 className="text-sm font-bold text-slate-900">
-                  Detail Penugasan Wajib 2 — {detailRow.app.nama || detailRow.app.namaLengkap}
+                  Detail Penugasan Wajib 2 — {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).nama}
                 </h4>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  {detailRow.app.pelatihanAkanDiikuti} · Skor Total PW2:{' '}
+                  KTA HW Jateng: {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).noKta} · {getUnifiedParticipantIdentity(detailRow.app, memberLookupMap).programPelatihan} · Skor Total PW2:{' '}
                   <span className="font-bold text-emerald-700">{detailRow.pw2.scores.overall}%</span> ({detailRow.pw2.scores.completedCount}/4 Lengkap)
                 </p>
               </div>

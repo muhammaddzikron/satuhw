@@ -13,7 +13,8 @@ import {
   EVALUATION_WEIGHTS,
   normalizeTrainingKey,
   isLegacySoloOrPlainJayaMelati1Activity,
-  isLegacySoloTrainingParticipant
+  isLegacySoloTrainingParticipant,
+  getUnifiedParticipantIdentity
 } from '../../utils/trainingUtils';
 
 interface RekapEvaluasiPanelProps {
@@ -113,14 +114,20 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
         if (filterStatus !== 'Semua' && evalData.displayStatus !== filterStatus) return false;
 
         if (q) {
-          const nama = String(app.nama || app.namaLengkap || '').toLowerCase();
-          const kwarda = String(app.asalDaerah || '').toLowerCase();
-          const kta = String(app.noKta || app.nomorKta || app.nbm || '').toLowerCase();
-          if (!nama.includes(q) && !kwarda.includes(q) && !kta.includes(q)) return false;
+          const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+          const matchAny =
+            idn.nama.toLowerCase().includes(q) ||
+            idn.noKta.toLowerCase().includes(q) ||
+            idn.noWa.toLowerCase().includes(q) ||
+            idn.email.toLowerCase().includes(q) ||
+            idn.asalDaerah.toLowerCase().includes(q) ||
+            idn.qabilah.toLowerCase().includes(q) ||
+            idn.programPelatihan.toLowerCase().includes(q);
+          if (!matchAny) return false;
         }
         return true;
       });
-  }, [trainingApps, settings, filterJenjang, filterActivity, filterStatus, searchQuery]);
+  }, [trainingApps, settings, filterJenjang, filterActivity, filterStatus, searchQuery, memberLookupMap]);
 
   const kpi = useMemo(() => {
     const total = evaluatedRows.length;
@@ -131,14 +138,6 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
       : 0;
     return { total, lulus, piagamTerbit, avgFinal };
   }, [evaluatedRows]);
-
-  const resolveMemberPhoto = (app: any) => {
-    if (app.photo) return app.photo;
-    if (app.userId && memberLookupMap.has(`id:${app.userId}`)) {
-      return memberLookupMap.get(`id:${app.userId}`)?.photo || '';
-    }
-    return '';
-  };
 
   return (
     <div className="space-y-4 text-left">
@@ -278,6 +277,7 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+                <th className="py-3 px-3 w-10 text-center">No</th>
                 <th className="py-3 px-4">Peserta</th>
                 <th className="py-3 px-3">Program Pelatihan</th>
                 <th className="py-3 px-2.5 text-center">Presensi ({EVALUATION_WEIGHTS.attendance}%)</th>
@@ -292,38 +292,42 @@ export const RekapEvaluasiPanel: React.FC<RekapEvaluasiPanelProps> = ({
             <tbody className="divide-y divide-slate-100 text-xs">
               {evaluatedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-500">
+                  <td colSpan={10} className="py-10 text-center text-slate-500">
                     Belum ada data evaluasi peserta yang sesuai filter.
                   </td>
                 </tr>
               ) : (
-                evaluatedRows.map(({ app, curriculum, evalData }) => {
-                  const photo = resolveMemberPhoto(app);
-                  const nama = app.nama || app.namaLengkap || 'Tanpa Nama';
+                evaluatedRows.map(({ app, curriculum, evalData }, idx) => {
+                  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
                   const st = evalData.displayStatus;
                   const piagamUnlocked = evalData.isPiagamValidated;
                   const isBusy = togglingPiagamId === String(app.id);
 
                   return (
                     <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-3 text-center font-semibold text-slate-500 tabular-nums">
+                        {idx + 1}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
                           <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
-                            {photo ? <img src={photo} alt="" className="w-full h-full object-cover" /> : nama.charAt(0)}
+                            {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-900">{nama}</div>
+                            <div className="font-semibold text-slate-900">{idn.nama}</div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
-                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'} · {app.asalDaerah || '-'}
+                              KTA HW Jateng: {idn.noKta} · {idn.genderShort}
                             </div>
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-3">
-                        <div className="font-medium text-slate-800 max-w-[170px] truncate" title={app.pelatihanAkanDiikuti}>
-                          {app.pelatihanAkanDiikuti}
+                        <div className="font-medium text-slate-800 max-w-[170px] truncate" title={idn.programPelatihan}>
+                          {idn.programPelatihan}
                         </div>
-                        <div className="text-[11px] text-slate-500">{curriculum.subtitle}</div>
+                        <div className="text-[11px] text-slate-500 truncate max-w-[170px]">
+                          {idn.asalDaerah} · {curriculum.subtitle}
+                        </div>
                       </td>
                       <td className="py-3 px-2.5 text-center font-mono tabular-nums">
                         <div className="font-semibold text-slate-800">{evalData.attendancePct}%</div>

@@ -8,7 +8,9 @@ import {
   isLegacySoloOrPlainJayaMelati1Activity,
   isLegacySoloTrainingParticipant,
   getAppPreTestScore,
-  getAppPostTestScore
+  getAppPostTestScore,
+  resolveTrainingMember,
+  getUnifiedParticipantIdentity
 } from '../../utils/trainingUtils';
 import { getQuestionsForTarget } from '../../data/trainingQuestions';
 import { buildWhatsappUrl } from '../../utils/profilPengurusUtils';
@@ -89,18 +91,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
   const selectAllCheckboxRef = useRef<HTMLInputElement | null>(null);
 
-  const resolveMember = (app: any) => {
-    if (!app) return null;
-    if (app.userId && memberLookupMap.has(`id:${app.userId}`)) return memberLookupMap.get(`id:${app.userId}`);
-    if (app.email && memberLookupMap.has(`email:${String(app.email).toLowerCase().trim()}`)) {
-      return memberLookupMap.get(`email:${String(app.email).toLowerCase().trim()}`);
-    }
-    const cleanWa = String(app.noWa || app.noHp || '').replace(/[^0-9]/g, '');
-    if (cleanWa && memberLookupMap.has(`wa:${cleanWa}`)) return memberLookupMap.get(`wa:${cleanWa}`);
-    const cleanName = String(app.nama || app.namaLengkap || '').toLowerCase().trim();
-    if (cleanName && memberLookupMap.has(`name:${cleanName}`)) return memberLookupMap.get(`name:${cleanName}`);
-    return null;
-  };
+  const resolveMember = (app: any) => resolveTrainingMember(app, memberLookupMap);
 
   const getJenjangOfApp = (app: any) => {
     const raw = app.jenisPelatihan || app.pelatihanAkanDiikuti || app.tingkatan || '';
@@ -789,15 +780,15 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
               ) : (
                 paginatedRows.map((app, idx) => {
                   const rowNumber = (safePage - 1) * pageSize + idx + 1;
-                  const m = resolveMember(app);
-                  const photo = app.photo || m?.photo || '';
-                  const displayName = m?.namaLengkap || app.nama || app.namaLengkap || 'Tanpa Nama';
-                  const displayKta = app.noKta || app.nomorKta || app.nbm || m?.noKta || m?.nbm || '-';
-                  const displayWa = app.noWa || app.noHp || m?.noHp || '-';
-                  const displayEmail = app.email || m?.email || '-';
-                  const displayKwarda = app.asalDaerah || m?.asalKwarda || '-';
-                  const displayQabilah = app.qabilah || m?.qabilah || '-';
-                  const displayJk = getGenderOfApp(app, m) === 'P' ? 'Putri' : 'Putra';
+                  const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+                  const photo = idn.photo;
+                  const displayName = idn.nama;
+                  const displayKta = idn.noKta;
+                  const displayWa = idn.noWa;
+                  const displayEmail = idn.email;
+                  const displayKwarda = idn.asalDaerah;
+                  const displayQabilah = idn.qabilah;
+                  const displayJk = idn.genderShort;
                   const statusStr = String(app.status || 'pending').toLowerCase();
                   const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
                   const regDate = app.createdAt ? new Date(app.createdAt).toLocaleDateString('id-ID') : (app.tanggalPelatihan || '-');

@@ -26,7 +26,8 @@ import {
   getAppPostTestScore,
   EVALUATION_WEIGHTS,
   doesTrainingAppMatchActivity,
-  isLegacySoloOrPlainJayaMelati1Activity
+  isLegacySoloOrPlainJayaMelati1Activity,
+  getUnifiedParticipantIdentity
 } from '../../utils/trainingUtils';
 import {
   exportPw1ExamRecapExcel,
@@ -40,6 +41,7 @@ interface TestManagementPanelProps {
   settings: any;
   onSaveSettings: (updatedSettings: any) => Promise<void>;
   applications?: any[];
+  memberLookupMap?: Map<string, any>;
   onViewTestApp?: (app: any) => void;
   onGenerateSamplePreTest?: () => void;
   onSyncSubmissions?: () => void;
@@ -52,6 +54,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   settings,
   onSaveSettings,
   applications = [],
+  memberLookupMap,
   onViewTestApp,
   onRefreshLive,
   showToast,
@@ -550,9 +553,16 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           if (rekapFilter === 'passed' && (post === null || post < (localPostSettings.passingScore || 70))) return false;
           if (rekapSearchQuery.trim()) {
             const q = rekapSearchQuery.toLowerCase().trim();
-            const n = String(app.nama || app.namaLengkap || '').toLowerCase();
-            const d = String(app.asalDaerah || '').toLowerCase();
-            if (!n.includes(q) && !d.includes(q)) return false;
+            const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
+            const matchAny =
+              idn.nama.toLowerCase().includes(q) ||
+              idn.noKta.toLowerCase().includes(q) ||
+              idn.noWa.toLowerCase().includes(q) ||
+              idn.email.toLowerCase().includes(q) ||
+              idn.asalDaerah.toLowerCase().includes(q) ||
+              idn.qabilah.toLowerCase().includes(q) ||
+              idn.programPelatihan.toLowerCase().includes(q);
+            if (!matchAny) return false;
           }
           return true;
         });
@@ -570,7 +580,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                   type="text"
                   value={rekapSearchQuery}
                   onChange={(e) => setRekapSearchQuery(e.target.value)}
-                  placeholder="Cari peserta atau Kwarda..."
+                  placeholder="Cari nama peserta, Nomor KTA HW Jateng, Kwarda..."
                   className="w-full pl-8 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                 />
                 {rekapSearchQuery && (
@@ -607,7 +617,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    exportPw1ExamRecapExcel(filtered, postKkmVal, activeTargetLabel);
+                    exportPw1ExamRecapExcel(filtered, postKkmVal, activeTargetLabel, memberLookupMap);
                     notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke Excel.');
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
@@ -617,7 +627,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    exportPw1ExamRecapPdf(filtered, postKkmVal, activeTargetLabel);
+                    exportPw1ExamRecapPdf(filtered, postKkmVal, activeTargetLabel, memberLookupMap);
                     notify('success', 'Rekap Pengerjaan Ujian berhasil diekspor ke PDF.');
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold whitespace-nowrap cursor-pointer"
@@ -648,6 +658,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase">
+                    <th className="py-2.5 px-3 w-10 text-center">No</th>
                     <th className="py-2.5 px-3">Peserta</th>
                     <th className="py-2.5 px-3">Program Pelatihan &amp; Kwarda</th>
                     <th className="py-2.5 px-3 text-center">Pre Test ({EVALUATION_WEIGHTS.preTest}%)</th>
@@ -659,12 +670,13 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 <tbody className="divide-y divide-slate-100">
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500">
+                      <td colSpan={7} className="py-8 text-center text-slate-500">
                         Tidak ada data ujian peserta.
                       </td>
                     </tr>
                   ) : (
-                    filtered.map((app) => {
+                    filtered.map((app, idx) => {
+                      const idn = getUnifiedParticipantIdentity(app, memberLookupMap);
                       const pre = resolveAppScore(app, 'pre_test');
                       const post = resolveAppScore(app, 'post_test');
                       const pw1Score = Math.round(
@@ -674,15 +686,27 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                       const postKkm = localPostSettings.passingScore || 70;
                       return (
                         <tr key={app.id} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-3 text-center font-semibold text-slate-500 tabular-nums">
+                            {idx + 1}
+                          </td>
                           <td className="py-2.5 px-3">
-                            <div className="font-semibold text-slate-900">{app.nama || app.namaLengkap}</div>
-                            <div className="text-[11px] text-slate-500 tabular-nums">
-                              KTA: {app.noKta || app.nomorKta || app.nbm || '-'}
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-600 text-xs">
+                                {idn.photo ? <img src={idn.photo} alt="" className="w-full h-full object-cover" /> : idn.nama.charAt(0).toUpperCase()}
+                              </div>
+                              <div>
+                                <div className="font-semibold text-slate-900">{idn.nama}</div>
+                                <div className="text-[11px] text-slate-500 tabular-nums">
+                                  KTA HW Jateng: {idn.noKta} · {idn.genderShort}
+                                </div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-slate-600">
-                            <div className="font-medium text-slate-800">{app.pelatihanAkanDiikuti}</div>
-                            <div className="text-[11px] text-slate-500">{app.asalDaerah || '-'}</div>
+                            <div className="font-medium text-slate-800">{idn.programPelatihan}</div>
+                            <div className="text-[11px] text-slate-500">
+                              {idn.asalDaerah}{idn.qabilah !== '-' ? ` · ${idn.qabilah}` : ''}
+                            </div>
                           </td>
                           <td className="py-2.5 px-3 text-center font-mono tabular-nums font-semibold">
                             {pre !== null ? (
