@@ -50,7 +50,10 @@ import {
   enrichTrainingAppWithMember,
   getUnifiedParticipantIdentity,
   UNIFIED_PARTICIPANT_EXCEL_HEADERS,
-  buildUnifiedParticipantExcelRowValues
+  buildUnifiedParticipantExcelRowValues,
+  resolveTrainingRoleFromApp,
+  mergeMemberWithTrainingRoles,
+  isActiveRegisteredTrainingApp
 } from '../utils/trainingUtils';
 import { DEFAULT_50_QUESTIONS, getQuestionsForTarget, getTestConfigForTarget } from '../data/trainingQuestions';
 import { 
@@ -1625,7 +1628,11 @@ export default function AdminDashboard() {
           return [savedApp, ...filtered];
         });
 
-        // Also update members list optimistically so new/existing participant immediately gets Jaya Melati 1 (jati1) access when approved
+        const { roleKey: targetRoleKey, shortLabel: targetShortLabel, fullName: targetFullName } =
+          resolveTrainingRoleFromApp(payload, allTrainingActivitiesList);
+        const isRegisteredActive = isActiveRegisteredTrainingApp(payload);
+
+        // Also update members list optimistically so new/existing participant immediately gets matching training role active
         setMembers(prev => {
           const isApproved = ['approved', 'terverifikasi', 'disetujui'].includes(String(payload.status || '').trim().toLowerCase());
           const isApprovedOrLunas = isApproved || payload.statusPembayaran === 'Lunas';
@@ -1647,29 +1654,24 @@ export default function AdminDashboard() {
             if (payload.pelatihanAkanDiikuti && !pelList.includes(payload.pelatihanAkanDiikuti)) {
               pelList.push(payload.pelatihanAkanDiikuti);
             }
-            if (isApproved && !pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
-              pelList.push('Jati 1');
-            }
-            const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
-            const nextRoles = isApproved ? Array.from(new Set([...baseRoles, 'jati1'])) : baseRoles;
-            const curPrimary = String(m.role || '').trim().toLowerCase();
-            const curActive = String(m.activeRole || '').trim().toLowerCase();
-            const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+            const merged = isRegisteredActive
+              ? mergeMemberWithTrainingRoles(m, [targetRoleKey], [...pelList, targetShortLabel])
+              : null;
             updated[existingIdx] = {
               ...m,
               namaLengkap: payload.nama || m.namaLengkap,
               noHp: payload.noWa || m.noHp,
               email: payload.email || m.email,
               noKta: payload.noKta || m.noKta,
-              pelatihan: pelList,
-              ...(isApproved
+              pelatihan: merged ? merged.pelatihan : pelList,
+              ...(isRegisteredActive && merged
                 ? {
-                    role: isBasic(curPrimary) ? 'jati1' : m.role,
-                    roles: nextRoles,
-                    activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
-                    statusAktivasi: 'Aktif',
-                    status: 'approved',
-                    isVerified: true
+                    role: merged.role,
+                    roles: merged.roles,
+                    activeRole: merged.activeRole,
+                    statusAktivasi: merged.statusAktivasi,
+                    status: merged.status,
+                    isVerified: merged.isVerified
                   }
                 : {
                     statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
@@ -1692,14 +1694,14 @@ export default function AdminDashboard() {
               qabilah: payload.qabilah || '',
               asalKwarda: payload.asalDaerah || '',
               golongan: payload.golonganAnggota || 'Pengenal',
-              pelatihan: Array.from(new Set([payload.pelatihanAkanDiikuti, ...(isApproved ? ['Jati 1'] : [])].filter(Boolean))),
-              role: isApproved ? 'jati1' : 'umum',
-              roles: isApproved ? ['umum', 'jati1'] : ['umum'],
-              activeRole: isApproved ? 'jati1' : 'umum',
+              pelatihan: Array.from(new Set([payload.pelatihanAkanDiikuti, ...(isRegisteredActive ? [targetShortLabel] : [])].filter(Boolean))),
+              role: isRegisteredActive ? targetRoleKey : 'umum',
+              roles: isRegisteredActive ? ['umum', targetRoleKey] : ['umum'],
+              activeRole: isRegisteredActive ? targetRoleKey : 'umum',
               statusPembayaran: payload.statusPembayaran || (isApprovedOrLunas ? 'Lunas' : 'Belum Bayar'),
-              statusAktivasi: isApproved ? 'Aktif' : 'Belum Aktif',
-              status: isApproved ? 'approved' : 'pending',
-              isVerified: isApproved,
+              statusAktivasi: isRegisteredActive ? 'Aktif' : 'Belum Aktif',
+              status: isRegisteredActive ? 'approved' : 'pending',
+              isVerified: isRegisteredActive,
               createdAt: new Date().toISOString()
             };
             return [newM, ...prev];
@@ -1708,8 +1710,8 @@ export default function AdminDashboard() {
 
         showToast(
           'success',
-          payload.status === 'approved'
-            ? 'Peserta berhasil didaftarkan & role akses Jaya Melati 1 (Jati 1) otomatis ditambahkan!'
+          isRegisteredActive
+            ? `Peserta berhasil didaftarkan & role akses ${targetFullName} (${targetShortLabel}) otomatis ditambahkan!`
             : 'Berhasil mendaftarkan peserta ke pelatihan!'
         );
         setIsAddParticipantModalOpen(false);
@@ -1779,6 +1781,9 @@ export default function AdminDashboard() {
       }));
 
       const targetApp = trainingApps.find(t => String(t.id) === String(appId));
+      const resolvedApprove = targetApp
+        ? resolveTrainingRoleFromApp(targetApp, allTrainingActivitiesList)
+        : { roleKey: 'jati1', shortLabel: 'Jati 1', fullName: 'Jaya Melati 1' };
       if (targetApp) {
         const normKta = (v: unknown) => {
           const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
@@ -1792,34 +1797,30 @@ export default function AdminDashboard() {
             (appKtaKey && [m.noKta, (m as any).nomorKta, (m as any).nbm].some(c => normKta(c) === appKtaKey)) ||
             (targetApp.nama && m.namaLengkap && m.namaLengkap.trim().toLowerCase() === targetApp.nama.trim().toLowerCase());
           if (isMatch) {
-            const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
-            const nextRoles = Array.from(new Set([...baseRoles, 'jati1']));
             const pelList = Array.isArray(m.pelatihan) ? [...m.pelatihan] : [];
             if (targetApp.pelatihanAkanDiikuti && !pelList.includes(targetApp.pelatihanAkanDiikuti)) {
               pelList.push(targetApp.pelatihanAkanDiikuti);
             }
-            if (!pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
-              pelList.push('Jati 1');
-            }
-            const curPrimary = String(m.role || '').trim().toLowerCase();
-            const curActive = String(m.activeRole || '').trim().toLowerCase();
-            const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+            const merged = mergeMemberWithTrainingRoles(m, [resolvedApprove.roleKey], [...pelList, resolvedApprove.shortLabel]);
             return {
               ...m,
-              role: isBasic(curPrimary) ? 'jati1' : m.role,
-              roles: nextRoles,
-              activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
-              pelatihan: pelList,
-              statusAktivasi: 'Aktif',
-              status: 'approved',
-              isVerified: true
+              role: merged.role,
+              roles: merged.roles,
+              activeRole: merged.activeRole,
+              pelatihan: merged.pelatihan,
+              statusAktivasi: merged.statusAktivasi,
+              status: merged.status,
+              isVerified: merged.isVerified
             };
           }
           return m;
         }));
       }
 
-      showToast('success', 'Pendaftaran pelatihan disetujui & role akses Jaya Melati 1 (Jati 1) otomatis ditambahkan!');
+      showToast(
+        'success',
+        `Pendaftaran pelatihan disetujui & role akses ${resolvedApprove.fullName} (${resolvedApprove.shortLabel}) otomatis ditambahkan!`
+      );
 
       // 2. Background save
       (async () => {
@@ -1865,6 +1866,8 @@ export default function AdminDashboard() {
 
       // 1. Optimistic update for both trainingApps AND members
       setTrainingApps(prev => prev.map(t => String(t.id) === String(appToSave.id) ? appToSave : t));
+      const { roleKey: editRoleKey, shortLabel: editShortLabel } = resolveTrainingRoleFromApp(appToSave, allTrainingActivitiesList);
+      const isEditRegisteredActive = isActiveRegisteredTrainingApp(appToSave);
       setMembers(prev => prev.map(m => {
         const normKta = (v: unknown) => {
           const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
@@ -1881,28 +1884,23 @@ export default function AdminDashboard() {
           if (appToSave.pelatihanAkanDiikuti && !pelList.includes(appToSave.pelatihanAkanDiikuti)) {
             pelList.push(appToSave.pelatihanAkanDiikuti);
           }
-          if (isApproved && !pelList.some(p => normalizeTrainingKey(p) === 'jati1')) {
-            pelList.push('Jati 1');
-          }
-          const baseRoles = Array.isArray(m.roles) && m.roles.length > 0 ? [...m.roles] : [m.role || 'umum'];
-          const nextRoles = isApproved ? Array.from(new Set([...baseRoles, 'jati1'])) : baseRoles;
-          const curPrimary = String(m.role || '').trim().toLowerCase();
-          const curActive = String(m.activeRole || '').trim().toLowerCase();
-          const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+          const merged = isEditRegisteredActive
+            ? mergeMemberWithTrainingRoles(m, [editRoleKey], [...pelList, editShortLabel])
+            : null;
           return {
             ...m,
             namaLengkap: appToSave.nama || m.namaLengkap,
             noHp: appToSave.noWa || m.noHp,
             email: appToSave.email || m.email,
-            pelatihan: pelList,
-            ...(isApproved
+            pelatihan: merged ? merged.pelatihan : pelList,
+            ...(isEditRegisteredActive && merged
               ? {
-                  role: isBasic(curPrimary) ? 'jati1' : m.role,
-                  roles: nextRoles,
-                  activeRole: isBasic(curActive) ? 'jati1' : m.activeRole,
-                  statusAktivasi: 'Aktif',
-                  status: 'approved',
-                  isVerified: true
+                  role: merged.role,
+                  roles: merged.roles,
+                  activeRole: merged.activeRole,
+                  statusAktivasi: merged.statusAktivasi,
+                  status: merged.status,
+                  isVerified: merged.isVerified
                 }
               : {
                   statusAktivasi: isApprovedOrLunas ? 'Aktif' : (m.statusAktivasi || 'Belum Aktif'),
@@ -3437,6 +3435,125 @@ export default function AdminDashboard() {
 
   // Training applications already sync via subscribeToTrainingApplications (realtime listener + BroadcastChannel + manual refresh),
   // so no periodic polling interval is needed here.
+
+  const syncedParticipantRolesRef = React.useRef<Set<string>>(new Set());
+  const isSyncingParticipantRolesRef = React.useRef(false);
+
+  // Auto-sync missing training roles onto every member registered as a training participant
+  useEffect(() => {
+    if (!canManageMemberRoles(user) && !isPanduAdminUser(user)) return;
+    if (!Array.isArray(members) || members.length === 0) return;
+    if (!Array.isArray(trainingApps) || trainingApps.length === 0) return;
+    if (isSyncingParticipantRolesRef.current) return;
+
+    const normKta = (v: unknown) => {
+      const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      return s.length >= 3 && !/^0+$/.test(s) ? s : '';
+    };
+
+    const memberBuckets = new Map<string, { member: any; roleKeys: Set<string>; labels: Set<string> }>();
+
+    trainingApps.forEach((app) => {
+      if (!isActiveRegisteredTrainingApp(app)) return;
+      const appUid = String(app.userId || '').trim();
+      const appEmail = String(app.email || '').trim().toLowerCase();
+      const appKta = normKta(app.noKta || app.nomorKta || app.nbm);
+      const appNama = String(app.nama || app.namaLengkap || '').trim().toLowerCase();
+
+      const matchedMember = members.find((m) => {
+        if (!m) return false;
+        if (appUid && String(m.id || '').trim() === appUid) return true;
+        if (appEmail && m.email && String(m.email).trim().toLowerCase() === appEmail) return true;
+        if (appKta) {
+          const cands = [m.noKta, (m as any).nomorKta, (m as any).nbm, (m as any).nomorKtaHwJateng];
+          if (cands.some((c) => normKta(c) === appKta)) return true;
+        }
+        if (!appEmail && !appKta && appNama && String(m.namaLengkap || (m as any).nama || '').trim().toLowerCase() === appNama) {
+          return true;
+        }
+        return false;
+      });
+
+      if (!matchedMember || !matchedMember.id) return;
+      const mId = String(matchedMember.id);
+      const { roleKey, shortLabel } = resolveTrainingRoleFromApp(app, allTrainingActivitiesList);
+      if (!memberBuckets.has(mId)) {
+        memberBuckets.set(mId, { member: matchedMember, roleKeys: new Set(), labels: new Set() });
+      }
+      const bucket = memberBuckets.get(mId)!;
+      bucket.roleKeys.add(roleKey);
+      bucket.labels.add(shortLabel);
+      if (app.pelatihanAkanDiikuti) bucket.labels.add(String(app.pelatihanAkanDiikuti).trim());
+    });
+
+    const pendingUpdates: Array<{ member: any; payload: any; sig: string }> = [];
+    memberBuckets.forEach(({ member, roleKeys, labels }, mId) => {
+      const rkArr = Array.from(roleKeys);
+      const lblArr = Array.from(labels);
+      const merged = mergeMemberWithTrainingRoles(member, rkArr, lblArr);
+      if (!merged.changed) return;
+
+      const sig = `${mId}::${merged.roles.join(',')}::${merged.activeRole}::${merged.role}`;
+      if (syncedParticipantRolesRef.current.has(sig)) return;
+
+      pendingUpdates.push({
+        member,
+        sig,
+        payload: {
+          ...member,
+          role: merged.role,
+          roles: merged.roles,
+          activeRole: merged.activeRole,
+          pelatihan: merged.pelatihan,
+          statusAktivasi: merged.statusAktivasi,
+          status: merged.status,
+          isVerified: merged.isVerified,
+          _grantedTrainingRole: rkArr[rkArr.length - 1],
+          _grantedTrainingRoles: rkArr
+        }
+      });
+    });
+
+    if (pendingUpdates.length === 0) return;
+
+    pendingUpdates.forEach((u) => syncedParticipantRolesRef.current.add(u.sig));
+
+    const updateMap = new Map<string, any>();
+    pendingUpdates.forEach((u) => {
+      updateMap.set(String(u.member.id), {
+        role: u.payload.role,
+        roles: u.payload.roles,
+        activeRole: u.payload.activeRole,
+        pelatihan: u.payload.pelatihan,
+        statusAktivasi: u.payload.statusAktivasi,
+        status: u.payload.status,
+        isVerified: u.payload.isVerified
+      });
+    });
+
+    setMembers((prev) =>
+      prev.map((m) => {
+        const patch = m?.id ? updateMap.get(String(m.id)) : null;
+        return patch ? { ...m, ...patch } : m;
+      })
+    );
+
+    isSyncingParticipantRolesRef.current = true;
+    (async () => {
+      try {
+        for (let i = 0; i < pendingUpdates.length; i += 5) {
+          const chunk = pendingUpdates.slice(i, i + 5);
+          await Promise.allSettled(
+            chunk.map((item) => sheetsService.saveMember(item.payload, { allowTrainingRoleGrant: true }))
+          );
+        }
+      } catch (err) {
+        console.warn('Auto-sync participant training roles warning:', err);
+      } finally {
+        isSyncingParticipantRolesRef.current = false;
+      }
+    })();
+  }, [members, trainingApps, allTrainingActivitiesList, user?.id, user?.role, (user as any)?.adminType]);
 
 
   const selectedContentSectionRef = React.useRef(selectedContentSection);

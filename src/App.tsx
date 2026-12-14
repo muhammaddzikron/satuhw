@@ -29,7 +29,13 @@ import { GPTWidgetRoot } from './components/gptHw/GPTWidgetRoot';
 import { SmartAvatarImg } from './components/common/SmartAvatarImg';
 import LoadingPage from './pages/LoadingPage';
 import { isAdminPortalUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser } from './utils/authRoles';
-import { getAssignedTrainingActivitiesForUser } from './utils/trainingUtils';
+import {
+  getAssignedTrainingActivitiesForUser,
+  resolveTrainingRoleFromApp,
+  mergeMemberWithTrainingRoles,
+  isActiveRegisteredTrainingApp,
+  doesTrainingRecordMatchMember
+} from './utils/trainingUtils';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
@@ -743,18 +749,102 @@ export default function App() {
   // Real-time synchronization of current logged-in user roles, activation & profile from Spreadsheet
   useEffect(() => {
     if (isAuthenticated && user?.id && user.id !== 'super-admin' && user.role !== 'superadmin') {
+      const readLocalActiveTrainingRoles = (candidateUser: any) => {
+        try {
+          const rawApps = JSON.parse(localStorage.getItem('training_applications') || '[]');
+          const delIds = new Set<string>(
+            (() => {
+              try {
+                const d = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
+                return Array.isArray(d) ? d.map((x: any) => String(x || '').trim()) : [];
+              } catch {
+                return [];
+              }
+            })()
+          );
+          if (!Array.isArray(rawApps)) return { roleKeys: [] as string[], labels: [] as string[] };
+          const matchedApps = rawApps.filter(
+            (a: any) => isActiveRegisteredTrainingApp(a, delIds) && doesTrainingRecordMatchMember(a, candidateUser)
+          );
+          const roleKeys = matchedApps.map((a: any) => resolveTrainingRoleFromApp(a).roleKey);
+          const labels = matchedApps.flatMap((a: any) => {
+            const r = resolveTrainingRoleFromApp(a);
+            return [a?.pelatihanAkanDiikuti, r.shortLabel].filter(Boolean);
+          });
+          return { roleKeys, labels };
+        } catch {
+          return { roleKeys: [] as string[], labels: [] as string[] };
+        }
+      };
+
+      const applyTrainingSyncToUser = (appsList: any[]) => {
+        const currentUser = useAuthStore.getState().user;
+        if (!currentUser || !Array.isArray(appsList)) return;
+        const delIds = new Set<string>(
+          (() => {
+            try {
+              const d = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
+              return Array.isArray(d) ? d.map((x: any) => String(x || '').trim()) : [];
+            } catch {
+              return [];
+            }
+          })()
+        );
+        const matched = appsList.filter(
+          (a: any) => isActiveRegisteredTrainingApp(a, delIds) && doesTrainingRecordMatchMember(a, currentUser)
+        );
+        if (matched.length === 0) return;
+        const roleKeys = matched.map((a: any) => resolveTrainingRoleFromApp(a).roleKey);
+        const labels = matched.flatMap((a: any) => {
+          const r = resolveTrainingRoleFromApp(a);
+          return [a?.pelatihanAkanDiikuti, r.shortLabel].filter(Boolean);
+        });
+        const merged = mergeMemberWithTrainingRoles(currentUser, roleKeys, labels);
+        if (merged.changed) {
+          updateUser({
+            role: merged.role as any,
+            roles: merged.roles as any,
+            activeRole: merged.activeRole as any,
+            pelatihan: merged.pelatihan,
+            statusAktivasi: merged.statusAktivasi as any,
+            status: merged.status as any,
+            isVerified: merged.isVerified
+          } as any);
+        }
+      };
+
       const unsub = sheetsService.subscribeToMember(user.id, (freshUser) => {
         if (freshUser) {
           const currentUser = useAuthStore.getState().user;
           if (currentUser) {
-            const freshRoles = Array.isArray(freshUser.roles) && freshUser.roles.length > 0
+            const { roleKeys: trainRoleKeys, labels: trainLabels } = readLocalActiveTrainingRoles(freshUser);
+            const mergedTraining = trainRoleKeys.length > 0
+              ? mergeMemberWithTrainingRoles(freshUser, trainRoleKeys, trainLabels)
+              : null;
+
+            const freshRoles = mergedTraining
+              ? mergedTraining.roles
+              : Array.isArray(freshUser.roles) && freshUser.roles.length > 0
               ? freshUser.roles
               : [freshUser.role || 'umum'];
-            const nextPrimaryRole = freshUser.role || freshRoles[0] || 'umum';
+            const nextPrimaryRole = mergedTraining ? mergedTraining.role : (freshUser.role || freshRoles[0] || 'umum');
             const nextActiveRole =
-              currentUser.activeRole && freshRoles.includes(currentUser.activeRole)
+              currentUser.activeRole && freshRoles.includes(currentUser.activeRole) &&
+              !(trainRoleKeys.length > 0 && (currentUser.activeRole === 'umum' || currentUser.activeRole === 'umum_pandu'))
                 ? currentUser.activeRole
+                : mergedTraining
+                ? mergedTraining.activeRole
                 : nextPrimaryRole;
+            const nextPelatihan = mergedTraining
+              ? mergedTraining.pelatihan
+              : (Array.isArray(freshUser.pelatihan) ? freshUser.pelatihan : []);
+            const nextIsVerified = mergedTraining ? mergedTraining.isVerified : Boolean(freshUser.isVerified);
+            const nextStatusAktivasi = mergedTraining
+              ? mergedTraining.statusAktivasi
+              : (freshUser.statusAktivasi || (freshUser.isVerified ? 'Aktif' : 'Belum Aktif'));
+            const nextStatus = mergedTraining
+              ? mergedTraining.status
+              : (freshUser.status || (freshUser.isVerified ? 'approved' : 'pending'));
 
             const isChanged = 
               freshUser.namaLengkap !== currentUser.namaLengkap ||
@@ -766,14 +856,14 @@ export default function App() {
               nextPrimaryRole !== currentUser.role ||
               nextActiveRole !== currentUser.activeRole ||
               String((freshUser as any).adminType || '') !== String((currentUser as any).adminType || '') ||
-              Boolean(freshUser.isVerified) !== Boolean(currentUser.isVerified) ||
-              freshUser.statusAktivasi !== currentUser.statusAktivasi ||
-              freshUser.status !== currentUser.status ||
+              nextIsVerified !== Boolean(currentUser.isVerified) ||
+              nextStatusAktivasi !== currentUser.statusAktivasi ||
+              nextStatus !== currentUser.status ||
               freshUser.statusPembayaran !== currentUser.statusPembayaran ||
               freshUser.tempatLahir !== currentUser.tempatLahir ||
               freshUser.tanggalLahir !== currentUser.tanggalLahir ||
               String((freshUser as any).trainingAppId || '') !== String((currentUser as any).trainingAppId || '') ||
-              JSON.stringify(freshUser.pelatihan || []) !== JSON.stringify(currentUser.pelatihan || []) ||
+              JSON.stringify(nextPelatihan) !== JSON.stringify(currentUser.pelatihan || []) ||
               JSON.stringify(freshRoles) !== JSON.stringify(currentUser.roles) ||
               JSON.stringify(freshUser.upgradeRequests || []) !== JSON.stringify(currentUser.upgradeRequests || []);
 
@@ -784,14 +874,14 @@ export default function App() {
                 role: nextPrimaryRole as any,
                 roles: freshRoles as any,
                 activeRole: nextActiveRole as any,
-                pelatihan: Array.isArray(freshUser.pelatihan) ? freshUser.pelatihan : [],
+                pelatihan: nextPelatihan,
                 trainingAppId: (freshUser as any).trainingAppId ?? '',
                 adminType: (freshUser as any).adminType !== undefined ? (freshUser as any).adminType : (currentUser as any).adminType,
-                isVerified: Boolean(freshUser.isVerified),
+                isVerified: nextIsVerified,
                 namaLengkap: freshUser.namaLengkap || currentUser.namaLengkap,
                 photo: freshUser.photo || currentUser.photo || '',
-                statusAktivasi: freshUser.statusAktivasi || (freshUser.isVerified ? 'Aktif' : 'Belum Aktif'),
-                status: freshUser.status || (freshUser.isVerified ? 'approved' : 'pending'),
+                statusAktivasi: nextStatusAktivasi as any,
+                status: nextStatus as any,
                 statusPembayaran: freshUser.statusPembayaran || currentUser.statusPembayaran || 'Belum Bayar',
                 tempatLahir: freshUser.tempatLahir || currentUser.tempatLahir || '',
                 tanggalLahir: freshUser.tanggalLahir || currentUser.tanggalLahir || ''
@@ -800,7 +890,15 @@ export default function App() {
           }
         }
       });
-      return () => unsub();
+
+      const unsubTrainings = sheetsService.subscribeToTrainingApplications((appsList) => {
+        applyTrainingSyncToUser(appsList);
+      });
+
+      return () => {
+        unsub();
+        unsubTrainings();
+      };
     }
   }, [isAuthenticated, user?.id]);
 

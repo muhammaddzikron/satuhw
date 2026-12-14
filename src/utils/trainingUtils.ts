@@ -2168,6 +2168,200 @@ export const doesTrainingAppMatchActivity = (
 
 export const TRAINING_ROLE_KEYS = new Set<string>(['jati1', 'jati2', 'jari1', 'jari2', 'jawi']);
 
+export const TRAINING_ROLE_BADGE_MAP: Record<TrainingLevelKey, string> = {
+  jati1: 'Jati 1',
+  jati2: 'Jati 2',
+  jari1: 'Jari 1',
+  jari2: 'Jari 2',
+  jawi: 'Jawi'
+};
+
+export const isActiveRegisteredTrainingApp = (app: any, deletedIds?: Set<string>): boolean => {
+  if (!app) return false;
+  const idStr = String(app.id || '').trim();
+  if (idStr && deletedIds && deletedIds.has(idStr)) return false;
+  const st = String(app.status || '').toLowerCase().trim();
+  return st !== 'deleted' && st !== 'rejected' && st !== 'ditolak';
+};
+
+export const resolveTrainingRoleFromApp = (
+  app: any,
+  activities: any[] = []
+): { roleKey: TrainingLevelKey; shortLabel: string; fullName: string } => {
+  const actId = String(app?.activityId || app?.kegiatanId || app?.idKegiatan || '').trim().toLowerCase();
+  const appTitle = String(app?.pelatihanAkanDiikuti || app?.namaKegiatan || app?.namaPelatihan || '').trim().toLowerCase();
+
+  let matchedAct: any = null;
+  if (Array.isArray(activities) && activities.length > 0) {
+    matchedAct = activities.find((a: any) => {
+      if (!a) return false;
+      if (actId && String(a.id || '').trim().toLowerCase() === actId) return true;
+      const aTitle = String(a.namaKegiatan || a.namaPelatihan || '').trim().toLowerCase();
+      return Boolean(appTitle && aTitle && aTitle === appTitle);
+    });
+  }
+
+  const candidates = [
+    matchedAct?.jenisPelatihan,
+    matchedAct?.tingkatan,
+    matchedAct?.namaKegiatan,
+    app?.jenisPelatihan,
+    app?.pelatihanAkanDiikuti,
+    app?.namaKegiatan,
+    app?.namaPelatihan,
+    app?.tingkatan,
+    app?.level,
+    app?.program
+  ];
+
+  let resolvedKey: TrainingLevelKey = 'jati1';
+  for (const cand of candidates) {
+    if (!cand) continue;
+    const norm = normalizeTrainingKey(String(cand));
+    if (TRAINING_ROLE_KEYS.has(norm)) {
+      resolvedKey = norm as TrainingLevelKey;
+      break;
+    }
+  }
+
+  return {
+    roleKey: resolvedKey,
+    shortLabel: TRAINING_ROLE_BADGE_MAP[resolvedKey] || 'Jati 1',
+    fullName: getTrainingDisplayName(resolvedKey) || 'Jaya Melati 1'
+  };
+};
+
+export const mergeMemberWithTrainingRoles = (
+  member: any,
+  roleKeys: string[],
+  pelatihanLabels: string[] = []
+): {
+  changed: boolean;
+  role: string;
+  roles: string[];
+  activeRole: string;
+  pelatihan: string[];
+  statusAktivasi: string;
+  status: string;
+  isVerified: boolean;
+} => {
+  const validRoleKeys = Array.from(
+    new Set(
+      (roleKeys || [])
+        .map((r) => normalizeTrainingKey(String(r || '')))
+        .filter((r) => TRAINING_ROLE_KEYS.has(r))
+    )
+  );
+
+  const rawRoles = Array.isArray(member?.roles) && member.roles.length > 0
+    ? member.roles
+    : member?.role
+    ? [member.role]
+    : ['umum'];
+
+  const existingRoles: string[] = [];
+  rawRoles.forEach((r: any) => {
+    const str = String(r || '').trim();
+    if (!str) return;
+    if (str.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(str);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((x) => {
+            const k = normalizeTrainingKey(String(x || ''));
+            if (k && isValidMemberRole(k) && !existingRoles.includes(k)) existingRoles.push(k);
+          });
+          return;
+        }
+      } catch {}
+    }
+    const k = normalizeTrainingKey(str);
+    if (k && isValidMemberRole(k) && !existingRoles.includes(k)) {
+      existingRoles.push(k);
+    }
+  });
+  if (existingRoles.length === 0) existingRoles.push('umum');
+
+  const existingPelatihan: string[] = Array.isArray(member?.pelatihan)
+    ? member.pelatihan.map((p: any) => String(p || '').trim()).filter(Boolean)
+    : [];
+
+  const curPrimaryRaw = normalizeTrainingKey(member?.role || '') || existingRoles[0] || 'umum';
+  const curActiveRaw = normalizeTrainingKey(member?.activeRole || '') || curPrimaryRaw;
+  const curStatusAktivasi = String(member?.statusAktivasi || '').trim();
+  const curStatus = String(member?.status || '').trim();
+  const curIsVerified = Boolean(member?.isVerified);
+
+  if (validRoleKeys.length === 0) {
+    return {
+      changed: false,
+      role: curPrimaryRaw,
+      roles: existingRoles,
+      activeRole: curActiveRaw,
+      pelatihan: existingPelatihan,
+      statusAktivasi: curStatusAktivasi || (curIsVerified ? 'Aktif' : 'Belum Aktif'),
+      status: curStatus || (curIsVerified ? 'approved' : 'pending'),
+      isVerified: curIsVerified
+    };
+  }
+
+  const nextRoles = Array.from(new Set([...existingRoles, ...validRoleKeys]));
+  const nextPelatihan = [...existingPelatihan];
+  (pelatihanLabels || []).forEach((lbl) => {
+    const cleanLbl = String(lbl || '').trim();
+    if (cleanLbl && !nextPelatihan.some((p) => p.toLowerCase() === cleanLbl.toLowerCase())) {
+      nextPelatihan.push(cleanLbl);
+    }
+  });
+  validRoleKeys.forEach((rk) => {
+    const shortBadge = TRAINING_ROLE_BADGE_MAP[rk as TrainingLevelKey];
+    if (shortBadge && !nextPelatihan.some((p) => normalizeTrainingKey(p) === rk)) {
+      nextPelatihan.push(shortBadge);
+    }
+  });
+
+  const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
+  const preferredTrainingRole = validRoleKeys[validRoleKeys.length - 1];
+  const nextPrimaryRole = isBasic(curPrimaryRaw)
+    ? preferredTrainingRole
+    : existingRoles.includes(curPrimaryRaw)
+    ? curPrimaryRaw
+    : preferredTrainingRole;
+  const nextActiveRole = isBasic(curActiveRaw)
+    ? preferredTrainingRole
+    : nextRoles.includes(curActiveRaw)
+    ? curActiveRoleNormalized(curActiveRaw)
+    : nextPrimaryRole;
+
+  function curActiveRoleNormalized(v: string) {
+    return v;
+  }
+
+  const nextStatusAktivasi = 'Aktif';
+  const nextStatus = curStatus === 'rejected' || !curStatus || curStatus === 'pending' ? 'approved' : curStatus;
+  const nextIsVerified = true;
+
+  const changed =
+    JSON.stringify(nextRoles) !== JSON.stringify(existingRoles) ||
+    nextPrimaryRole !== curPrimaryRaw ||
+    nextActiveRole !== curActiveRaw ||
+    JSON.stringify(nextPelatihan) !== JSON.stringify(existingPelatihan) ||
+    curStatusAktivasi !== nextStatusAktivasi ||
+    !curIsVerified ||
+    curStatus !== nextStatus;
+
+  return {
+    changed,
+    role: nextPrimaryRole,
+    roles: nextRoles,
+    activeRole: nextActiveRole,
+    pelatihan: nextPelatihan,
+    statusAktivasi: nextStatusAktivasi,
+    status: nextStatus,
+    isVerified: nextIsVerified
+  };
+};
+
 const parseTrainingTimestampMs = (val: any): number => {
   if (!val) return 0;
   const ms = Date.parse(String(val));
@@ -2349,9 +2543,10 @@ export const computeMemberAfterTrainingDeletion = (
     if (pKey) activeProgKeys.add(pKey);
     if (pName) activeProgNames.add(pName);
     if (jName) activeProgNames.add(jName);
-    if (isApprovedTrainingStatus(app) && TRAINING_ROLE_KEYS.has(pKey)) {
+    if (TRAINING_ROLE_KEYS.has(pKey)) {
       activeApprovedRoleKeys.add(pKey);
     }
+    void isApprovedTrainingStatus;
   }
 
   const revokedProgKeys = new Set<string>();

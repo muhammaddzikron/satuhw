@@ -27,7 +27,7 @@ import { sheetsService } from '../services/sheetsService';
 import { Materi } from '../types';
 import LoadingPage from './LoadingPage';
 import { safeJsonParse, getCorsSafeUrl } from '../lib/utils';
-import { normalizeTrainingKey } from '../utils/trainingUtils';
+import { normalizeTrainingKey, resolveTrainingRoleFromApp, isActiveRegisteredTrainingApp, TRAINING_ROLE_KEYS } from '../utils/trainingUtils';
 
 const ROLE_DISPLAY: Record<string, string> = {
   semua: 'Semua',
@@ -145,31 +145,30 @@ const getUserRoleCategories = (user: any, apps: any[] = []): string[] => {
   addCategoryByText(user.golongan);
   addCategoryByText((user as any).pelatihGolongan);
 
-  // 5. Check approved training applications (match by userId, email, or Nomor KTA)
+  // 5. Check active registered training applications (match by userId, email, or Nomor KTA)
   if (apps && Array.isArray(apps)) {
+    const deletedIdsSet = new Set<string>();
+    try {
+      const delRaw = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
+      if (Array.isArray(delRaw)) delRaw.forEach((v: any) => deletedIdsSet.add(String(v || '').trim()));
+    } catch {}
     const normKta = (v: unknown) => {
       const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
       return s.length >= 3 && !/^0+$/.test(s) ? s : '';
     };
     const userKtaKey = normKta(user.noKta || (user as any).nomorKta || (user as any).nbm);
     apps.forEach(app => {
+      if (!isActiveRegisteredTrainingApp(app, deletedIdsSet)) return;
       const appKtaKey = normKta(app.noKta || app.nomorKta || app.nbm);
       const isMatch =
         (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()) ||
         (app.userId && user.id && String(app.userId) === String(user.id)) ||
         Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey);
       if (isMatch) {
-        const statusLower = String(app.status || '').toLowerCase().trim();
-        const isApproved =
-          statusLower === 'approved' ||
-          statusLower === 'terverifikasi' ||
-          statusLower === 'disetujui' ||
-          String(app.statusKelulusan || '').toLowerCase().trim() === 'lulus';
-        if (isApproved) {
-          // Any approved training participant automatically gets Jaya Melati 1 (Jati 1) material access
-          categories.add('jati1');
-          addCategoryByText(app.pelatihanAkanDiikuti);
-        }
+        const { roleKey } = resolveTrainingRoleFromApp(app);
+        categories.add(roleKey);
+        addCategoryByText(app.jenisPelatihan);
+        addCategoryByText(app.pelatihanAkanDiikuti);
       }
     });
   }
@@ -282,49 +281,50 @@ export default function MateriPage() {
 
     fetchMateri();
 
-    // Real-time subscription to any updates / uploads in materi
+    // Real-time subscription to any updates / uploads in materi and training applications
     const unsub = sheetsService.subscribeToMateri((updatedList) => {
       if (isMounted && Array.isArray(updatedList) && updatedList.length > 0) {
         setMateri(updatedList);
+      }
+    });
+    const unsubApps = sheetsService.subscribeToTrainingApplications((updatedApps) => {
+      if (isMounted && Array.isArray(updatedApps)) {
+        setTrainingApps(updatedApps);
       }
     });
 
     return () => {
       isMounted = false;
       unsub();
+      unsubApps();
     };
   }, [activeRole, user, isAuthenticated]);
 
-  const isJati1Participant = Boolean(
+  const isActiveTrainingParticipant = Boolean(
     user && (
-      (user.roles && (user.roles.includes('jati1') || (user.roles as string[]).includes('Jaya Melati 1'))) ||
-      (user.pelatihan && (user.pelatihan.includes('Jati 1') || user.pelatihan.includes('Jaya Melati 1'))) ||
+      TRAINING_ROLE_KEYS.has(normalizeTrainingKey(user.role || '')) ||
+      TRAINING_ROLE_KEYS.has(normalizeTrainingKey(user.activeRole || '')) ||
+      (Array.isArray(user.roles) && user.roles.some(r => TRAINING_ROLE_KEYS.has(normalizeTrainingKey(r || '')))) ||
+      (Array.isArray(user.pelatihan) && user.pelatihan.some(p => TRAINING_ROLE_KEYS.has(normalizeTrainingKey(p || '')))) ||
       trainingApps.some(app => {
         if (!app) return false;
-        const statusLower = String(app.status || '').toLowerCase().trim();
-        if (statusLower === 'deleted') return false;
+        const deletedIdsSet = new Set<string>();
         try {
           const deletedRaw = JSON.parse(localStorage.getItem('hw_deleted_training_ids') || '[]');
-          if (Array.isArray(deletedRaw) && app.id && deletedRaw.map((v: any) => String(v).trim()).includes(String(app.id).trim())) {
-            return false;
-          }
+          if (Array.isArray(deletedRaw)) deletedRaw.forEach((v: any) => deletedIdsSet.add(String(v).trim()));
         } catch {}
+        if (!isActiveRegisteredTrainingApp(app, deletedIdsSet)) return false;
         const normKta = (v: unknown) => {
           const s = String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
           return s.length >= 3 && !/^0+$/.test(s) ? s : '';
         };
         const userKtaKey = normKta(user.noKta || (user as any).nomorKta || (user as any).nbm);
         const appKtaKey = normKta(app.noKta || app.nomorKta || app.nbm);
-        const isMatch =
+        return (
           (app.email && user.email && app.email.toLowerCase().trim() === user.email.toLowerCase().trim()) ||
           (app.userId && user.id && String(app.userId) === String(user.id)) ||
-          Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey);
-        const isApproved =
-          statusLower === 'approved' ||
-          statusLower === 'terverifikasi' ||
-          statusLower === 'disetujui' ||
-          String(app.statusKelulusan || '').toLowerCase().trim() === 'lulus';
-        return isMatch && isApproved;
+          Boolean(userKtaKey && appKtaKey && userKtaKey === appKtaKey)
+        );
       })
     )
   );
@@ -339,7 +339,7 @@ export default function MateriPage() {
       user.statusAktivasi === 'Aktif' || 
       user.statusPembayaran === 'Lunas' || 
       user.isVerified === true ||
-      isJati1Participant
+      isActiveTrainingParticipant
     )
   );
 

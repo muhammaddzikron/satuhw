@@ -69,7 +69,10 @@ import {
   isLegacySoloOrPlainJayaMelati1Activity,
   buildTrainingShareWhatsAppUrl,
   getAppPreTestScore,
-  getAppPostTestScore
+  getAppPostTestScore,
+  resolveTrainingRoleFromApp,
+  mergeMemberWithTrainingRoles,
+  isActiveRegisteredTrainingApp
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -179,8 +182,116 @@ export default function PelatihanPage() {
   
   // Tab within verified participant portal
   const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'piagam'>('materi');
+  const [allMateriRaw, setAllMateriRaw] = useState<any[]>([]);
   const [materiList, setMateriList] = useState<any[]>([]);
   const [loadingMateri, setLoadingMateri] = useState(false);
+
+  const normalizeMateriTitleKey = (raw: any): string => {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/^(materi|sesi)\s*\d+\s*[:.-]\s*/i, '')
+      .replace(/\s*[–—-]\s*\d+\s*menit\s*$/i, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  };
+
+  const resolveMateriLinkHref = (raw: any): string => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s)) return s;
+    return `https://${s}`;
+  };
+
+  const buildTrainingMateriList = React.useCallback(
+    (allMats: any[], settingsObj: any, targetCurriculumKey: string, activeJenjangKey: string) => {
+      const levelMats = (allMats || []).filter((m: any) => {
+        if (!m || !m.judul) return false;
+        if ((m.source === 'kwarda_ptma' || m.orgCode) && m.approvalStatus && m.approvalStatus !== 'approved') {
+          return false;
+        }
+        const k = normalizeTrainingKey(m.kategori || '') || String(m.kategori || '').toLowerCase().trim();
+        return k === activeJenjangKey;
+      });
+
+      const resolvedMeta = resolveProgramAndCurriculum(settingsObj, targetCurriculumKey);
+      const hasCustomCurriculum = hasCustomCurriculumForTarget(settingsObj, targetCurriculumKey);
+
+      if (levelMats.length > 0) {
+        // Enrich any role material missing a link from matching custom curriculum sessions if available
+        const enriched = levelMats.map((m: any) => {
+          const existingHref = resolveMateriLinkHref(m.driveUrl || m.linkExternal || m.materiUrl || '');
+          if (existingHref) {
+            return { ...m, driveUrl: existingHref };
+          }
+          const mKey = normalizeMateriTitleKey(m.judul);
+          const matchedSes = (resolvedMeta.sessions || []).find((ses: any) => {
+            const sUrl = resolveMateriLinkHref(ses?.materiUrl);
+            if (!sUrl) return false;
+            const sKey = normalizeMateriTitleKey(ses?.title);
+            return Boolean(mKey && sKey && (mKey === sKey || mKey.includes(sKey) || sKey.includes(mKey)));
+          });
+          return matchedSes?.materiUrl
+            ? { ...m, driveUrl: resolveMateriLinkHref(matchedSes.materiUrl) }
+            : m;
+        });
+
+        // Also include any custom curriculum session that explicitly defines a unique download URL
+        if (hasCustomCurriculum && resolvedMeta.sessions.length > 0) {
+          const existingUrls = new Set(
+            enriched
+              .map((m: any) => resolveMateriLinkHref(m.driveUrl || m.linkExternal || m.materiUrl || '').toLowerCase())
+              .filter(Boolean)
+          );
+          const existingTitles = new Set(
+            enriched.map((m: any) => normalizeMateriTitleKey(m.judul)).filter(Boolean)
+          );
+          resolvedMeta.sessions.forEach((ses: any, idx: number) => {
+            const sesUrl = resolveMateriLinkHref(ses?.materiUrl);
+            if (!sesUrl || existingUrls.has(sesUrl.toLowerCase())) return;
+            const sesTitleKey = normalizeMateriTitleKey(ses?.title);
+            if (sesTitleKey && existingTitles.has(sesTitleKey)) return;
+            existingUrls.add(sesUrl.toLowerCase());
+            enriched.push({
+              id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
+              judul: ses.title || `${ses.id || `Sesi ${idx + 1}`}`,
+              kategori: activeJenjangKey,
+              konten: ses.description || '',
+              deskripsi: ses.description || '',
+              tanggal: '',
+              driveUrl: sesUrl
+            });
+          });
+        }
+
+        return enriched;
+      }
+
+      if (hasCustomCurriculum && resolvedMeta.sessions.length > 0) {
+        return resolvedMeta.sessions.map((ses: any, idx: number) => ({
+          id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
+          judul: ses.title || `${ses.id || `Sesi ${idx + 1}`}`,
+          kategori: activeJenjangKey,
+          deskripsi: ses.description || '',
+          tanggal: '',
+          driveUrl: resolveMateriLinkHref(ses.materiUrl || '')
+        }));
+      }
+
+      if (activeJenjangKey === 'jati1') {
+        return DEFAULT_JATI1_36_MATERI;
+      }
+
+      return (resolvedMeta.sessions || []).map((ses: any, idx: number) => ({
+        id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
+        judul: `${ses.id || `Sesi ${idx + 1}`}: ${ses.title}`,
+        kategori: activeJenjangKey,
+        deskripsi: ses.description || '',
+        tanggal: '',
+        driveUrl: resolveMateriLinkHref(ses.materiUrl || '')
+      }));
+    },
+    []
+  );
   
   // Submit task state
   const [taskTitle, setTaskTitle] = useState('');
@@ -235,6 +346,7 @@ export default function PelatihanPage() {
       setApplications(apps || []);
 
       let latestSettings: any = trainingSettings;
+      let resolvedActList: any[] = trainingActivities;
       // Fetch dynamic training activities from Settings & Realtime Activities
       try {
         const [settingsData, generalActs] = await Promise.all([
@@ -284,11 +396,10 @@ export default function PelatihanPage() {
               }
             });
         }
-        setTrainingActivities(
-          Array.from(map.values()).filter(
-            (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
-          )
+        resolvedActList = Array.from(map.values()).filter(
+          (a: any) => isOnlyTrainingActivity(a) && !isLegacySoloOrPlainJayaMelati1Activity(a)
         );
+        setTrainingActivities(resolvedActList);
       } catch (err) {
         console.error('Failed to fetch settings for activities:', err);
       }
@@ -304,18 +415,25 @@ export default function PelatihanPage() {
         resolvedAppForMateri = myApp;
         setUserApp(myApp || null);
 
-        // Auto-sync Jaya Melati 1 (jati1) role into session ONLY when user has a non-deleted approved training registration
-        const hasApprovedTrainingApp = (apps || []).some((a: any) => isUserAppMatch(a, user) && isAppApproved(a));
-        if (hasApprovedTrainingApp) {
-          const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
-          const curActive = String(user.activeRole || '').toLowerCase().trim();
-          const curPrimary = String(user.role || '').toLowerCase().trim();
-          const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
-          if (!currentRoles.includes('jati1') || isBasic(curActive)) {
+        // Auto-sync matching training role(s) into session when user has any non-deleted, non-rejected training registration
+        const deletedIds = getDeletedTrainingIdsSet();
+        const myRegisteredApps = (apps || []).filter((a: any) => isUserAppMatch(a, user) && isActiveRegisteredTrainingApp(a, deletedIds));
+        if (myRegisteredApps.length > 0) {
+          const roleKeys = myRegisteredApps.map((a: any) => resolveTrainingRoleFromApp(a, resolvedActList).roleKey);
+          const labels = myRegisteredApps.flatMap((a: any) => {
+            const res = resolveTrainingRoleFromApp(a, resolvedActList);
+            return [a?.pelatihanAkanDiikuti, res.shortLabel].filter(Boolean);
+          });
+          const merged = mergeMemberWithTrainingRoles(user, roleKeys, labels);
+          if (merged.changed) {
             useAuthStore.getState().updateUser({
-              role: isBasic(curPrimary) ? ('jati1' as any) : user.role,
-              roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
-              activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
+              role: merged.role as any,
+              roles: merged.roles as any,
+              activeRole: merged.activeRole as any,
+              pelatihan: merged.pelatihan,
+              statusAktivasi: merged.statusAktivasi as any,
+              status: merged.status as any,
+              isVerified: merged.isVerified
             });
           }
         } else if (!myApp && !isAdminPortalUser(user)) {
@@ -331,81 +449,16 @@ export default function PelatihanPage() {
         setUserApp(null);
       }
 
-      // Fetch materials dynamically according to active training jenjang (Jati 1, Jati 2, Jawi, Jari 1, Jari 2)
+      // Fetch materials dynamically matching the exact Materi page items for active training role (Jati 1, Jati 2, Jawi, Jari 1, Jari 2)
       const activeJenjangLabel = selectedActivity?.jenisPelatihan || resolvedAppForMateri?.pelatihanAkanDiikuti || selectedLevel;
       const activeJenjangKey = resolveJenjangKey(activeJenjangLabel);
       setLoadingMateri(true);
       try {
-        const [mats, adminMats] = await Promise.all([
-          sheetsService.getMateri(activeJenjangKey).catch(() => []),
-          sheetsService.getMateri('admin').catch(() => [])
-        ]);
-        const combined = [...(mats || []), ...(adminMats || [])];
-        const map = new Map<string, any>();
-        combined.forEach(m => { if (m && m.id) map.set(String(m.id), m); });
-        const allMats = Array.from(map.values());
-
-        const levelMats = allMats.filter(m => {
-          const k = resolveJenjangKey(m.kategori || '');
-          return k === activeJenjangKey;
-        });
-
+        const allMats = await sheetsService.getMateri('semua').catch(() => []);
+        setAllMateriRaw(allMats || []);
         const targetCurriculumKey = selectedActivity?.id || activeJenjangLabel;
-        const resolvedMeta = resolveProgramAndCurriculum(latestSettings, targetCurriculumKey);
-        const hasCustomCurriculum = hasCustomCurriculumForTarget(latestSettings, targetCurriculumKey);
-
-        if (hasCustomCurriculum && resolvedMeta.sessions.length > 0) {
-          const customSessionAsMateri = resolvedMeta.sessions.map((ses, idx) => {
-            const matchedUploaded = levelMats.find((m) => {
-              const j = String(m?.judul || '').toLowerCase().trim();
-              const t = String(ses.title || '').toLowerCase().trim();
-              const idLower = String(ses.id || '').toLowerCase().trim();
-              return (
-                (t && j === t) ||
-                (t && j.includes(t)) ||
-                (idLower && j.startsWith(`${idLower}:`)) ||
-                j.includes(`materi ${idx + 1}:`)
-              );
-            });
-            return {
-              id: matchedUploaded?.id || `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
-              judul: ses.title || `${ses.id || `Sesi ${idx + 1}`}`,
-              kategori: activeJenjangKey,
-              deskripsi: ses.description || matchedUploaded?.deskripsi || '',
-              tanggal: matchedUploaded?.tanggal || '',
-              driveUrl: ses.materiUrl || matchedUploaded?.driveUrl || ''
-            };
-          });
-          setMateriList(customSessionAsMateri);
-        } else if (activeJenjangKey === 'jati1') {
-          if (levelMats.length >= 36) {
-            setMateriList(levelMats);
-          } else {
-            const merged36 = DEFAULT_JATI1_36_MATERI.map((defM, idx) => {
-              const matched = levelMats.find(m => 
-                m.judul && (
-                  m.judul.toLowerCase().includes(`materi ${idx + 1}:`) || 
-                  m.judul.toLowerCase().includes(`sesi ${idx + 1}:`) ||
-                  m.judul.toLowerCase().trim() === defM.judul.toLowerCase().trim()
-                )
-              );
-              return matched || defM;
-            });
-            setMateriList(merged36);
-          }
-        } else if (levelMats.length > 0) {
-          setMateriList(levelMats);
-        } else {
-          const sessionAsMateri = resolvedMeta.sessions.map((ses, idx) => ({
-            id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
-            judul: `${ses.id || `Sesi ${idx + 1}`}: ${ses.title}`,
-            kategori: activeJenjangKey,
-            deskripsi: ses.description || '',
-            tanggal: '',
-            driveUrl: ses.materiUrl || ''
-          }));
-          setMateriList(sessionAsMateri);
-        }
+        const nextMateri = buildTrainingMateriList(allMats || [], latestSettings, targetCurriculumKey, activeJenjangKey);
+        setMateriList(nextMateri);
       } catch (err) {
         console.error('Failed to load materials for training jenjang:', err);
       } finally {
@@ -474,6 +527,11 @@ export default function PelatihanPage() {
       setApplications(freshApps);
     });
 
+    const unsubMateri = sheetsService.subscribeToMateri((freshMats: any[]) => {
+      if (!isMounted || !Array.isArray(freshMats)) return;
+      setAllMateriRaw(freshMats);
+    });
+
     // Listen to real-time custom event when admin changes test settings
     const handleSettingsUpdated = (e: any) => {
       if (e?.detail) {
@@ -497,6 +555,7 @@ export default function PelatihanPage() {
       unsubSettings();
       unsubActivities();
       unsubTrainingApps();
+      unsubMateri();
       window.removeEventListener('hw_settings_updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleStorage);
     };
@@ -505,6 +564,15 @@ export default function PelatihanPage() {
   useEffect(() => {
     loadData();
   }, [selectedLevel, selectedActivity?.id, selectedActivity?.jenisPelatihan, isAuthenticated, user?.id, user?.role, (user as any)?.adminType]);
+
+  // Keep modul pembelajaran list in sync whenever raw Materi, active activity, or settings update
+  useEffect(() => {
+    if (!Array.isArray(allMateriRaw) || allMateriRaw.length === 0) return;
+    const activeJenjangLabel = selectedActivity?.jenisPelatihan || userApp?.pelatihanAkanDiikuti || selectedLevel;
+    const activeJenjangKey = resolveJenjangKey(activeJenjangLabel);
+    const targetCurriculumKey = selectedActivity?.id || activeJenjangLabel;
+    setMateriList(buildTrainingMateriList(allMateriRaw, trainingSettings, targetCurriculumKey, activeJenjangKey));
+  }, [allMateriRaw, trainingSettings, selectedActivity?.id, selectedActivity?.jenisPelatihan, userApp?.pelatihanAkanDiikuti, selectedLevel, buildTrainingMateriList]);
 
   // Keep userApp reactive whenever applications list, user, or selected level/activity updates
   useEffect(() => {
@@ -519,21 +587,28 @@ export default function PelatihanPage() {
     const myApp = findUserAppForLevel(applications || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
     setUserApp(myApp || null);
 
-    const hasApprovedTrainingApp = (applications || []).some((a: any) => isUserAppMatch(a, user) && isAppApproved(a));
-    if (hasApprovedTrainingApp) {
-      const currentRoles = Array.isArray(user.roles) ? user.roles : [user.role || 'umum'];
-      const curActive = String(user.activeRole || '').toLowerCase().trim();
-      const curPrimary = String(user.role || '').toLowerCase().trim();
-      const isBasic = (r: string) => !r || r === 'umum' || r === 'umum_pandu';
-      if (!currentRoles.includes('jati1') || isBasic(curActive)) {
+    const deletedIds = getDeletedTrainingIdsSet();
+    const myRegisteredApps = (applications || []).filter((a: any) => isUserAppMatch(a, user) && isActiveRegisteredTrainingApp(a, deletedIds));
+    if (myRegisteredApps.length > 0) {
+      const roleKeys = myRegisteredApps.map((a: any) => resolveTrainingRoleFromApp(a, trainingActivities).roleKey);
+      const labels = myRegisteredApps.flatMap((a: any) => {
+        const res = resolveTrainingRoleFromApp(a, trainingActivities);
+        return [a?.pelatihanAkanDiikuti, res.shortLabel].filter(Boolean);
+      });
+      const merged = mergeMemberWithTrainingRoles(user, roleKeys, labels);
+      if (merged.changed) {
         useAuthStore.getState().updateUser({
-          role: isBasic(curPrimary) ? ('jati1' as any) : user.role,
-          roles: Array.from(new Set([...currentRoles, 'jati1'])) as any,
-          activeRole: isBasic(curActive) ? 'jati1' : user.activeRole
+          role: merged.role as any,
+          roles: merged.roles as any,
+          activeRole: merged.activeRole as any,
+          pelatihan: merged.pelatihan,
+          statusAktivasi: merged.statusAktivasi as any,
+          status: merged.status as any,
+          isVerified: merged.isVerified
         });
       }
     } else if (!isAdminPortalUser(user)) {
-      // Participant was removed or has no active approved training — clear any open portal/session state
+      // Participant was removed or has no active registered training — clear any open portal/session state
       setActiveEditSession(null);
       setActiveTestModal(null);
       if (!myApp) {
@@ -759,19 +834,20 @@ export default function PelatihanPage() {
       ? [previewTargetApp]
       : []
     : user
-      ? applications.filter((a: any) => isUserAppMatch(a, user) && isAppApproved(a))
+      ? applications.filter((a: any) => isUserAppMatch(a, user) && isActiveRegisteredTrainingApp(a, getDeletedTrainingIdsSet()))
       : [];
 
   const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'piagam' = 'materi') => {
-    const normLevel = normalizeLevelCode(app?.pelatihanAkanDiikuti);
+    const resolved = resolveTrainingRoleFromApp(app, trainingActivities);
+    const normLevel = resolved.roleKey;
     const matchedAct =
       trainingActivities.find(act => isAppMatchingActivity(app, act)) ||
-      trainingActivities.find(act => normalizeLevelCode(act.jenisPelatihan) === normLevel) || {
+      trainingActivities.find(act => normalizeLevelCode(act.jenisPelatihan || act.namaKegiatan) === normLevel) || {
         id: app?.activityId || app?.id || 'act-approved',
-        namaKegiatan: app?.pelatihanAkanDiikuti || 'Pelatihan HW Jateng',
-        jenisPelatihan: app?.jenisPelatihan || app?.pelatihanAkanDiikuti || 'Jati 1',
+        namaKegiatan: app?.pelatihanAkanDiikuti || resolved.fullName || 'Pelatihan HW Jateng',
+        jenisPelatihan: app?.jenisPelatihan || resolved.shortLabel || app?.pelatihanAkanDiikuti || 'Jati 1',
         status: 'Buka',
-        deskripsi: 'Kegiatan Pelatihan HW Jateng Terverifikasi',
+        deskripsi: 'Kegiatan Pelatihan HW Jateng Terdaftar',
         lokasiPelatihan: app?.lokasiPelatihan || 'Pusdiklat HW Jateng',
         tanggalPelatihan: app?.tanggalPelatihan || 'Sesuai Jadwal',
         biayaPelatihan: app?.biayaPelatihan || 'Rp 50.000',
@@ -981,7 +1057,7 @@ export default function PelatihanPage() {
     }
   };
 
-  // Auto-reset open portal dashboard if participant is not logged in, deleted, rejected, or not verified
+  // Auto-reset open portal dashboard if participant is not logged in, deleted, or rejected
   useEffect(() => {
     if (isSuperAdminPreviewMode) return;
     if (perspective === 'peserta') {
@@ -992,8 +1068,11 @@ export default function PelatihanPage() {
         return;
       }
       if (selectedActivity) {
-        const { isVerified } = isUserVerifiedForActivity(selectedActivity);
-        if (!isVerified) {
+        const { isVerified, userApplication } = isUserVerifiedForActivity(selectedActivity);
+        const isRegistered =
+          isVerified ||
+          Boolean(userApplication && isActiveRegisteredTrainingApp(userApplication, getDeletedTrainingIdsSet()));
+        if (!isRegistered) {
           setSelectedActivity(null);
         }
       }
@@ -1979,17 +2058,21 @@ export default function PelatihanPage() {
 
                               {/* Action Row: Primary CTA + Share WA */}
                               <div className="pt-1 flex items-center gap-2">
-                                {isVerified ? (
+                                {isVerified || userApplication ? (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setViewOtherTrainings(false);
-                                      setSelectedActivity(act);
-                                      const matchedJenjang = DEFAULT_JENJANG_CONFIGS.find(j => j.id === resolveJenjangKey(act.jenisPelatihan));
-                                      if (matchedJenjang) {
-                                        setSelectedLevel(matchedJenjang.code);
+                                      if (userApplication) {
+                                        openApprovedPortal(userApplication, 'materi');
+                                      } else {
+                                        setSelectedActivity(act);
+                                        const matchedJenjang = DEFAULT_JENJANG_CONFIGS.find(j => j.id === resolveJenjangKey(act.jenisPelatihan));
+                                        if (matchedJenjang) {
+                                          setSelectedLevel(matchedJenjang.code);
+                                        }
+                                        setActiveTab('materi');
                                       }
-                                      setActiveTab('materi');
                                     }}
                                     className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
                                   >
@@ -1997,11 +2080,6 @@ export default function PelatihanPage() {
                                     <span>Buka Dasbor Pelatihan Saya</span>
                                     <ChevronRight size={15} className="shrink-0" />
                                   </button>
-                                ) : userApplication ? (
-                                  <div className="flex-1 px-4 py-3 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap">
-                                    <Clock size={16} className="shrink-0" />
-                                    <span>Menunggu Verifikasi Admin</span>
-                                  </div>
                                 ) : (
                                   <button
                                     type="button"
@@ -2047,9 +2125,11 @@ export default function PelatihanPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-emerald-100 shadow-xs">
                 <div className="flex items-center gap-2 flex-wrap">
                   {approvedUserApps.length > 1 ? (
-                    <div className="flex items-center gap-1.5 p-1 bg-gray-100 rounded-xl">
+                    <div className="flex items-center gap-1.5 p-1 bg-gray-100 rounded-xl flex-wrap">
                       {approvedUserApps.map((app: any) => {
-                        const isThisSelected = selectedActivity?.jenisPelatihan === app.pelatihanAkanDiikuti || selectedLevel === app.pelatihanAkanDiikuti;
+                        const isThisSelected = selectedActivity
+                          ? isAppMatchingActivity(app, selectedActivity)
+                          : resolveTrainingRoleFromApp(app, trainingActivities).roleKey === normalizeLevelCode(selectedLevel);
                         return (
                           <button
                             key={app.id}
@@ -2069,9 +2149,13 @@ export default function PelatihanPage() {
                     <span className="text-[10px] font-black bg-indigo-600 text-white px-3 py-1.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
                       <Shield size={13} /> Mode Super Admin · Dasbor Peserta
                     </span>
-                  ) : (
+                  ) : isAppApproved(userApp) ? (
                     <span className="text-[10px] font-black bg-emerald-500 text-white px-3 py-1.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
                       <CheckCircle2 size={13} /> Peserta Aktif Terverifikasi
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black bg-amber-500 text-white px-3 py-1.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
+                      <CheckCircle2 size={13} /> Peserta Terdaftar · Menunggu Verifikasi
                     </span>
                   )}
                 </div>
@@ -2602,44 +2686,61 @@ export default function PelatihanPage() {
                             </div>
                           ) : (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                              {materiList.map((item, index) => (
-                                <div
-                                  key={`materi-item-${item.id}-${index}`}
-                                  className="bg-white rounded-2xl p-4 shadow-xs border border-gray-100 hover:shadow-sm transition-all flex items-center gap-4 text-left"
-                                >
-                                  <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center border border-gray-100">
-                                    <img 
-                                      src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'} 
-                                      alt={item.judul} 
-                                      className="w-full h-full object-cover" 
-                                    />
-                                  </div>
-                                  
-                                  <div className="flex-1 min-w-0">
-                                    <h5 className="font-display font-bold text-gray-800 text-xs leading-tight break-words">
-                                      {item.judul}
-                                    </h5>
-                                    <p className="text-gray-400 text-[10px] font-medium mt-1">
-                                      Tanggal: {item.tanggal ? new Date(item.tanggal).toLocaleDateString('id-ID') : '-'}
-                                    </p>
-                                  </div>
+                              {materiList.map((item, index) => {
+                                const downloadHref = resolveMateriLinkHref(
+                                  item.driveUrl || item.linkExternal || item.materiUrl || ''
+                                );
+                                const parsedDate = item.tanggal ? new Date(item.tanggal) : null;
+                                const dateLabel =
+                                  parsedDate && !isNaN(parsedDate.getTime())
+                                    ? parsedDate.toLocaleDateString('id-ID')
+                                    : (item.tanggal || '-');
 
-                                  <div className="shrink-0 ml-auto">
-                                    {item.driveUrl && (
-                                      <a 
-                                        href={item.driveUrl} 
-                                        target="_blank" 
-                                        rel="noopener noreferrer" 
-                                        className="flex items-center gap-1.5 px-3 py-2 bg-hw-green/10 text-hw-green hover:bg-hw-green hover:text-white rounded-xl transition-all font-black text-xs uppercase"
-                                        title="Unduh Berkas Materi"
-                                      >
-                                        <Download size={14} />
-                                        <span>Unduh</span>
-                                      </a>
+                                return (
+                                  <div
+                                    key={`materi-item-${item.id}-${index}`}
+                                    className="bg-white rounded-2xl p-4 shadow-xs border border-gray-100 hover:shadow-sm transition-all flex items-center gap-3.5 text-left"
+                                  >
+                                    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center border border-gray-100">
+                                      <img 
+                                        src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'} 
+                                        alt={item.judul} 
+                                        className="w-full h-full object-cover" 
+                                      />
+                                    </div>
+                                    
+                                    <div className="flex-1 min-w-0">
+                                      <h5 className="font-display font-bold text-gray-800 text-xs leading-snug break-words">
+                                        {item.judul}
+                                      </h5>
+                                      <div className="flex items-center gap-1.5 flex-wrap text-gray-400 text-[10px] font-medium mt-1">
+                                        <span>Tanggal: {dateLabel}</span>
+                                        {item.pemateri && (
+                                          <>
+                                            <span>•</span>
+                                            <span className="text-gray-600 font-semibold break-words">Oleh: {item.pemateri}</span>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {downloadHref && (
+                                      <div className="shrink-0 ml-auto">
+                                        <a 
+                                          href={downloadHref} 
+                                          target="_blank" 
+                                          rel="noopener noreferrer" 
+                                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-hw-green/10 text-hw-green hover:bg-hw-green hover:text-white rounded-xl transition-all font-black text-xs uppercase whitespace-nowrap border border-hw-green/20"
+                                          title="Unduh / Buka Berkas Materi"
+                                        >
+                                          <Download size={14} />
+                                          <span>Unduh</span>
+                                        </a>
+                                      </div>
                                     )}
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           )}
 

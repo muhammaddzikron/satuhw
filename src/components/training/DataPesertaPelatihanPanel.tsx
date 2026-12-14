@@ -802,33 +802,18 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                         : 'bg-white border-slate-200 shadow-2xs'
                     }`}
                   >
-                    {/* Card Header: Checkbox, Avatar, Name, Status */}
-                    <div className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    {/* Card Meta Row: Checkbox, Row #, Verification Status */}
+                    <div className="flex items-start justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer select-none pt-0.5">
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => toggleSelectRow(String(app.id))}
                           aria-label={`Pilih ${displayName}`}
-                          className="w-4 h-4 mt-1 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 shrink-0"
+                          className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 shrink-0"
                         />
-                        <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
-                          <SmartAvatarImg
-                            src={photo}
-                            alt={displayName}
-                            fallback={displayName.charAt(0).toUpperCase()}
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[11px] font-semibold text-slate-400 tabular-nums shrink-0">#{rowNumber}</span>
-                            <h4 className="text-xs font-bold text-slate-900 truncate">{displayName}</h4>
-                          </div>
-                          <p className="text-[11px] text-slate-500 tabular-nums mt-0.5 truncate">
-                            KTA HW Jateng: {displayKta} · {displayJk}
-                          </p>
-                        </div>
-                      </div>
+                        <span className="text-[11px] font-bold text-slate-500 tabular-nums">#{rowNumber}</span>
+                      </label>
 
                       <div className="shrink-0 text-right space-y-1">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
@@ -846,6 +831,23 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                       </div>
                     </div>
 
+                    {/* Full-width Identity Row (Full name & KTA never truncated) */}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
+                        <SmartAvatarImg
+                          src={photo}
+                          alt={displayName}
+                          fallback={displayName.charAt(0).toUpperCase()}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="text-[13px] font-bold text-slate-900 leading-snug break-words">{displayName}</h4>
+                        <p className="text-[11px] text-slate-500 tabular-nums mt-0.5 leading-snug break-words">
+                          KTA HW Jateng: {displayKta} · {displayJk}
+                        </p>
+                      </div>
+                    </div>
+
                     {/* Card Details Grid */}
                     <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2.5 border-t border-slate-100 text-[11px]">
                       <div className="min-w-0">
@@ -858,23 +860,23 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                             className="inline-flex items-center gap-1 font-mono font-semibold text-emerald-700 hover:underline tabular-nums mt-0.5"
                           >
                             <WhatsAppBadgeIcon className="w-3 h-3 text-[#25D366] shrink-0" />
-                            <span className="truncate">{displayWa}</span>
+                            <span className="break-all">{displayWa}</span>
                           </a>
                         ) : (
-                          <div className="font-mono text-slate-700 tabular-nums mt-0.5 truncate">{displayWa}</div>
+                          <div className="font-mono text-slate-700 tabular-nums mt-0.5 break-all">{displayWa}</div>
                         )}
-                        <div className="text-slate-500 truncate">{displayEmail}</div>
+                        <div className="text-slate-500 break-all leading-snug">{displayEmail}</div>
                       </div>
 
                       <div className="min-w-0">
                         <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 block">Kwarda &amp; Qabilah</span>
-                        <div className="font-medium text-slate-800 truncate mt-0.5">{displayKwarda}</div>
-                        <div className="text-slate-500 truncate">{displayQabilah}</div>
+                        <div className="font-medium text-slate-800 leading-snug break-words mt-0.5">{displayKwarda}</div>
+                        <div className="text-slate-500 leading-snug break-words">{displayQabilah}</div>
                       </div>
 
                       <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
                         <div className="min-w-0 flex-1">
-                          <div className="font-semibold text-slate-900 truncate" title={app.pelatihanAkanDiikuti}>
+                          <div className="font-semibold text-slate-900 leading-snug break-words" title={app.pelatihanAkanDiikuti}>
                             {app.pelatihanAkanDiikuti || 'Pelatihan HW'}
                           </div>
                           <div className="text-slate-500 tabular-nums">
@@ -1071,17 +1073,17 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                         {rowNumber}
                       </td>
                       <td className="py-2.5 px-2.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs">
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center text-slate-600 font-bold text-xs mt-0.5">
                             <SmartAvatarImg
                               src={photo}
                               alt={displayName}
                               fallback={displayName.charAt(0).toUpperCase()}
                             />
                           </div>
-                          <div className="min-w-0 max-w-[150px] 2xl:max-w-[190px]">
-                            <div className="font-semibold text-slate-900 truncate" title={displayName}>{displayName}</div>
-                            <div className="text-[11px] text-slate-500 tabular-nums truncate" title={`KTA HW Jateng: ${displayKta} · ${displayJk}`}>
+                          <div className="min-w-[175px] max-w-[270px]">
+                            <div className="font-semibold text-slate-900 leading-snug break-words">{displayName}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums leading-snug break-words mt-0.5">
                               KTA: {displayKta} · {displayJk}
                             </div>
                           </div>
