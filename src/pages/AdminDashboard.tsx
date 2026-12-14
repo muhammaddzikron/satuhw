@@ -6184,103 +6184,229 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     ? 'Pelatih'
     : 'Asisten Pelatih';
 
-  return (
-    <div className="space-y-6 pb-24">
-      {/* Header */}
-      <div className="bg-white p-6 rounded-[2.5rem] border border-gray-100 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="p-4 bg-hw-dark text-white rounded-2xl shadow-lg shadow-hw-dark/20">
-            <Shield size={28} />
-          </div>
-          <div>
-            <h2 className="text-xl font-display font-black text-gray-800 tracking-tight">
-              {isPelatihOnly ? 'Dasbor Pengelolaan Pelatihan' : (isDiklatAdmin ? 'Dashboard Admin Diklat' : (isBendaharaAdmin ? 'Dashboard Admin Bendahara' : (isPanduAdmin ? 'Dashboard Admin Pandu' : (isSuperAdminAccount ? 'Dashboard Super Admin' : 'Dashboard Admin'))))}
-            </h2>
-            <div className="flex items-center gap-2 mt-1">
-              <span className="px-2 py-0.5 bg-hw-green/10 text-hw-green text-[9px] font-black uppercase rounded-lg tracking-wider">
-                {isPelatihOnly ? `Mode ${trainerRoleDisplay} • HW Jateng` : (isDiklatAdmin ? 'Admin Diklat' : (isBendaharaAdmin ? 'Admin Bendahara' : (isPanduAdmin ? 'Admin Pandu' : (isSuperAdminAccount ? 'Super Admin' : user?.role))))}
-              </span>
-              <span className="w-1 h-1 bg-gray-300 rounded-full"></span>
-              <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">
-                Gerakan Kepanduan Hizbul Wathan
-              </span>
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* Mode Switcher - Only shown for appointed Pelatih / Asisten Pelatih (isPelatihOnly) */}
-          {isPelatihOnly && (
-            <div className="hidden sm:flex bg-gray-100 p-1 rounded-2xl items-center border border-gray-200/60 shadow-xs">
-              <Link
-                to="/pelatihan"
-                className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider text-gray-500 hover:text-gray-800 transition-all cursor-pointer"
-              >
-                Mode Anggota
-              </Link>
-              <span
-                className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-hw-green text-white shadow-xs flex items-center gap-1 cursor-default"
-              >
-                <GraduationCap size={13} />
-                Mode {trainerRoleDisplay}
-              </span>
-            </div>
-          )}
+  const adminNavTabs = [
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-700 to-teal-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-sky-600 to-blue-700 text-white shadow-xs border-transparent' },
+    (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-xs border-transparent' },
+    (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-700 via-teal-700 to-indigo-700 text-white shadow-xs border-transparent' },
+    (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-r from-emerald-700 to-cyan-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-700 to-cyan-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-700 to-sky-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-violet-600 to-indigo-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-teal-700 to-sky-700 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-700 to-blue-800 text-white shadow-xs border-transparent' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-800 to-slate-900 text-white shadow-xs border-transparent' },
+    { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-600 to-pink-700 text-white shadow-xs border-transparent' }
+  ].filter(Boolean) as Array<{ id: string; label: string; icon: any; badge?: number; activeClass: string }>;
 
-          <Link 
-            to="/" 
-            className="hidden sm:flex items-center gap-2 px-4 py-2 border border-gray-100 rounded-xl text-xs font-bold text-gray-500 hover:bg-gray-50 transition-all"
-          >
-            <Layout size={16} /> Ke Tampilan Depan
-          </Link>
-          <button 
-            onClick={() => useAuthStore.getState().logout()}
-            className="p-3 text-red-500 bg-red-50 rounded-xl hover:bg-red-100 transition-all cursor-pointer"
-            title="Keluar"
-          >
-            <LogOut size={20} />
-          </button>
+  const headerTitle = isPelatihOnly
+    ? 'Dasbor Pengelolaan Pelatihan'
+    : isDiklatAdmin
+    ? 'Dashboard Admin Diklat'
+    : isBendaharaAdmin
+    ? 'Dashboard Admin Bendahara'
+    : isPanduAdmin
+    ? 'Dashboard Admin Pandu'
+    : isSuperAdminAccount
+    ? 'Dashboard Super Admin'
+    : 'Dashboard Admin';
+
+  const headerRoleLabel = isPelatihOnly
+    ? `Mode ${trainerRoleDisplay}`
+    : isDiklatAdmin
+    ? 'Admin Diklat'
+    : isBendaharaAdmin
+    ? 'Admin Bendahara'
+    : isPanduAdmin
+    ? 'Admin Pandu'
+    : isSuperAdminAccount
+    ? 'Super Admin'
+    : String(user?.role || 'Admin');
+
+  const canSeeFullOverview = !isPelatihOnly && !isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin;
+  const memberQueueCount = memberStats.menunggu + memberStats.upgrade;
+  const trainingQueueCount = pendingTrainingApps.length + submittedTaskApps.length;
+
+  return (
+    <div className="space-y-4 sm:space-y-5 pb-24">
+      {/* Executive Header */}
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-950 via-emerald-950 to-teal-950 border border-emerald-800/40 shadow-md p-4 sm:p-6 text-white">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-amber-300/80 via-emerald-400/80 to-teal-300/80" />
+        <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-400/10 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-16 w-60 h-60 rounded-full bg-emerald-400/10 blur-3xl" />
+
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white/10 border border-amber-300/35 flex items-center justify-center text-amber-300 shadow-inner shrink-0">
+              <Shield size={22} className="sm:w-6 sm:h-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-emerald-200/90">
+                <span className="text-amber-300">{headerRoleLabel}</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <span className="truncate">Gerakan Kepanduan Hizbul Wathan</span>
+              </div>
+              <h2 className="text-lg sm:text-2xl font-display font-extrabold text-white tracking-tight leading-snug truncate mt-0.5">
+                {headerTitle}
+              </h2>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isPelatihOnly && (
+              <div className="hidden sm:flex bg-white/10 p-1 rounded-xl items-center border border-white/15">
+                <Link
+                  to="/pelatihan"
+                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold text-white/80 hover:text-white transition-colors"
+                >
+                  Mode Anggota
+                </Link>
+                <span className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-600 text-white shadow-xs flex items-center gap-1 cursor-default">
+                  <GraduationCap size={13} />
+                  Mode {trainerRoleDisplay}
+                </span>
+              </div>
+            )}
+
+            <Link
+              to="/"
+              title="Ke Beranda"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white/95 transition-colors whitespace-nowrap"
+            >
+              <Layout size={15} className="shrink-0" />
+              <span className="hidden sm:inline">Beranda</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => useAuthStore.getState().logout()}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-100 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              title="Keluar"
+            >
+              <LogOut size={15} className="shrink-0" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </div>
         </div>
+
+        {/* Live Executive Overview Strip */}
+        {canSeeFullOverview && (
+          <div className="relative z-10 mt-4 pt-3.5 border-t border-white/10 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
+            <button
+              type="button"
+              onClick={() => { setActiveTab('anggota'); setMemberFilterStatus('semua'); }}
+              className="rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] font-medium text-emerald-200/85 block truncate">Total Anggota</span>
+              <span className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5 block">
+                {memberStats.total}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setActiveTab('anggota'); setMemberFilterStatus(memberStats.menunggu > 0 ? 'menunggu' : 'upgrade'); }}
+              className="rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] font-medium text-emerald-200/85 block truncate">Antrean Anggota</span>
+              <span className={cn(
+                "text-base sm:text-lg font-bold tabular-nums mt-0.5 block",
+                memberQueueCount > 0 ? "text-amber-300" : "text-white"
+              )}>
+                {memberQueueCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('pelatihan')}
+              className="rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] font-medium text-emerald-200/85 block truncate">Peserta Pelatihan</span>
+              <span className="text-base sm:text-lg font-bold text-white tabular-nums mt-0.5 block">
+                {scopedTrainingApps.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('pelatihan')}
+              className="rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 px-3 py-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] font-medium text-emerald-200/85 block truncate">Tugas &amp; Verifikasi</span>
+              <span className={cn(
+                "text-base sm:text-lg font-bold tabular-nums mt-0.5 block",
+                trainingQueueCount > 0 ? "text-amber-300" : "text-white"
+              )}>
+                {trainingQueueCount}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Navigation Tabs - Full-Width Responsive Card (No Horizontal Scroll) */}
+      {/* Navigation Tabs - Responsive Mobile Tile Dock + Desktop Segmented Rail */}
       {!isPelatihOnly && (
-        <div className="w-full bg-white p-3 sm:p-4 rounded-[2rem] sm:rounded-[2.5rem] border border-gray-100 shadow-sm">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full">
-            {[
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400 border-transparent', hoverClass: 'hover:border-emerald-300 hover:text-emerald-700' },
-              (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25 ring-2 ring-cyan-400 border-transparent', hoverClass: 'hover:border-cyan-300 hover:text-cyan-600' },
-              (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-orange-500/25 ring-2 ring-amber-400 border-transparent', hoverClass: 'hover:border-amber-300 hover:text-orange-600' },
-              (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-700 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-r from-emerald-700 via-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-600' },
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-400 border-transparent', hoverClass: 'hover:border-purple-300 hover:text-purple-600' },
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-md shadow-teal-500/25 ring-2 ring-teal-400 border-transparent', hoverClass: 'hover:border-teal-300 hover:text-teal-700' },
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-600 to-blue-700 text-white shadow-md shadow-indigo-500/25 ring-2 ring-indigo-400 border-transparent', hoverClass: 'hover:border-indigo-300 hover:text-indigo-600' },
-              (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-md shadow-slate-700/25 ring-2 ring-slate-600 border-transparent', hoverClass: 'hover:border-slate-300 hover:text-slate-800' },
-              { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400 border-transparent', hoverClass: 'hover:border-rose-300 hover:text-rose-600' }
-            ].filter(Boolean).map((tab: any) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex-auto min-w-[calc(50%-0.25rem)] sm:min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2.5 rounded-2xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer active:scale-95 whitespace-nowrap relative ${
-                  activeTab === tab.id 
-                  ? tab.activeClass
-                  : `bg-gray-50/70 text-gray-600 border-gray-200/80 hover:bg-white ${tab.hoverClass}`
-                }`}
-              >
-                <tab.icon size={15} className="shrink-0" />
-                <span>{tab.label}</span>
-                {tab.badge && tab.badge > 0 ? (
-                  <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-full leading-none shrink-0 ${
-                    activeTab === tab.id ? 'bg-white text-emerald-700' : 'bg-rose-500 text-white animate-pulse'
-                  }`}>
-                    {tab.badge}
-                  </span>
-                ) : null}
-              </button>
-            ))}
+        <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2">
+          {/* Mobile Compact 3-Column App Dock */}
+          <div className="grid grid-cols-3 gap-1.5 sm:hidden">
+            {adminNavTabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={`mob-${tab.id}`}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "relative flex flex-col items-center justify-center gap-1 px-1.5 py-2.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer active:scale-95 min-w-0",
+                    isActive
+                      ? "bg-gradient-to-br from-emerald-800 via-teal-800 to-slate-900 text-white shadow-xs"
+                      : "bg-slate-50/80 hover:bg-slate-100 text-slate-700"
+                  )}
+                >
+                  <tab.icon size={16} className={cn("shrink-0", isActive ? "text-amber-300" : "text-slate-500")} />
+                  <span className="truncate max-w-full leading-tight">{tab.label}</span>
+                  {tab.badge && tab.badge > 0 ? (
+                    <span className={cn(
+                      "absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold tabular-nums flex items-center justify-center leading-none",
+                      isActive ? "bg-amber-300 text-slate-950" : "bg-rose-600 text-white"
+                    )}>
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tablet & Desktop Segmented Workspace Rail */}
+          <div className="hidden sm:flex flex-wrap items-center gap-1">
+            {adminNavTabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={`desk-${tab.id}`}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap shrink-0",
+                    isActive
+                      ? tab.activeClass
+                      : "bg-transparent text-slate-600 border-transparent hover:bg-slate-100/80 hover:text-slate-900"
+                  )}
+                >
+                  <tab.icon size={15} className="shrink-0" />
+                  <span>{tab.label}</span>
+                  {tab.badge && tab.badge > 0 ? (
+                    <span className={cn(
+                      "px-1.5 py-0.5 text-[10px] font-bold rounded-full leading-none tabular-nums shrink-0",
+                      isActive ? "bg-white text-slate-900" : "bg-rose-600 text-white"
+                    )}>
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -6289,49 +6415,48 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          className="bg-white rounded-[2.5rem] border border-gray-100 shadow-sm overflow-hidden min-h-[400px]"
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.16 }}
+          className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden min-h-[400px]"
         >
           {/* ANGGOTA TAB (Pendaftar Aplikasi - Tanpa KTA) */}
           {activeTab === 'anggota' && !isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin && !isPelatihOnly && (
             <div className="flex flex-col h-full">
-              <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gray-50/40">
-                <div>
-                  <h3 className="text-lg font-display font-black text-gray-800">Data Anggota Terdaftar</h3>
-                  <p className="text-[11px] text-gray-500 font-medium mt-0.5">
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-slate-50/50">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-display font-bold text-slate-900">Data Anggota Terdaftar</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
                     Anggota terdaftar pada aplikasi SATU HW JATENG (tersinkron realtime dengan Google Spreadsheet)
                   </p>
                 </div>
-                <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto sm:shrink-0">
+                <div className="grid grid-cols-2 sm:flex sm:flex-nowrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     onClick={exportMembersToCSV}
                     title="Export CSV"
-                    className="shrink-0 justify-center px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer"
+                    className="justify-center px-3 py-2 min-h-[38px] bg-white hover:bg-slate-50 text-emerald-800 border border-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <FileSpreadsheet size={14} className="shrink-0" />
-                    <span className="sm:hidden">CSV</span>
-                    <span className="hidden sm:inline">Export CSV</span>
+                    <FileSpreadsheet size={14} className="shrink-0 text-emerald-700" />
+                    <span>Export CSV</span>
                   </button>
                   <button
                     type="button"
                     onClick={exportMembersToPDF}
                     title="Export PDF"
-                    className="shrink-0 justify-center px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer"
+                    className="justify-center px-3 py-2 min-h-[38px] bg-white hover:bg-slate-50 text-rose-700 border border-slate-200 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
                   >
-                    <Download size={14} className="shrink-0" />
-                    <span className="sm:hidden">PDF</span>
-                    <span className="hidden sm:inline">Export PDF</span>
+                    <Download size={14} className="shrink-0 text-rose-600" />
+                    <span>Export PDF</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleOpenModal(null, 'umum')}
-                    className="flex-1 sm:flex-none min-w-0 justify-center px-3 sm:px-4 py-2 sm:py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-xl shadow-md shadow-emerald-600/20 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold whitespace-nowrap hover:opacity-95 transition-all cursor-pointer"
+                    className="col-span-2 sm:col-span-1 justify-center px-4 py-2 min-h-[38px] bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white rounded-xl shadow-xs inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap transition-all cursor-pointer"
                   >
-                    <Plus size={14} className="shrink-0 sm:w-[15px] sm:h-[15px]" />
-                    <span className="truncate">Tambah Anggota</span>
+                    <Plus size={15} className="shrink-0" />
+                    <span>Tambah Anggota</span>
                   </button>
                 </div>
               </div>
@@ -6466,19 +6591,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               )}
 
               {/* Stats Grid */}
-              <div className="p-5 sm:p-6 border-b border-gray-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 bg-white">
+              <div className="p-4 sm:p-6 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3 bg-white">
                 <button
                   type="button"
                   onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender('semua'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterStatus === 'semua' && memberFilterGender === 'semua'
-                      ? "bg-emerald-50 border-emerald-300 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-emerald-200"
+                      ? "bg-emerald-50/90 border-emerald-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-emerald-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-gray-400 uppercase tracking-wider block">Total Anggota</span>
-                  <span className="text-xl font-black text-gray-900 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-slate-500 block truncate">Total Anggota</span>
+                  <span className="text-xl font-bold text-slate-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? <Loader2 size={18} className="animate-spin text-emerald-600 mt-1" /> : memberStats.total}
                   </span>
                 </button>
@@ -6486,14 +6611,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   type="button"
                   onClick={() => { setMemberFilterStatus('aktif'); setMemberFilterGender('semua'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterStatus === 'aktif'
-                      ? "bg-emerald-50 border-emerald-400 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-emerald-200"
+                      ? "bg-emerald-50/90 border-emerald-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-emerald-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-emerald-600 uppercase tracking-wider block">Aktif / Terverifikasi</span>
-                  <span className="text-xl font-black text-emerald-800 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-emerald-700 block truncate">Aktif / Terverifikasi</span>
+                  <span className="text-xl font-bold text-emerald-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.aktif}
                   </span>
                 </button>
@@ -6501,14 +6626,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   type="button"
                   onClick={() => { setMemberFilterStatus('menunggu'); setMemberFilterGender('semua'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterStatus === 'menunggu'
-                      ? "bg-amber-50 border-amber-400 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-amber-200"
+                      ? "bg-amber-50/90 border-amber-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-amber-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-amber-600 uppercase tracking-wider block">Menunggu Verif</span>
-                  <span className="text-xl font-black text-amber-800 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-amber-700 block truncate">Menunggu Verif</span>
+                  <span className="text-xl font-bold text-amber-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.menunggu}
                   </span>
                 </button>
@@ -6516,14 +6641,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   type="button"
                   onClick={() => { setMemberFilterStatus('upgrade'); setMemberFilterGender('semua'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterStatus === 'upgrade'
-                      ? "bg-purple-50 border-purple-400 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-purple-200"
+                      ? "bg-purple-50/90 border-purple-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-purple-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-purple-600 uppercase tracking-wider block">Ajuan Upgrade</span>
-                  <span className="text-xl font-black text-purple-800 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-purple-700 block truncate">Ajuan Upgrade</span>
+                  <span className="text-xl font-bold text-purple-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.upgrade}
                   </span>
                 </button>
@@ -6531,14 +6656,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   type="button"
                   onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender(memberFilterGender === 'L' ? 'semua' : 'L'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterGender === 'L'
-                      ? "bg-sky-50 border-sky-400 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-sky-200"
+                      ? "bg-sky-50/90 border-sky-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-sky-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-sky-600 uppercase tracking-wider block">Pandu Putra (L)</span>
-                  <span className="text-xl font-black text-sky-900 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-sky-700 block truncate">Pandu Putra (L)</span>
+                  <span className="text-xl font-bold text-sky-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.laki}
                   </span>
                 </button>
@@ -6546,46 +6671,47 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   type="button"
                   onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender(memberFilterGender === 'P' ? 'semua' : 'P'); setMemberPage(1); }}
                   className={cn(
-                    "p-3.5 rounded-2xl border text-left transition-all cursor-pointer",
+                    "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
                     memberFilterGender === 'P'
-                      ? "bg-rose-50 border-rose-400 shadow-xs"
-                      : "bg-gray-50/70 border-gray-100 hover:border-rose-200"
+                      ? "bg-rose-50/90 border-rose-400 shadow-xs"
+                      : "bg-slate-50/60 border-slate-200/80 hover:border-rose-200"
                   )}
                 >
-                  <span className="text-[10px] font-black text-rose-600 uppercase tracking-wider block">Pandu Putri (P)</span>
-                  <span className="text-xl font-black text-rose-900 mt-0.5 block">
+                  <span className="text-[11px] font-medium text-rose-700 block truncate">Pandu Putri (P)</span>
+                  <span className="text-xl font-bold text-rose-900 tabular-nums mt-1 block">
                     {isMembersSyncing && memberStats.total === 0 ? '...' : memberStats.perempuan}
                   </span>
                 </button>
               </div>
 
               {/* Filter & Search Bar */}
-              <div className="p-5 sm:p-6 border-b border-gray-100 flex flex-col md:flex-row gap-3 items-stretch md:items-center">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row gap-2.5 sm:gap-3 items-stretch md:items-center">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                   <input
                     type="text"
-                    placeholder="Cari nama anggota, Nomor KTA HW Jateng, email, no WhatsApp, kwarda, atau qabilah..."
+                    placeholder="Cari nama anggota, KTA HW Jateng, email, WhatsApp, Kwarda..."
                     value={memberSearchQuery}
                     onChange={(e) => { setMemberSearchQuery(e.target.value); setMemberPage(1); }}
-                    className="w-full pl-10 pr-9 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium focus:bg-white focus:border-emerald-500 outline-none"
+                    className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 outline-none"
                   />
                   {memberSearchQuery && (
                     <button
                       type="button"
                       onClick={() => { setMemberSearchQuery(''); setMemberPage(1); }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                      aria-label="Hapus pencarian anggota"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
                       <X size={15} />
                     </button>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
                   <select
                     value={memberFilterRole}
                     onChange={(e) => { setMemberFilterRole(e.target.value); setMemberPage(1); }}
-                    className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                    className="w-full sm:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
                   >
                     <option value="semua">Semua Role</option>
                     <option value="umum">Umum</option>
@@ -6600,7 +6726,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   <select
                     value={memberFilterStatus}
                     onChange={(e) => { setMemberFilterStatus(e.target.value as any); setMemberPage(1); }}
-                    className="px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none cursor-pointer"
+                    className="w-full sm:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
                   >
                     <option value="semua">Semua Status</option>
                     <option value="aktif">Aktif / Terverifikasi</option>
@@ -6727,15 +6853,213 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               })()}
 
               {/* Members Table & Responsive Cards */}
-              <div className="p-5 sm:p-6">
+              <div className="p-4 sm:p-6">
                 {paginatedRegisteredMembers.length === 0 ? (
-                  <div className="py-12 text-center bg-gray-50 rounded-3xl border border-dashed border-gray-200 space-y-2">
-                    <Users size={36} className="mx-auto text-gray-300" />
-                    <p className="text-xs font-bold text-gray-500">Tidak ada data anggota yang sesuai dengan filter.</p>
+                  <div className="py-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                    <Users size={36} className="mx-auto text-slate-300" />
+                    <p className="text-xs font-semibold text-slate-500">Tidak ada data anggota yang sesuai dengan filter.</p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+                  <>
+                    {/* Mobile & Tablet Member Cards (< lg) */}
+                    <div className="lg:hidden space-y-3">
+                      <div className="flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl text-xs">
+                        <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={
+                              paginatedRegisteredMembers.length > 0 &&
+                              paginatedRegisteredMembers.every(m => selectedMemberIds.includes(String(m.id)))
+                            }
+                            onChange={() => {
+                              const pageIds = paginatedRegisteredMembers.map(m => String(m.id));
+                              const allChecked = pageIds.every(id => selectedMemberIds.includes(id));
+                              if (allChecked) {
+                                setSelectedMemberIds(prev => prev.filter(id => !pageIds.includes(id)));
+                              } else {
+                                setSelectedMemberIds(prev => Array.from(new Set([...prev, ...pageIds])));
+                              }
+                            }}
+                            aria-label="Pilih semua anggota di halaman ini"
+                            className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700"
+                          />
+                          <span>Pilih halaman ini ({paginatedRegisteredMembers.length})</span>
+                        </label>
+                        <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                          {filteredRegisteredMembers.length} anggota
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {paginatedRegisteredMembers.map((m, idx) => {
+                          const rolesArr = parseRolesField(m.roles, m.role);
+                          const upgradeReqs: string[] = Array.isArray(m.upgradeRequests)
+                            ? m.upgradeRequests
+                            : safeJsonParse(m.upgradeRequests, []);
+                          const isAct = Boolean(m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved');
+                          const waDigits = buildWaDigits(m.noHp);
+                          const mId = String(m.id);
+                          const isMemberSelected = selectedMemberIds.includes(mId);
+                          const ktaVal = (m as any).noKta || (m as any).nomorKta || m.nbm;
+
+                          return (
+                            <div
+                              key={`mem-card-${m.id || idx}`}
+                              className={cn(
+                                "rounded-xl border p-3.5 space-y-3 transition-colors",
+                                isMemberSelected ? "bg-emerald-50/50 border-emerald-300 shadow-xs" : "bg-white border-slate-200/80 shadow-2xs"
+                              )}
+                            >
+                              <div className="flex items-start justify-between gap-2.5">
+                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={isMemberSelected}
+                                    onChange={() =>
+                                      setSelectedMemberIds(prev =>
+                                        prev.includes(mId) ? prev.filter(x => x !== mId) : [...prev, mId]
+                                      )
+                                    }
+                                    aria-label={`Pilih ${m.namaLengkap || 'anggota'}`}
+                                    className="w-4 h-4 mt-1 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-emerald-700 shrink-0"
+                                  />
+                                  <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0 overflow-hidden border border-emerald-200/60">
+                                    <SmartAvatarImg
+                                      src={m.photo}
+                                      alt={m.namaLengkap || 'Anggota'}
+                                      fallback={(m.namaLengkap || 'A').charAt(0).toUpperCase()}
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-xs font-bold text-slate-900 truncate">{m.namaLengkap}</p>
+                                    <p className="text-[11px] text-slate-500 truncate">{m.email || '-'}</p>
+                                    {ktaVal && (
+                                      <p className="text-[10px] font-mono text-teal-700 font-semibold tabular-nums truncate">
+                                        KTA: {ktaVal}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleVerifyMember(m)}
+                                  className={cn(
+                                    "px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer shrink-0",
+                                    isAct
+                                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
+                                      : "bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100"
+                                  )}
+                                >
+                                  {isAct ? <CheckCircle2 size={11} /> : <AlertCircle size={11} />}
+                                  <span>{isAct ? 'Aktif' : 'Menunggu'}</span>
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                                <div className="min-w-0">
+                                  <span className="text-[10px] font-semibold uppercase text-slate-400 block">Kontak &amp; Asal</span>
+                                  {waDigits ? (
+                                    <a
+                                      href={`https://wa.me/${waDigits}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-mono font-semibold mt-0.5"
+                                    >
+                                      <MessageCircle size={11} className="shrink-0" />
+                                      <span className="truncate">{m.noHp}</span>
+                                    </a>
+                                  ) : (
+                                    <span className="text-slate-400">-</span>
+                                  )}
+                                  <p className="text-slate-600 truncate">{m.asalKwarda || '-'}</p>
+                                  {m.qabilah && <p className="text-[10px] text-slate-400 truncate">{m.qabilah}</p>}
+                                </div>
+                                <div className="min-w-0">
+                                  <span className="text-[10px] font-semibold uppercase text-slate-400 block">Golongan &amp; Role</span>
+                                  <p className="font-semibold text-slate-800 mt-0.5 truncate">
+                                    {m.golongan || '-'} · {String(m.jenisKelamin || 'L').toUpperCase().startsWith('P') ? 'Putri' : 'Putra'}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {rolesArr.map((r: string) => (
+                                      <span key={`${m.id}-mrole-${r}`} className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-semibold">
+                                        {ROLE_LABELS[r] || r}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {Array.isArray(upgradeReqs) && upgradeReqs.length > 0 && (
+                                <div className="space-y-1 pt-1">
+                                  {upgradeReqs.map((reqKey: string) => {
+                                    const canApproveRole = canManageRoles;
+                                    const detailsMap: Record<string, any> =
+                                      m.upgradeRequestDetails && typeof m.upgradeRequestDetails === 'object'
+                                        ? m.upgradeRequestDetails
+                                        : safeJsonParse(m.upgradeRequestDetails, {});
+                                    const reqDetail = detailsMap?.[reqKey];
+                                    const rawDocUrl = String(reqDetail?.documentUrl || '').trim();
+                                    const safeDocUrl = /^https?:\/\//i.test(rawDocUrl) ? rawDocUrl : '';
+                                    return (
+                                      <div key={`${m.id}-mupg-${reqKey}`} className="flex items-center justify-between gap-2 bg-purple-50 border border-purple-200 px-2.5 py-1.5 rounded-lg text-[10px]">
+                                        <div className="min-w-0">
+                                          <span className="font-bold text-purple-900 block truncate">Ajuan: {ROLE_LABELS[reqKey] || reqKey}</span>
+                                          {safeDocUrl && (
+                                            <a href={safeDocUrl} target="_blank" rel="noopener noreferrer" className="text-teal-700 underline font-semibold inline-flex items-center gap-0.5">
+                                              Sertifikat / SK <ExternalLink size={9} />
+                                            </a>
+                                          )}
+                                        </div>
+                                        {canApproveRole && (
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button type="button" onClick={() => handleApproveUpgradeMember(m, reqKey)} className="px-2 py-1 bg-emerald-600 text-white rounded text-[10px] font-semibold cursor-pointer">
+                                              Setujui
+                                            </button>
+                                            <button type="button" onClick={() => handleRejectUpgradeMember(m, reqKey)} className="px-2 py-1 bg-rose-600 text-white rounded text-[10px] font-semibold cursor-pointer">
+                                              Tolak
+                                            </button>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenModal(m)}
+                                  className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200/80 text-xs font-semibold cursor-pointer transition-colors"
+                                >
+                                  <Edit2 size={13} />
+                                  <span>Edit Anggota</span>
+                                </button>
+                                {m.id !== user?.id ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteMember(m.id)}
+                                    className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50/70 hover:bg-rose-100 text-rose-700 border border-rose-200/70 text-xs font-semibold cursor-pointer transition-colors"
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Hapus</span>
+                                  </button>
+                                ) : (
+                                  <span className="min-h-[38px] inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-slate-50 text-slate-400 border border-slate-100 text-[11px] font-medium">
+                                    Akun Aktif
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Desktop Members Table (>= lg) */}
+                    <div className="hidden lg:block overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-gray-100 text-[10px] font-black text-gray-400 uppercase tracking-wider">
                           <th className="py-3 pl-3 pr-2 w-10">
@@ -6956,12 +7280,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         })}
                       </tbody>
                     </table>
-                  </div>
+                    </div>
+                  </>
                 )}
 
                 {totalMemberPages > 1 && (
-                  <div className="mt-5 pt-4 border-t border-gray-100 flex items-center justify-between text-xs">
-                    <span className="text-gray-500 font-medium">
+                  <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-500 font-medium tabular-nums">
                       Menampilkan {(memberPage - 1) * memberPageSize + 1} - {Math.min(memberPage * memberPageSize, filteredRegisteredMembers.length)} dari {filteredRegisteredMembers.length} anggota
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -6969,18 +7294,18 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         type="button"
                         disabled={memberPage <= 1}
                         onClick={() => setMemberPage(p => Math.max(1, p - 1))}
-                        className="p-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                        className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                       >
                         <ChevronLeft size={15} />
                       </button>
-                      <span className="px-3 py-1.5 bg-gray-100 rounded-xl font-bold text-gray-700">
+                      <span className="px-3 py-1.5 bg-slate-100 rounded-xl font-bold text-slate-700 tabular-nums">
                         {memberPage} / {totalMemberPages}
                       </span>
                       <button
                         type="button"
                         disabled={memberPage >= totalMemberPages}
                         onClick={() => setMemberPage(p => Math.min(totalMemberPages, p + 1))}
-                        className="p-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 disabled:opacity-40 cursor-pointer"
+                        className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                       >
                         <ChevronRight size={15} />
                       </button>
