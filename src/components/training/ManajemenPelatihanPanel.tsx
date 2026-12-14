@@ -6,7 +6,9 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
-  resolveProgramAndCurriculum
+  resolveProgramAndCurriculum,
+  buildSyncedCurriculaMap,
+  removeSyncedCurriculaTarget
 } from '../../data/trainingData';
 import {
   TrainingCurriculumItem,
@@ -84,10 +86,16 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
 
   // 3. Kurikulum Pelatihan State
   const [selectedCurriculumTarget, setSelectedCurriculumTarget] = useState<string>('jati1');
-  const resolvedCurriculum = useMemo(
-    () => resolveProgramAndCurriculum(settings, selectedCurriculumTarget),
-    [settings, selectedCurriculumTarget]
-  );
+  const resolvedCurriculum = useMemo(() => {
+    const mergedActivities =
+      Array.isArray(settings?.trainingActivities) && settings.trainingActivities.length > 0
+        ? settings.trainingActivities
+        : allTrainingActivities;
+    return resolveProgramAndCurriculum(
+      { ...(settings || {}), trainingActivities: mergedActivities },
+      selectedCurriculumTarget
+    );
+  }, [settings, allTrainingActivities, selectedCurriculumTarget]);
   const [localCurriculum, setLocalCurriculum] = useState<TrainingCurriculumItem[]>(resolvedCurriculum.sessions);
   const [editingSessionIdx, setEditingSessionIdx] = useState<number | null>(null);
   const [newSessionForm, setNewSessionForm] = useState<TrainingCurriculumItem>({
@@ -121,7 +129,7 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   React.useEffect(() => {
     setLocalCurriculum(resolvedCurriculum.sessions);
     setEditingSessionIdx(null);
-  }, [resolvedCurriculum.jenjangKey, selectedCurriculumTarget, settings?.trainingCurricula]);
+  }, [resolvedCurriculum.jenjangKey, resolvedCurriculum.sessions, selectedCurriculumTarget]);
 
   React.useEffect(() => {
     if (!selectedTrainerActivityId && allTrainingActivities.length > 0) {
@@ -201,11 +209,15 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   const handlePersistCurriculum = async (nextItems: TrainingCurriculumItem[]) => {
     setIsSaving(true);
     try {
-      const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
-      existingMap[selectedCurriculumTarget] = nextItems;
-      await onSaveSettings({ ...settings, trainingCurricula: existingMap });
+      const syncedMap = buildSyncedCurriculaMap(
+        settings?.trainingCurricula,
+        allTrainingActivities,
+        selectedCurriculumTarget,
+        nextItems
+      );
+      await onSaveSettings({ ...settings, trainingCurricula: syncedMap });
       setLocalCurriculum(nextItems);
-      showToast('success', `Kurikulum (${nextItems.length} sesi materi) berhasil disimpan.`);
+      showToast('success', `Kurikulum (${nextItems.length} sesi materi) tersimpan & otomatis sinkron dengan Daftar Nama Materi Presensi.`);
     } finally {
       setIsSaving(false);
     }
@@ -964,11 +976,16 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Kurikulum &amp; Sesi Materi ({resolvedCurriculum.subtitle})
-              </h3>
-              <p className="text-xs text-slate-500">
-                Total {localCurriculum.length} sesi materi · Perubahan langsung diterapkan pada presensi dan silabus peserta
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Kurikulum &amp; Sesi Materi ({resolvedCurriculum.subtitle})
+                </h3>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                  Sinkron Otomatis dengan Presensi
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Total {localCurriculum.length} sesi materi · Tersinkron 2 arah antara Kurikulum Manajemen Pelatihan, Daftar Nama Materi Presensi, dan portal peserta
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -990,12 +1007,15 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
                   onClick={() =>
                     setConfirmDialog({
                       title: 'Reset Kurikulum ke Default?',
-                      message: 'Sesi kustom untuk target ini akan dihapus dan dikembalikan ke silabus bawaan sistem.',
+                      message: 'Sesi kustom untuk target ini akan dihapus dan dikembalikan ke silabus bawaan sistem (sinkron dengan presensi).',
                       onConfirm: async () => {
-                        const existingMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? { ...settings.trainingCurricula } : {};
-                        delete existingMap[selectedCurriculumTarget];
-                        await onSaveSettings({ ...settings, trainingCurricula: existingMap });
-                        showToast('success', 'Kurikulum dikembalikan ke standar default.');
+                        const syncedMap = removeSyncedCurriculaTarget(
+                          settings?.trainingCurricula,
+                          allTrainingActivities,
+                          selectedCurriculumTarget
+                        );
+                        await onSaveSettings({ ...settings, trainingCurricula: syncedMap });
+                        showToast('success', 'Kurikulum & daftar materi presensi dikembalikan ke standar default.');
                       }
                     })
                   }

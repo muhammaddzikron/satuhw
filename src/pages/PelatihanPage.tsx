@@ -86,7 +86,8 @@ import {
   TRAINING_PROGRAMS,
   DEFAULT_TRAINING_ACTIVITIES,
   resolveJenjangKey,
-  resolveProgramAndCurriculum
+  resolveProgramAndCurriculum,
+  hasCustomCurriculumForTarget
 } from '../data/trainingData';
 
 export default function PelatihanPage() {
@@ -286,7 +287,34 @@ export default function PelatihanPage() {
           return k === activeJenjangKey;
         });
 
-        if (activeJenjangKey === 'jati1') {
+        const targetCurriculumKey = selectedActivity?.id || activeJenjangLabel;
+        const resolvedMeta = resolveProgramAndCurriculum(latestSettings, targetCurriculumKey);
+        const hasCustomCurriculum = hasCustomCurriculumForTarget(latestSettings, targetCurriculumKey);
+
+        if (hasCustomCurriculum && resolvedMeta.sessions.length > 0) {
+          const customSessionAsMateri = resolvedMeta.sessions.map((ses, idx) => {
+            const matchedUploaded = levelMats.find((m) => {
+              const j = String(m?.judul || '').toLowerCase().trim();
+              const t = String(ses.title || '').toLowerCase().trim();
+              const idLower = String(ses.id || '').toLowerCase().trim();
+              return (
+                (t && j === t) ||
+                (t && j.includes(t)) ||
+                (idLower && j.startsWith(`${idLower}:`)) ||
+                j.includes(`materi ${idx + 1}:`)
+              );
+            });
+            return {
+              id: matchedUploaded?.id || `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
+              judul: ses.title || `${ses.id || `Sesi ${idx + 1}`}`,
+              kategori: activeJenjangKey,
+              deskripsi: ses.description || matchedUploaded?.deskripsi || '',
+              tanggal: matchedUploaded?.tanggal || '',
+              driveUrl: ses.materiUrl || matchedUploaded?.driveUrl || ''
+            };
+          });
+          setMateriList(customSessionAsMateri);
+        } else if (activeJenjangKey === 'jati1') {
           if (levelMats.length >= 36) {
             setMateriList(levelMats);
           } else {
@@ -305,14 +333,13 @@ export default function PelatihanPage() {
         } else if (levelMats.length > 0) {
           setMateriList(levelMats);
         } else {
-          const resolvedMeta = resolveProgramAndCurriculum(latestSettings, selectedActivity?.id || activeJenjangLabel);
           const sessionAsMateri = resolvedMeta.sessions.map((ses, idx) => ({
             id: `kurikulum-${activeJenjangKey}-${ses.id || idx + 1}`,
             judul: `${ses.id || `Sesi ${idx + 1}`}: ${ses.title}`,
             kategori: activeJenjangKey,
             deskripsi: ses.description || '',
             tanggal: '',
-            driveUrl: ''
+            driveUrl: ses.materiUrl || ''
           }));
           setMateriList(sessionAsMateri);
         }

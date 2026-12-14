@@ -6,7 +6,8 @@ import {
 import {
   DEFAULT_JENJANG_CONFIGS,
   resolveJenjangKey,
-  resolveProgramAndCurriculum
+  resolveProgramAndCurriculum,
+  buildSyncedCurriculaMap
 } from '../../data/trainingData';
 import {
   getAttendanceStatsForApp,
@@ -404,18 +405,19 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
 
     setIsSavingMateri(true);
     try {
-      const existingMap =
-        settings?.trainingCurricula && typeof settings.trainingCurricula === 'object'
-          ? { ...settings.trainingCurricula }
-          : {};
-      existingMap[effectiveMateriTargetKey] = cleaned;
+      const syncedMap = buildSyncedCurriculaMap(
+        settings?.trainingCurricula,
+        allValidActivities,
+        effectiveMateriTargetKey,
+        cleaned
+      );
       await onSaveSettings({
         ...settings,
-        trainingCurricula: existingMap
+        trainingCurricula: syncedMap
       });
       setDraftSessions(cleaned);
       setIsMateriDirty(false);
-      showToast?.('success', `${cleaned.length} materi presensi berhasil disimpan & langsung aktif untuk peserta.`);
+      showToast?.('success', `${cleaned.length} materi presensi tersimpan & otomatis sinkron dengan Kurikulum Manajemen Pelatihan dan peserta.`);
     } catch (err: any) {
       showToast?.('error', `Gagal menyimpan materi presensi: ${err?.message || 'Cek koneksi'}`);
     } finally {

@@ -425,10 +425,29 @@ export const resolveProgramAndCurriculum = (
         });
 
   const curriculaMap = settings?.trainingCurricula && typeof settings.trainingCurricula === 'object' ? settings.trainingCurricula : {};
-  const customSessions =
-    (matchedAct?.id && Array.isArray(curriculaMap[matchedAct.id]) && curriculaMap[matchedAct.id].length > 0 ? curriculaMap[matchedAct.id] : null) ||
-    (Array.isArray(curriculaMap[jenjangKey]) && curriculaMap[jenjangKey].length > 0 ? curriculaMap[jenjangKey] : null) ||
-    (raw && Array.isArray(curriculaMap[raw]) && curriculaMap[raw].length > 0 ? curriculaMap[raw] : null);
+
+  // Find any active training activity belonging to the same jenjang that already has a customized curriculum
+  // (e.g. edited from "Daftar Nama Materi Presensi Peserta" under the program activity ID).
+  const sameJenjangActivityCustom = (() => {
+    for (const act of activities) {
+      if (!act || !act.id) continue;
+      const actJenjang = resolveJenjangKey(act.jenisPelatihan || act.tingkatan || act.namaKegiatan, activities);
+      if (actJenjang === jenjangKey) {
+        const list = curriculaMap[String(act.id)];
+        if (Array.isArray(list) && list.length > 0) return list;
+      }
+    }
+    return null;
+  })();
+
+  const customSessions = matchedAct?.id
+    ? (Array.isArray(curriculaMap[matchedAct.id]) && curriculaMap[matchedAct.id].length > 0 ? curriculaMap[matchedAct.id] : null) ||
+      (Array.isArray(curriculaMap[jenjangKey]) && curriculaMap[jenjangKey].length > 0 ? curriculaMap[jenjangKey] : null) ||
+      sameJenjangActivityCustom ||
+      (raw && Array.isArray(curriculaMap[raw]) && curriculaMap[raw].length > 0 ? curriculaMap[raw] : null)
+    : sameJenjangActivityCustom ||
+      (Array.isArray(curriculaMap[jenjangKey]) && curriculaMap[jenjangKey].length > 0 ? curriculaMap[jenjangKey] : null) ||
+      (raw && Array.isArray(curriculaMap[raw]) && curriculaMap[raw].length > 0 ? curriculaMap[raw] : null);
 
   const resolvedSessions = (customSessions || matchedBaseProgram.sessions).map((s: any, idx: number) => ({
     id: s.id || `Sesi ${idx + 1}`,
@@ -452,3 +471,117 @@ export const resolveProgramAndCurriculum = (
     activity: matchedAct
   };
 };
+
+/**
+ * Checks whether a custom curriculum (saved via Manajemen Pelatihan or Rekap Presensi)
+ * exists for the given program or jenjang target.
+ */
+export const hasCustomCurriculumForTarget = (
+  settings: any = {},
+  levelOrActivity?: string
+): boolean => {
+  const curriculaMap =
+    settings?.trainingCurricula && typeof settings.trainingCurricula === 'object'
+      ? settings.trainingCurricula
+      : {};
+  const activities = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+  const raw = String(levelOrActivity || '').trim();
+  const jenjangKey = resolveJenjangKey(raw, activities);
+
+  if (raw && Array.isArray(curriculaMap[raw]) && curriculaMap[raw].length > 0) return true;
+  if (Array.isArray(curriculaMap[jenjangKey]) && curriculaMap[jenjangKey].length > 0) return true;
+
+  for (const act of activities) {
+    if (!act || !act.id) continue;
+    const actJenjang = resolveJenjangKey(act.jenisPelatihan || act.tingkatan || act.namaKegiatan, activities);
+    if (actJenjang === jenjangKey) {
+      const list = curriculaMap[String(act.id)];
+      if (Array.isArray(list) && list.length > 0) return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Builds an updated `trainingCurricula` map keeping Kurikulum Materi (jenjang key)
+ * and Daftar Nama Materi Presensi (program activity IDs of the same jenjang)
+ * permanently synchronized in both directions.
+ */
+export const buildSyncedCurriculaMap = (
+  existingCurricula: any,
+  activities: any[] = [],
+  targetKey: string,
+  sessions: TrainingCurriculumItem[]
+): Record<string, TrainingCurriculumItem[]> => {
+  const nextMap: Record<string, TrainingCurriculumItem[]> =
+    existingCurricula && typeof existingCurricula === 'object'
+      ? { ...existingCurricula }
+      : {};
+
+  const safeActivities = Array.isArray(activities) ? activities : [];
+  const cleanTarget = String(targetKey || '').trim();
+  const jenjangKey = resolveJenjangKey(cleanTarget, safeActivities);
+
+  const sameJenjangActs = safeActivities.filter(
+    (a: any) =>
+      a &&
+      a.id &&
+      resolveJenjangKey(a.jenisPelatihan || a.tingkatan || a.namaKegiatan, safeActivities) === jenjangKey
+  );
+
+  const isTargetAProgram = sameJenjangActs.some((a: any) => String(a.id) === cleanTarget);
+
+  if (cleanTarget) {
+    nextMap[cleanTarget] = sessions;
+  }
+  if (jenjangKey) {
+    nextMap[jenjangKey] = sessions;
+  }
+
+  // If editing a jenjang (e.g. 'jati1') OR there is only 1 program for that jenjang,
+  // propagate to all matching program activity IDs of that jenjang so Presensi & Kurikulum stay 100% identical.
+  if (!isTargetAProgram || sameJenjangActs.length <= 1) {
+    sameJenjangActs.forEach((act: any) => {
+      nextMap[String(act.id)] = sessions;
+    });
+  }
+
+  return nextMap;
+};
+
+/**
+ * Clears custom curriculum entries for both the target key and its synced jenjang/activity counterparts.
+ */
+export const removeSyncedCurriculaTarget = (
+  existingCurricula: any,
+  activities: any[] = [],
+  targetKey: string
+): Record<string, TrainingCurriculumItem[]> => {
+  const nextMap: Record<string, TrainingCurriculumItem[]> =
+    existingCurricula && typeof existingCurricula === 'object'
+      ? { ...existingCurricula }
+      : {};
+
+  const safeActivities = Array.isArray(activities) ? activities : [];
+  const cleanTarget = String(targetKey || '').trim();
+  const jenjangKey = resolveJenjangKey(cleanTarget, safeActivities);
+
+  const sameJenjangActs = safeActivities.filter(
+    (a: any) =>
+      a &&
+      a.id &&
+      resolveJenjangKey(a.jenisPelatihan || a.tingkatan || a.namaKegiatan, safeActivities) === jenjangKey
+  );
+  const isTargetAProgram = sameJenjangActs.some((a: any) => String(a.id) === cleanTarget);
+
+  if (cleanTarget) delete nextMap[cleanTarget];
+  if (jenjangKey) delete nextMap[jenjangKey];
+  if (!isTargetAProgram || sameJenjangActs.length <= 1) {
+    sameJenjangActs.forEach((act: any) => {
+      delete nextMap[String(act.id)];
+    });
+  }
+
+  return nextMap;
+};
+
