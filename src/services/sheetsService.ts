@@ -4471,19 +4471,40 @@ export const sheetsService = {
     }
 
     const consolidated = consolidateTrainingApplications(list);
+    const consolidatedUpdated =
+      consolidated.find(
+        (c) =>
+          c &&
+          (String(c.id) === String(updated?.id) ||
+            (updated && isSameTrainingParticipant(c, updated)))
+      ) || updated;
+
     safeStorageSet('training_applications', consolidated);
     MEMORY_CACHE.set('trainingApplications', { data: consolidated, timestamp: Date.now() });
     emitEvent('training_applications_updated');
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'test_submitted', id: updated.id, testType: canonicalTestType, score, ts: Date.now() });
+        bc.postMessage({
+          type: 'test_submitted',
+          id: consolidatedUpdated?.id || updated?.id,
+          testType: canonicalTestType,
+          score,
+          ts: Date.now()
+        });
         bc.close();
       }
     } catch {}
 
-    if (updated) {
-      await upsertTrainingApplicationToFirestore(updated).catch(() => false);
+    const fsWrites: Promise<any>[] = [];
+    if (consolidatedUpdated) {
+      fsWrites.push(upsertTrainingApplicationToFirestore({ ...consolidatedUpdated, ...testFields }).catch(() => false));
+    }
+    if (updated && consolidatedUpdated && String(updated.id) !== String(consolidatedUpdated.id)) {
+      fsWrites.push(upsertTrainingApplicationToFirestore({ ...updated, ...testFields }).catch(() => false));
+    }
+    if (fsWrites.length > 0) {
+      await Promise.all(fsWrites);
     }
 
     updateApiUrlFromStorage();
@@ -4491,7 +4512,7 @@ export const sheetsService = {
       try {
         await this.post({
           action: 'submitTestSubmission',
-          id: updated.id,
+          id: consolidatedUpdated?.id || updated.id,
           testType: canonicalTestType,
           score,
           data: serializedData,
@@ -4503,7 +4524,7 @@ export const sheetsService = {
       }
     }
 
-    return { success: true, application: updated };
+    return { success: true, application: { ...(consolidatedUpdated || updated), ...testFields } };
   },
 
   async updateGrade(

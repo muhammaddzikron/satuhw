@@ -1,5 +1,5 @@
 import { normalizeDateForInput } from '../lib/utils';
-import { DEFAULT_50_QUESTIONS, TestQuestion, TestSubmission } from '../data/trainingQuestions';
+import { DEFAULT_50_QUESTIONS, TestQuestion, TestSubmission, calculateTestResult } from '../data/trainingQuestions';
 import { isValidMemberRole, matchesAssignedTrainer } from './authRoles';
 import { isOnlyTrainingActivity } from './activityUtils';
 
@@ -793,12 +793,18 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
             : (item as any)?.pre_test_score !== undefined && (item as any)?.pre_test_score !== null && (item as any)?.pre_test_score !== ''
               ? Number((item as any)?.pre_test_score)
               : undefined;
+      const parsedPreScoreVal =
+        parsedPreObj && parsedPreObj.score !== undefined && parsedPreObj.score !== null && parsedPreObj.score !== ''
+          ? Number(parsedPreObj.score)
+          : undefined;
       const candPreScore =
-        rawPreScoreField !== undefined && !isNaN(rawPreScoreField)
-          ? rawPreScoreField
-          : parsedPreObj && parsedPreObj.score !== undefined && parsedPreObj.score !== null && parsedPreObj.score !== ''
-            ? Number(parsedPreObj.score)
-            : undefined;
+        parsedPreScoreVal !== undefined && !isNaN(parsedPreScoreVal) && (rawPreScoreField === undefined || isNaN(rawPreScoreField) || (rawPreScoreField === 0 && parsedPreScoreVal > 0))
+          ? parsedPreScoreVal
+          : rawPreScoreField !== undefined && !isNaN(rawPreScoreField)
+            ? rawPreScoreField
+            : parsedPreScoreVal !== undefined && !isNaN(parsedPreScoreVal)
+              ? parsedPreScoreVal
+              : undefined;
       const candPreTime =
         parsedPreObj?.submittedAt ||
         item.preTestSubmittedAt ||
@@ -866,12 +872,18 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
             : (item as any)?.post_test_score !== undefined && (item as any)?.post_test_score !== null && (item as any)?.post_test_score !== ''
               ? Number((item as any)?.post_test_score)
               : undefined;
+      const parsedPostScoreVal =
+        parsedPostObj && parsedPostObj.score !== undefined && parsedPostObj.score !== null && parsedPostObj.score !== ''
+          ? Number(parsedPostObj.score)
+          : undefined;
       const candPostScore =
-        rawPostScoreField !== undefined && !isNaN(rawPostScoreField)
-          ? rawPostScoreField
-          : parsedPostObj && parsedPostObj.score !== undefined && parsedPostObj.score !== null && parsedPostObj.score !== ''
-            ? Number(parsedPostObj.score)
-            : undefined;
+        parsedPostScoreVal !== undefined && !isNaN(parsedPostScoreVal) && (rawPostScoreField === undefined || isNaN(rawPostScoreField) || (rawPostScoreField === 0 && parsedPostScoreVal > 0))
+          ? parsedPostScoreVal
+          : rawPostScoreField !== undefined && !isNaN(rawPostScoreField)
+            ? rawPostScoreField
+            : parsedPostScoreVal !== undefined && !isNaN(parsedPostScoreVal)
+              ? parsedPostScoreVal
+              : undefined;
       const candPostTime =
         parsedPostObj?.submittedAt ||
         item.postTestSubmittedAt ||
@@ -1381,11 +1393,81 @@ export const reconstructAnswersForScore = (
   return answers;
 };
 
+const computeScoreFromParsedSubmission = (
+  parsed: any,
+  questions?: TestQuestion[]
+): number | null => {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const answersObj =
+    parsed.answers && typeof parsed.answers === 'object' && !Array.isArray(parsed.answers)
+      ? parsed.answers
+      : null;
+  const hasRecordedAnswers = Boolean(
+    answersObj && Object.values(answersObj).some((v) => String(v ?? '').trim() !== '')
+  );
+
+  const storedScore =
+    parsed.score !== undefined && parsed.score !== null && parsed.score !== '' && !isNaN(Number(parsed.score))
+      ? Number(parsed.score)
+      : null;
+
+  if (parsed.manualScoreOverride && storedScore !== null) {
+    return storedScore;
+  }
+
+  if (hasRecordedAnswers && answersObj) {
+    const basePool =
+      Array.isArray(questions) && questions.length > 0 ? questions : DEFAULT_50_QUESTIONS;
+    const submittedIds: number[] = Array.isArray(parsed.questionIds)
+      ? parsed.questionIds.map(Number).filter((n: number) => Number.isFinite(n))
+      : [];
+    const subset =
+      submittedIds.length > 0
+        ? (submittedIds
+            .map((qid) => basePool.find((q) => Number(q.id) === qid))
+            .filter(Boolean) as TestQuestion[])
+        : basePool;
+    const evalPool = subset.length > 0 ? subset : basePool;
+
+    // If caller passed explicit question bank, or storedScore is missing/0, calculate directly from answers
+    if (Array.isArray(questions) && questions.length > 0) {
+      return calculateTestResult(answersObj, evalPool).score;
+    }
+    if (storedScore === null || storedScore === 0) {
+      const recalculated = calculateTestResult(answersObj, evalPool).score;
+      if (recalculated > 0 || storedScore === null) return recalculated;
+    }
+  }
+
+  return storedScore;
+};
+
 /**
- * Extracts the numerical Pre-Test score from a participant object safely.
+ * Extracts (and auto-calculates when recorded answers exist) the numerical Pre-Test score safely.
  */
-export const getAppPreTestScore = (app: any): number | null => {
+export const getAppPreTestScore = (app: any, questions?: TestQuestion[]): number | null => {
   if (!app) return null;
+  const rawData = app.preTestData || (app as any)?.pretestdata || (app as any)?.pre_test_data;
+  let parsedData: any = null;
+  if (rawData) {
+    try {
+      parsedData = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+    } catch {
+      parsedData = null;
+    }
+  }
+
+  const fromData = computeScoreFromParsedSubmission(parsedData, questions);
+  if (fromData !== null) {
+    if (fromData > 0 || parsedData?.manualScoreOverride) return fromData;
+    const hasRecordedAnswers = Boolean(
+      parsedData?.answers &&
+      typeof parsedData.answers === 'object' &&
+      Object.values(parsedData.answers).some((v) => String(v ?? '').trim() !== '')
+    );
+    if (hasRecordedAnswers) return fromData;
+  }
+
   if (app.preTestScore !== undefined && app.preTestScore !== null && app.preTestScore !== '') {
     const n = Number(app.preTestScore);
     if (!isNaN(n)) return n;
@@ -1395,24 +1477,35 @@ export const getAppPreTestScore = (app: any): number | null => {
     const n = Number(rawScore);
     if (!isNaN(n)) return n;
   }
-  const rawData = app.preTestData || (app as any)?.pretestdata || (app as any)?.pre_test_data;
-  if (rawData) {
-    try {
-      const p = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
-      if (p && p.score !== undefined && p.score !== null && p.score !== '') {
-        const n = Number(p.score);
-        if (!isNaN(n)) return n;
-      }
-    } catch (e) {}
-  }
-  return null;
+  return fromData;
 };
 
 /**
- * Extracts the numerical Post-Test score from a participant object safely.
+ * Extracts (and auto-calculates when recorded answers exist) the numerical Post-Test score safely.
  */
-export const getAppPostTestScore = (app: any): number | null => {
+export const getAppPostTestScore = (app: any, questions?: TestQuestion[]): number | null => {
   if (!app) return null;
+  const rawData = app.postTestData || (app as any)?.posttestdata || (app as any)?.post_test_data;
+  let parsedData: any = null;
+  if (rawData) {
+    try {
+      parsedData = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+    } catch {
+      parsedData = null;
+    }
+  }
+
+  const fromData = computeScoreFromParsedSubmission(parsedData, questions);
+  if (fromData !== null) {
+    if (fromData > 0 || parsedData?.manualScoreOverride) return fromData;
+    const hasRecordedAnswers = Boolean(
+      parsedData?.answers &&
+      typeof parsedData.answers === 'object' &&
+      Object.values(parsedData.answers).some((v) => String(v ?? '').trim() !== '')
+    );
+    if (hasRecordedAnswers) return fromData;
+  }
+
   if (app.postTestScore !== undefined && app.postTestScore !== null && app.postTestScore !== '') {
     const n = Number(app.postTestScore);
     if (!isNaN(n)) return n;
@@ -1422,17 +1515,7 @@ export const getAppPostTestScore = (app: any): number | null => {
     const n = Number(rawScore);
     if (!isNaN(n)) return n;
   }
-  const rawData = app.postTestData || (app as any)?.posttestdata || (app as any)?.post_test_data;
-  if (rawData) {
-    try {
-      const p = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
-      if (p && p.score !== undefined && p.score !== null && p.score !== '') {
-        const n = Number(p.score);
-        if (!isNaN(n)) return n;
-      }
-    } catch (e) {}
-  }
-  return null;
+  return fromData;
 };
 
 /**

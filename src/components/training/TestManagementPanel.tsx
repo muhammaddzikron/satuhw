@@ -535,11 +535,16 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           }
           return true;
         });
-        const preScores = validApps.map(getAppPreTestScore).filter((s): s is number => s !== null);
-        const postScores = validApps.map(getAppPostTestScore).filter((s): s is number => s !== null);
+        const resolveAppScore = (app: any, type: 'pre_test' | 'post_test') => {
+          const targetKey = app?.activityId || app?.pelatihanAkanDiikuti || selectedTarget || 'global';
+          const qs = getQuestionsForTarget(settings, targetKey, type);
+          return type === 'pre_test' ? getAppPreTestScore(app, qs) : getAppPostTestScore(app, qs);
+        };
+        const preScores = validApps.map((a) => resolveAppScore(a, 'pre_test')).filter((s): s is number => s !== null);
+        const postScores = validApps.map((a) => resolveAppScore(a, 'post_test')).filter((s): s is number => s !== null);
         const filtered = validApps.filter((app) => {
-          const pre = getAppPreTestScore(app);
-          const post = getAppPostTestScore(app);
+          const pre = resolveAppScore(app, 'pre_test');
+          const post = resolveAppScore(app, 'post_test');
           if (rekapFilter === 'done_pre' && pre === null) return false;
           if (rekapFilter === 'done_post' && post === null) return false;
           if (rekapFilter === 'passed' && (post === null || post < (localPostSettings.passingScore || 70))) return false;
@@ -660,8 +665,8 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                     </tr>
                   ) : (
                     filtered.map((app) => {
-                      const pre = getAppPreTestScore(app);
-                      const post = getAppPostTestScore(app);
+                      const pre = resolveAppScore(app, 'pre_test');
+                      const post = resolveAppScore(app, 'post_test');
                       const pw1Score = Math.round(
                         ((pre ?? 0) * EVALUATION_WEIGHTS.preTest + (post ?? 0) * EVALUATION_WEIGHTS.postTest) /
                           EVALUATION_WEIGHTS.pw1Total

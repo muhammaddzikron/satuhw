@@ -9,7 +9,8 @@ import {
   DEFAULT_50_QUESTIONS,
   getQuestionsForTarget,
   normalizeTestQuestions,
-  normalizeAnswerKey
+  normalizeAnswerKey,
+  calculateTestResult
 } from '../../data/trainingQuestions';
 import { resolveProgramAndCurriculum } from '../../data/trainingData';
 import { 
@@ -190,13 +191,20 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
       ? currentTestData.answers
       : {};
 
-  const actualScore = currentTestData?.score !== undefined && currentTestData?.score !== null && currentTestData?.score !== ''
-    ? Number(currentTestData.score) 
-    : (activeTab === 'pre_test' ? preScore : postScore);
-
   // Never fabricate fake A/B/C/D answers over real participant submissions.
   const currentAnswers: Record<string | number, any> = rawAnswers;
-  const hasRecordedAnswers = Object.keys(rawAnswers).length > 0;
+  const hasRecordedAnswers = Object.values(rawAnswers).some((v) => String(v ?? '').trim() !== '');
+  const autoComputedResult = hasRecordedAnswers ? calculateTestResult(rawAnswers, activeQuestions) : null;
+
+  const storedScore =
+    currentTestData?.score !== undefined && currentTestData?.score !== null && currentTestData?.score !== ''
+      ? Number(currentTestData.score)
+      : (activeTab === 'pre_test' ? preScore : postScore);
+
+  const actualScore =
+    hasRecordedAnswers && autoComputedResult && !currentTestData?.manualScoreOverride
+      ? autoComputedResult.score
+      : storedScore;
 
   // Calculate detailed items for test review directly from the participant's exact recorded answers
   const testReviewItems = activeQuestions.map((q) => {
@@ -273,6 +281,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
           ...existingData,
           testType: 'pre_test',
           score: scoreNum,
+          manualScoreOverride: true,
           answers: preservedAnswers,
           submittedAt: existingData.submittedAt || new Date().toISOString()
         };
@@ -289,6 +298,7 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
           ...existingData,
           testType: 'post_test',
           score: scoreNum,
+          manualScoreOverride: true,
           answers: preservedAnswers,
           submittedAt: existingData.submittedAt || new Date().toISOString()
         };
@@ -338,29 +348,85 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   const handleGenerateSubmissionsForThisParticipant = async () => {
     setIsGenerating(true);
     try {
-      const updated = generateSampleDataForSingleParticipant(currentApp, activeQuestions);
+      // If participant already has recorded answers for Pre/Post Test, recalculate exact score & sync rather than faking data
+      const preQs = getQuestionsForTarget(resolvedSettings, resolvedTargetKey, 'pre_test');
+      const postQs = getQuestionsForTarget(resolvedSettings, resolvedTargetKey, 'post_test');
+      const hasRealPre = Boolean(
+        preTestData?.answers &&
+        typeof preTestData.answers === 'object' &&
+        Object.values(preTestData.answers).some((v) => String(v ?? '').trim() !== '')
+      );
+      const hasRealPost = Boolean(
+        postTestData?.answers &&
+        typeof postTestData.answers === 'object' &&
+        Object.values(postTestData.answers).some((v) => String(v ?? '').trim() !== '')
+      );
+
+      let updated: any;
+      if (hasRealPre || hasRealPost) {
+        updated = { ...currentApp };
+        if (hasRealPre && preTestData) {
+          const subsetIds: number[] = Array.isArray(preTestData.questionIds) ? preTestData.questionIds.map(Number) : [];
+          const evalPool = subsetIds.length > 0 ? (subsetIds.map((id) => preQs.find((q) => Number(q.id) === id)).filter(Boolean) as TestQuestion[]) : preQs;
+          const res = calculateTestResult(preTestData.answers, evalPool.length > 0 ? evalPool : preQs);
+          const nextPre = {
+            ...preTestData,
+            testType: 'pre_test',
+            score: res.score,
+            correctCount: res.correctCount,
+            totalQuestions: res.totalQuestions,
+            earnedWeight: res.earnedWeight,
+            totalWeight: res.totalWeight,
+            manualScoreOverride: false
+          };
+          updated.preTestScore = res.score;
+          updated.preTestData = JSON.stringify(nextPre);
+          await sheetsService.submitTestSubmission(updated.id, nextPre, updated);
+        }
+        if (hasRealPost && postTestData) {
+          const subsetIds: number[] = Array.isArray(postTestData.questionIds) ? postTestData.questionIds.map(Number) : [];
+          const evalPool = subsetIds.length > 0 ? (subsetIds.map((id) => postQs.find((q) => Number(q.id) === id)).filter(Boolean) as TestQuestion[]) : postQs;
+          const res = calculateTestResult(postTestData.answers, evalPool.length > 0 ? evalPool : postQs);
+          const nextPost = {
+            ...postTestData,
+            testType: 'post_test',
+            score: res.score,
+            correctCount: res.correctCount,
+            totalQuestions: res.totalQuestions,
+            earnedWeight: res.earnedWeight,
+            totalWeight: res.totalWeight,
+            manualScoreOverride: false
+          };
+          updated.postTestScore = res.score;
+          updated.postTestData = JSON.stringify(nextPost);
+          await sheetsService.submitTestSubmission(updated.id, nextPost, updated);
+        }
+      } else {
+        updated = generateSampleDataForSingleParticipant(currentApp, activeQuestions);
+        if (updated.preTestData) {
+          try {
+            const subPre = typeof updated.preTestData === 'string' ? JSON.parse(updated.preTestData) : updated.preTestData;
+            await sheetsService.submitTestSubmission(updated.id, subPre, updated);
+          } catch {}
+        }
+        if (updated.postTestData) {
+          try {
+            const subPost = typeof updated.postTestData === 'string' ? JSON.parse(updated.postTestData) : updated.postTestData;
+            await sheetsService.submitTestSubmission(updated.id, subPost, updated);
+          } catch {}
+        }
+        if (updated.tugas) {
+          await sheetsService.submitAssignment(updated.id, updated.tugas).catch(() => {});
+        }
+      }
+
       setCurrentApp(updated);
       if (onUpdateApplication) {
         onUpdateApplication(updated);
       }
-      if (updated.preTestData) {
-        try {
-          const subPre = typeof updated.preTestData === 'string' ? JSON.parse(updated.preTestData) : updated.preTestData;
-          await sheetsService.submitTestSubmission(updated.id, subPre, updated);
-        } catch (err) {}
-      }
-      if (updated.postTestData) {
-        try {
-          const subPost = typeof updated.postTestData === 'string' ? JSON.parse(updated.postTestData) : updated.postTestData;
-          await sheetsService.submitTestSubmission(updated.id, subPost, updated);
-        } catch (err) {}
-      }
-      if (updated.tugas) {
-        await sheetsService.submitAssignment(updated.id, updated.tugas).catch(() => {});
-      }
       window.dispatchEvent(new Event('training_applications_updated'));
     } catch (err) {
-      console.warn('Error generating participant submissions:', err);
+      console.warn('Error syncing participant submissions:', err);
     } finally {
       setIsGenerating(false);
     }
@@ -628,14 +694,25 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
                       Rincian Lembar Jawaban Peserta ({filteredItems.length} Butir Soal)
                     </h4>
                     <div className="relative w-64">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                       <input
                         type="text"
                         placeholder="Cari soal / nomor..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-8 pr-3 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl font-medium"
+                        className="w-full pl-8 pr-8 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl font-medium"
                       />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Hapus pencarian"
+                          title="Hapus pencarian"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-200/70 transition-colors cursor-pointer"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
                     </div>
                   </div>
 

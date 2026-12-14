@@ -9,13 +9,22 @@ import {
   limit,
   getDoc,
 } from 'firebase/firestore';
-import { db, OperationType, handleFirestoreError } from '../lib/firebase';
+import {
+  db,
+  OperationType,
+  handleFirestoreError,
+  isFirestoreQuotaPaused,
+  isFirestoreQuotaError,
+  markFirestoreQuotaExceeded,
+} from '../lib/firebase';
 
 const TRAINING_APPS_COLLECTION = 'training_applications';
 const SETTINGS_COLLECTION = 'settings';
 const TRAINING_SYNC_DOC_ID = 'training_sync';
 const TRAINING_TEST_ACCESS_DOC_ID = 'training_test_access';
 const ACTIVITIES_COLLECTION = 'hw_activities';
+
+const CACHE_TTL_MS = 60 * 1000; // Reuse recent Firestore reads for 60s to preserve free-tier daily quota
 
 const TRAINING_SETTINGS_SYNC_KEYS = [
   'trainingTypes',
@@ -36,6 +45,114 @@ const TRAINING_SETTINGS_SYNC_KEYS = [
   'trainingPaymentConfigs',
   'assignedTasks',
 ] as const;
+
+// ============================================================================
+// SHARED SINGLETON REALTIME CHANNELS & IN-MEMORY SNAPSHOT CACHES
+// Ensures multiple components share ONE onSnapshot listener per resource and
+// fetch* calls reuse live snapshot data instead of issuing duplicate getDocs/getDoc reads.
+// ============================================================================
+
+type TrainingAppsBundle = { active: any[]; deleted: any[] };
+
+const trainingAppsState: {
+  cache: TrainingAppsBundle | null;
+  fetchedAt: number;
+  inFlight: Promise<TrainingAppsBundle> | null;
+  listeners: Set<(payload: TrainingAppsBundle) => void>;
+  unsubSnapshot: (() => void) | null;
+  snapshotHydrated: boolean;
+} = {
+  cache: null,
+  fetchedAt: 0,
+  inFlight: null,
+  listeners: new Set(),
+  unsubSnapshot: null,
+  snapshotHydrated: false,
+};
+
+const testAccessState: {
+  cache: Record<string, any> | null;
+  fetchedAt: number;
+  inFlight: Promise<Record<string, any> | null> | null;
+  listeners: Set<(patch: Record<string, any>) => void>;
+  unsubSnapshot: (() => void) | null;
+  snapshotHydrated: boolean;
+} = {
+  cache: null,
+  fetchedAt: 0,
+  inFlight: null,
+  listeners: new Set(),
+  unsubSnapshot: null,
+  snapshotHydrated: false,
+};
+
+const trainingSettingsState: {
+  cache: Record<string, any> | null;
+  fetchedAt: number;
+  inFlight: Promise<Record<string, any> | null> | null;
+  listeners: Set<(patch: Record<string, any>) => void>;
+  unsubSnapshot: (() => void) | null;
+  snapshotHydrated: boolean;
+} = {
+  cache: null,
+  fetchedAt: 0,
+  inFlight: null,
+  listeners: new Set(),
+  unsubSnapshot: null,
+  snapshotHydrated: false,
+};
+
+const activitiesState: {
+  cache: any[] | null;
+  fetchedAt: number;
+  inFlight: Promise<any[]> | null;
+  listeners: Set<(activities: any[]) => void>;
+  unsubSnapshot: (() => void) | null;
+  snapshotHydrated: boolean;
+} = {
+  cache: null,
+  fetchedAt: 0,
+  inFlight: null,
+  listeners: new Set(),
+  unsubSnapshot: null,
+  snapshotHydrated: false,
+};
+
+function teardownAllSharedSnapshots(): void {
+  if (trainingAppsState.unsubSnapshot) {
+    try { trainingAppsState.unsubSnapshot(); } catch {}
+    trainingAppsState.unsubSnapshot = null;
+    trainingAppsState.snapshotHydrated = false;
+  }
+  if (testAccessState.unsubSnapshot) {
+    try { testAccessState.unsubSnapshot(); } catch {}
+    testAccessState.unsubSnapshot = null;
+    testAccessState.snapshotHydrated = false;
+  }
+  if (trainingSettingsState.unsubSnapshot) {
+    try { trainingSettingsState.unsubSnapshot(); } catch {}
+    trainingSettingsState.unsubSnapshot = null;
+    trainingSettingsState.snapshotHydrated = false;
+  }
+  if (activitiesState.unsubSnapshot) {
+    try { activitiesState.unsubSnapshot(); } catch {}
+    activitiesState.unsubSnapshot = null;
+    activitiesState.snapshotHydrated = false;
+  }
+}
+
+function handleSharedSnapshotError(error: unknown, operationType: OperationType, path: string): void {
+  if (isFirestoreQuotaError(error)) {
+    markFirestoreQuotaExceeded();
+    teardownAllSharedSnapshots();
+    return;
+  }
+  try {
+    handleFirestoreError(error, operationType, path);
+  } catch {
+    // Handled and logged via structured FirestoreErrorInfo
+  }
+}
 
 function sanitizeForFirestore<T>(input: T): T {
   if (input === null || input === undefined) return input;
@@ -129,30 +246,64 @@ export function buildCompactTestAccessPayload(settingsObj: any): {
 // TRAINING APPLICATIONS REALTIME (Firestore)
 // ============================================================================
 
-export async function fetchAllFirestoreTrainingApplications(): Promise<{ active: any[]; deleted: any[] }> {
-  const path = TRAINING_APPS_COLLECTION;
-  try {
-    const q = query(collection(db, path), limit(500));
-    const snap = await getDocs(q);
-    const active: any[] = [];
-    const deleted: any[] = [];
-    snap.docs.forEach((d) => {
-      const raw = { ...d.data(), id: String((d.data() as any)?.id || d.id) } as any;
-      if (!raw) return;
-      if (String(raw.status || '').toLowerCase().trim() === 'deleted') {
-        deleted.push(raw);
-      } else {
-        active.push(raw);
-      }
-    });
-    return { active, deleted };
-  } catch (error) {
-    try {
-      handleFirestoreError(error, OperationType.LIST, path);
-    } catch {
-      return { active: [], deleted: [] };
+function parseTrainingApplicationsDocs(docs: any[]): TrainingAppsBundle {
+  const active: any[] = [];
+  const deleted: any[] = [];
+  docs.forEach((d) => {
+    const raw = { ...d.data(), id: String((d.data() as any)?.id || d.id) } as any;
+    if (!raw) return;
+    if (String(raw.status || '').toLowerCase().trim() === 'deleted') {
+      deleted.push(raw);
+    } else {
+      active.push(raw);
     }
+  });
+  return { active, deleted };
+}
+
+export async function fetchAllFirestoreTrainingApplications(): Promise<TrainingAppsBundle> {
+  // Reuse live realtime snapshot or fresh cache with 0 Firestore reads
+  if (
+    trainingAppsState.cache &&
+    (trainingAppsState.snapshotHydrated || Date.now() - trainingAppsState.fetchedAt < CACHE_TTL_MS)
+  ) {
+    return trainingAppsState.cache;
   }
+
+  if (isFirestoreQuotaPaused()) {
+    return trainingAppsState.cache || { active: [], deleted: [] };
+  }
+
+  if (trainingAppsState.inFlight) {
+    return trainingAppsState.inFlight;
+  }
+
+  const path = TRAINING_APPS_COLLECTION;
+  trainingAppsState.inFlight = (async () => {
+    try {
+      const q = query(collection(db, path), limit(250));
+      const snap = await getDocs(q);
+      const bundle = parseTrainingApplicationsDocs(snap.docs);
+      trainingAppsState.cache = bundle;
+      trainingAppsState.fetchedAt = Date.now();
+      return bundle;
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        markFirestoreQuotaExceeded();
+        teardownAllSharedSnapshots();
+        return trainingAppsState.cache || { active: [], deleted: [] };
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        return trainingAppsState.cache || { active: [], deleted: [] };
+      }
+    } finally {
+      trainingAppsState.inFlight = null;
+    }
+  })();
+
+  return trainingAppsState.inFlight;
 }
 
 export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
@@ -161,7 +312,7 @@ export async function fetchFirestoreTrainingApplications(): Promise<any[]> {
 }
 
 export async function upsertTrainingApplicationToFirestore(appData: any, replaceFullDoc = false): Promise<boolean> {
-  if (!appData) return false;
+  if (!appData || isFirestoreQuotaPaused()) return false;
   const docId = normalizeDocId(appData.id || `training-${Date.now()}`, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
   try {
@@ -171,6 +322,17 @@ export async function upsertTrainingApplicationToFirestore(appData: any, replace
       updatedAt: appData.updatedAt || new Date().toISOString(),
     });
     await setDoc(doc(db, TRAINING_APPS_COLLECTION, docId), payload, replaceFullDoc ? { merge: false } : { merge: true });
+    if (trainingAppsState.cache) {
+      const active = trainingAppsState.cache.active.filter((x) => String(x?.id) !== String(payload.id));
+      const deleted = trainingAppsState.cache.deleted.filter((x) => String(x?.id) !== String(payload.id));
+      if (String(payload.status || '').toLowerCase().trim() === 'deleted') {
+        deleted.push(payload);
+      } else {
+        active.push(payload);
+      }
+      trainingAppsState.cache = { active, deleted };
+      trainingAppsState.fetchedAt = Date.now();
+    }
     return true;
   } catch (error) {
     try {
@@ -186,7 +348,7 @@ export async function upsertTrainingApplicationToFirestore(appData: any, replace
  * so every connected client immediately removes stale cached copies and wipes old progress data.
  */
 export async function markTrainingApplicationDeletedInFirestore(docInfo: any): Promise<boolean> {
-  if (!docInfo || !docInfo.id) return false;
+  if (!docInfo || !docInfo.id || isFirestoreQuotaPaused()) return false;
   const docId = normalizeDocId(docInfo.id, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
   const nowIso = new Date().toISOString();
@@ -222,6 +384,16 @@ export async function markTrainingApplicationDeletedInFirestore(docInfo: any): P
       remark: ''
     });
     await setDoc(doc(db, TRAINING_APPS_COLLECTION, docId), tombstone, { merge: false });
+    if (trainingAppsState.cache) {
+      trainingAppsState.cache = {
+        active: trainingAppsState.cache.active.filter((x) => String(x?.id) !== String(tombstone.id)),
+        deleted: [
+          ...trainingAppsState.cache.deleted.filter((x) => String(x?.id) !== String(tombstone.id)),
+          tombstone,
+        ],
+      };
+      trainingAppsState.fetchedAt = Date.now();
+    }
     return true;
   } catch (error) {
     try {
@@ -233,10 +405,18 @@ export async function markTrainingApplicationDeletedInFirestore(docInfo: any): P
 }
 
 export async function deleteTrainingApplicationFromFirestore(id: string | number): Promise<boolean> {
+  if (isFirestoreQuotaPaused()) return false;
   const docId = normalizeDocId(id, 'training');
   const path = `${TRAINING_APPS_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, TRAINING_APPS_COLLECTION, docId));
+    if (trainingAppsState.cache) {
+      trainingAppsState.cache = {
+        active: trainingAppsState.cache.active.filter((x) => String(x?.id) !== String(id) && String(x?.id) !== docId),
+        deleted: trainingAppsState.cache.deleted.filter((x) => String(x?.id) !== String(id) && String(x?.id) !== docId),
+      };
+      trainingAppsState.fetchedAt = Date.now();
+    }
     return true;
   } catch (error) {
     try {
@@ -248,39 +428,51 @@ export async function deleteTrainingApplicationFromFirestore(id: string | number
 }
 
 export function subscribeAllFirestoreTrainingApplications(
-  onData: (payload: { active: any[]; deleted: any[] }) => void
+  onData: (payload: TrainingAppsBundle) => void
 ): () => void {
   const path = TRAINING_APPS_COLLECTION;
-  try {
-    const q = query(collection(db, path), limit(500));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const active: any[] = [];
-        const deleted: any[] = [];
-        snapshot.docs.forEach((d) => {
-          const raw = { ...d.data(), id: String((d.data() as any)?.id || d.id) } as any;
-          if (!raw) return;
-          if (String(raw.status || '').toLowerCase().trim() === 'deleted') {
-            deleted.push(raw);
-          } else {
-            active.push(raw);
-          }
-        });
-        onData({ active, deleted });
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, path);
-        } catch {
-          // Handled and logged via structured FirestoreErrorInfo
-        }
-      }
-    );
-    return unsubscribe;
-  } catch {
+
+  if (trainingAppsState.cache) {
+    try { onData(trainingAppsState.cache); } catch {}
+  }
+
+  if (isFirestoreQuotaPaused()) {
     return () => {};
   }
+
+  trainingAppsState.listeners.add(onData);
+
+  if (!trainingAppsState.unsubSnapshot) {
+    try {
+      const q = query(collection(db, path), limit(250));
+      trainingAppsState.unsubSnapshot = onSnapshot(
+        q,
+        (snapshot) => {
+          const bundle = parseTrainingApplicationsDocs(snapshot.docs);
+          trainingAppsState.cache = bundle;
+          trainingAppsState.fetchedAt = Date.now();
+          trainingAppsState.snapshotHydrated = true;
+          trainingAppsState.listeners.forEach((cb) => {
+            try { cb(bundle); } catch {}
+          });
+        },
+        (error) => {
+          handleSharedSnapshotError(error, OperationType.LIST, path);
+        }
+      );
+    } catch {
+      trainingAppsState.unsubSnapshot = null;
+    }
+  }
+
+  return () => {
+    trainingAppsState.listeners.delete(onData);
+    if (trainingAppsState.listeners.size === 0 && trainingAppsState.unsubSnapshot) {
+      try { trainingAppsState.unsubSnapshot(); } catch {}
+      trainingAppsState.unsubSnapshot = null;
+      trainingAppsState.snapshotHydrated = false;
+    }
+  };
 }
 
 export function subscribeFirestoreTrainingApplications(
@@ -294,7 +486,7 @@ export function subscribeFirestoreTrainingApplications(
 // ============================================================================
 
 export async function saveTrainingTestAccessToFirestore(settingsObj: any): Promise<boolean> {
-  if (!settingsObj || typeof settingsObj !== 'object') return false;
+  if (!settingsObj || typeof settingsObj !== 'object' || isFirestoreQuotaPaused()) return false;
   const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
   try {
     const compact = buildCompactTestAccessPayload(settingsObj);
@@ -304,6 +496,8 @@ export async function saveTrainingTestAccessToFirestore(settingsObj: any): Promi
       updatedAt: compact.testSettingsUpdatedAt,
     });
     await setDoc(doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID), payload, { merge: true });
+    testAccessState.cache = { ...(testAccessState.cache || {}), ...payload };
+    testAccessState.fetchedAt = Date.now();
     return true;
   } catch (error) {
     try {
@@ -315,47 +509,97 @@ export async function saveTrainingTestAccessToFirestore(settingsObj: any): Promi
 }
 
 export async function fetchTrainingTestAccessFromFirestore(): Promise<Record<string, any> | null> {
-  const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
-  try {
-    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID));
-    if (!snap.exists()) return null;
-    return snap.data() as Record<string, any>;
-  } catch (error) {
-    try {
-      handleFirestoreError(error, OperationType.GET, path);
-    } catch {
-      return null;
-    }
+  if (
+    testAccessState.cache &&
+    (testAccessState.snapshotHydrated || Date.now() - testAccessState.fetchedAt < CACHE_TTL_MS)
+  ) {
+    return testAccessState.cache;
   }
+
+  if (isFirestoreQuotaPaused()) {
+    return testAccessState.cache;
+  }
+
+  if (testAccessState.inFlight) {
+    return testAccessState.inFlight;
+  }
+
+  const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
+  testAccessState.inFlight = (async () => {
+    try {
+      const snap = await getDoc(doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID));
+      const data = snap.exists() ? (snap.data() as Record<string, any>) : null;
+      testAccessState.cache = data;
+      testAccessState.fetchedAt = Date.now();
+      return data;
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        markFirestoreQuotaExceeded();
+        teardownAllSharedSnapshots();
+        return testAccessState.cache;
+      }
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch {
+        return testAccessState.cache;
+      }
+    } finally {
+      testAccessState.inFlight = null;
+    }
+  })();
+
+  return testAccessState.inFlight;
 }
 
 export function subscribeFirestoreTrainingTestAccess(
   onData: (accessPatch: Record<string, any>) => void
 ): () => void {
   const path = `${SETTINGS_COLLECTION}/${TRAINING_TEST_ACCESS_DOC_ID}`;
-  try {
-    const unsubscribe = onSnapshot(
-      doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as Record<string, any>;
-          if (data && typeof data === 'object') {
-            onData(data);
-          }
-        }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.GET, path);
-        } catch {
-          // Handled and logged via structured FirestoreErrorInfo
-        }
-      }
-    );
-    return unsubscribe;
-  } catch {
+
+  if (testAccessState.cache) {
+    try { onData(testAccessState.cache); } catch {}
+  }
+
+  if (isFirestoreQuotaPaused()) {
     return () => {};
   }
+
+  testAccessState.listeners.add(onData);
+
+  if (!testAccessState.unsubSnapshot) {
+    try {
+      testAccessState.unsubSnapshot = onSnapshot(
+        doc(db, SETTINGS_COLLECTION, TRAINING_TEST_ACCESS_DOC_ID),
+        (snap) => {
+          testAccessState.snapshotHydrated = true;
+          testAccessState.fetchedAt = Date.now();
+          if (snap.exists()) {
+            const data = snap.data() as Record<string, any>;
+            if (data && typeof data === 'object') {
+              testAccessState.cache = data;
+              testAccessState.listeners.forEach((cb) => {
+                try { cb(data); } catch {}
+              });
+            }
+          }
+        },
+        (error) => {
+          handleSharedSnapshotError(error, OperationType.GET, path);
+        }
+      );
+    } catch {
+      testAccessState.unsubSnapshot = null;
+    }
+  }
+
+  return () => {
+    testAccessState.listeners.delete(onData);
+    if (testAccessState.listeners.size === 0 && testAccessState.unsubSnapshot) {
+      try { testAccessState.unsubSnapshot(); } catch {}
+      testAccessState.unsubSnapshot = null;
+      testAccessState.snapshotHydrated = false;
+    }
+  };
 }
 
 // ============================================================================
@@ -363,7 +607,7 @@ export function subscribeFirestoreTrainingTestAccess(
 // ============================================================================
 
 export async function saveTrainingSettingsToFirestore(settingsObj: any): Promise<boolean> {
-  if (!settingsObj || typeof settingsObj !== 'object') return false;
+  if (!settingsObj || typeof settingsObj !== 'object' || isFirestoreQuotaPaused()) return false;
   const path = `${SETTINGS_COLLECTION}/${TRAINING_SYNC_DOC_ID}`;
   try {
     const compactAccess = buildCompactTestAccessPayload(settingsObj);
@@ -401,6 +645,8 @@ export async function saveTrainingSettingsToFirestore(settingsObj: any): Promise
     }
 
     await setDoc(doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID), payload, { merge: true });
+    trainingSettingsState.cache = { ...(trainingSettingsState.cache || {}), ...payload };
+    trainingSettingsState.fetchedAt = Date.now();
     return true;
   } catch (error) {
     try {
@@ -412,47 +658,97 @@ export async function saveTrainingSettingsToFirestore(settingsObj: any): Promise
 }
 
 export async function fetchTrainingSettingsFromFirestore(): Promise<Record<string, any> | null> {
-  const path = `${SETTINGS_COLLECTION}/${TRAINING_SYNC_DOC_ID}`;
-  try {
-    const snap = await getDoc(doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID));
-    if (!snap.exists()) return null;
-    return snap.data() as Record<string, any>;
-  } catch (error) {
-    try {
-      handleFirestoreError(error, OperationType.GET, path);
-    } catch {
-      return null;
-    }
+  if (
+    trainingSettingsState.cache &&
+    (trainingSettingsState.snapshotHydrated || Date.now() - trainingSettingsState.fetchedAt < CACHE_TTL_MS)
+  ) {
+    return trainingSettingsState.cache;
   }
+
+  if (isFirestoreQuotaPaused()) {
+    return trainingSettingsState.cache;
+  }
+
+  if (trainingSettingsState.inFlight) {
+    return trainingSettingsState.inFlight;
+  }
+
+  const path = `${SETTINGS_COLLECTION}/${TRAINING_SYNC_DOC_ID}`;
+  trainingSettingsState.inFlight = (async () => {
+    try {
+      const snap = await getDoc(doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID));
+      const data = snap.exists() ? (snap.data() as Record<string, any>) : null;
+      trainingSettingsState.cache = data;
+      trainingSettingsState.fetchedAt = Date.now();
+      return data;
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        markFirestoreQuotaExceeded();
+        teardownAllSharedSnapshots();
+        return trainingSettingsState.cache;
+      }
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch {
+        return trainingSettingsState.cache;
+      }
+    } finally {
+      trainingSettingsState.inFlight = null;
+    }
+  })();
+
+  return trainingSettingsState.inFlight;
 }
 
 export function subscribeFirestoreTrainingSettings(
   onData: (settingsPatch: Record<string, any>) => void
 ): () => void {
   const path = `${SETTINGS_COLLECTION}/${TRAINING_SYNC_DOC_ID}`;
-  try {
-    const unsubscribe = onSnapshot(
-      doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as Record<string, any>;
-          if (data && typeof data === 'object') {
-            onData(data);
-          }
-        }
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.GET, path);
-        } catch {
-          // Handled and logged via structured FirestoreErrorInfo
-        }
-      }
-    );
-    return unsubscribe;
-  } catch {
+
+  if (trainingSettingsState.cache) {
+    try { onData(trainingSettingsState.cache); } catch {}
+  }
+
+  if (isFirestoreQuotaPaused()) {
     return () => {};
   }
+
+  trainingSettingsState.listeners.add(onData);
+
+  if (!trainingSettingsState.unsubSnapshot) {
+    try {
+      trainingSettingsState.unsubSnapshot = onSnapshot(
+        doc(db, SETTINGS_COLLECTION, TRAINING_SYNC_DOC_ID),
+        (snap) => {
+          trainingSettingsState.snapshotHydrated = true;
+          trainingSettingsState.fetchedAt = Date.now();
+          if (snap.exists()) {
+            const data = snap.data() as Record<string, any>;
+            if (data && typeof data === 'object') {
+              trainingSettingsState.cache = data;
+              trainingSettingsState.listeners.forEach((cb) => {
+                try { cb(data); } catch {}
+              });
+            }
+          }
+        },
+        (error) => {
+          handleSharedSnapshotError(error, OperationType.GET, path);
+        }
+      );
+    } catch {
+      trainingSettingsState.unsubSnapshot = null;
+    }
+  }
+
+  return () => {
+    trainingSettingsState.listeners.delete(onData);
+    if (trainingSettingsState.listeners.size === 0 && trainingSettingsState.unsubSnapshot) {
+      try { trainingSettingsState.unsubSnapshot(); } catch {}
+      trainingSettingsState.unsubSnapshot = null;
+      trainingSettingsState.snapshotHydrated = false;
+    }
+  };
 }
 
 // ============================================================================
@@ -460,24 +756,53 @@ export function subscribeFirestoreTrainingSettings(
 // ============================================================================
 
 export async function fetchFirestoreActivities(): Promise<any[]> {
-  const path = ACTIVITIES_COLLECTION;
-  try {
-    const q = query(collection(db, path), limit(300));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
-      .filter((item: any) => item && item.status !== 'deleted');
-  } catch (error) {
-    try {
-      handleFirestoreError(error, OperationType.LIST, path);
-    } catch {
-      return [];
-    }
+  if (
+    activitiesState.cache &&
+    (activitiesState.snapshotHydrated || Date.now() - activitiesState.fetchedAt < CACHE_TTL_MS)
+  ) {
+    return activitiesState.cache;
   }
+
+  if (isFirestoreQuotaPaused()) {
+    return activitiesState.cache || [];
+  }
+
+  if (activitiesState.inFlight) {
+    return activitiesState.inFlight;
+  }
+
+  const path = ACTIVITIES_COLLECTION;
+  activitiesState.inFlight = (async () => {
+    try {
+      const q = query(collection(db, path), limit(150));
+      const snap = await getDocs(q);
+      const docs = snap.docs
+        .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
+        .filter((item: any) => item && item.status !== 'deleted');
+      activitiesState.cache = docs;
+      activitiesState.fetchedAt = Date.now();
+      return docs;
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        markFirestoreQuotaExceeded();
+        teardownAllSharedSnapshots();
+        return activitiesState.cache || [];
+      }
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        return activitiesState.cache || [];
+      }
+    } finally {
+      activitiesState.inFlight = null;
+    }
+  })();
+
+  return activitiesState.inFlight;
 }
 
 export async function upsertActivityToFirestore(activityData: any): Promise<boolean> {
-  if (!activityData) return false;
+  if (!activityData || isFirestoreQuotaPaused()) return false;
   const docId = normalizeDocId(activityData.id || `act-${Date.now()}`, 'act');
   const path = `${ACTIVITIES_COLLECTION}/${docId}`;
   try {
@@ -497,6 +822,13 @@ export async function upsertActivityToFirestore(activityData: any): Promise<bool
       updatedAt: activityData.updatedAt || new Date().toISOString(),
     });
     await setDoc(doc(db, ACTIVITIES_COLLECTION, docId), payload, { merge: true });
+    if (activitiesState.cache) {
+      activitiesState.cache = [
+        ...activitiesState.cache.filter((x) => String(x?.id) !== String(payload.id)),
+        ...(payload.status === 'deleted' ? [] : [payload]),
+      ];
+      activitiesState.fetchedAt = Date.now();
+    }
     return true;
   } catch (error) {
     try {
@@ -508,10 +840,15 @@ export async function upsertActivityToFirestore(activityData: any): Promise<bool
 }
 
 export async function deleteActivityFromFirestore(id: string | number): Promise<boolean> {
+  if (isFirestoreQuotaPaused()) return false;
   const docId = normalizeDocId(id, 'act');
   const path = `${ACTIVITIES_COLLECTION}/${docId}`;
   try {
     await deleteDoc(doc(db, ACTIVITIES_COLLECTION, docId));
+    if (activitiesState.cache) {
+      activitiesState.cache = activitiesState.cache.filter((x) => String(x?.id) !== String(id) && String(x?.id) !== docId);
+      activitiesState.fetchedAt = Date.now();
+    }
     return true;
   } catch (error) {
     try {
@@ -526,26 +863,48 @@ export function subscribeFirestoreActivities(
   onData: (activities: any[]) => void
 ): () => void {
   const path = ACTIVITIES_COLLECTION;
-  try {
-    const q = query(collection(db, path), limit(300));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const docs = snapshot.docs
-          .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
-          .filter((item: any) => item && item.status !== 'deleted');
-        onData(docs);
-      },
-      (error) => {
-        try {
-          handleFirestoreError(error, OperationType.LIST, path);
-        } catch {
-          // Handled and logged via structured FirestoreErrorInfo
-        }
-      }
-    );
-    return unsubscribe;
-  } catch {
+
+  if (activitiesState.cache) {
+    try { onData(activitiesState.cache); } catch {}
+  }
+
+  if (isFirestoreQuotaPaused()) {
     return () => {};
   }
+
+  activitiesState.listeners.add(onData);
+
+  if (!activitiesState.unsubSnapshot) {
+    try {
+      const q = query(collection(db, path), limit(150));
+      activitiesState.unsubSnapshot = onSnapshot(
+        q,
+        (snapshot) => {
+          const docs = snapshot.docs
+            .map((d) => ({ ...d.data(), id: String((d.data() as any)?.id || d.id) }))
+            .filter((item: any) => item && item.status !== 'deleted');
+          activitiesState.cache = docs;
+          activitiesState.fetchedAt = Date.now();
+          activitiesState.snapshotHydrated = true;
+          activitiesState.listeners.forEach((cb) => {
+            try { cb(docs); } catch {}
+          });
+        },
+        (error) => {
+          handleSharedSnapshotError(error, OperationType.LIST, path);
+        }
+      );
+    } catch {
+      activitiesState.unsubSnapshot = null;
+    }
+  }
+
+  return () => {
+    activitiesState.listeners.delete(onData);
+    if (activitiesState.listeners.size === 0 && activitiesState.unsubSnapshot) {
+      try { activitiesState.unsubSnapshot(); } catch {}
+      activitiesState.unsubSnapshot = null;
+      activitiesState.snapshotHydrated = false;
+    }
+  };
 }

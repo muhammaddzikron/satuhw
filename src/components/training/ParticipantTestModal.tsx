@@ -335,35 +335,45 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
         )}
 
         {/* COMPLETED SCORE SUMMARY */}
-        {testCompletedResult && (
-          <div className="bg-emerald-50 border-b border-emerald-200 p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
-                <Award size={22} />
+        {testCompletedResult && (() => {
+          const kkmTarget = testSettings?.passingScore || 70;
+          const finalScoreVal = Number(testCompletedResult.score ?? 0);
+          const isPassedVal = testCompletedResult.passed !== undefined ? Boolean(testCompletedResult.passed) : finalScoreVal >= kkmTarget;
+          return (
+            <div className="bg-emerald-50 border-b border-emerald-200 p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0">
+                  <Award size={22} />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-800">
+                    <span>Hasil Penilaian Otomatis · KKM {kkmTarget}</span>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                      isPassedVal ? 'bg-emerald-700 text-white' : 'bg-amber-100 text-amber-800 border border-amber-300'
+                    }`}>
+                      {isPassedVal ? 'Lulus KKM' : 'Di Bawah KKM'}
+                    </span>
+                  </div>
+                  <div className="text-xl font-bold text-slate-900 tabular-nums">
+                    Nilai: {finalScoreVal} / 100
+                  </div>
+                  <div className="text-xs text-emerald-800 tabular-nums">
+                    Benar {testCompletedResult.correctCount ?? 0} dari {testCompletedResult.totalQuestions ?? totalCount} butir soal · Skor otomatis tampil di Dasbor Peserta &amp; Admin
+                  </div>
+                </div>
               </div>
-              <div>
-                <div className="text-xs font-semibold text-emerald-800">
-                  Hasil Penilaian · KKM {testSettings?.passingScore || 70}
-                </div>
-                <div className="text-xl font-bold text-slate-900 tabular-nums">
-                  Nilai: {testCompletedResult.score ?? 0} / 100
-                </div>
-                <div className="text-xs text-emerald-800 tabular-nums">
-                  Benar {testCompletedResult.correctCount ?? 0} dari {testCompletedResult.totalQuestions ?? totalCount} butir soal
-                </div>
+              <div className="text-xs text-slate-600 tabular-nums">
+                Dikumpulkan:{' '}
+                {testCompletedResult.submittedAt
+                  ? new Date(testCompletedResult.submittedAt).toLocaleString('id-ID', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short'
+                    })
+                  : 'Selesai'}
               </div>
             </div>
-            <div className="text-xs text-slate-600 tabular-nums">
-              Dikumpulkan:{' '}
-              {testCompletedResult.submittedAt
-                ? new Date(testCompletedResult.submittedAt).toLocaleString('id-ID', {
-                    dateStyle: 'medium',
-                    timeStyle: 'short'
-                  })
-                : 'Selesai'}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* BODY */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">

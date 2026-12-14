@@ -788,6 +788,7 @@ export default function AdminDashboard() {
   });
   const [isSavingActivity, setIsSavingActivity] = useState(false);
   const [selectedActivityForParticipants, setSelectedActivityForParticipants] = useState<string>('semua');
+  const [activityParticipantSearchQuery, setActivityParticipantSearchQuery] = useState<string>('');
   const [previewActivity, setPreviewActivity] = useState<any | null>(null);
   const [isPreviewActivityModalOpen, setIsPreviewActivityModalOpen] = useState(false);
 
@@ -820,13 +821,44 @@ export default function AdminDashboard() {
 
   const displayedActivityApplications = useMemo(() => {
     if (!validActivityApplications?.length) return [];
-    if (selectedActivityForParticipants === 'semua') {
-      return sortActivityAppsByDate(validActivityApplications, true);
+    let list = validActivityApplications;
+    if (selectedActivityForParticipants !== 'semua') {
+      const targetAct =
+        nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) ||
+        activitiesList.find(a => a.id === selectedActivityForParticipants) ||
+        { id: selectedActivityForParticipants };
+      list = list.filter(app => isParticipantOfActivity(app, targetAct));
     }
-    const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
-    const filtered = validActivityApplications.filter(app => isParticipantOfActivity(app, targetAct));
-    return sortActivityAppsByDate(filtered, true);
-  }, [validActivityApplications, selectedActivityForParticipants, nonTrainingActivities, activitiesList]);
+    const q = activityParticipantSearchQuery.toLowerCase().trim();
+    if (q) {
+      list = list.filter((app: any) => {
+        const haystack = [
+          app?.namaLengkap,
+          app?.nama,
+          app?.noKta,
+          app?.nomorKta,
+          app?.nbm,
+          app?.unsur,
+          app?.utusan,
+          app?.asalKwarda,
+          app?.asalDaerah,
+          app?.qabilah,
+          app?.qabilahPtma,
+          app?.jabatan,
+          app?.kategoriUndangan,
+          app?.noHp,
+          app?.noWa,
+          app?.email,
+          app?.namaKegiatan
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(q);
+      });
+    }
+    return sortActivityAppsByDate(list, true);
+  }, [validActivityApplications, selectedActivityForParticipants, activityParticipantSearchQuery, nonTrainingActivities, activitiesList]);
 
   // Registered Members Tab Filters & Pagination
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
@@ -3368,18 +3400,9 @@ export default function AdminDashboard() {
     };
   }, []);
 
-  useEffect(() => {
-    if (activeTab !== 'pelatihan') return;
-    const trainingLivePoll = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      sheetsService.getTrainingApplications(true).then(trainings => {
-        if (Array.isArray(trainings)) {
-          setTrainingApps(trainings.filter(t => isValidTrainingApp(t)));
-        }
-      }).catch(() => {});
-    }, 15000);
-    return () => clearInterval(trainingLivePoll);
-  }, [activeTab]);
+  // Training applications already sync via subscribeToTrainingApplications (realtime listener + BroadcastChannel + manual refresh),
+  // so no periodic polling interval is needed here.
+
 
   const selectedContentSectionRef = React.useRef(selectedContentSection);
   useEffect(() => {
@@ -5296,12 +5319,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   };
 
   const exportActivityParticipantsToExcel = () => {
-    const rawList = validActivityApplications.filter(app => {
-      if (selectedActivityForParticipants === 'semua') return true;
-      const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
-      return isParticipantOfActivity(app, targetAct);
-    });
-    const list = sortActivityAppsByDate(rawList, true);
+    const list = displayedActivityApplications;
     
     let activityName = 'Semua_Kegiatan';
     if (selectedActivityForParticipants !== 'semua') {
@@ -5342,12 +5360,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   };
 
   const exportActivityParticipantsToPDF = () => {
-    const rawList = validActivityApplications.filter(app => {
-      if (selectedActivityForParticipants === 'semua') return true;
-      const targetAct = nonTrainingActivities.find(a => a.id === selectedActivityForParticipants) || activitiesList.find(a => a.id === selectedActivityForParticipants) || { id: selectedActivityForParticipants };
-      return isParticipantOfActivity(app, targetAct);
-    });
-    const list = sortActivityAppsByDate(rawList, true);
+    const list = displayedActivityApplications;
 
     let activityTitle = 'Semua Kegiatan HW Jateng';
     let activityNameFile = 'Semua_Kegiatan';
@@ -5834,7 +5847,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
   useEffect(() => {
     setActivityPage(1);
-  }, [selectedActivityForParticipants]);
+  }, [selectedActivityForParticipants, activityParticipantSearchQuery]);
 
   // High-performance Memoized Lookup Maps for O(1) row queries
   const memberLookupMap = useMemo(() => {
@@ -8807,6 +8820,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       settings={scopedSettings}
                       canDeleteParticipant={!isPelatihOnly}
                       canMoveTraining={!isPelatihOnly}
+                      onOpenTestViewer={(app) => setViewingTestApp(app)}
                       onOpenAddModal={() => {
                         setAddParticipantMode('select');
                         const createdOptions = getCreatedTrainingProgramOptions();
@@ -9525,58 +9539,90 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {/* SUB TAB 2: PESERTA TERDAFTAR / DAFTAR HADIR */}
               {activitySubTab === 'peserta' && (
                 <div className="space-y-4">
-                  {/* Filter & Export Action Bar - Fully Responsive for Mobile, iPad, Laptop, PC */}
-                  <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
-                      <span className="text-xs font-black text-gray-500 uppercase tracking-wider shrink-0">Pilih Kegiatan:</span>
-                      <select
-                        value={selectedActivityForParticipants || 'semua'}
-                        onChange={(e) => setSelectedActivityForParticipants(e.target.value)}
-                        className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none w-full sm:w-auto focus:ring-2 focus:ring-hw-green/20"
-                      >
-                        <option value="semua">Semua Kegiatan ({validActivityApplications.length} Peserta)</option>
-                        {nonTrainingActivities.map(a => (
-                          <option key={a.id} value={a.id}>{a.namaKegiatan} ({activityParticipantCountMap[a.id] || 0} Peserta)</option>
-                        ))}
-                      </select>
+                  {/* Filter, Search & Export Action Bar - Fully Responsive for Mobile, iPad, Laptop, PC */}
+                  <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 space-y-3">
+                    <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
+                        <span className="text-xs font-black text-gray-500 uppercase tracking-wider shrink-0">Pilih Kegiatan:</span>
+                        <select
+                          value={selectedActivityForParticipants || 'semua'}
+                          onChange={(e) => setSelectedActivityForParticipants(e.target.value)}
+                          className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none w-full sm:w-auto focus:ring-2 focus:ring-hw-green/20"
+                        >
+                          <option value="semua">Semua Kegiatan ({validActivityApplications.length} Peserta)</option>
+                          {nonTrainingActivities.map(a => (
+                            <option key={a.id} value={a.id}>{a.namaKegiatan} ({activityParticipantCountMap[a.id] || 0} Peserta)</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Export & Action Buttons */}
+                      <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleOpenAddActivityParticipantModal}
+                          className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                          title="Tambah Peserta Kegiatan Baru"
+                        >
+                          <UserPlus size={15} />
+                          <span>+ Tambah Peserta Kegiatan</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenShareRecapModal()}
+                          className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                          title="Bagikan rekap daftar peserta kegiatan ke WhatsApp"
+                        >
+                          <MessageCircle size={15} />
+                          <span>Share Rekap WA</span>
+                        </button>
+                        <button
+                          onClick={exportActivityParticipantsToExcel}
+                          className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                          title="Export Daftar Hadir ke Excel (CSV)"
+                        >
+                          <FileSpreadsheet size={15} />
+                          <span>Export Excel</span>
+                        </button>
+                        <button
+                          onClick={exportActivityParticipantsToPDF}
+                          className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                          title="Export Daftar Hadir ke PDF"
+                        >
+                          <FileText size={15} />
+                          <span>Export PDF</span>
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Export & Action Buttons */}
-                    <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleOpenAddActivityParticipantModal}
-                        className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Tambah Peserta Kegiatan Baru"
-                      >
-                        <UserPlus size={15} />
-                        <span>+ Tambah Peserta Kegiatan</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenShareRecapModal()}
-                        className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Bagikan rekap daftar peserta kegiatan ke WhatsApp"
-                      >
-                        <MessageCircle size={15} />
-                        <span>Share Rekap WA</span>
-                      </button>
-                      <button
-                        onClick={exportActivityParticipantsToExcel}
-                        className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Export Daftar Hadir ke Excel (CSV)"
-                      >
-                        <FileSpreadsheet size={15} />
-                        <span>Export Excel</span>
-                      </button>
-                      <button
-                        onClick={exportActivityParticipantsToPDF}
-                        className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                        title="Export Daftar Hadir ke PDF"
-                      >
-                        <FileText size={15} />
-                        <span>Export PDF</span>
-                      </button>
+                    {/* Search Bar for Activity Participants with Clear X */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={activityParticipantSearchQuery}
+                          onChange={(e) => setActivityParticipantSearchQuery(e.target.value)}
+                          placeholder="Cari nama peserta kegiatan, Nomor KTA HW Jateng, unsur/Kwarda, jabatan, No. WA..."
+                          className="w-full pl-9 pr-9 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 placeholder:text-gray-400 outline-none focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green transition-all"
+                        />
+                        {activityParticipantSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setActivityParticipantSearchQuery('')}
+                            aria-label="Hapus pencarian peserta kegiatan"
+                            title="Hapus pencarian"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                      {activityParticipantSearchQuery.trim() && (
+                        <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl shrink-0 tabular-nums self-start sm:self-auto">
+                          Ditemukan {displayedActivityApplications.length} peserta
+                        </span>
+                      )}
                     </div>
                   </div>
 

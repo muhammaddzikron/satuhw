@@ -6,8 +6,11 @@ import {
 import {
   normalizeTrainingKey,
   isLegacySoloOrPlainJayaMelati1Activity,
-  isLegacySoloTrainingParticipant
+  isLegacySoloTrainingParticipant,
+  getAppPreTestScore,
+  getAppPostTestScore
 } from '../../utils/trainingUtils';
+import { getQuestionsForTarget } from '../../data/trainingQuestions';
 import { buildWhatsappUrl } from '../../utils/profilPengurusUtils';
 import { DEFAULT_JENJANG_CONFIGS } from '../../data/trainingData';
 import { SmartAvatarImg } from '../common/SmartAvatarImg';
@@ -36,6 +39,7 @@ interface DataPesertaPelatihanPanelProps {
   onSendWaTagihan: (app: any) => void;
   onExportExcel: (filteredRows: any[]) => void;
   onExportPdf: (filteredRows: any[]) => void;
+  onOpenTestViewer?: (app: any) => void;
   canDeleteParticipant?: boolean;
   canMoveTraining?: boolean;
 }
@@ -58,6 +62,7 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   onSendWaTagihan,
   onExportExcel,
   onExportPdf,
+  onOpenTestViewer,
   canDeleteParticipant = true,
   canMoveTraining = true
 }) => {
@@ -807,6 +812,33 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                         <div className="text-[11px] text-slate-500 tabular-nums">
                           {getJenjangOfApp(app).toUpperCase()} · {regDate}
                         </div>
+                        {(() => {
+                          const targetKey = app.activityId || app.pelatihanAkanDiikuti || getJenjangOfApp(app);
+                          const preSc = getAppPreTestScore(app, getQuestionsForTarget(settings, targetKey, 'pre_test'));
+                          const postSc = getAppPostTestScore(app, getQuestionsForTarget(settings, targetKey, 'post_test'));
+                          if (preSc === null && postSc === null) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTestViewer && onOpenTestViewer(app)}
+                              title="Klik untuk melihat detail lembar jawaban Pre Test & Post Test"
+                              className={`mt-1 inline-flex flex-wrap items-center gap-1 text-[10px] font-bold tabular-nums ${
+                                onOpenTestViewer ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
+                              }`}
+                            >
+                              {preSc !== null && (
+                                <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                                  Pre: {preSc}
+                                </span>
+                              )}
+                              {postSc !== null && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                                  Post: {postSc}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4">
                         <button

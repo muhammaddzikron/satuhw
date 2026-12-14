@@ -65,7 +65,9 @@ import {
   EVALUATION_WEIGHTS,
   getAssignedTrainingActivitiesForUser,
   isLegacySoloOrPlainJayaMelati1Activity,
-  buildTrainingShareWhatsAppUrl
+  buildTrainingShareWhatsAppUrl,
+  getAppPreTestScore,
+  getAppPostTestScore
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -2027,10 +2029,12 @@ export default function PelatihanPage() {
                   ? Math.round((attendedSessionsCount / totalCurriculumSessions) * 100) 
                   : 0;
 
-                const hasPreScore = userApp && userApp.preTestScore !== undefined && userApp.preTestScore !== null && userApp.preTestScore !== '';
-                const hasPostScore = userApp && userApp.postTestScore !== undefined && userApp.postTestScore !== null && userApp.postTestScore !== '';
-                const preScore = hasPreScore ? Number(userApp.preTestScore) : null;
-                const postScore = hasPostScore ? Number(userApp.postTestScore) : null;
+                const preQsForDash = getQuestionsForTarget(trainingSettings, activeTargetKey, 'pre_test');
+                const postQsForDash = getQuestionsForTarget(trainingSettings, activeTargetKey, 'post_test');
+                const preScore = getAppPreTestScore(userApp, preQsForDash);
+                const postScore = getAppPostTestScore(userApp, postQsForDash);
+                const hasPreScore = preScore !== null;
+                const hasPostScore = postScore !== null;
 
                 return (
                   <div className="bg-white p-4 sm:p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4 text-left w-full overflow-hidden">
@@ -2671,25 +2675,8 @@ export default function PelatihanPage() {
                           }
                         })();
 
-                        const displayPreScore = (() => {
-                          if (userApp?.preTestScore !== undefined && userApp?.preTestScore !== null && userApp?.preTestScore !== '') {
-                            return Number(userApp.preTestScore);
-                          }
-                          if (parsedPreData && parsedPreData.score !== undefined && parsedPreData.score !== null && parsedPreData.score !== '') {
-                            return Number(parsedPreData.score);
-                          }
-                          return null;
-                        })();
-
-                        const displayPostScore = (() => {
-                          if (userApp?.postTestScore !== undefined && userApp?.postTestScore !== null && userApp?.postTestScore !== '') {
-                            return Number(userApp.postTestScore);
-                          }
-                          if (parsedPostData && parsedPostData.score !== undefined && parsedPostData.score !== null && parsedPostData.score !== '') {
-                            return Number(parsedPostData.score);
-                          }
-                          return null;
-                        })();
+                        const displayPreScore = getAppPreTestScore(userApp, preQuestionsList);
+                        const displayPostScore = getAppPostTestScore(userApp, postQuestionsList);
 
                         const hasDonePre = displayPreScore !== null;
                         const hasDonePost = displayPostScore !== null;
@@ -2795,9 +2782,14 @@ export default function PelatihanPage() {
                                       <>
                                         <div>
                                           <span className="text-[10px] font-bold text-gray-400 uppercase">Nilai Pre Test:</span>
-                                          <div className="text-xl font-black text-emerald-700 font-display">
+                                          <div className="text-xl font-black text-emerald-700 font-display tabular-nums">
                                             {displayPreScore} / 100
                                           </div>
+                                          {parsedPreData?.correctCount !== undefined && (
+                                            <div className="text-[10px] font-semibold text-emerald-700 tabular-nums">
+                                              Benar {parsedPreData.correctCount} / {parsedPreData.totalQuestions || preQuestionDisplayCount} soal
+                                            </div>
+                                          )}
                                         </div>
                                         <div className="flex items-center gap-2">
                                           {canRetakePre && (
@@ -2912,9 +2904,14 @@ export default function PelatihanPage() {
                                       <>
                                         <div>
                                           <span className="text-[10px] font-bold text-gray-400 uppercase">Nilai Post Test:</span>
-                                          <div className="text-xl font-black text-teal-700 font-display">
+                                          <div className="text-xl font-black text-teal-700 font-display tabular-nums">
                                             {displayPostScore} / 100
                                           </div>
+                                          {parsedPostData?.correctCount !== undefined && (
+                                            <div className="text-[10px] font-semibold text-teal-700 tabular-nums">
+                                              Benar {parsedPostData.correctCount} / {parsedPostData.totalQuestions || postQuestionDisplayCount} soal
+                                            </div>
+                                          )}
                                         </div>
                                         <div className="flex items-center gap-2">
                                           {canRetakePost && (
@@ -3970,8 +3967,10 @@ export default function PelatihanPage() {
 
               if (targetApp) {
                 const isPre = finalSubmission.testType === 'pre_test';
+                const nowIso = new Date().toISOString();
                 const updatedApp = {
                   ...targetApp,
+                  updatedAt: nowIso,
                   ...(isPre
                     ? {
                         preTestScore: finalSubmission.score,
@@ -3987,14 +3986,24 @@ export default function PelatihanPage() {
 
                 // Optimistically update React state before remote sync so scores appear immediately
                 setUserApp(updatedApp);
-                setApplications(prev =>
-                  prev.map(a =>
-                    a.id === targetApp.id || (user && isUserAppMatch(a, user)) ? updatedApp : a
-                  )
-                );
+                setApplications(prev => {
+                  const hasIdMatch = prev.some(a => String(a.id) === String(targetApp.id));
+                  return prev.map(a =>
+                    hasIdMatch
+                      ? (String(a.id) === String(targetApp.id) ? updatedApp : a)
+                      : (user && isUserAppMatch(a, user) ? updatedApp : a)
+                  );
+                });
 
-                // Persists synchronously to localStorage + MEMORY_CACHE + BroadcastChannel + Google Sheets
-                await sheetsService.submitTestSubmission(targetApp.id, finalSubmission, updatedApp);
+                // Persists synchronously to localStorage + MEMORY_CACHE + BroadcastChannel + Firestore + Google Sheets
+                const submitRes = await sheetsService.submitTestSubmission(targetApp.id, finalSubmission, updatedApp);
+                if (submitRes?.application) {
+                  const syncedApp = submitRes.application;
+                  setUserApp(syncedApp);
+                  setApplications(prev =>
+                    prev.map(a => (String(a.id) === String(syncedApp.id) || String(a.id) === String(targetApp.id) ? syncedApp : a))
+                  );
+                }
               }
               showPortalBanner(
                 'success',
