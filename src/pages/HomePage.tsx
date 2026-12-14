@@ -769,7 +769,10 @@ export default function HomePage() {
               key={`home-video-${item.id}-${i}`}
               type="button"
               onClick={() => { if (videoId) setActiveVideoId(videoId); }}
-              className="group bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5 transition-all text-left cursor-pointer flex flex-col"
+              className={cn(
+                "group bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-teal-300 hover:shadow-md hover:shadow-teal-900/5 transition-all text-left cursor-pointer flex-col",
+                i >= 3 ? "hidden sm:flex" : "flex"
+              )}
             >
               <div className="relative aspect-video w-full bg-slate-900 overflow-hidden">
                 {thumb ? (
