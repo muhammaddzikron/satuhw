@@ -93,26 +93,26 @@ import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
-    ? `bg-gradient-to-br ${gradient} text-white shadow-md shadow-slate-900/10 ring-1 ring-inset ring-white/20 group-hover:scale-110 group-hover:shadow-lg`
+    ? `bg-gradient-to-br ${gradient} shadow-sm ring-1 ring-inset ring-white/20 group-hover:scale-105 group-hover:shadow-md`
     : accent === 'amber'
-      ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-md shadow-slate-900/10 group-hover:scale-110'
+      ? 'bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm ring-1 ring-inset ring-white/20 group-hover:scale-105'
       : accent === 'slate'
-        ? 'bg-gradient-to-br from-indigo-600 to-violet-700 text-white shadow-md shadow-slate-900/10 group-hover:scale-110'
-        : 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-slate-900/10 group-hover:scale-110';
+        ? 'bg-gradient-to-br from-slate-800 to-slate-950 text-amber-300 shadow-sm ring-1 ring-inset ring-white/15 group-hover:scale-105'
+        : 'bg-gradient-to-br from-emerald-800 to-teal-900 text-emerald-100 shadow-sm ring-1 ring-inset ring-white/20 group-hover:scale-105';
 
   const cardInner = (
     <div
       className={cn(
         "p-3.5 rounded-2xl border transition-all duration-200 h-full min-h-[92px] flex flex-col items-center justify-center text-center gap-2.5",
         surface === 'onDark'
-          ? "bg-white/95 hover:bg-white border-white/70 shadow-md shadow-emerald-950/15 hover:shadow-lg hover:-translate-y-0.5"
-          : "bg-white border-slate-200/80 hover:border-slate-300 hover:shadow-md hover:shadow-slate-900/5 hover:-translate-y-0.5"
+          ? "bg-white/[0.97] hover:bg-white border-amber-200/25 shadow-md shadow-slate-950/20 hover:shadow-lg hover:-translate-y-0.5"
+          : "bg-white border-slate-200/85 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:border-emerald-300/90 hover:shadow-[0_12px_28px_rgba(6,78,59,0.08)] hover:-translate-y-0.5"
       )}
     >
-      <div className={cn("w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-200 shrink-0", iconTone)}>
-        <Icon size={20} strokeWidth={2.1} />
+      <div className={cn("w-11 h-11 rounded-xl flex items-center justify-center transition-all duration-200 shrink-0", iconTone)}>
+        <Icon size={20} strokeWidth={2} />
       </div>
-      <h3 className="font-display font-semibold text-xs text-slate-800 group-hover:text-slate-950 leading-tight tracking-tight line-clamp-2 transition-colors">
+      <h3 className="font-display font-semibold text-xs text-slate-800 group-hover:text-emerald-950 leading-tight tracking-tight line-clamp-2 transition-colors">
         {label}
       </h3>
     </div>
@@ -124,7 +124,7 @@ const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'em
         href={href}
         target={target || '_blank'}
         rel="noopener noreferrer"
-        className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
+        className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 rounded-2xl"
       >
         {cardInner}
       </a>
@@ -135,7 +135,7 @@ const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'em
       <button
         type="button"
         onClick={onClick}
-        className="group w-full text-left cursor-pointer active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
+        className="group w-full text-left cursor-pointer active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 rounded-2xl"
       >
         {cardInner}
       </button>
@@ -145,7 +145,7 @@ const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'em
     <Link
       to={to || '#'}
       state={state}
-      className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-2xl"
+      className="group block h-full active:scale-[0.98] transition-transform duration-150 touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 rounded-2xl"
     >
       {cardInner}
     </Link>
@@ -156,9 +156,9 @@ const FeatureCard = React.memo(({
   to,
   icon: Icon,
   label,
-  cardTone = 'bg-gradient-to-r from-emerald-50 via-teal-50/75 to-sky-50/40 border-emerald-200/80 hover:border-emerald-300',
-  iconTone = 'from-emerald-600 via-teal-600 to-sky-600',
-  chevronTone = 'text-emerald-600',
+  cardTone = 'bg-white border-slate-200/85 hover:border-emerald-300/90',
+  iconTone = 'from-emerald-800 to-teal-900 text-amber-200',
+  chevronTone = 'text-emerald-700',
   className = ''
 }: {
   to: string;
@@ -172,16 +172,16 @@ const FeatureCard = React.memo(({
   <Link
     to={to}
     className={cn(
-      "group flex items-center gap-3.5 px-4 py-3.5 rounded-2xl border shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 touch-manipulation min-h-[60px]",
+      "group flex items-center gap-3.5 px-4 py-3.5 rounded-2xl border shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 touch-manipulation min-h-[60px]",
       cardTone,
       className
     )}
   >
-    <div className={cn("w-10 h-10 bg-gradient-to-br text-white rounded-xl flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform", iconTone)}>
+    <div className={cn("w-10 h-10 bg-gradient-to-br rounded-xl flex items-center justify-center shrink-0 shadow-sm ring-1 ring-inset ring-white/20 group-hover:scale-105 transition-transform", iconTone)}>
       <Icon size={18} strokeWidth={2} />
     </div>
-    <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-slate-950 flex-1 truncate transition-colors">{label}</span>
-    <ChevronRight size={16} className={cn("opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0", chevronTone)} />
+    <span className="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-emerald-950 flex-1 truncate transition-colors">{label}</span>
+    <ChevronRight size={16} className={cn("opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0", chevronTone)} />
   </Link>
 ));
 
@@ -1012,7 +1012,7 @@ export default function HomePage() {
   const renderProgramDirektoriSection = (stretchHeight = false) => (
     <section className={cn("flex flex-col gap-4", stretchHeight && "h-full")}>
       <div className="flex items-center gap-2.5 shrink-0">
-        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Program & Direktori</h3>
       </div>
       <div className={cn("flex flex-col gap-2.5", stretchHeight && "flex-1")}>
@@ -1020,70 +1020,70 @@ export default function HomePage() {
           type="button"
           onClick={() => setShowTrainingModal(true)}
           className={cn(
-            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border border-emerald-200/85 hover:border-emerald-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 text-left cursor-pointer group",
+            "w-full px-4 py-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-emerald-300/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 text-left cursor-pointer group",
             stretchHeight && "flex-1"
           )}
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-800 to-teal-900 text-amber-200 ring-1 ring-inset ring-white/15 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <GraduationCap size={19} />
           </div>
           <div className="flex-1 min-w-0">
             <h4 className="text-sm font-semibold text-slate-900 group-hover:text-emerald-950 transition-colors">Pelatihan HW Jateng</h4>
-            <p className="text-xs text-slate-600 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
+            <p className="text-xs text-slate-500 truncate">Jaya Melati 1, 2, Jaya Matahari 1, dan Jaya Pertiwi</p>
           </div>
-          <ChevronRight size={16} className="text-emerald-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
+          <ChevronRight size={16} className="text-emerald-700 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </button>
 
         <Link
           to="/pelatih-nasional"
           className={cn(
-            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/80 to-cyan-50/40 border border-sky-200/85 hover:border-sky-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+            "w-full px-4 py-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
             stretchHeight && "flex-1"
           )}
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white ring-1 ring-inset ring-white/20 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Award size={19} />
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-sky-950 transition-colors">Direktori Pelatih Nasional</h4>
-            <p className="text-xs text-slate-600 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-amber-950 transition-colors">Direktori Pelatih Nasional</h4>
+            <p className="text-xs text-slate-500 truncate">Daftar pelatih kategori Jaya Matahari 1 & 2</p>
           </div>
-          <ChevronRight size={16} className="text-sky-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
+          <ChevronRight size={16} className="text-amber-700 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </Link>
 
         <Link
           to="/kegiatan"
           className={cn(
-            "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50/40 border border-amber-200/85 hover:border-amber-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+            "w-full px-4 py-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-slate-300 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
             stretchHeight && "flex-1"
           )}
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-800 to-slate-950 text-emerald-300 ring-1 ring-inset ring-white/15 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
             <Calendar size={19} />
           </div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-amber-950 transition-colors">Agenda & Kegiatan</h4>
-            <p className="text-xs text-slate-600 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
+            <h4 className="text-sm font-semibold text-slate-900 group-hover:text-slate-950 transition-colors">Agenda & Kegiatan</h4>
+            <p className="text-xs text-slate-500 truncate">Rapat, silaturahmi, perkemahan, dan musyawarah</p>
           </div>
-          <ChevronRight size={16} className="text-amber-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
+          <ChevronRight size={16} className="text-slate-600 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
         </Link>
 
         {isAuthenticated && (
           <Link
             to="/kwarda-ptma"
             className={cn(
-              "w-full px-4 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-violet-50/80 to-purple-50/40 border border-indigo-200/85 hover:border-indigo-300 shadow-xs hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
+              "w-full px-4 py-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-emerald-300/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] hover:shadow-md hover:-translate-y-0.5 flex items-center gap-3.5 transition-all duration-150 group",
               stretchHeight && "flex-1"
             )}
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-700 to-emerald-900 text-amber-200 ring-1 ring-inset ring-white/15 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform">
               <Building2 size={19} />
             </div>
             <div className="flex-1 min-w-0">
-              <h4 className="text-sm font-semibold text-slate-900 group-hover:text-indigo-950 transition-colors">Kwarda & Qabilah PTMA</h4>
-              <p className="text-xs text-slate-600 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
+              <h4 className="text-sm font-semibold text-slate-900 group-hover:text-emerald-950 transition-colors">Kwarda & Qabilah PTMA</h4>
+              <p className="text-xs text-slate-500 truncate">Struktur pengurus, Dewan Sugli, qabilah, dan kegiatan</p>
             </div>
-            <ChevronRight size={16} className="text-indigo-600 opacity-75 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
+            <ChevronRight size={16} className="text-emerald-700 opacity-70 group-hover:opacity-100 group-hover:translate-x-0.5 shrink-0 transition-all" />
           </Link>
         )}
       </div>
@@ -1093,7 +1093,7 @@ export default function HomePage() {
   const renderPerangkatPanduSection = (isSideBySide: boolean, stretchHeight = false) => (
     <section className={cn("flex flex-col gap-4", stretchHeight && "h-full")}>
       <div className="flex items-center gap-2.5 shrink-0">
-        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+        <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
         <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Perangkat Pandu</h3>
       </div>
       <div
@@ -1107,36 +1107,36 @@ export default function HomePage() {
           to="/quran"
           icon={Book}
           label="Al-Qur'an Digital (Kemenag)"
-          cardTone="bg-gradient-to-r from-emerald-50 via-teal-50/80 to-emerald-50/40 border-emerald-200/85 hover:border-emerald-300"
-          iconTone="from-emerald-600 to-teal-600"
-          chevronTone="text-emerald-600"
+          cardTone="bg-white border-slate-200/85 hover:border-emerald-300/90"
+          iconTone="from-emerald-800 to-teal-900 text-amber-200"
+          chevronTone="text-emerald-700"
           className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=morse"
           icon={Zap}
           label="Penerjemah Sandi Morse"
-          cardTone="bg-gradient-to-r from-amber-50 via-yellow-50/80 to-orange-50/40 border-amber-200/85 hover:border-amber-300"
-          iconTone="from-amber-500 to-orange-500"
-          chevronTone="text-amber-600"
+          cardTone="bg-white border-slate-200/85 hover:border-amber-300/90"
+          iconTone="from-amber-500 to-amber-700 text-white"
+          chevronTone="text-amber-700"
           className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=semafor"
           icon={Share2}
           label="Penerjemah Semafor"
-          cardTone="bg-gradient-to-r from-rose-50 via-pink-50/80 to-red-50/40 border-rose-200/85 hover:border-rose-300"
-          iconTone="from-rose-500 to-pink-600"
-          chevronTone="text-rose-600"
+          cardTone="bg-white border-slate-200/85 hover:border-slate-300"
+          iconTone="from-slate-800 to-slate-950 text-emerald-300"
+          chevronTone="text-slate-600"
           className={stretchHeight ? "h-full" : ""}
         />
         <FeatureCard
           to="/tools?type=translate"
           icon={Languages}
           label="Penerjemah Bahasa"
-          cardTone="bg-gradient-to-r from-sky-50 via-indigo-50/80 to-blue-50/40 border-sky-200/85 hover:border-sky-300"
-          iconTone="from-sky-500 to-indigo-600"
-          chevronTone="text-sky-600"
+          cardTone="bg-white border-slate-200/85 hover:border-emerald-300/90"
+          iconTone="from-teal-700 to-emerald-900 text-amber-200"
+          chevronTone="text-emerald-700"
           className={stretchHeight ? "h-full" : ""}
         />
       </div>
@@ -1153,10 +1153,10 @@ export default function HomePage() {
       <section className={cn("flex flex-col gap-4", compactThreeCol && "md:col-span-2 lg:col-span-1", isSingleCompactCard && "h-full")}>
         <div className="flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
             <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Agenda & Kegiatan Terbaru</h3>
           </div>
-          <Link to="/kegiatan" className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 whitespace-nowrap transition-colors">
+          <Link to="/kegiatan" className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 whitespace-nowrap transition-colors">
             <span>Lihat Semua</span>
             <ChevronRight size={14} />
           </Link>
@@ -1318,7 +1318,7 @@ export default function HomePage() {
                             navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
                           }}
                           className={cn(
-                            "flex-1 px-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
+                            "flex-1 px-3.5 bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 hover:from-emerald-900 hover:to-slate-950 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
                             isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
                           )}
                         >
@@ -1360,13 +1360,13 @@ export default function HomePage() {
       <section className={cn("flex flex-col gap-4", compactThreeCol && "md:col-span-2 lg:col-span-1", isSingleCompactCard && "h-full")}>
         <div className="flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
             <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Pelatihan HW Jateng</h3>
           </div>
           <button
             type="button"
             onClick={() => setShowTrainingModal(true)}
-            className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+            className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
           >
             <span>Lihat Semua {activeTrainings.length > 2 ? `(${activeTrainings.length})` : ''}</span>
             <ChevronRight size={14} />
@@ -1512,7 +1512,7 @@ export default function HomePage() {
                         type="button"
                         onClick={() => handleSelectTrainingForRegistration(act)}
                         className={cn(
-                          "flex-1 px-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
+                          "flex-1 px-3.5 bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 hover:from-emerald-900 hover:to-slate-950 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
                           isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
                         )}
                       >
@@ -1546,21 +1546,22 @@ export default function HomePage() {
 
   return (
     <div className="space-y-8 pb-6">
-      {/* Executive Greeting & Search Hero Band (Hijau Gradasi Biru) */}
-      <section className="relative bg-gradient-to-br from-emerald-700 via-teal-700 to-sky-700 text-white rounded-3xl shadow-lg shadow-teal-900/15 border border-emerald-600/30 p-5 sm:p-7 space-y-5">
-        {/* Ambient radial sheen clipped strictly to rounded frame without clipping search dropdown */}
+      {/* Executive Greeting & Search Hero Band (Obsidian-Emerald Gold Luxury) */}
+      <section className="relative bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 text-white rounded-3xl shadow-[0_22px_54px_rgba(2,6,23,0.22)] border border-emerald-500/25 p-5 sm:p-7 space-y-5">
+        {/* Top luminous gold hairline & ambient emerald glow clipped inside rounded frame */}
         <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none" aria-hidden="true">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(56,189,248,0.28),transparent_52%)]" />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.26),transparent_55%)]" />
+          <div className="absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/65 to-transparent" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.13),transparent_52%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.22),transparent_55%)]" />
         </div>
 
         <div className="relative z-20 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
           <div className="lg:col-span-7 flex flex-col justify-between gap-3.5">
             <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-emerald-100 tracking-wide">
+              <p className="text-xs font-semibold text-amber-300/90 tracking-wide">
                 Kwartir Wilayah Hizbul Wathan Jawa Tengah
               </p>
-              <h2 className="text-xl sm:text-2xl lg:text-[28px] font-display font-bold text-white tracking-tight text-balance leading-tight">
+              <h2 className="text-2xl sm:text-3xl lg:text-[32px] font-display font-extrabold text-white tracking-tight text-balance leading-tight">
                 {isAuthenticated
                   ? `Assalamu'alaikum, ${user?.namaLengkap || 'Anggota'}`
                   : "Assalamu'alaikum, Sahabat HW"}
@@ -1568,25 +1569,25 @@ export default function HomePage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 border border-white/25 text-xs font-semibold text-white whitespace-nowrap backdrop-blur-sm">
-                <Calendar size={14} className="text-emerald-200 shrink-0" />
+              <div className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-slate-100 whitespace-nowrap backdrop-blur-sm">
+                <Calendar size={14} className="text-amber-300 shrink-0" />
                 <span>{formatDate(currentTime)}</span>
               </div>
               {isAuthenticated && (
                 <>
                   <Link
                     to="/profile"
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors whitespace-nowrap backdrop-blur-sm"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-slate-100 transition-colors whitespace-nowrap backdrop-blur-sm"
                   >
-                    <UserIcon size={14} className="text-emerald-200 shrink-0" />
+                    <UserIcon size={14} className="text-emerald-300 shrink-0" />
                     <span>Edit Profil</span>
                   </Link>
                   <button
                     type="button"
                     onClick={() => setIsDigitalCardOpen(true)}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-semibold text-amber-200 transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
                   >
-                    <IdCard size={15} className="text-amber-200 shrink-0" />
+                    <IdCard size={15} className="text-amber-300 shrink-0" />
                     <span>Kartu Anggota</span>
                   </button>
                 </>
@@ -1604,13 +1605,13 @@ export default function HomePage() {
                   placeholder="Cari materi, audio, video..."
                   value={searchQuery || ''}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-white/95 border border-white/40 rounded-xl py-3 pl-10 pr-10 focus:bg-white focus:border-white focus:ring-2 focus:ring-sky-300/60 outline-none text-sm text-slate-900 placeholder:text-slate-400 shadow-sm transition-all"
+                  className="w-full bg-white/95 border border-amber-200/35 rounded-xl py-3 pl-10 pr-10 focus:bg-white focus:border-amber-300 focus:ring-4 focus:ring-amber-300/20 outline-none text-sm text-slate-900 placeholder:text-slate-400 shadow-lg shadow-slate-950/25 transition-all"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-700 transition-colors p-1 cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-emerald-800 transition-colors p-1 cursor-pointer"
                     aria-label="Hapus pencarian"
                   >
                     <X size={16} />
@@ -1630,7 +1631,7 @@ export default function HomePage() {
                   >
                     <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
                       <span className="text-xs font-medium text-slate-500">Hasil Pencarian</span>
-                      <span className="text-xs font-semibold text-teal-700 tabular-nums">{searchResults.length} ditemukan</span>
+                      <span className="text-xs font-semibold text-emerald-700 tabular-nums">{searchResults.length} ditemukan</span>
                     </div>
 
                     {searchResults.length > 0 ? (
@@ -1728,7 +1729,7 @@ export default function HomePage() {
                           navigate('/materi');
                           setSearchQuery('');
                         }}
-                        className="text-xs font-semibold text-teal-700 hover:underline flex items-center gap-1 cursor-pointer"
+                        className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         Buka Materi <ChevronRight size={13} />
                       </button>
@@ -1743,9 +1744,9 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleInstallClick}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-slate-100 transition-colors cursor-pointer whitespace-nowrap backdrop-blur-sm"
               >
-                <Smartphone size={14} className="text-emerald-200 shrink-0" />
+                <Smartphone size={14} className="text-amber-300 shrink-0" />
                 <span>Simpan di HP</span>
               </button>
               <div className="flex items-center gap-1.5">
@@ -1755,7 +1756,7 @@ export default function HomePage() {
                   rel="noopener noreferrer"
                   aria-label="Instagram HW Jateng"
                   title="Instagram @hwjateng"
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                  className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 flex items-center justify-center text-slate-100 hover:text-amber-300 transition-colors backdrop-blur-sm"
                 >
                   <Instagram size={16} />
                 </a>
@@ -1765,7 +1766,7 @@ export default function HomePage() {
                   rel="noopener noreferrer"
                   aria-label="TikTok HW Jateng"
                   title="TikTok @hwjateng"
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                  className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 flex items-center justify-center text-slate-100 hover:text-amber-300 transition-colors backdrop-blur-sm"
                 >
                   <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
                     <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1V9.01a6.33 6.33 0 0 0-.79-.05 6.34 6.34 0 0 0-6.34 6.34 6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.33-6.34V8.69a8.18 8.18 0 0 0 4.78 1.52V6.76a4.85 4.85 0 0 1-1.01-.07Z" />
@@ -1777,7 +1778,7 @@ export default function HomePage() {
                   rel="noopener noreferrer"
                   aria-label="YouTube HW Jateng"
                   title="YouTube @hwjateng"
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                  className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 flex items-center justify-center text-slate-100 hover:text-amber-300 transition-colors backdrop-blur-sm"
                 >
                   <Youtube size={16} />
                 </a>
@@ -1787,7 +1788,7 @@ export default function HomePage() {
                   rel="noopener noreferrer"
                   aria-label="WhatsApp HW Jateng"
                   title="WhatsApp 6289688754000"
-                  className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white transition-colors backdrop-blur-sm"
+                  className="w-10 h-10 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 flex items-center justify-center text-slate-100 hover:text-emerald-300 transition-colors backdrop-blur-sm"
                 >
                   <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
                     <path d="M12.04 2C6.51 2 2.02 6.48 2.02 12c0 1.77.46 3.5 1.34 5.02L2 22l5.11-1.34A9.96 9.96 0 0 0 12.04 22C17.57 22 22.06 17.52 22.06 12S17.57 2 12.04 2Zm5.82 14.12c-.25.7-1.45 1.34-2 1.42-.51.08-1.15.11-1.86-.12-.43-.14-.99-.32-1.7-.63-2.99-1.29-4.94-4.3-5.09-4.5-.15-.2-1.22-1.62-1.22-3.1 0-1.48.77-2.2 1.05-2.5.27-.3.6-.38.8-.38.2 0 .4.01.57.01.18.01.43-.07.67.51.25.6.84 2.05.91 2.2.08.15.13.33.03.53-.1.2-.15.33-.3.51-.15.18-.32.4-.45.54-.15.15-.31.32-.13.62.18.3.8 1.32 1.72 2.14 1.18 1.05 2.18 1.38 2.48 1.53.3.15.48.13.66-.08.18-.2.75-.88.95-1.18.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.58.35.07.12.07.72-.18 1.42Z" />
@@ -1800,10 +1801,10 @@ export default function HomePage() {
 
         {/* Clean Announcement Strip */}
         {runningTextActive && runningText && (
-          <div className="relative z-10 pt-3 border-t border-white/15 flex items-center gap-2.5 text-xs text-white/90 overflow-hidden">
-            <span className="font-semibold text-emerald-200 shrink-0">{runningTextLabel || 'Info:'}</span>
+          <div className="relative z-10 pt-3 border-t border-white/10 flex items-center gap-2.5 text-xs text-slate-200 overflow-hidden">
+            <span className="font-semibold text-amber-300 shrink-0">{runningTextLabel || 'Info:'}</span>
             <div className="flex-1 overflow-hidden">
-              <div className="animate-marquee text-white/90">
+              <div className="animate-marquee text-slate-100/90">
                 <span className="pr-12">{runningText}</span>
                 <span className="pr-12" aria-hidden="true">{runningText}</span>
               </div>
@@ -1814,25 +1815,25 @@ export default function HomePage() {
 
       {/* Main Services Grid (10 modules) */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4">
           <div className="flex items-center gap-2.5">
-            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+            <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
             <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Layanan Utama</h3>
           </div>
-          <span className="text-xs text-slate-500">Akses cepat modul organisasi &amp; kepanduan</span>
+          <span className="text-xs text-slate-500 pl-4 sm:pl-0">Akses cepat modul organisasi &amp; kepanduan</span>
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
-          <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-500 to-teal-600" />
-          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-pink-500 to-rose-600" />
-          <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-violet-500 to-purple-600" />
-          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
-          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
-          <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-cyan-500 to-sky-600" />
-          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-lime-500 to-emerald-600" />
-          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-fuchsia-500 to-pink-600" />
-          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-red-500 to-rose-600" />
-          <MenuCard href="https://kedaihw.com" target="_blank" icon={Store} label="Kedai HW" gradient="from-yellow-500 to-amber-600" />
+          <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-800 to-teal-900 text-amber-200" />
+          <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-slate-800 to-slate-950 text-amber-300" />
+          <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-amber-500 to-amber-700 text-white" />
+          <MenuCard to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-teal-700 to-emerald-900 text-emerald-100" />
+          <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-slate-900 text-amber-300" />
+          <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-amber-600 to-yellow-700 text-white" />
+          <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-700 to-teal-800 text-white" />
+          <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-slate-800 to-emerald-950 text-emerald-200" />
+          <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-amber-500 to-orange-600 text-white" />
+          <MenuCard href="https://kedaihw.com" target="_blank" icon={Store} label="Kedai HW" gradient="from-slate-900 to-slate-800 text-amber-300" />
         </div>
       </section>
 
@@ -1851,35 +1852,35 @@ export default function HomePage() {
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                  <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
                   <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">
                     {adminTitle}
                   </h3>
                 </div>
                 <Link
                   to="/admin"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:opacity-95 text-white text-xs font-bold shadow-xs transition-all whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-slate-900 via-emerald-950 to-teal-900 hover:opacity-95 text-white border border-emerald-500/30 text-xs font-semibold shadow-sm transition-all whitespace-nowrap"
                 >
-                  <Shield size={14} />
+                  <Shield size={14} className="text-amber-300" />
                   <span>Buka {adminTitle}</span>
-                  <ChevronRight size={14} />
+                  <ChevronRight size={14} className="text-emerald-300" />
                 </Link>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
-                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-indigo-600 to-violet-700" />
-                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
-                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-cyan-600" />
-                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-purple-500 to-fuchsia-600" />
-                <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-600 to-emerald-700" />
-                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-500 to-teal-600" />
-                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-pink-500 to-rose-600" />
+                <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-slate-900 to-emerald-950 text-amber-300" />
+                <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-amber-700 text-white" />
+                <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-teal-900 text-amber-200" />
+                <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-slate-800 to-slate-950 text-emerald-300" />
+                <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-700 to-emerald-900 text-amber-200" />
+                <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-700 to-teal-800 text-white" />
+                <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-amber-600 to-yellow-700 text-white" />
                 {isSuperAdmin && (
-                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-sky-500 to-blue-600" />
+                  <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-slate-800 to-slate-900 text-amber-300" />
                 )}
                 {isSuperAdmin && (
-                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-orange-500 to-red-500" />
+                  <MenuCard to="/admin?tab=pengaturan" icon={Sparkles} label="Pengaturan" gradient="from-emerald-900 to-slate-950 text-amber-300" />
                 )}
-                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-500 to-cyan-600" />
+                <MenuCard to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-teal-800 to-slate-900 text-emerald-200" />
               </div>
             </section>
           );
@@ -1961,20 +1962,21 @@ export default function HomePage() {
 
         return (
           <section className="space-y-4">
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-800 via-teal-800 to-sky-900 border border-emerald-700/50 p-5 sm:p-6 shadow-lg shadow-emerald-950/15 space-y-5">
-              {/* Ambient luminous depth overlays */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 border border-emerald-500/25 p-5 sm:p-6 shadow-[0_20px_50px_rgba(2,6,23,0.22)] space-y-5">
+              {/* Top luminous gold hairline & ambient radial depth */}
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-300/15 blur-3xl"
+                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-300/12 blur-3xl"
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-emerald-400/20 blur-3xl"
+                className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full bg-emerald-400/18 blur-3xl"
               />
 
               <div className="relative flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-emerald-500 text-slate-950 flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-2 ring-white/30 shadow-md">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-emerald-500 text-slate-950 flex items-center justify-center font-display font-bold text-base shrink-0 overflow-hidden ring-2 ring-amber-300/40 shadow-md">
                     <SmartAvatarImg
                       src={user.photo}
                       alt={user.namaLengkap || 'Anggota'}
@@ -1986,21 +1988,21 @@ export default function HomePage() {
                       <h3 className="font-display font-bold text-base sm:text-lg text-white tracking-tight truncate">
                         Dasbor Anggota
                       </h3>
-                      <span className="text-emerald-200/80 text-xs" aria-hidden="true">·</span>
+                      <span className="text-emerald-300/60 text-xs" aria-hidden="true">·</span>
                       <span className="text-xs font-semibold text-amber-300">
                         {activeRoleDisplay}
                       </span>
                     </div>
-                    <p className="text-xs text-emerald-100/90 truncate">
+                    <p className="text-xs text-slate-300 truncate">
                       Selamat datang, <span className="font-semibold text-white">{user.namaLengkap || user.email}</span>
                       {user.asalKwarda ? ` · ${user.asalKwarda}` : ''}
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-emerald-100/90">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-300">
                   {displayRoles.slice(0, 5).map((roleKey, idx) => (
                     <React.Fragment key={roleKey}>
-                      {idx > 0 && <span className="text-emerald-300/50" aria-hidden="true">/</span>}
+                      {idx > 0 && <span className="text-emerald-400/50" aria-hidden="true">/</span>}
                       <span className="text-white/95 font-semibold">
                         {getMemberRoleLabel(roleKey)}
                       </span>
@@ -2008,7 +2010,7 @@ export default function HomePage() {
                   ))}
                   {isStaffMemberAdmin && (
                     <>
-                      <span className="text-emerald-300/50" aria-hidden="true">/</span>
+                      <span className="text-emerald-400/50" aria-hidden="true">/</span>
                       <span className="text-amber-300 font-bold">
                         {staffAdminBadge}
                       </span>
@@ -2016,7 +2018,7 @@ export default function HomePage() {
                   )}
                   {isPelatihDasborVisible && (
                     <>
-                      <span className="text-emerald-300/50" aria-hidden="true">/</span>
+                      <span className="text-emerald-400/50" aria-hidden="true">/</span>
                       <span className="text-amber-300 font-bold">
                         {trainerRoleLabel} Pelatihan
                       </span>
@@ -2026,9 +2028,9 @@ export default function HomePage() {
               </div>
 
               {isPelatihDasborVisible && (
-                <div className="relative rounded-2xl bg-amber-400/15 border border-amber-300/35 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="relative rounded-2xl bg-amber-400/12 border border-amber-300/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
                       Ditugaskan Sebagai {trainerRoleLabel}
                     </div>
                     <p className="text-xs font-semibold text-white truncate mt-0.5">
@@ -2049,23 +2051,23 @@ export default function HomePage() {
               <MemberAttendanceNotificationBanner user={user} />
 
               <div className={cn("relative grid gap-2.5 sm:gap-3.5", memberGridCols)}>
-                <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-500 to-teal-600" />
-                <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-orange-600" />
-                <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-blue-500 to-indigo-600" />
+                <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-800 to-teal-900 text-amber-200" />
+                <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-amber-700 text-white" />
+                <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-slate-800 to-slate-950 text-amber-300" />
                 {isPelatihDasborVisible && (
-                  <MenuCard surface="onDark" to="/admin?tab=pelatihan" icon={GraduationCap} label="Dasbor Pelatih" gradient="from-amber-500 to-orange-600" />
+                  <MenuCard surface="onDark" to="/admin?tab=pelatihan" icon={GraduationCap} label="Dasbor Pelatih" gradient="from-amber-600 to-yellow-700 text-white" />
                 )}
                 {hasPelatihQabilahRole && (
-                  <MenuCard surface="onDark" to="/pelatih-qabilah" icon={Award} label="Pelatih Qabilah" gradient="from-teal-500 to-emerald-700" />
+                  <MenuCard surface="onDark" to="/pelatih-qabilah" icon={Award} label="Pelatih Qabilah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 )}
                 {hasKwardaPtmaRole && (
-                  <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-cyan-500 to-teal-600" />
+                  <MenuCard surface="onDark" to="/kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-slate-800 to-emerald-950 text-emerald-200" />
                 )}
                 {isStaffMemberAdmin && (
-                  <MenuCard surface="onDark" to={staffAdminTo} icon={Shield} label={staffAdminLabel} gradient="from-indigo-600 to-violet-700" />
+                  <MenuCard surface="onDark" to={staffAdminTo} icon={Shield} label={staffAdminLabel} gradient="from-slate-900 to-emerald-950 text-amber-300" />
                 )}
-                <MenuCard surface="onDark" to="/upgrade" icon={ArrowUpCircle} label="Upgrade" gradient="from-purple-500 to-fuchsia-600" />
-                <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-rose-500 to-pink-600" />
+                <MenuCard surface="onDark" to="/upgrade" icon={ArrowUpCircle} label="Upgrade" gradient="from-amber-500 to-orange-600 text-white" />
+                <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-emerald-700 to-teal-800 text-white" />
               </div>
             </div>
           </section>
@@ -2080,12 +2082,12 @@ export default function HomePage() {
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
                 <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Galeri Video</h3>
               </div>
               <Link
                 to="/gallery"
-                className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
+                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
               >
                 <span>Lihat Semua</span>
                 <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
@@ -2111,13 +2113,13 @@ export default function HomePage() {
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0" aria-hidden="true" />
+                <span className="w-1.5 h-5 rounded-full bg-gradient-to-b from-amber-400 via-emerald-700 to-slate-900 shrink-0" aria-hidden="true" />
                 <h3 className="font-display font-bold text-base sm:text-lg text-slate-900">Playlist Lagu HW</h3>
               </div>
               <Link
                 to="/playlist"
                 state={{ selectedTrackId: currentTrackIndex !== null ? playlistItems[currentTrackIndex]?.id : undefined }}
-                className="text-xs font-semibold text-teal-700 hover:text-sky-700 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
+                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 group whitespace-nowrap transition-colors"
               >
                 <span>Buka Pemutar</span>
                 <ChevronRight size={14} className="group-hover:translate-x-0.5 transition-transform" />
@@ -2165,27 +2167,28 @@ export default function HomePage() {
       {/* ARTIKEL & BERITA TERKINI — Tepat di atas Footer */}
       <HomeArticlesSection />
 
-      {/* Professional Institutional Footer (Hijau Gradasi Biru Gelap) */}
-      <footer className="mt-4 bg-gradient-to-br from-emerald-950 via-slate-900 to-sky-950 text-slate-300 rounded-3xl p-6 sm:p-8 lg:p-10 border border-teal-900/50 shadow-lg shadow-slate-950/10">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+      {/* Institutional Footer (Obsidian-Emerald Gold Luxury) */}
+      <footer className="relative overflow-hidden mt-4 bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 text-slate-300 rounded-3xl p-6 sm:p-8 lg:p-10 border border-emerald-500/25 shadow-[0_20px_50px_rgba(2,6,23,0.24)]">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
+        <div className="relative grid grid-cols-1 md:grid-cols-12 gap-8">
           {/* Brand & Address Column */}
           <div className="md:col-span-5 space-y-4">
             <div className="flex items-center gap-3">
               <img
                 src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
                 alt="Logo Hizbul Wathan"
-                className="h-10 w-auto bg-white rounded-xl p-1"
+                className="h-10 w-auto bg-white rounded-xl p-1 ring-1 ring-amber-300/30"
               />
               <div>
                 <h4 className="font-display font-bold text-base text-white tracking-tight">SATU HW JATENG</h4>
-                <p className="text-xs text-teal-200/80">Kwartir Wilayah Hizbul Wathan Jawa Tengah</p>
+                <p className="text-xs text-amber-300/90 font-medium">Kwartir Wilayah Hizbul Wathan Jawa Tengah</p>
               </div>
             </div>
             <p className="text-xs sm:text-sm text-slate-300/85 leading-relaxed max-w-md">
               Portal terpadu layanan kurikulum kepanduan, pelatihan kader, direktori pelatih, serta pusat media Gerakan Kepanduan Hizbul Wathan Jawa Tengah.
             </p>
             <div className="flex items-start gap-2 text-xs text-slate-300/85">
-              <MapPin size={15} className="text-teal-400 shrink-0 mt-0.5" />
+              <MapPin size={15} className="text-amber-300 shrink-0 mt-0.5" />
               <span>Jl. Singosari No. 33, Wonodri, Kec. Semarang Selatan, Kota Semarang, Jawa Tengah 50242</span>
             </div>
           </div>
@@ -2194,14 +2197,14 @@ export default function HomePage() {
           <div className="md:col-span-4 space-y-3">
             <h5 className="font-display font-semibold text-sm text-white">Navigasi Layanan</h5>
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
-              <Link to="/about" className="text-slate-300/85 hover:text-white transition-colors">Profil Organisasi</Link>
-              <Link to="/materi" className="text-slate-300/85 hover:text-white transition-colors">Materi Pandu</Link>
-              <Link to="/kegiatan" className="text-slate-300/85 hover:text-white transition-colors">Agenda Kegiatan</Link>
-              <Link to="/pelatihan" className="text-slate-300/85 hover:text-white transition-colors">Pelatihan HW</Link>
-              <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-white transition-colors">Direktori Pelatih</Link>
-              <Link to="/gallery" className="text-slate-300/85 hover:text-white transition-colors">Galeri Video</Link>
-              <Link to="/playlist" className="text-slate-300/85 hover:text-white transition-colors">Musik & Mars HW</Link>
-              <Link to={isAuthenticated ? "/profile" : "/register"} className="text-slate-300/85 hover:text-white transition-colors">{isAuthenticated ? 'Akun Saya' : 'Daftar Anggota'}</Link>
+              <Link to="/about" className="text-slate-300/85 hover:text-amber-200 transition-colors">Profil Organisasi</Link>
+              <Link to="/materi" className="text-slate-300/85 hover:text-amber-200 transition-colors">Materi Pandu</Link>
+              <Link to="/kegiatan" className="text-slate-300/85 hover:text-amber-200 transition-colors">Agenda Kegiatan</Link>
+              <Link to="/pelatihan" className="text-slate-300/85 hover:text-amber-200 transition-colors">Pelatihan HW</Link>
+              <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-amber-200 transition-colors">Direktori Pelatih</Link>
+              <Link to="/gallery" className="text-slate-300/85 hover:text-amber-200 transition-colors">Galeri Video</Link>
+              <Link to="/playlist" className="text-slate-300/85 hover:text-amber-200 transition-colors">Musik & Mars HW</Link>
+              <Link to={isAuthenticated ? "/profile" : "/register"} className="text-slate-300/85 hover:text-amber-200 transition-colors">{isAuthenticated ? 'Akun Saya' : 'Daftar Anggota'}</Link>
             </div>
           </div>
 
@@ -2213,7 +2216,7 @@ export default function HomePage() {
                 href={`https://wa.me/${String(kontak?.field2 || '6289688754000').replace(/[^0-9]/g, '') || '6289688754000'}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-amber-200 transition-colors"
               >
                 <MessageCircle size={14} className="text-emerald-400 shrink-0" />
                 <span className="truncate">{kontak?.field2 || 'WhatsApp Sekretariat'}</span>
@@ -2221,26 +2224,26 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowContactModal(true)}
-                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors cursor-pointer text-left"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-amber-200 transition-colors cursor-pointer text-left"
               >
-                <Phone size={14} className="text-teal-400 shrink-0" />
+                <Phone size={14} className="text-amber-300 shrink-0" />
                 <span className="truncate">{kontak?.field1 || 'Informasi Kontak Resmi'}</span>
               </button>
               <a
                 href="https://maps.google.com/?q=Jl.+Singosari+No.33+Wonodri+Semarang"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-amber-200 transition-colors"
               >
-                <Globe size={14} className="text-sky-400 shrink-0" />
+                <Globe size={14} className="text-emerald-300 shrink-0" />
                 <span>Peta Lokasi Kwarwil</span>
               </a>
               <button
                 type="button"
                 onClick={() => setShowSosmedModal(true)}
-                className="flex items-center gap-2 text-slate-300/85 hover:text-white transition-colors cursor-pointer text-left"
+                className="flex items-center gap-2 text-slate-300/85 hover:text-amber-200 transition-colors cursor-pointer text-left"
               >
-                <Share2 size={14} className="text-sky-400 shrink-0" />
+                <Share2 size={14} className="text-amber-300 shrink-0" />
                 <span>Media Sosial Resmi</span>
               </button>
             </div>
@@ -2248,14 +2251,14 @@ export default function HomePage() {
         </div>
 
         {/* Bottom Copyright Strip */}
-        <div className="mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-300/80">
+        <div className="relative mt-8 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-300/80">
           <p>© {new Date().getFullYear()} Kwartir Wilayah Hizbul Wathan Jawa Tengah. Fastabiqul Khairat.</p>
           <div className="flex items-center gap-4">
-            <Link to="/about" className="hover:text-white transition-colors">Tentang</Link>
-            <button type="button" onClick={() => setShowContactModal(true)} className="hover:text-white transition-colors cursor-pointer">
+            <Link to="/about" className="hover:text-amber-200 transition-colors">Tentang</Link>
+            <button type="button" onClick={() => setShowContactModal(true)} className="hover:text-amber-200 transition-colors cursor-pointer">
               Sekretariat
             </button>
-            <button type="button" onClick={handleInstallClick} className="hover:text-white transition-colors cursor-pointer">
+            <button type="button" onClick={handleInstallClick} className="hover:text-amber-200 transition-colors cursor-pointer">
               Instal Aplikasi
             </button>
           </div>
