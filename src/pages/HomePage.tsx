@@ -68,10 +68,11 @@ import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { Materi, Content } from '../types';
 import { cn, formatDate, formatTime, getCorsSafeUrl, getDriveDirectLink } from '../lib/utils';
-import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks } from '../utils/activityUtils';
+import { isOnlyTrainingActivity, isParticipantOfActivity, sortActivitiesNewestFirst, extractYoutubeId, isExternalRegistration, getExternalLinks, buildActivityShareWhatsAppUrl } from '../utils/activityUtils';
 import {
   getAssignedTrainingActivitiesForUser,
-  isLegacySoloOrPlainJayaMelati1Activity
+  isLegacySoloOrPlainJayaMelati1Activity,
+  buildTrainingShareWhatsAppUrl
 } from '../utils/trainingUtils';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import {
@@ -1310,19 +1311,34 @@ export default function HomePage() {
                           {pCount} peserta terdaftar
                         </p>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
-                        }}
-                        className={cn(
-                          "w-full px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer",
-                          isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
-                        )}
-                      >
-                        <span>Detail & Pendaftaran</span>
-                        <ChevronRight size={14} />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigate('/kegiatan', { state: { selectedActivityId: act.id, openDetail: true, activity: act } });
+                          }}
+                          className={cn(
+                            "flex-1 px-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
+                            isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
+                          )}
+                        >
+                          <span>Detail & Pendaftaran</span>
+                          <ChevronRight size={14} className="shrink-0" />
+                        </button>
+                        <a
+                          href={buildActivityShareWhatsAppUrl(act)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Bagikan info & link kegiatan ini ke WhatsApp"
+                          className={cn(
+                            "px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
+                            isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
+                          )}
+                        >
+                          <Share2 size={14} className="text-emerald-600 shrink-0" />
+                          <span>Share WA</span>
+                        </a>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1485,6 +1501,7 @@ export default function HomePage() {
                     </div>
                     <div
                       className={cn(
+                        "flex items-center gap-2",
                         isSingleCompactCard
                           ? "px-4 pb-4 lg:px-3.5 lg:pb-3.5"
                           : "px-4 pb-4",
@@ -1495,14 +1512,27 @@ export default function HomePage() {
                         type="button"
                         onClick={() => handleSelectTrainingForRegistration(act)}
                         className={cn(
-                          "w-full px-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer",
+                          "flex-1 px-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs font-semibold shadow-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap",
                           isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
                         )}
                       >
-                        <GraduationCap size={15} />
+                        <GraduationCap size={15} className="shrink-0" />
                         <span>Daftar Pelatihan</span>
-                        <ChevronRight size={14} />
+                        <ChevronRight size={14} className="shrink-0" />
                       </button>
+                      <a
+                        href={buildTrainingShareWhatsAppUrl(act)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Bagikan info & link pelatihan ini ke WhatsApp"
+                        className={cn(
+                          "px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0",
+                          isSingleCompactCard ? "py-2.5 lg:py-2" : "py-2.5"
+                        )}
+                      >
+                        <Share2 size={14} className="text-emerald-600 shrink-0" />
+                        <span>Share WA</span>
+                      </a>
                     </div>
                   </div>
                 </div>
@@ -2703,12 +2733,27 @@ export default function HomePage() {
                             </div>
                           </div>
 
-                          <button
-                            onClick={() => handleSelectTrainingForRegistration(act)}
-                            className="w-full py-2.5 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-700 hover:to-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-teal-600/15 flex items-center justify-center gap-1.5 cursor-pointer active:scale-98 transition-all"
-                          >
-                            <GraduationCap size={16} /> Daftar Pelatihan Ini <ChevronRight size={14} />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTrainingForRegistration(act)}
+                              className="flex-1 py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-700 hover:to-blue-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md shadow-teal-600/15 flex items-center justify-center gap-1.5 cursor-pointer active:scale-98 transition-all whitespace-nowrap"
+                            >
+                              <GraduationCap size={16} className="shrink-0" />
+                              <span>Daftar Pelatihan Ini</span>
+                              <ChevronRight size={14} className="shrink-0" />
+                            </button>
+                            <a
+                              href={buildTrainingShareWhatsAppUrl(act)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Bagikan info & link pelatihan ini ke WhatsApp"
+                              className="py-2.5 px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                            >
+                              <Share2 size={14} className="text-emerald-600 shrink-0" />
+                              <span>Share WA</span>
+                            </a>
+                          </div>
                         </div>
                       );
                     })

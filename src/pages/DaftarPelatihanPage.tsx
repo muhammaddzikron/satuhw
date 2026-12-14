@@ -257,8 +257,23 @@ export default function DaftarPelatihanPage() {
         let prefillRekening = initialPay.rekening;
         let prefillWa = initialPay.wa;
 
+        const urlParams = new URLSearchParams(location.search || '');
+        const queryActivityId = (urlParams.get('id') || '').trim();
+        const matchedFromQuery = queryActivityId
+          ? mergedActivities.find((a: any) => String(a.id || '').trim() === queryActivityId)
+          : null;
+
         if (activityFromState?.id) {
           setSelectedActivityId(activityFromState.id);
+        } else if (matchedFromQuery) {
+          setSelectedActivityId(matchedFromQuery.id);
+          prefillLocation = matchedFromQuery.lokasiPelatihan || prefillLocation;
+          prefillDate = matchedFromQuery.tanggalPelatihan || prefillDate;
+          prefillTraining = matchedFromQuery.namaKegiatan || matchedFromQuery.jenisPelatihan || prefillTraining;
+          const actPay = getPayCfg(matchedFromQuery, matchedFromQuery.jenisPelatihan || prefillTraining);
+          prefillBiaya = actPay.biaya;
+          prefillRekening = actPay.rekening;
+          prefillWa = actPay.wa;
         } else if (mergedActivities.length > 0) {
           const firstOpen = mergedActivities.find((a: any) => a.status !== 'Tutup') || mergedActivities[0];
           if (firstOpen) {

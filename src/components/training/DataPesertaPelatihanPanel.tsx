@@ -170,7 +170,12 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
     return Array.from(set).sort();
   }, [visibleTrainingApps, memberLookupMap]);
 
-  const filteredApps = useMemo(() => {
+  const isAppLunas = (app: any) => {
+    const p = String(app?.statusPembayaran || '').toLowerCase();
+    return p.includes('lunas') && !p.includes('belum');
+  };
+
+  const baseScopedApps = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     return visibleTrainingApps.filter((app) => {
       const m = resolveMember(app);
@@ -193,28 +198,31 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
       if (filterYear !== 'Semua' && getYearOfApp(app) !== filterYear) {
         return false;
       }
-      const isLunas = String(app.statusPembayaran || '').toLowerCase().includes('lunas') && !String(app.statusPembayaran || '').toLowerCase().includes('belum');
-      if (filterPayment === 'Lunas' && !isLunas) return false;
-      if (filterPayment === 'Belum Lunas' && isLunas) return false;
-
-      const st = String(app.status || 'pending').toLowerCase();
-      if (filterStatus !== 'Semua' && st !== filterStatus) return false;
-
       if (filterKwarda !== 'Semua' && kwarda !== filterKwarda) return false;
       return true;
     });
-  }, [visibleTrainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterPayment, filterStatus, filterKwarda, memberLookupMap, settings]);
+  }, [visibleTrainingApps, searchQuery, filterActivity, filterJenjang, filterYear, filterKwarda, memberLookupMap, settings]);
+
+  const filteredApps = useMemo(() => {
+    return baseScopedApps.filter((app) => {
+      const lunas = isAppLunas(app);
+      if (filterPayment === 'Lunas' && !lunas) return false;
+      if (filterPayment === 'Belum Lunas' && lunas) return false;
+
+      const st = String(app.status || 'pending').toLowerCase();
+      if (filterStatus !== 'Semua' && st !== filterStatus) return false;
+      return true;
+    });
+  }, [baseScopedApps, filterPayment, filterStatus]);
 
   const stats = useMemo(() => {
-    const total = filteredApps.length;
-    const approved = filteredApps.filter((a) => String(a.status || '').toLowerCase() === 'approved').length;
-    const pending = filteredApps.filter((a) => !a.status || String(a.status).toLowerCase() === 'pending').length;
-    const lunas = filteredApps.filter((a) => {
-      const p = String(a.statusPembayaran || '').toLowerCase();
-      return p.includes('lunas') && !p.includes('belum');
-    }).length;
-    return { total, approved, pending, lunas };
-  }, [filteredApps]);
+    const total = baseScopedApps.length;
+    const approved = baseScopedApps.filter((a) => String(a.status || '').toLowerCase() === 'approved').length;
+    const pending = baseScopedApps.filter((a) => !a.status || String(a.status).toLowerCase() === 'pending').length;
+    const lunas = baseScopedApps.filter((a) => isAppLunas(a)).length;
+    const belumLunas = Math.max(0, total - lunas);
+    return { total, approved, pending, lunas, belumLunas };
+  }, [baseScopedApps]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / pageSize));
   const paginatedRows = useMemo(() => {
@@ -280,40 +288,127 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
 
   return (
     <div className="space-y-4">
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Total Peserta</span>
-            <Users size={15} className="text-slate-400" />
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{stats.total}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Terhubung ke database Anggota</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Terverifikasi</span>
-            <UserCheck size={15} className="text-emerald-600" />
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">{stats.approved}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Aktif mengikuti pelatihan</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Pembayaran Lunas</span>
-            <Wallet size={15} className="text-teal-600" />
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">{stats.lunas}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Administrasi terkonfirmasi</div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Menunggu Verifikasi</span>
-            <Clock size={15} className="text-amber-600" />
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-amber-700 tabular-nums">{stats.pending}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Perlu persetujuan admin</div>
-        </div>
+      {/* Interactive KPI Filter Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {[
+          {
+            key: 'all',
+            label: 'Total Peserta',
+            value: stats.total,
+            sub: 'Tampilkan semua peserta',
+            icon: Users,
+            iconClass: 'text-slate-500',
+            valueClass: 'text-slate-900',
+            activeCardClass: 'bg-slate-50 border-slate-400 ring-2 ring-slate-300/60',
+            hoverCardClass: 'hover:border-slate-300 hover:bg-slate-50/50',
+            isActive: filterStatus === 'Semua' && filterPayment === 'Semua',
+            onClick: () => {
+              setFilterStatus('Semua');
+              setFilterPayment('Semua');
+              setCurrentPage(1);
+            }
+          },
+          {
+            key: 'approved',
+            label: 'Terverifikasi',
+            value: stats.approved,
+            sub: 'Aktif mengikuti pelatihan',
+            icon: UserCheck,
+            iconClass: 'text-emerald-600',
+            valueClass: 'text-emerald-700',
+            activeCardClass: 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-400/35',
+            hoverCardClass: 'hover:border-emerald-300 hover:bg-emerald-50/30',
+            isActive: filterStatus === 'approved' && filterPayment === 'Semua',
+            onClick: () => {
+              const next = filterStatus === 'approved' && filterPayment === 'Semua' ? 'Semua' : 'approved';
+              setFilterStatus(next);
+              setFilterPayment('Semua');
+              setCurrentPage(1);
+            }
+          },
+          {
+            key: 'lunas',
+            label: 'Pembayaran Lunas',
+            value: stats.lunas,
+            sub: 'Administrasi terkonfirmasi',
+            icon: Wallet,
+            iconClass: 'text-teal-600',
+            valueClass: 'text-teal-700',
+            activeCardClass: 'bg-teal-50/70 border-teal-500 ring-2 ring-teal-400/35',
+            hoverCardClass: 'hover:border-teal-300 hover:bg-teal-50/30',
+            isActive: filterPayment === 'Lunas' && filterStatus === 'Semua',
+            onClick: () => {
+              const next = filterPayment === 'Lunas' && filterStatus === 'Semua' ? 'Semua' : 'Lunas';
+              setFilterPayment(next);
+              setFilterStatus('Semua');
+              setCurrentPage(1);
+            }
+          },
+          {
+            key: 'belum_lunas',
+            label: 'Belum Lunas',
+            value: stats.belumLunas,
+            sub: 'Menunggu pelunasan biaya',
+            icon: AlertTriangle,
+            iconClass: 'text-rose-600',
+            valueClass: 'text-rose-700',
+            activeCardClass: 'bg-rose-50/70 border-rose-500 ring-2 ring-rose-400/35',
+            hoverCardClass: 'hover:border-rose-300 hover:bg-rose-50/30',
+            isActive: filterPayment === 'Belum Lunas' && filterStatus === 'Semua',
+            onClick: () => {
+              const next = filterPayment === 'Belum Lunas' && filterStatus === 'Semua' ? 'Semua' : 'Belum Lunas';
+              setFilterPayment(next);
+              setFilterStatus('Semua');
+              setCurrentPage(1);
+            }
+          },
+          {
+            key: 'pending',
+            label: 'Menunggu Verifikasi',
+            value: stats.pending,
+            sub: 'Perlu persetujuan admin',
+            icon: Clock,
+            iconClass: 'text-amber-600',
+            valueClass: 'text-amber-700',
+            activeCardClass: 'bg-amber-50/70 border-amber-500 ring-2 ring-amber-400/35',
+            hoverCardClass: 'hover:border-amber-300 hover:bg-amber-50/30',
+            isActive: filterStatus === 'pending' && filterPayment === 'Semua',
+            onClick: () => {
+              const next = filterStatus === 'pending' && filterPayment === 'Semua' ? 'Semua' : 'pending';
+              setFilterStatus(next);
+              setFilterPayment('Semua');
+              setCurrentPage(1);
+            }
+          }
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              aria-pressed={card.isActive}
+              onClick={card.onClick}
+              title={`Filter: ${card.label}`}
+              className={`rounded-xl p-4 border text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+                card.isActive
+                  ? `${card.activeCardClass} shadow-sm`
+                  : `bg-white border-slate-200 shadow-xs ${card.hoverCardClass}`
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
+                <span className="truncate">{card.label}</span>
+                <Icon size={15} className={`shrink-0 ${card.iconClass}`} />
+              </div>
+              <div className={`mt-1.5 text-2xl font-bold tabular-nums ${card.valueClass}`}>{card.value}</div>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 mt-0.5">
+                <span className="truncate">{card.sub}</span>
+                {card.isActive && (
+                  <span className="font-semibold text-emerald-700 shrink-0">Aktif</span>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Action & Filter Toolbar */}

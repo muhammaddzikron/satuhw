@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Award, 
@@ -33,6 +33,7 @@ import {
   Sparkles,
   CreditCard,
   MessageCircle,
+  Share2,
   Upload,
   Trash2
 } from 'lucide-react';
@@ -63,7 +64,8 @@ import {
   computeConsolidatedEvaluation,
   EVALUATION_WEIGHTS,
   getAssignedTrainingActivitiesForUser,
-  isLegacySoloOrPlainJayaMelati1Activity
+  isLegacySoloOrPlainJayaMelati1Activity,
+  buildTrainingShareWhatsAppUrl
 } from '../utils/trainingUtils';
 import { 
   markNotificationAsRead, 
@@ -85,13 +87,19 @@ import {
 
 export default function PelatihanPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, isAuthenticated } = useAuthStore();
+  const sharedTrainingId = React.useMemo(() => {
+    const hashParams = new URLSearchParams(location.search || '');
+    const winParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
+    return (hashParams.get('id') || winParams.get('id') || '').trim();
+  }, [location.search]);
   
   const [trainingActivities, setTrainingActivities] = useState<TrainingActivityItem[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<TrainingActivityItem | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<string>('Jati 1');
   const [perspective, setPerspective] = useState<'peserta' | 'admin'>('peserta');
-  const [viewOtherTrainings, setViewOtherTrainings] = useState(false);
+  const [viewOtherTrainings, setViewOtherTrainings] = useState<boolean>(() => Boolean(sharedTrainingId));
   
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<any[]>([]);
@@ -1662,9 +1670,16 @@ export default function PelatihanPage() {
                   </div>
                 ) : trainingActivities.filter(act => act.status !== 'Tutup').length > 0 ? (
                   <div className="space-y-4">
-                    {trainingActivities
+                    {[...trainingActivities]
                       .filter(act => act.status !== 'Tutup')
+                      .sort((a, b) => {
+                        if (!sharedTrainingId) return 0;
+                        const aMatch = String(a.id || '').trim() === sharedTrainingId ? 1 : 0;
+                        const bMatch = String(b.id || '').trim() === sharedTrainingId ? 1 : 0;
+                        return bMatch - aMatch;
+                      })
                       .map((act) => {
+                        const isHighlightedShared = Boolean(sharedTrainingId && String(act.id || '').trim() === sharedTrainingId);
                         const { isVerified, userApplication } = isUserVerifiedForActivity(act);
                         const rawImg = act.gambarUrl || act.imageUrl || act.gambar || act.posterUrl || act.coverImage || act.thumbnailUrl;
                         const cleanRawImg = rawImg && !String(rawImg).includes('unsplash.com') ? rawImg : '';
@@ -1680,9 +1695,11 @@ export default function PelatihanPage() {
                             key={act.id}
                             className={cn(
                               "bg-white rounded-2xl border transition-colors overflow-hidden flex flex-col sm:flex-row",
-                              isVerified
-                                ? "border-emerald-300 bg-gradient-to-br from-emerald-50/40 via-white to-teal-50/30 shadow-xs"
-                                : "border-slate-200/80 hover:border-emerald-300 shadow-2xs"
+                              isHighlightedShared
+                                ? "border-emerald-500 ring-2 ring-emerald-500/20 shadow-md"
+                                : isVerified
+                                  ? "border-emerald-300 bg-gradient-to-br from-emerald-50/40 via-white to-teal-50/30 shadow-xs"
+                                  : "border-slate-200/80 hover:border-emerald-300 shadow-2xs"
                             )}
                           >
                             {/* Left Poster Image (matching Beranda card proportions) */}
@@ -1789,8 +1806,8 @@ export default function PelatihanPage() {
                                 </div>
                               )}
 
-                              {/* Full-width Action CTA (matching Beranda button style) */}
-                              <div className="pt-1">
+                              {/* Action Row: Primary CTA + Share WA */}
+                              <div className="pt-1 flex items-center gap-2">
                                 {isVerified ? (
                                   <button
                                     type="button"
@@ -1803,28 +1820,38 @@ export default function PelatihanPage() {
                                       }
                                       setActiveTab('materi');
                                     }}
-                                    className="w-full px-5 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                                    className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
                                   >
-                                    <GraduationCap size={16} />
+                                    <GraduationCap size={16} className="shrink-0" />
                                     <span>Buka Dasbor Pelatihan Saya</span>
-                                    <ChevronRight size={15} />
+                                    <ChevronRight size={15} className="shrink-0" />
                                   </button>
                                 ) : userApplication ? (
-                                  <div className="w-full px-5 py-3 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2">
-                                    <Clock size={16} />
+                                  <div className="flex-1 px-4 py-3 bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 whitespace-nowrap">
+                                    <Clock size={16} className="shrink-0" />
                                     <span>Menunggu Verifikasi Admin</span>
                                   </div>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => openRegisterModal(act)}
-                                    className="w-full px-5 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                                    className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
                                   >
-                                    <GraduationCap size={16} />
+                                    <GraduationCap size={16} className="shrink-0" />
                                     <span>Daftar Pelatihan</span>
-                                    <ChevronRight size={15} />
+                                    <ChevronRight size={15} className="shrink-0" />
                                   </button>
                                 )}
+                                <a
+                                  href={buildTrainingShareWhatsAppUrl(act)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Bagikan info & link pelatihan ini ke WhatsApp"
+                                  className="px-3.5 py-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                                >
+                                  <Share2 size={15} className="text-emerald-600 shrink-0" />
+                                  <span>Share WA</span>
+                                </a>
                               </div>
                             </div>
                           </div>

@@ -2572,4 +2572,50 @@ export const sanitizeTrainingSettingsObject = (settingsObj: any): any => {
   return next;
 };
 
+export const buildTrainingDirectUrl = (training?: any): string => {
+  if (typeof window === 'undefined') return '';
+  const origin = window.location.origin;
+  const actId = String(typeof training === 'string' ? training : (training?.id || '')).trim();
+  if (!actId) {
+    return `${origin}/pelatihan`;
+  }
+  return `${origin}/pelatihan?id=${encodeURIComponent(actId)}`;
+};
+
+export const buildTrainingShareWhatsAppText = (training: any): string => {
+  const title = String(training?.namaKegiatan || training?.jenisPelatihan || 'Pelatihan HW Jawa Tengah').trim();
+  const jenjang = String(training?.jenisPelatihan || training?.tingkatan || '').trim();
+  const deskripsi = String(training?.deskripsi || '').trim();
+  const lokasi = String(training?.lokasiPelatihan || training?.lokasi || training?.location || '').trim();
+  const tanggal = String(training?.tanggalPelatihan || training?.tanggal || training?.startDate || '').trim();
+  const biaya = String(training?.biayaPelatihan || training?.biaya || '').trim();
+  const directUrl = buildTrainingDirectUrl(training);
+
+  const lines: string[] = [
+    `Assalamu'alaikum Wr. Wb.`,
+    `Mari ikuti pelatihan resmi Hizbul Wathan Jawa Tengah:`,
+    `*${title}*`,
+  ];
+  if (jenjang && !title.toLowerCase().includes(jenjang.toLowerCase())) {
+    lines.push(`Jenjang: ${jenjang}`);
+  }
+  if (deskripsi) {
+    lines.push(deskripsi);
+  }
+  lines.push('');
+  if (tanggal) lines.push(`Tanggal: ${tanggal}`);
+  if (lokasi) lines.push(`Lokasi: ${lokasi}`);
+  if (biaya) lines.push(`Biaya: ${biaya}`);
+  lines.push('');
+  lines.push(`Informasi lengkap & pendaftaran pelatihan melalui link:`);
+  lines.push(directUrl);
+
+  return lines.join('\n');
+};
+
+export const buildTrainingShareWhatsAppUrl = (training: any): string => {
+  const text = buildTrainingShareWhatsAppText(training);
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+};
+
 

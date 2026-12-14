@@ -9,7 +9,13 @@ if (typeof window !== 'undefined') {
   const { pathname, search, hash } = window.location;
   if (
     !hash &&
-    (pathname === '/artikel' || pathname.startsWith('/artikel/') || pathname === '/kegiatan')
+    (
+      pathname === '/artikel' ||
+      pathname.startsWith('/artikel/') ||
+      pathname === '/kegiatan' ||
+      pathname === '/pelatihan' ||
+      pathname === '/daftar-pelatihan'
+    )
   ) {
     const targetHash = `#${pathname}${search}`;
     window.history.replaceState(null, '', `/${targetHash}`);
