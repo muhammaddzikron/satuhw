@@ -197,7 +197,7 @@ const Header = React.memo(() => {
         </Link>
 
         {/* Zone 2: Clean Single-Line Nav Links on Desktop across all pages */}
-        <nav className="hidden md:flex items-center gap-6 shrink-0" aria-label="Navigasi Utama">
+        <nav className="hidden md:flex items-center gap-4 lg:gap-6 shrink-0" aria-label="Navigasi Utama">
           <Link to="/" className={navLinkClass(location.pathname === '/')}>
             Beranda
           </Link>
@@ -210,13 +210,14 @@ const Header = React.memo(() => {
           <Link to="/pelatihan" className={navLinkClass(location.pathname === '/pelatihan')}>
             Pelatihan
           </Link>
-          <Link
-            to={isAuthenticated ? "/kwarda-ptma" : "/about"}
-            className={navLinkClass(
-              isAuthenticated ? location.pathname === '/kwarda-ptma' : location.pathname === '/about'
-            )}
-          >
-            {isAuthenticated ? 'Kwarda & PTMA' : 'Profil HW'}
+          <Link to="/playlist" className={navLinkClass(location.pathname === '/playlist')}>
+            Musik
+          </Link>
+          <Link to="/gallery" className={navLinkClass(location.pathname === '/gallery')}>
+            Video
+          </Link>
+          <Link to="/contact" className={navLinkClass(location.pathname === '/contact')}>
+            Kontak
           </Link>
         </nav>
 
