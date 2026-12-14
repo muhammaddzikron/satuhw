@@ -8855,9 +8855,35 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
                       settings={scopedSettings}
+                      isSuperAdmin={isSuperAdminAccount}
                       canDeleteParticipant={!isPelatihOnly}
                       canMoveTraining={!isPelatihOnly}
                       onOpenTestViewer={(app) => setViewingTestApp(app)}
+                      onOpenParticipantDashboard={(app) => {
+                        if (!isSuperAdminAccount || !app?.id) return;
+                        const identity = getUnifiedParticipantIdentity(app, trainingMemberLookupMap);
+                        const enrichedSnapshot = {
+                          ...app,
+                          nama: identity.nama || app.nama || app.namaLengkap || '',
+                          namaLengkap: identity.nama || app.namaLengkap || app.nama || '',
+                          noKta: identity.noKta || app.noKta || app.nomorKta || '',
+                          nomorKta: identity.noKta || app.nomorKta || app.noKta || '',
+                          email: identity.email || app.email || '',
+                          noWa: identity.noWa || app.noWa || app.noHp || '',
+                          asalDaerah: identity.asalDaerah || app.asalDaerah || '',
+                          qabilah: identity.qabilah || app.qabilah || '',
+                          photo: identity.photo || app.photo || ''
+                        };
+                        try {
+                          sessionStorage.setItem(
+                            'hw_superadmin_preview_training_app',
+                            JSON.stringify(enrichedSnapshot)
+                          );
+                        } catch {
+                          // ignore sessionStorage error
+                        }
+                        navigate(`/pelatihan?previewAppId=${encodeURIComponent(String(app.id))}`);
+                      }}
                       onOpenAddModal={() => {
                         setAddParticipantMode('select');
                         const createdOptions = getCreatedTrainingProgramOptions();

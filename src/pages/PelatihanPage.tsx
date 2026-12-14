@@ -40,7 +40,7 @@ import {
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { isOnlyTrainingActivity } from '../utils/activityUtils';
-import { isAdminPortalUser } from '../utils/authRoles';
+import { isAdminPortalUser, isSuperAdminUser } from '../utils/authRoles';
 import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
 import { PenugasanWajib2Panel } from '../components/training/PenugasanWajib2Panel';
@@ -94,21 +94,79 @@ export default function PelatihanPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, isAuthenticated } = useAuthStore();
+  const isSuperAdmin = isSuperAdminUser(user);
   const sharedTrainingId = React.useMemo(() => {
     const hashParams = new URLSearchParams(location.search || '');
     const winParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
     return (hashParams.get('id') || winParams.get('id') || '').trim();
   }, [location.search]);
+
+  const previewAppId = React.useMemo(() => {
+    const hashParams = new URLSearchParams(location.search || '');
+    const winParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search || '') : new URLSearchParams();
+    return (hashParams.get('previewAppId') || winParams.get('previewAppId') || '').trim();
+  }, [location.search]);
+
+  const isSuperAdminPreviewMode = Boolean(isSuperAdmin && previewAppId);
+
+  const previewSnapshotApp = React.useMemo(() => {
+    if (!isSuperAdminPreviewMode || typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('hw_superadmin_preview_training_app');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && String(parsed.id || '') === previewAppId) {
+        return parsed;
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+    return null;
+  }, [isSuperAdminPreviewMode, previewAppId]);
+
+  const resolveSuperAdminPreviewApp = React.useCallback(
+    (appsList: any[]) => {
+      if (!isSuperAdminPreviewMode) return null;
+      const liveApp = (appsList || []).find((a: any) => String(a?.id || '') === previewAppId) || null;
+      if (!liveApp) return previewSnapshotApp || null;
+      if (!previewSnapshotApp) return liveApp;
+      return {
+        ...previewSnapshotApp,
+        ...liveApp,
+        nama: liveApp.nama || previewSnapshotApp.nama || '',
+        namaLengkap: liveApp.namaLengkap || liveApp.nama || previewSnapshotApp.namaLengkap || previewSnapshotApp.nama || '',
+        noKta: liveApp.noKta || liveApp.nomorKta || previewSnapshotApp.noKta || previewSnapshotApp.nomorKta || '',
+        nomorKta: liveApp.nomorKta || liveApp.noKta || previewSnapshotApp.nomorKta || previewSnapshotApp.noKta || '',
+        photo: liveApp.photo || (liveApp as any).foto || (liveApp as any).fotoUrl || previewSnapshotApp.photo || '',
+        asalDaerah: liveApp.asalDaerah || previewSnapshotApp.asalDaerah || '',
+        qabilah: liveApp.qabilah || previewSnapshotApp.qabilah || ''
+      };
+    },
+    [isSuperAdminPreviewMode, previewAppId, previewSnapshotApp]
+  );
+
+  const exitSuperAdminPreview = () => {
+    try {
+      sessionStorage.removeItem('hw_superadmin_preview_training_app');
+    } catch {
+      // ignore storage error
+    }
+    navigate('/admin?tab=pelatihan&subtab=peserta');
+  };
   
   const [trainingActivities, setTrainingActivities] = useState<TrainingActivityItem[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<TrainingActivityItem | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<string>('Jati 1');
   const [perspective, setPerspective] = useState<'peserta' | 'admin'>('peserta');
-  const [viewOtherTrainings, setViewOtherTrainings] = useState<boolean>(() => Boolean(sharedTrainingId));
+  const [viewOtherTrainings, setViewOtherTrainings] = useState<boolean>(() => Boolean(sharedTrainingId && !previewAppId));
   
   const [loading, setLoading] = useState(true);
   const [applications, setApplications] = useState<any[]>([]);
   const [userApp, setUserApp] = useState<any | null>(null);
+  const previewTargetApp = React.useMemo(
+    () => (isSuperAdminPreviewMode ? resolveSuperAdminPreviewApp(applications) : null),
+    [isSuperAdminPreviewMode, resolveSuperAdminPreviewApp, applications]
+  );
   const [portalBanner, setPortalBanner] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; onConfirm: () => Promise<void> | void } | null>(null);
 
@@ -236,7 +294,11 @@ export default function PelatihanPage() {
 
       // Find user app for selected level or activity
       let resolvedAppForMateri: any = null;
-      if (user) {
+      if (isSuperAdminPreviewMode) {
+        const targetPreview = resolveSuperAdminPreviewApp(apps || []);
+        resolvedAppForMateri = targetPreview;
+        setUserApp(targetPreview || null);
+      } else if (user) {
         const myApp = findUserAppForLevel(apps || [], user, selectedActivity?.jenisPelatihan || selectedLevel);
         resolvedAppForMateri = myApp;
         setUserApp(myApp || null);
@@ -445,6 +507,10 @@ export default function PelatihanPage() {
 
   // Keep userApp reactive whenever applications list, user, or selected level/activity updates
   useEffect(() => {
+    if (isSuperAdminPreviewMode) {
+      setUserApp(previewTargetApp || null);
+      return;
+    }
     if (!user) {
       setUserApp(null);
       return;
@@ -477,16 +543,20 @@ export default function PelatihanPage() {
         }
       }
     }
-  }, [applications, user?.id, user?.email, (user as any)?.trainingAppId, selectedActivity?.jenisPelatihan, selectedLevel]);
+  }, [applications, user?.id, user?.email, (user as any)?.trainingAppId, selectedActivity?.jenisPelatihan, selectedLevel, isSuperAdminPreviewMode, previewTargetApp]);
 
   useEffect(() => {
+    if (isSuperAdminPreviewMode) {
+      setPerspective('peserta');
+      return;
+    }
     const isRealAdmin = isAdminPortalUser(user);
     if (isRealAdmin) {
       setPerspective('admin');
     } else {
       setPerspective('peserta');
     }
-  }, [user?.role, user?.email, (user as any)?.adminType]);
+  }, [user?.role, user?.email, (user as any)?.adminType, isSuperAdminPreviewMode]);
 
   // Automatically mark training notifications as read once user opens the Pelatihan page
   useEffect(() => {
@@ -683,9 +753,13 @@ export default function PelatihanPage() {
     }) || null;
   };
 
-  const approvedUserApps = user
-    ? applications.filter((a: any) => isUserAppMatch(a, user) && isAppApproved(a))
-    : [];
+  const approvedUserApps = isSuperAdminPreviewMode
+    ? previewTargetApp
+      ? [previewTargetApp]
+      : []
+    : user
+      ? applications.filter((a: any) => isUserAppMatch(a, user) && isAppApproved(a))
+      : [];
 
   const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'piagam' = 'materi') => {
     const normLevel = normalizeLevelCode(app?.pelatihanAkanDiikuti);
@@ -717,6 +791,9 @@ export default function PelatihanPage() {
   const isUserVerifiedForActivity = (
     activityOrJenis: TrainingActivityItem | string
   ): { isVerified: boolean; userApplication: any | null } => {
+    if (isSuperAdminPreviewMode) {
+      return { isVerified: Boolean(previewTargetApp), userApplication: previewTargetApp };
+    }
     if (!user) return { isVerified: false, userApplication: null };
 
     const isAdmin = isAdminPortalUser(user);
@@ -905,6 +982,7 @@ export default function PelatihanPage() {
 
   // Auto-reset open portal dashboard if participant is not logged in, deleted, rejected, or not verified
   useEffect(() => {
+    if (isSuperAdminPreviewMode) return;
     if (perspective === 'peserta') {
       if (!user || approvedUserApps.length === 0) {
         if (selectedActivity) {
@@ -919,14 +997,21 @@ export default function PelatihanPage() {
         }
       }
     }
-  }, [selectedActivity, applications, perspective, user, approvedUserApps.length]);
+  }, [selectedActivity, applications, perspective, user, approvedUserApps.length, isSuperAdminPreviewMode]);
 
-  // Auto-open active participant dashboard ONLY if logged-in user is verified/approved and not browsing other trainings
+  // Auto-open active participant dashboard ONLY if logged-in user is verified/approved (or Super Admin preview mode)
   useEffect(() => {
+    if (isSuperAdminPreviewMode) {
+      if (previewTargetApp && (!selectedActivity || String(userApp?.id || '') !== String(previewTargetApp.id || ''))) {
+        setViewOtherTrainings(false);
+        openApprovedPortal(previewTargetApp, 'materi');
+      }
+      return;
+    }
     if (perspective === 'peserta' && user && approvedUserApps.length > 0 && !selectedActivity && !viewOtherTrainings) {
       openApprovedPortal(approvedUserApps[0], 'materi');
     }
-  }, [approvedUserApps.length, selectedActivity, viewOtherTrainings, perspective, user?.id]);
+  }, [approvedUserApps.length, selectedActivity, viewOtherTrainings, perspective, user?.id, isSuperAdminPreviewMode, previewTargetApp, trainingActivities.length]);
 
   // Keep selectedActivity synced with latest trainingActivities metadata (e.g. proposalUrl, jadwalUrl)
   useEffect(() => {
@@ -1028,7 +1113,7 @@ export default function PelatihanPage() {
       const attResult = recordStructuredAttendance(
         currentApp.kehadiran,
         {
-          memberId: String(currentApp.userId || user?.id || ''),
+          memberId: String(currentApp.userId || (isSuperAdminPreviewMode ? '' : user?.id) || ''),
           registrationId: String(currentApp.id || ''),
           trainingId: String(selectedActivity?.id || currentApp.activityId || resolvedProgramMeta.jenjangKey || ''),
           curriculumId: resolvedProgramMeta.jenjangKey,
@@ -1041,8 +1126,8 @@ export default function PelatihanPage() {
       const updatedKehadiranStr = JSON.stringify(attResult.updatedMap);
       const updatedUserApp = {
         ...currentApp,
-        email: currentApp.email || user?.email || '',
-        noKta: currentApp.noKta || (user as any)?.noKta || (user as any)?.nomorKta || '',
+        email: currentApp.email || (isSuperAdminPreviewMode ? '' : user?.email) || '',
+        noKta: currentApp.noKta || (isSuperAdminPreviewMode ? '' : ((user as any)?.noKta || (user as any)?.nomorKta)) || '',
         kehadiran: updatedKehadiranStr,
         updatedAt: new Date().toISOString()
       };
@@ -1053,7 +1138,7 @@ export default function PelatihanPage() {
         prev.map(app =>
           app.id === currentApp.id ||
           isSameTrainingParticipant(app, updatedUserApp) ||
-          (user && isUserAppMatch(app, user) && normalizeLevelCode(app.pelatihanAkanDiikuti) === normalizeLevelCode(currentApp.pelatihanAkanDiikuti))
+          (!isSuperAdminPreviewMode && user && isUserAppMatch(app, user) && normalizeLevelCode(app.pelatihanAkanDiikuti) === normalizeLevelCode(currentApp.pelatihanAkanDiikuti))
             ? { ...app, kehadiran: updatedKehadiranStr, updatedAt: updatedUserApp.updatedAt }
             : app
         )
@@ -1147,7 +1232,7 @@ export default function PelatihanPage() {
     setUserApp(updatedUserApp);
     setApplications((prev) =>
       prev.map((app) =>
-        app.id === currentApp.id || (user && isUserAppMatch(app, user))
+        app.id === currentApp.id || (!isSuperAdminPreviewMode && user && isUserAppMatch(app, user))
           ? { ...app, tugas: updatedTasksStr }
           : app
       )
@@ -1165,8 +1250,10 @@ export default function PelatihanPage() {
           (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
           normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
       ) || approvedUserApps[0];
-    const currentApp = userApp && isAppApproved(userApp) ? userApp : matchedApproved;
-    if (!currentApp || !isAppApproved(currentApp)) {
+    const currentApp = isSuperAdminPreviewMode
+      ? (userApp || matchedApproved)
+      : (userApp && isAppApproved(userApp) ? userApp : matchedApproved);
+    if (!currentApp || (!isSuperAdminPreviewMode && !isAppApproved(currentApp))) {
       setUserApp(null);
       setSelectedActivity(null);
       showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
@@ -1242,8 +1329,10 @@ export default function PelatihanPage() {
           (selectedActivity && isAppMatchingActivity(a, selectedActivity)) ||
           normalizeLevelCode(a.pelatihanAkanDiikuti) === normalizeLevelCode(selectedActivity?.jenisPelatihan || selectedLevel)
       ) || approvedUserApps[0];
-    const currentApp = userApp && isAppApproved(userApp) ? userApp : matchedApproved;
-    if (!currentApp || !isAppApproved(currentApp)) {
+    const currentApp = isSuperAdminPreviewMode
+      ? (userApp || matchedApproved)
+      : (userApp && isAppApproved(userApp) ? userApp : matchedApproved);
+    if (!currentApp || (!isSuperAdminPreviewMode && !isAppApproved(currentApp))) {
       setUserApp(null);
       setSelectedActivity(null);
       showPortalBanner('error', 'Anda tidak lagi terdaftar sebagai peserta aktif pada pelatihan ini.');
@@ -1454,14 +1543,14 @@ export default function PelatihanPage() {
       {/* Top Header & Navigation */}
       <div className="flex items-center justify-between">
         <button 
-          onClick={() => navigate(-1)} 
+          onClick={() => (isSuperAdminPreviewMode ? exitSuperAdminPreview() : navigate(-1))} 
           className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-gray-500 hover:text-hw-green transition-colors cursor-pointer"
         >
           <ChevronLeft size={16} />
-          Kembali
+          {isSuperAdminPreviewMode ? 'Kembali ke Data Peserta' : 'Kembali'}
         </button>
 
-        {isAppointedJayaMatahariTrainer && (
+        {!isSuperAdminPreviewMode && isAppointedJayaMatahariTrainer && (
           <div className="bg-gray-100 p-1 rounded-2xl flex items-center border border-gray-200/60 shadow-xs">
             <button
               onClick={() => setPerspective('peserta')}
@@ -1481,6 +1570,47 @@ export default function PelatihanPage() {
           </div>
         )}
       </div>
+
+      {/* Super Admin Participant Dashboard Preview Banner */}
+      {isSuperAdminPreviewMode && (
+        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4 border border-indigo-400/30 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 mt-0.5">
+              <Shield size={18} className="text-amber-300" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-300 text-indigo-950">
+                  Akses Super Admin
+                </span>
+                <span className="text-[11px] font-semibold text-indigo-200">
+                  Melihat Dasbor Pelatihan Peserta
+                </span>
+              </div>
+              <p className="text-sm sm:text-base font-black text-white truncate">
+                {previewTargetApp?.nama || previewTargetApp?.namaLengkap || 'Memuat data peserta...'}
+              </p>
+              <p className="text-[11px] text-indigo-100/90 truncate">
+                {[
+                  previewTargetApp?.noKta || previewTargetApp?.nomorKta ? `KTA: ${previewTargetApp.noKta || previewTargetApp.nomorKta}` : 'KTA: -',
+                  previewTargetApp?.asalDaerah || '',
+                  previewTargetApp?.pelatihanAkanDiikuti || ''
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={exitSuperAdminPreview}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-indigo-50 text-indigo-950 text-xs font-black transition-all shadow-xs cursor-pointer shrink-0 self-start sm:self-center"
+          >
+            <ArrowLeft size={14} />
+            <span>Kembali ke Data Peserta</span>
+          </button>
+        </div>
+      )}
 
       {portalBanner && (
         <div
@@ -1547,7 +1677,7 @@ export default function PelatihanPage() {
         /* ========================================================================= */
         <div className="space-y-6">
           {/* Pengelolaan Pelatihan Ditugaskan Card (Muncul untuk Pelatih & Asisten Pelatih yang ditugaskan di pelatihan) */}
-          {(() => {
+          {!isSuperAdminPreviewMode && (() => {
             const assignedEntries = getAssignedTrainingActivitiesForUser(
               user,
               trainingSettings,
@@ -1934,6 +2064,10 @@ export default function PelatihanPage() {
                         );
                       })}
                     </div>
+                  ) : isSuperAdminPreviewMode ? (
+                    <span className="text-[10px] font-black bg-indigo-600 text-white px-3 py-1.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
+                      <Shield size={13} /> Mode Super Admin · Dasbor Peserta
+                    </span>
                   ) : (
                     <span className="text-[10px] font-black bg-emerald-500 text-white px-3 py-1.5 rounded-full uppercase tracking-wider shadow-xs flex items-center gap-1">
                       <CheckCircle2 size={13} /> Peserta Aktif Terverifikasi
@@ -1941,29 +2075,44 @@ export default function PelatihanPage() {
                   )}
                 </div>
 
-                <button
-                  onClick={() => {
-                    setViewOtherTrainings(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 bg-gray-100 hover:bg-emerald-50 hover:text-emerald-800 text-gray-700 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all cursor-pointer self-start sm:self-center border border-gray-200"
-                >
-                  <Calendar size={15} className="text-hw-green" />
-                  <span>Jadwal Pelatihan Lain yang Dibuka</span>
-                </button>
+                {isSuperAdminPreviewMode ? (
+                  <button
+                    type="button"
+                    onClick={exitSuperAdminPreview}
+                    className="inline-flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all cursor-pointer self-start sm:self-center border border-indigo-200"
+                  >
+                    <ArrowLeft size={15} className="text-indigo-700" />
+                    <span>Kembali ke Data Peserta (Admin)</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => {
+                      setViewOtherTrainings(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 bg-gray-100 hover:bg-emerald-50 hover:text-emerald-800 text-gray-700 text-xs font-black uppercase tracking-wider px-3.5 py-2 rounded-xl transition-all cursor-pointer self-start sm:self-center border border-gray-200"
+                  >
+                    <Calendar size={15} className="text-hw-green" />
+                    <span>Jadwal Pelatihan Lain yang Dibuka</span>
+                  </button>
+                )}
               </div>
 
               {/* Salam Pembuka Peserta Pelatihan Hizbul Wathan */}
               {(() => {
                 const participantName =
-                  String(userApp?.nama || userApp?.namaLengkap || user?.namaLengkap || 'Peserta Pelatihan').trim();
+                  String(
+                    userApp?.nama ||
+                      userApp?.namaLengkap ||
+                      (!isSuperAdminPreviewMode ? user?.namaLengkap : '') ||
+                      'Peserta Pelatihan'
+                  ).trim();
                 const rawParticipantPhoto = String(
                   userApp?.photo ||
                     (userApp as any)?.foto ||
                     (userApp as any)?.fotoUrl ||
-                    user?.photo ||
-                    (user as any)?.foto ||
-                    (user as any)?.fotoUrl ||
-                    ''
+                    (!isSuperAdminPreviewMode
+                      ? user?.photo || (user as any)?.foto || (user as any)?.fotoUrl || ''
+                      : '')
                 ).trim();
                 const resolvedParticipantPhoto = rawParticipantPhoto
                   ? getCorsSafeUrl(getDriveDirectLink(rawParticipantPhoto) || rawParticipantPhoto) || rawParticipantPhoto
@@ -1975,7 +2124,7 @@ export default function PelatihanPage() {
                   .map((w) => w[0]?.toUpperCase() || '')
                   .join('') || 'HW';
                 const participantOrigin = String(
-                  userApp?.asalDaerah || user?.asalKwarda || userApp?.qabilah || ''
+                  userApp?.asalDaerah || (!isSuperAdminPreviewMode ? user?.asalKwarda : '') || userApp?.qabilah || ''
                 ).trim();
 
                 return (
@@ -3484,8 +3633,7 @@ export default function PelatihanPage() {
                         const detectedName =
                           userApp?.nama ||
                           userApp?.namaLengkap ||
-                          user?.namaLengkap ||
-                          user?.nama ||
+                          (!isSuperAdminPreviewMode ? (user?.namaLengkap || user?.nama) : '') ||
                           'Peserta Pelatihan';
                         const detectedPenyelenggara =
                           selectedActivity?.lokasiPelatihan ||
@@ -3555,7 +3703,7 @@ export default function PelatihanPage() {
                                 initialData={buildDefaultPelatihanPiagamData(
                                   userApp,
                                   selectedActivity,
-                                  user?.namaLengkap
+                                  isSuperAdminPreviewMode ? undefined : user?.namaLengkap
                                 )}
                                 editable={false}
                               />
@@ -3955,11 +4103,11 @@ export default function PelatihanPage() {
         const testQuestions = getQuestionsForTarget(trainingSettings, testTargetKey, activeTestModal.type);
 
         const participantData = {
-          id: userApp?.id || `app-${user?.id || Date.now()}`,
-          nama: userApp?.nama || user?.namaLengkap || user?.nama || 'Peserta Pelatihan',
-          email: userApp?.email || user?.email || '',
+          id: userApp?.id || `app-${(!isSuperAdminPreviewMode && user?.id) || Date.now()}`,
+          nama: userApp?.nama || userApp?.namaLengkap || (!isSuperAdminPreviewMode ? (user?.namaLengkap || user?.nama) : '') || 'Peserta Pelatihan',
+          email: userApp?.email || (!isSuperAdminPreviewMode ? user?.email : '') || '',
           tingkatan: userApp?.pelatihanAkanDiikuti || selectedActivity?.jenisPelatihan || selectedLevel || 'Jati 1',
-          asalDaerah: userApp?.asalDaerah || user?.asalKwarda || 'Jawa Tengah'
+          asalDaerah: userApp?.asalDaerah || (!isSuperAdminPreviewMode ? user?.asalKwarda : '') || 'Jawa Tengah'
         };
 
         let existingSubmission: any = undefined;
@@ -4066,7 +4214,7 @@ export default function PelatihanPage() {
                   return prev.map(a =>
                     hasIdMatch
                       ? (String(a.id) === String(targetApp.id) ? updatedApp : a)
-                      : (user && isUserAppMatch(a, user) ? updatedApp : a)
+                      : (!isSuperAdminPreviewMode && user && isUserAppMatch(a, user) ? updatedApp : a)
                   );
                 });
 

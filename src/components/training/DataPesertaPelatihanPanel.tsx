@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Search, Plus, FileSpreadsheet, FileText, CheckCircle2, Clock, XCircle,
-  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft, Loader2
+  Edit2, Trash2, MessageCircle, Eye, UserCheck, AlertTriangle, X, Users, Wallet, ArrowRightLeft, Loader2, LogIn
 } from 'lucide-react';
 import {
   normalizeTrainingKey,
@@ -42,6 +42,8 @@ interface DataPesertaPelatihanPanelProps {
   onExportExcel: (filteredRows: any[]) => void;
   onExportPdf: (filteredRows: any[]) => void;
   onOpenTestViewer?: (app: any) => void;
+  onOpenParticipantDashboard?: (app: any) => void;
+  isSuperAdmin?: boolean;
   canDeleteParticipant?: boolean;
   canMoveTraining?: boolean;
 }
@@ -65,6 +67,8 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
   onExportExcel,
   onExportPdf,
   onOpenTestViewer,
+  onOpenParticipantDashboard,
+  isSuperAdmin = false,
   canDeleteParticipant = true,
   canMoveTraining = true
 }) => {
@@ -916,6 +920,16 @@ export const DataPesertaPelatihanPanel: React.FC<DataPesertaPelatihanPanelProps>
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center justify-end gap-1">
+                          {isSuperAdmin && onOpenParticipantDashboard && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenParticipantDashboard(app)}
+                              className="p-1.5 rounded-lg text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 cursor-pointer"
+                              title="Masuk ke Dasbor Pelatihan Peserta (Khusus Super Admin)"
+                            >
+                              <LogIn size={14} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setDetailApp(app)}
