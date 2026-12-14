@@ -10059,11 +10059,6 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             onClose={() => setViewingTestApp(null)}
             application={liveViewingApp}
             settings={settings}
-            questions={getQuestionsForTarget(
-              settings,
-              liveViewingApp.activityId || liveViewingApp.pelatihanAkanDiikuti || liveViewingApp.jenisPelatihan || 'global',
-              'pre_test'
-            )}
             onUpdateApplication={(updatedApp) => {
               setTrainingApps(prev => {
                 const updated = prev.map(a => a.id === updatedApp.id ? updatedApp : a);

@@ -8,6 +8,8 @@ import {
   TestQuestion,
   TestScheduleSettings,
   DEFAULT_50_QUESTIONS,
+  normalizeTestQuestions,
+  normalizeAnswerKey,
   prepareParticipantTestSession,
   evaluateParticipantTest
 } from '../../data/trainingQuestions';
@@ -36,6 +38,8 @@ interface ParticipantTestModalProps {
     totalWeight?: number;
     passed?: boolean;
     answers: Record<number, string>;
+    questionIds?: number[];
+    selectedTexts?: Record<number, string>;
     submittedAt: string;
     attemptNumber?: number;
   }) => Promise<void>;
@@ -52,8 +56,7 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
   onSubmitTest
 }) => {
   const activeRawPool = useMemo<TestQuestion[]>(() => {
-    if (Array.isArray(questions) && questions.length > 0) return questions;
-    return Array.isArray(DEFAULT_50_QUESTIONS) ? DEFAULT_50_QUESTIONS : [];
+    return normalizeTestQuestions(questions);
   }, [questions]);
 
   const [safeQuestions, setSafeQuestions] = useState<ParticipantSafeQuestion[]>([]);
@@ -70,6 +73,9 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
 
   const sessionInitKeyRef = React.useRef<string | null>(null);
   const sessionRawPoolRef = React.useRef<TestQuestion[]>(activeRawPool);
+  const answersRef = React.useRef<Record<number, string>>({});
+  const safeQuestionsRef = React.useRef<ParticipantSafeQuestion[]>([]);
+  const sessionTokenMapRef = React.useRef<Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>>({});
 
   useEffect(() => {
     if (!isOpen) {
@@ -98,16 +104,43 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
       } catch {
         subObj = {};
       }
-      setTestCompletedResult(subObj);
-      setAnswers(subObj?.answers || {});
-      const { safeQuestions: readOnlyQs } = prepareParticipantTestSession(activeRawPool, {
-        ...testSettings,
-        shuffleQuestions: false,
-        shuffleOptions: false,
-        questionCount: 0
+      const rawSubmittedAnswers =
+        subObj?.answers && typeof subObj.answers === 'object' ? subObj.answers : {};
+      const normalizedSubmittedAnswers: Record<number, string> = {};
+      Object.entries(rawSubmittedAnswers).forEach(([k, v]) => {
+        const numKey = Number(k);
+        const cleanVal = String(v ?? '').toLowerCase().trim();
+        if (Number.isFinite(numKey) && cleanVal) {
+          normalizedSubmittedAnswers[numKey] = cleanVal;
+        }
       });
+
+      const submittedIdList: number[] = Array.isArray(subObj?.questionIds)
+        ? subObj.questionIds.map(Number).filter((n: number) => Number.isFinite(n))
+        : [];
+      const reviewPool =
+        submittedIdList.length > 0
+          ? submittedIdList
+              .map((qid) => activeRawPool.find((q) => Number(q.id) === qid))
+              .filter(Boolean) as TestQuestion[]
+          : activeRawPool;
+
+      setTestCompletedResult(subObj);
+      setAnswers(normalizedSubmittedAnswers);
+      answersRef.current = normalizedSubmittedAnswers;
+      const { safeQuestions: readOnlyQs } = prepareParticipantTestSession(
+        reviewPool.length > 0 ? reviewPool : activeRawPool,
+        {
+          ...testSettings,
+          shuffleQuestions: false,
+          shuffleOptions: false,
+          questionCount: 0
+        }
+      );
       setSafeQuestions(readOnlyQs);
+      safeQuestionsRef.current = readOnlyQs;
       setSessionTokenMap({});
+      sessionTokenMapRef.current = {};
       setCurrentIdx(0);
     } else {
       const { safeQuestions: freshSafe, sessionTokenMap: tokenMap } = prepareParticipantTestSession(
@@ -115,8 +148,11 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
         testSettings
       );
       setSafeQuestions(freshSafe);
+      safeQuestionsRef.current = freshSafe;
       setSessionTokenMap(tokenMap);
+      sessionTokenMapRef.current = tokenMap;
       setAnswers({});
+      answersRef.current = {};
       setTestCompletedResult(null);
       setCurrentIdx(0);
       setTimeLeft((durationMinutes || 60) * 60);
@@ -154,13 +190,21 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
 
   const handleSelectOption = (questionId: number, optionKey: string) => {
     if (testCompletedResult || existingSubmission) return;
-    setAnswers((prev) => ({
-      ...prev,
-      [questionId]: optionKey
-    }));
+    const cleanKey = optionKey.toLowerCase().trim();
+    setAnswers((prev) => {
+      const next = {
+        ...prev,
+        [questionId]: cleanKey
+      };
+      answersRef.current = next;
+      return next;
+    });
   };
 
-  const answeredCount = Object.keys(answers).filter((k) => Boolean(answers[Number(k)])).length;
+  const answeredCount = safeQuestions.filter((q) => {
+    const v = answers[q.id] ?? (answers as any)[String(q.id)];
+    return Boolean(v && String(v).trim() !== '');
+  }).length;
   const totalCount = safeQuestions.length;
   const currentQuestion = safeQuestions[currentIdx] || safeQuestions[0];
 
@@ -175,14 +219,19 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
     setIsSubmitting(true);
     setSubmitError('');
     try {
-      // Grade against the exact question pool snapshotted for this session
+      // Grade against the exact question pool, presented questions, answers, and option map snapshotted for this session
       const gradingPool = sessionRawPoolRef.current.length > 0 ? sessionRawPoolRef.current : activeRawPool;
-      const presentedIds = new Set(safeQuestions.map((q) => q.id));
-      const presentedPool = gradingPool.filter((q) => presentedIds.has(q.id));
+      const presentedSafe = safeQuestionsRef.current.length > 0 ? safeQuestionsRef.current : safeQuestions;
+      const presentedAnswers = Object.keys(answersRef.current).length > 0 ? answersRef.current : answers;
+      const activeTokenMap =
+        Object.keys(sessionTokenMapRef.current).length > 0 ? sessionTokenMapRef.current : sessionTokenMap;
+
+      const presentedIds = new Set(presentedSafe.map((q) => String(q.id)));
+      const presentedPool = gradingPool.filter((q) => presentedIds.has(String(q.id)));
       const finalPool = presentedPool.length > 0 ? presentedPool : gradingPool;
 
       const kkm = testSettings?.passingScore || 70;
-      const evaluation = evaluateParticipantTest(answers, finalPool, kkm, sessionTokenMap);
+      const evaluation = evaluateParticipantTest(presentedAnswers, finalPool, kkm, activeTokenMap);
       const prevAttempts = Number(existingSubmission?.attemptNumber || 0);
       const submissionData = {
         testType,
@@ -193,22 +242,16 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
         totalWeight: evaluation.totalWeight,
         passed: evaluation.passed,
         answers: evaluation.canonicalAnswers,
+        questionIds: evaluation.questionIds,
+        selectedTexts: evaluation.selectedTexts,
         submittedAt: new Date().toISOString(),
         attemptNumber: prevAttempts + 1
       };
 
       await onSubmitTest(submissionData);
 
-      // Align review mode questions to canonical unshuffled order so answers highlight accurately
-      const { safeQuestions: canonicalQs } = prepareParticipantTestSession(finalPool, {
-        ...testSettings,
-        shuffleQuestions: false,
-        shuffleOptions: false,
-        questionCount: 0
-      });
-      setSafeQuestions(canonicalQs);
-      setSessionTokenMap({});
-      setAnswers(evaluation.canonicalAnswers);
+      // Keep the exact safeQuestions & presented answers on screen after submit so the
+      // A/B/C/D options the participant just clicked remain visually identical without jumping.
       setTestCompletedResult(submissionData);
       setCurrentIdx(0);
       setShowConfirmModal(false);
@@ -343,27 +386,39 @@ export const ParticipantTestModal: React.FC<ParticipantTestModalProps> = ({
 
               <div className="space-y-2">
                 {currentQuestion.options.map((opt) => {
-                  const isSelected = (answers[currentQuestion.id] || '').toLowerCase() === opt.key;
+                  const rawSelected =
+                    answers[currentQuestion.id] ?? (answers as any)[String(currentQuestion.id)] ?? '';
+                  const isSelected =
+                    normalizeAnswerKey(rawSelected, currentQuestion.type) === opt.key.toLowerCase();
                   return (
                     <button
                       key={opt.key}
                       type="button"
                       disabled={isReviewMode}
                       onClick={() => handleSelectOption(currentQuestion.id, opt.key)}
-                      className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start gap-3 cursor-pointer ${
+                      className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start justify-between gap-3 ${
+                        isReviewMode ? 'cursor-default' : 'cursor-pointer'
+                      } ${
                         isSelected
                           ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-500'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <span
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs uppercase shrink-0 ${
-                          isSelected ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {opt.key}
-                      </span>
-                      <span className="text-xs sm:text-sm font-medium text-slate-800 pt-1">{opt.label}</span>
+                      <div className="flex items-start gap-3 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs uppercase shrink-0 ${
+                            isSelected ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {opt.key}
+                        </span>
+                        <span className="text-xs sm:text-sm font-medium text-slate-800 pt-1">{opt.label}</span>
+                      </div>
+                      {isReviewMode && isSelected && (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-700 text-white shrink-0 self-center">
+                          Pilihan Anda
+                        </span>
+                      )}
                     </button>
                   );
                 })}

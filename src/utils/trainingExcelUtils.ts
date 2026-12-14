@@ -157,6 +157,9 @@ export const parseAndValidateQuestionExcel = async (
   const errors: ExcelImportErrorRow[] = [];
   const duplicates: ExcelImportErrorRow[] = [];
 
+  const usedIds = new Set<number>(
+    existingQuestions.map((q) => Number(q.id)).filter((n) => !isNaN(n) && n > 0)
+  );
   let nextId = existingQuestions.reduce((max, q) => Math.max(max, Number(q.id) || 0), 0) + 1;
 
   rows.forEach((row, index) => {
@@ -257,10 +260,17 @@ export const parseAndValidateQuestionExcel = async (
     }
 
     seenInFileSet.add(normPrompt);
-    const parsedId = Number(rawNum);
-    const finalId = !isNaN(parsedId) && parsedId > 0 && !existingQuestions.some((eq) => eq.id === parsedId) && !validQuestions.some((vq) => vq.id === parsedId)
-      ? parsedId
-      : nextId++;
+    const parsedId = Math.floor(Number(rawNum));
+    let finalId: number;
+    if (!isNaN(parsedId) && parsedId > 0 && !usedIds.has(parsedId)) {
+      finalId = parsedId;
+    } else {
+      while (usedIds.has(nextId)) {
+        nextId += 1;
+      }
+      finalId = nextId++;
+    }
+    usedIds.add(finalId);
 
     validQuestions.push({
       id: finalId,

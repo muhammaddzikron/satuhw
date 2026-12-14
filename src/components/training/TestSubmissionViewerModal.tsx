@@ -6,7 +6,10 @@ import {
 } from 'lucide-react';
 import { 
   TestQuestion, 
-  DEFAULT_50_QUESTIONS 
+  DEFAULT_50_QUESTIONS,
+  getQuestionsForTarget,
+  normalizeTestQuestions,
+  normalizeAnswerKey
 } from '../../data/trainingQuestions';
 import { resolveProgramAndCurriculum } from '../../data/trainingData';
 import { 
@@ -16,7 +19,6 @@ import {
   getAppAttendanceMap,
   extractAttendanceStatus,
   extractPenugasanWajib2,
-  reconstructAnswersForScore,
   generateSampleDataForSingleParticipant
 } from '../../utils/trainingUtils';
 import { sheetsService } from '../../services/sheetsService';
@@ -73,20 +75,15 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
 
   if (!isOpen || !currentApp) return null;
 
-  // Ensure activeQuestions is strictly a valid array
-  let activeQuestions: TestQuestion[] = Array.isArray(DEFAULT_50_QUESTIONS) ? DEFAULT_50_QUESTIONS : [];
-  if (Array.isArray(questions) && questions.length > 0) {
-    activeQuestions = questions;
-  } else if (questions && typeof questions === 'object') {
-    if (Array.isArray((questions as any).questions)) {
-      activeQuestions = (questions as any).questions;
-    } else {
-      const values = Object.values(questions).filter((v: any) => v && typeof v === 'object' && v.question);
-      if (values.length > 0) {
-        activeQuestions = values as TestQuestion[];
-      }
+  // Resolve settings early so we can pick the exact question bank for activeTab (pre_test vs post_test)
+  const resolvedSettings = settings || (() => {
+    try {
+      const s = localStorage.getItem('hw_settings');
+      return s ? JSON.parse(s) : {};
+    } catch {
+      return {};
     }
-  }
+  })();
 
   // Parse Pre Test Data
   const rawPreData = currentApp.preTestData || (currentApp as any)?.pretestdata || (currentApp as any)?.pre_test_data;
@@ -141,35 +138,82 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   const attendanceMap: Record<string, any> = getAppAttendanceMap(currentApp);
 
   const currentTestData = activeTab === 'pre_test' ? preTestData : postTestData;
+  const currentTabType: 'pre_test' | 'post_test' = activeTab === 'post_test' ? 'post_test' : 'pre_test';
+  const resolvedTargetKey =
+    currentTestData?.targetKey ||
+    currentApp.activityId ||
+    currentApp.pelatihanAkanDiikuti ||
+    currentApp.jenisPelatihan ||
+    currentApp.tingkatan ||
+    'global';
+
+  // Resolve the exact question bank for the active tab (Pre Test vs Post Test)
+  let baseTabQuestions: TestQuestion[] = getQuestionsForTarget(
+    resolvedSettings,
+    resolvedTargetKey,
+    currentTabType
+  );
+  if ((!baseTabQuestions || baseTabQuestions.length === 0) && questions) {
+    if (Array.isArray(questions) && questions.length > 0) {
+      baseTabQuestions = normalizeTestQuestions(questions);
+    } else if (typeof questions === 'object') {
+      if (Array.isArray((questions as any).questions)) {
+        baseTabQuestions = normalizeTestQuestions((questions as any).questions);
+      } else {
+        const values = Object.values(questions).filter((v: any) => v && typeof v === 'object' && v.question);
+        if (values.length > 0) {
+          baseTabQuestions = normalizeTestQuestions(values);
+        }
+      }
+    }
+  }
+  if (!baseTabQuestions || baseTabQuestions.length === 0) {
+    baseTabQuestions = normalizeTestQuestions(DEFAULT_50_QUESTIONS);
+  }
+
+  // If the submission recorded exact questionIds (e.g. subset via questionCount), display those exact questions
+  const submittedQuestionIds: number[] = Array.isArray(currentTestData?.questionIds)
+    ? currentTestData.questionIds.map(Number).filter((n: number) => Number.isFinite(n))
+    : [];
+  const activeQuestions: TestQuestion[] =
+    submittedQuestionIds.length > 0
+      ? (() => {
+          const subset = submittedQuestionIds
+            .map((qid) => baseTabQuestions.find((q) => Number(q.id) === qid))
+            .filter(Boolean) as TestQuestion[];
+          return subset.length > 0 ? subset : baseTabQuestions;
+        })()
+      : baseTabQuestions;
+
   const rawAnswers: Record<string | number, any> = 
-    (currentTestData && typeof currentTestData.answers === 'object' && currentTestData.answers !== null)
+    (currentTestData && typeof currentTestData.answers === 'object' && currentTestData.answers !== null && !Array.isArray(currentTestData.answers))
       ? currentTestData.answers
-      : (currentTestData && typeof currentTestData === 'object' && !Array.isArray(currentTestData) && !currentTestData.score ? currentTestData : {});
+      : {};
 
   const actualScore = currentTestData?.score !== undefined && currentTestData?.score !== null && currentTestData?.score !== ''
     ? Number(currentTestData.score) 
     : (activeTab === 'pre_test' ? preScore : postScore);
 
-  // Reconstruct answers if raw answers are missing or sparse (less than 10 questions)
-  const currentAnswers: Record<string | number, any> = 
-    (Object.keys(rawAnswers).length >= 10)
-      ? rawAnswers
-      : (actualScore !== null && actualScore !== undefined)
-        ? reconstructAnswersForScore(actualScore, activeQuestions, `${currentApp.id || currentApp.nama || currentApp.namaLengkap || 'seed'}_${activeTab}`)
-        : rawAnswers;
+  // Never fabricate fake A/B/C/D answers over real participant submissions.
+  const currentAnswers: Record<string | number, any> = rawAnswers;
+  const hasRecordedAnswers = Object.keys(rawAnswers).length > 0;
 
-  // Calculate detailed items for test review
+  // Calculate detailed items for test review directly from the participant's exact recorded answers
   const testReviewItems = activeQuestions.map((q) => {
+    const qType = q.type === 'true_false' ? 'true_false' : 'multiple_choice';
     const rawUserAns = currentAnswers[q.id] !== undefined ? currentAnswers[q.id] : currentAnswers[String(q.id)];
-    const userAns = (rawUserAns !== undefined && rawUserAns !== null ? String(rawUserAns) : '').toLowerCase().trim();
-    const correctAns = (q.correctAnswer || '').toLowerCase().trim();
+    const userAns = normalizeAnswerKey(rawUserAns, qType);
+    const correctAns = normalizeAnswerKey(q.correctAnswer, qType);
     const isAnswered = !!userAns;
     const isCorrect = isAnswered && userAns === correctAns;
+    const savedSelectedText =
+      currentTestData?.selectedTexts?.[q.id] ?? currentTestData?.selectedTexts?.[String(q.id)] ?? '';
 
     return {
       question: q,
       userAnswer: userAns,
       correctAnswer: correctAns,
+      savedSelectedText: String(savedSelectedText || ''),
       isAnswered,
       isCorrect
     };
@@ -190,18 +234,17 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
   const wrongTotal = testReviewItems.filter(i => i.isAnswered && !i.isCorrect).length;
   const unsubmittedTotal = testReviewItems.filter(i => !i.isAnswered).length;
 
-  const displayCorrectTotal = actualScore !== null && actualScore !== undefined ? Math.round((actualScore / 100) * activeQuestions.length) : correctTotal;
-  const displayWrongTotal = actualScore !== null && actualScore !== undefined ? Math.max(0, activeQuestions.length - displayCorrectTotal) : wrongTotal;
+  const displayCorrectTotal = hasRecordedAnswers
+    ? correctTotal
+    : currentTestData?.correctCount !== undefined && currentTestData?.correctCount !== null
+      ? Number(currentTestData.correctCount)
+      : actualScore !== null && actualScore !== undefined
+        ? Math.round((actualScore / 100) * activeQuestions.length)
+        : 0;
+  const displayWrongTotal = hasRecordedAnswers
+    ? wrongTotal
+    : Math.max(0, activeQuestions.length - displayCorrectTotal);
 
-  // Attendance stats resolved dynamically per participant's jenjang curriculum
-  const resolvedSettings = settings || (() => {
-    try {
-      const s = localStorage.getItem('hw_settings');
-      return s ? JSON.parse(s) : {};
-    } catch {
-      return {};
-    }
-  })();
   const resolvedProgram = resolveProgramAndCurriculum(
     resolvedSettings,
     currentApp.activityId || currentApp.pelatihanAkanDiikuti || currentApp.jenisPelatihan || currentApp.tingkatan
@@ -224,12 +267,13 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         const existingData = typeof updated.preTestData === 'string' 
           ? JSON.parse(updated.preTestData || '{}') 
           : (updated.preTestData || {});
-        const answers = reconstructAnswersForScore(scoreNum, activeQuestions, `${updated.id}_pre_test`);
+        const preservedAnswers =
+          existingData?.answers && typeof existingData.answers === 'object' ? existingData.answers : {};
         const subData = {
           ...existingData,
           testType: 'pre_test',
           score: scoreNum,
-          answers,
+          answers: preservedAnswers,
           submittedAt: existingData.submittedAt || new Date().toISOString()
         };
         updated.preTestScore = scoreNum;
@@ -239,12 +283,13 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
         const existingData = typeof updated.postTestData === 'string' 
           ? JSON.parse(updated.postTestData || '{}') 
           : (updated.postTestData || {});
-        const answers = reconstructAnswersForScore(scoreNum, activeQuestions, `${updated.id}_post_test`);
+        const preservedAnswers =
+          existingData?.answers && typeof existingData.answers === 'object' ? existingData.answers : {};
         const subData = {
           ...existingData,
           testType: 'post_test',
           score: scoreNum,
-          answers,
+          answers: preservedAnswers,
           submittedAt: existingData.submittedAt || new Date().toISOString()
         };
         updated.postTestScore = scoreNum;
@@ -570,6 +615,14 @@ export const TestSubmissionViewerModal: React.FC<TestSubmissionViewerModalProps>
               {/* SEARCH & DETAILED QUESTION CARDS */}
               {currentTestData && (
                 <div className="space-y-3">
+                  {!hasRecordedAnswers && (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                      <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        Data nilai ini berasal dari input skor langsung sehingga rincian pilihan jawaban per butir soal belum terekam. Peserta yang mengerjakan langsung melalui portal akan menampilkan pilihan A/B/C/D secara akurat di bawah ini.
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-black text-gray-800 uppercase tracking-wider">
                       Rincian Lembar Jawaban Peserta ({filteredItems.length} Butir Soal)

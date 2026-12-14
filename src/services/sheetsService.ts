@@ -4409,13 +4409,14 @@ export const sheetsService = {
 
   async submitTestSubmission(id: string, submission: any, extraParticipantInfo?: any): Promise<any> {
     const appId = String(id || '').trim();
-    // Normalize both 'post_test' and 'posttest' (previously 'post_test' fell into 'pretest'!)
+    // Normalize both 'post_test'/'posttest' and 'pre_test'/'pretest', and always transmit canonical 'pre_test'/'post_test'
     const rawType = String(submission?.testType || '').toLowerCase().replace(/[^a-z]/g, '');
-    const testType = rawType === 'posttest' ? 'posttest' : 'pretest';
+    const isPost = rawType === 'posttest';
+    const canonicalTestType: 'pre_test' | 'post_test' = isPost ? 'post_test' : 'pre_test';
     const score = Number(submission?.score ?? 0);
     const normalizedSub =
       typeof submission === 'object' && submission !== null
-        ? { ...submission, testType: testType === 'posttest' ? 'post_test' : 'pre_test', score }
+        ? { ...submission, testType: canonicalTestType, score }
         : submission;
     const serializedData = typeof normalizedSub === 'string' ? normalizedSub : JSON.stringify(normalizedSub);
     const submittedAt = submission?.submittedAt || new Date().toISOString();
@@ -4449,7 +4450,7 @@ export const sheetsService = {
     }
 
     const testFields =
-      testType === 'pretest'
+      !isPost
         ? { preTestScore: score, preTestData: serializedData, preTestSubmittedAt: submittedAt, updatedAt: new Date().toISOString() }
         : { postTestScore: score, postTestData: serializedData, postTestSubmittedAt: submittedAt, updatedAt: new Date().toISOString() };
 
@@ -4476,13 +4477,13 @@ export const sheetsService = {
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('hw_training_sync');
-        bc.postMessage({ type: 'test_submitted', id: updated.id, testType, score, ts: Date.now() });
+        bc.postMessage({ type: 'test_submitted', id: updated.id, testType: canonicalTestType, score, ts: Date.now() });
         bc.close();
       }
     } catch {}
 
     if (updated) {
-      upsertTrainingApplicationToFirestore(updated).catch(() => {});
+      await upsertTrainingApplicationToFirestore(updated).catch(() => false);
     }
 
     updateApiUrlFromStorage();
@@ -4491,7 +4492,7 @@ export const sheetsService = {
         await this.post({
           action: 'submitTestSubmission',
           id: updated.id,
-          testType,
+          testType: canonicalTestType,
           score,
           data: serializedData,
           submittedAt,
@@ -5362,8 +5363,8 @@ export const sheetsService = {
       testAccessByTarget: mergedAccessMap,
       testSettingsUpdatedAt: resolvedTestSettingsUpdatedAt,
       trainingQuestions: safeParse(parsed.trainingQuestions, DEFAULT_50_QUESTIONS),
-      preTestQuestions: parsed.preTestQuestions ? safeParse(parsed.preTestQuestions, {}) : undefined,
-      postTestQuestions: parsed.postTestQuestions ? safeParse(parsed.postTestQuestions, {}) : undefined,
+      preTestQuestions: parsed.preTestQuestions ? safeParse(parsed.preTestQuestions, undefined) : undefined,
+      postTestQuestions: parsed.postTestQuestions ? safeParse(parsed.postTestQuestions, undefined) : undefined,
       testConfigsByTarget: mergedTargetConfigs,
       trainingJenjangs: safeParse(parsed.trainingJenjangs, DEFAULT_JENJANG_CONFIGS),
       trainingCurricula: safeParse(parsed.trainingCurricula, {}),

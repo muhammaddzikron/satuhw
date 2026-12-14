@@ -1017,8 +1017,11 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 filteredQuestions.map((q) => {
                   const isExpanded = expandedQuestionId === q.id;
                   const qType: QuestionType = q.type === 'true_false' ? 'true_false' : 'multiple_choice';
+                  const normalizedCorrectKey = String(q.correctAnswer || 'a').toLowerCase().trim();
                   const keyDisplay =
-                    qType === 'true_false' ? (q.correctAnswer === 'b' ? 'SALAH' : 'BENAR') : q.correctAnswer.toUpperCase();
+                    qType === 'true_false'
+                      ? (normalizedCorrectKey === 'b' || normalizedCorrectKey === 'salah' || normalizedCorrectKey === 'false' ? 'SALAH' : 'BENAR')
+                      : normalizedCorrectKey.toUpperCase();
 
                   return (
                     <div
@@ -1075,7 +1078,11 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                             <div>
                               <label className="block text-[11px] font-semibold text-slate-600 mb-1">Kunci Jawaban</label>
                               <select
-                                value={q.correctAnswer}
+                                value={
+                                  qType === 'true_false'
+                                    ? (normalizedCorrectKey === 'b' || normalizedCorrectKey === 'salah' || normalizedCorrectKey === 'false' ? 'b' : 'a')
+                                    : (['a', 'b', 'c', 'd'].includes(normalizedCorrectKey) ? normalizedCorrectKey : 'a')
+                                }
                                 onChange={(e) => handleUpdateQuestion(q.id, 'correctAnswer', e.target.value)}
                                 className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-semibold"
                               >

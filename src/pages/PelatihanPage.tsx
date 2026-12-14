@@ -3964,6 +3964,7 @@ export default function PelatihanPage() {
 
               const finalSubmission = {
                 ...submission,
+                targetKey: testTargetKey,
                 attemptNumber: prevAttemptCount + 1
               };
 

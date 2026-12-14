@@ -3275,7 +3275,7 @@ function handleSubmitTestSubmission(id, testType, score, testData, submittedAt) 
     return h ? h.toString().trim().toLowerCase() : ""; 
   });
   
-  var isPre = testType === 'pre_test';
+  var isPre = String(testType || '').toLowerCase().replace(/[^a-z]/g, '') !== 'posttest';
   var scoreColName = isPre ? 'pretestscore' : 'posttestscore';
   var dataColName = isPre ? 'pretestdata' : 'posttestdata';
   var submittedAtColName = isPre ? 'pretestsubmittedat' : 'posttestsubmittedat';

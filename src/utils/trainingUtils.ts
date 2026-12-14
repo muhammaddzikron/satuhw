@@ -681,13 +681,13 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
     let mergedPreSubmittedAt: any = '';
     let bestPreTs = -1;
     let bestPreAttempt = 0;
-    let bestPreHasAnswers = false;
+    let bestPreAnswerCount = 0;
     let mergedPostScore: any = undefined;
     let mergedPostData: any = '';
     let mergedPostSubmittedAt: any = '';
     let bestPostTs = -1;
     let bestPostAttempt = 0;
-    let bestPostHasAnswers = false;
+    let bestPostAnswerCount = 0;
     let bestPhoto = '';
     let bestUserId = '';
     let bestEmail = '';
@@ -807,31 +807,44 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
         '';
       const candPreTs = parseTs(candPreTime);
       const candPreAttempt = Number(parsedPreObj?.attemptNumber || 0);
-      const candPreHasAnswers = Boolean(
-        parsedPreObj && typeof parsedPreObj.answers === 'object' && Object.keys(parsedPreObj.answers || {}).length > 0
-      );
+      const candPreAnswerCount =
+        parsedPreObj && typeof parsedPreObj.answers === 'object' && parsedPreObj.answers !== null
+          ? Object.values(parsedPreObj.answers).filter((v) => String(v ?? '').trim() !== '').length
+          : 0;
 
       if (candPreScore !== undefined && !isNaN(candPreScore)) {
         const shouldReplacePre =
           mergedPreScore === undefined ||
           candPreTs > bestPreTs ||
           (candPreTs === bestPreTs && candPreAttempt > bestPreAttempt) ||
-          (candPreTs === bestPreTs && candPreAttempt === bestPreAttempt && candPreHasAnswers && !bestPreHasAnswers);
+          (candPreTs === bestPreTs && candPreAttempt === bestPreAttempt && candPreAnswerCount > bestPreAnswerCount);
 
         if (shouldReplacePre) {
+          const scoreChanged = mergedPreScore !== undefined && Number(mergedPreScore) !== Number(candPreScore);
           mergedPreScore = candPreScore;
           bestPreTs = candPreTs;
           bestPreAttempt = candPreAttempt;
-          bestPreHasAnswers = candPreHasAnswers;
+          bestPreAnswerCount = candPreAnswerCount;
           if (candPreTime) mergedPreSubmittedAt = candPreTime;
           if (rawPre) {
             mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+          } else if (scoreChanged) {
+            mergedPreData = '';
           }
-        } else if (!mergedPreData && rawPre) {
+        } else if (
+          rawPre &&
+          candPreAnswerCount > bestPreAnswerCount &&
+          Number(candPreScore) === Number(mergedPreScore)
+        ) {
           mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+          bestPreAnswerCount = candPreAnswerCount;
+        } else if (!mergedPreData && rawPre && Number(candPreScore) === Number(mergedPreScore)) {
+          mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+          bestPreAnswerCount = candPreAnswerCount;
         }
       } else if (!mergedPreData && rawPre) {
         mergedPreData = typeof rawPre === 'string' ? rawPre : JSON.stringify(rawPre);
+        bestPreAnswerCount = candPreAnswerCount;
         if (!mergedPreSubmittedAt && candPreTime) mergedPreSubmittedAt = candPreTime;
       }
 
@@ -867,31 +880,44 @@ export const consolidateTrainingApplications = (rawApps: any[]): any[] => {
         '';
       const candPostTs = parseTs(candPostTime);
       const candPostAttempt = Number(parsedPostObj?.attemptNumber || 0);
-      const candPostHasAnswers = Boolean(
-        parsedPostObj && typeof parsedPostObj.answers === 'object' && Object.keys(parsedPostObj.answers || {}).length > 0
-      );
+      const candPostAnswerCount =
+        parsedPostObj && typeof parsedPostObj.answers === 'object' && parsedPostObj.answers !== null
+          ? Object.values(parsedPostObj.answers).filter((v) => String(v ?? '').trim() !== '').length
+          : 0;
 
       if (candPostScore !== undefined && !isNaN(candPostScore)) {
         const shouldReplacePost =
           mergedPostScore === undefined ||
           candPostTs > bestPostTs ||
           (candPostTs === bestPostTs && candPostAttempt > bestPostAttempt) ||
-          (candPostTs === bestPostTs && candPostAttempt === bestPostAttempt && candPostHasAnswers && !bestPostHasAnswers);
+          (candPostTs === bestPostTs && candPostAttempt === bestPostAttempt && candPostAnswerCount > bestPostAnswerCount);
 
         if (shouldReplacePost) {
+          const scoreChanged = mergedPostScore !== undefined && Number(mergedPostScore) !== Number(candPostScore);
           mergedPostScore = candPostScore;
           bestPostTs = candPostTs;
           bestPostAttempt = candPostAttempt;
-          bestPostHasAnswers = candPostHasAnswers;
+          bestPostAnswerCount = candPostAnswerCount;
           if (candPostTime) mergedPostSubmittedAt = candPostTime;
           if (rawPost) {
             mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+          } else if (scoreChanged) {
+            mergedPostData = '';
           }
-        } else if (!mergedPostData && rawPost) {
+        } else if (
+          rawPost &&
+          candPostAnswerCount > bestPostAnswerCount &&
+          Number(candPostScore) === Number(mergedPostScore)
+        ) {
           mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+          bestPostAnswerCount = candPostAnswerCount;
+        } else if (!mergedPostData && rawPost && Number(candPostScore) === Number(mergedPostScore)) {
+          mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+          bestPostAnswerCount = candPostAnswerCount;
         }
       } else if (!mergedPostData && rawPost) {
         mergedPostData = typeof rawPost === 'string' ? rawPost : JSON.stringify(rawPost);
+        bestPostAnswerCount = candPostAnswerCount;
         if (!mergedPostSubmittedAt && candPostTime) mergedPostSubmittedAt = candPostTime;
       }
 

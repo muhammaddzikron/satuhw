@@ -43,6 +43,8 @@ export interface TestSubmission {
   totalWeight?: number;
   passed?: boolean;
   answers: Record<number, string>; // { 1: 'c', 2: 'a', ... }
+  questionIds?: number[];
+  selectedTexts?: Record<number, string>;
   submittedAt: string; // ISO string
   startedAt?: string;
   timeSpentSeconds?: number;
@@ -642,21 +644,96 @@ export const DEFAULT_50_QUESTIONS: TestQuestion[] = [
   }
 ];
 
+export function normalizeAnswerKey(
+  raw: any,
+  qType: QuestionType = 'multiple_choice'
+): 'a' | 'b' | 'c' | 'd' | '' {
+  const s = String(raw ?? '').toLowerCase().trim();
+  if (!s) return '';
+  if (qType === 'true_false') {
+    if (s === 'a' || s === 'benar' || s === 'true' || s === 'bener' || s === 'pilihan a') return 'a';
+    if (s === 'b' || s === 'salah' || s === 'false' || s === 'pilihan b') return 'b';
+  }
+  if (s === 'a' || s === 'b' || s === 'c' || s === 'd') return s;
+  const match = s.match(/^(?:pilihan|opsi|jawaban)\s+([a-d])$/);
+  if (match) return match[1] as 'a' | 'b' | 'c' | 'd';
+  return '';
+}
+
+export function normalizeTestQuestions(rawList: any): TestQuestion[] {
+  const source: any[] = Array.isArray(rawList) && rawList.length > 0 ? rawList : DEFAULT_50_QUESTIONS;
+  const usedIds = new Set<number>();
+  let fallbackId = 1;
+
+  return source
+    .filter((q) => q && typeof q === 'object' && String(q.question || '').trim() !== '')
+    .map((q) => {
+      const qType: QuestionType = q.type === 'true_false' ? 'true_false' : 'multiple_choice';
+      let idNum = Number(q.id);
+      if (!Number.isFinite(idNum) || idNum <= 0 || usedIds.has(idNum)) {
+        while (usedIds.has(fallbackId)) fallbackId++;
+        idNum = fallbackId++;
+      }
+      usedIds.add(idNum);
+
+      const rawOpts = q.options && typeof q.options === 'object' ? q.options : {};
+      const pickOpt = (k: 'a' | 'b' | 'c' | 'd'): string => {
+        const val = rawOpts[k] ?? rawOpts[k.toUpperCase()];
+        return val !== undefined && val !== null ? String(val).trim() : '';
+      };
+
+      const options =
+        qType === 'true_false'
+          ? {
+              a: pickOpt('a') || 'Benar',
+              b: pickOpt('b') || 'Salah',
+              c: '',
+              d: ''
+            }
+          : {
+              a: pickOpt('a'),
+              b: pickOpt('b'),
+              c: pickOpt('c'),
+              d: pickOpt('d')
+            };
+
+      const normalizedCorrect = normalizeAnswerKey(q.correctAnswer, qType) || 'a';
+
+      return {
+        ...q,
+        id: idNum,
+        type: qType,
+        question: String(q.question || ''),
+        options,
+        correctAnswer: normalizedCorrect,
+        weight: Number(q.weight) > 0 ? Number(q.weight) : 1,
+        ...(q.explanation !== undefined ? { explanation: String(q.explanation || '') } : {})
+      };
+    });
+}
+
 export function calculateTestResult(
-  userAnswers: Record<number, string>,
+  userAnswers: Record<number | string, string>,
   questions: TestQuestion[] = DEFAULT_50_QUESTIONS
 ) {
+  const normalizedQuestions = normalizeTestQuestions(questions);
   let correctCount = 0;
   let totalWeight = 0;
   let earnedWeight = 0;
-  const total = questions.length;
+  const total = normalizedQuestions.length;
   const breakdown: Record<number, { selected: string; correct: string; isCorrect: boolean; weight: number }> = {};
 
-  questions.forEach(q => {
+  normalizedQuestions.forEach((q) => {
     const qWeight = Number(q.weight) > 0 ? Number(q.weight) : 1;
     totalWeight += qWeight;
-    const userAns = (userAnswers[q.id] || '').toLowerCase().trim();
-    const correctAns = (q.correctAnswer || '').toLowerCase().trim();
+    const rawUserVal =
+      userAnswers && userAnswers[q.id] !== undefined
+        ? userAnswers[q.id]
+        : userAnswers && userAnswers[String(q.id)] !== undefined
+          ? userAnswers[String(q.id)]
+          : '';
+    const userAns = normalizeAnswerKey(rawUserVal, q.type || 'multiple_choice');
+    const correctAns = normalizeAnswerKey(q.correctAnswer, q.type || 'multiple_choice');
     const isCorrect = userAns !== '' && userAns === correctAns;
     if (isCorrect) {
       correctCount++;
@@ -886,29 +963,73 @@ export function getQuestionsForTarget(
 ): TestQuestion[] {
   const targetMap = settings?.testConfigsByTarget && typeof settings.testConfigsByTarget === 'object' ? settings.testConfigsByTarget : {};
   const normalizedTarget = String(targetKey || 'global').trim();
-  const entry = targetMap[normalizedTarget] || targetMap[normalizedTarget.toLowerCase()];
+  const lowerTarget = normalizedTarget.toLowerCase();
 
-  if (entry) {
-    const rawTargetQuestions = testType === 'post_test' ? entry.postTestQuestions : entry.preTestQuestions;
-    if (Array.isArray(rawTargetQuestions) && rawTargetQuestions.length > 0) {
-      return rawTargetQuestions;
+  const candidateKeys: string[] = [normalizedTarget, lowerTarget];
+
+  // Also resolve matching training activity id / jenjang code if targetKey is an activity name or vice versa
+  const activities = Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [];
+  const matchedAct = activities.find((a: any) => {
+    if (!a) return false;
+    const idStr = String(a.id || '').trim().toLowerCase();
+    const nameStr = String(a.namaKegiatan || '').trim().toLowerCase();
+    return (idStr && idStr === lowerTarget) || (nameStr && nameStr === lowerTarget);
+  });
+  if (matchedAct) {
+    if (matchedAct.id) {
+      candidateKeys.push(String(matchedAct.id).trim(), String(matchedAct.id).trim().toLowerCase());
+    }
+    const rawJenis = String(matchedAct.jenisPelatihan || matchedAct.tingkatan || '').toLowerCase();
+    if (rawJenis.includes('melati 1') || rawJenis.includes('jati 1') || rawJenis.includes('jati1')) candidateKeys.push('jati1');
+    else if (rawJenis.includes('melati 2') || rawJenis.includes('jati 2') || rawJenis.includes('jati2')) candidateKeys.push('jati2');
+    else if (rawJenis.includes('matahari 1') || rawJenis.includes('jari 1') || rawJenis.includes('jari1')) candidateKeys.push('jari1');
+    else if (rawJenis.includes('matahari 2') || rawJenis.includes('jari 2') || rawJenis.includes('jari2')) candidateKeys.push('jari2');
+    else if (rawJenis.includes('pertama') || rawJenis.includes('jawi 1') || rawJenis.includes('jawi1')) candidateKeys.push('jawi1');
+    else if (rawJenis.includes('madya') || rawJenis.includes('jawi 2') || rawJenis.includes('jawi2')) candidateKeys.push('jawi2');
+  } else {
+    if (lowerTarget.includes('melati 1') || lowerTarget.includes('jati 1')) candidateKeys.push('jati1');
+    else if (lowerTarget.includes('melati 2') || lowerTarget.includes('jati 2')) candidateKeys.push('jati2');
+    else if (lowerTarget.includes('matahari 1') || lowerTarget.includes('jari 1')) candidateKeys.push('jari1');
+    else if (lowerTarget.includes('matahari 2') || lowerTarget.includes('jari 2')) candidateKeys.push('jari2');
+    else if (lowerTarget.includes('pertama') || lowerTarget.includes('jawi 1')) candidateKeys.push('jawi1');
+    else if (lowerTarget.includes('madya') || lowerTarget.includes('jawi 2')) candidateKeys.push('jawi2');
+  }
+
+  for (const key of candidateKeys) {
+    if (!key) continue;
+    const entry = targetMap[key];
+    if (entry && typeof entry === 'object') {
+      const rawTargetQuestions = testType === 'post_test' ? entry.postTestQuestions : entry.preTestQuestions;
+      if (Array.isArray(rawTargetQuestions) && rawTargetQuestions.length > 0) {
+        return normalizeTestQuestions(rawTargetQuestions);
+      }
+    }
+  }
+
+  if (targetMap.global && typeof targetMap.global === 'object') {
+    const rawGlobalTargetQs = testType === 'post_test' ? targetMap.global.postTestQuestions : targetMap.global.preTestQuestions;
+    if (Array.isArray(rawGlobalTargetQs) && rawGlobalTargetQs.length > 0) {
+      return normalizeTestQuestions(rawGlobalTargetQs);
     }
   }
 
   if (testType === 'post_test' && Array.isArray(settings?.postTestQuestions) && settings.postTestQuestions.length > 0) {
-    return settings.postTestQuestions;
+    return normalizeTestQuestions(settings.postTestQuestions);
   }
 
   if (testType === 'pre_test' && Array.isArray(settings?.preTestQuestions) && settings.preTestQuestions.length > 0) {
-    return settings.preTestQuestions;
+    return normalizeTestQuestions(settings.preTestQuestions);
   }
 
   if (Array.isArray(settings?.trainingQuestions) && settings.trainingQuestions.length > 0) {
-    return settings.trainingQuestions;
+    return normalizeTestQuestions(settings.trainingQuestions);
   }
 
-  return DEFAULT_50_QUESTIONS;
+  return normalizeTestQuestions(DEFAULT_50_QUESTIONS);
 }
+
+const optionReferencesLetterLabel = (label: string): boolean =>
+  /\b(jawaban\s+[a-d]|[a-d]\s*(,|dan|&)\s*[a-d]|semua\s+(jawaban\s+)?(benar|salah))\b/i.test(label);
 
 export function prepareParticipantTestSession(
   rawQuestions: TestQuestion[],
@@ -917,7 +1038,7 @@ export function prepareParticipantTestSession(
   safeQuestions: ParticipantSafeQuestion[];
   sessionTokenMap: Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>;
 } {
-  let pool = Array.isArray(rawQuestions) && rawQuestions.length > 0 ? [...rawQuestions] : [...DEFAULT_50_QUESTIONS];
+  let pool = normalizeTestQuestions(rawQuestions);
 
   if (config.shuffleQuestions) {
     for (let i = pool.length - 1; i > 0; i--) {
@@ -943,8 +1064,9 @@ export function prepareParticipantTestSession(
       label: qType === 'true_false' ? (q.options?.[k] || (k === 'a' ? 'Benar' : 'Salah')) : String(q.options?.[k] || '')
     }));
 
+    const hasLetterReference = originalEntries.some((entry) => optionReferencesLetterLabel(entry.label));
     const arrangedEntries = [...originalEntries];
-    if (config.shuffleOptions && qType !== 'true_false') {
+    if (config.shuffleOptions && qType !== 'true_false' && !hasLetterReference) {
       for (let i = arrangedEntries.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [arrangedEntries[i], arrangedEntries[j]] = [arrangedEntries[j], arrangedEntries[i]];
@@ -978,30 +1100,49 @@ export function prepareParticipantTestSession(
 }
 
 export function evaluateParticipantTest(
-  presentedAnswers: Record<number, string>,
+  presentedAnswers: Record<number | string, string>,
   rawQuestions: TestQuestion[],
   passingScore: number = 70,
-  sessionTokenMap?: Record<number, Record<string, 'a' | 'b' | 'c' | 'd'>>
+  sessionTokenMap?: Record<number | string, Record<string, 'a' | 'b' | 'c' | 'd'>>
 ) {
-  const pool = Array.isArray(rawQuestions) && rawQuestions.length > 0 ? rawQuestions : DEFAULT_50_QUESTIONS;
-  const activeIds = sessionTokenMap ? Object.keys(sessionTokenMap).map(Number) : pool.map((q) => q.id);
-  const evaluatedQuestions = pool.filter((q) => activeIds.includes(q.id));
+  const pool = normalizeTestQuestions(rawQuestions);
+  const tokenKeys =
+    sessionTokenMap && typeof sessionTokenMap === 'object' ? Object.keys(sessionTokenMap) : [];
+  const activeIdSet = tokenKeys.length > 0 ? new Set(tokenKeys.map((k) => String(k))) : null;
+  const matchedQuestions = activeIdSet ? pool.filter((q) => activeIdSet.has(String(q.id))) : pool;
+  const evaluatedQuestions = matchedQuestions.length > 0 ? matchedQuestions : pool;
 
   const canonicalAnswers: Record<number, string> = {};
+  const selectedTexts: Record<number, string> = {};
+
   evaluatedQuestions.forEach((q) => {
-    const rawAns = (presentedAnswers[q.id] || '').toLowerCase().trim();
+    const rawVal =
+      presentedAnswers && presentedAnswers[q.id] !== undefined
+        ? presentedAnswers[q.id]
+        : presentedAnswers && presentedAnswers[String(q.id)] !== undefined
+          ? presentedAnswers[String(q.id)]
+          : '';
+    const rawAns = normalizeAnswerKey(rawVal, q.type || 'multiple_choice');
     if (!rawAns) {
       canonicalAnswers[q.id] = '';
       return;
     }
-    const mapped = sessionTokenMap?.[q.id]?.[rawAns];
-    canonicalAnswers[q.id] = mapped || rawAns;
+    const qTokenMap = sessionTokenMap?.[q.id] || sessionTokenMap?.[String(q.id)];
+    const mapped = qTokenMap?.[rawAns];
+    const finalKey = normalizeAnswerKey(mapped || rawAns, q.type || 'multiple_choice') || rawAns;
+    canonicalAnswers[q.id] = finalKey;
+    const textVal = q.options?.[finalKey as 'a' | 'b' | 'c' | 'd'];
+    if (textVal) {
+      selectedTexts[q.id] = String(textVal);
+    }
   });
 
-  const result = calculateTestResult(canonicalAnswers, evaluatedQuestions.length > 0 ? evaluatedQuestions : pool);
+  const result = calculateTestResult(canonicalAnswers, evaluatedQuestions);
   return {
     ...result,
     canonicalAnswers,
+    selectedTexts,
+    questionIds: evaluatedQuestions.map((q) => q.id),
     passed: result.score >= passingScore
   };
 }
