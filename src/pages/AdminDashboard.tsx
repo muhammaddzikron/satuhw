@@ -9777,60 +9777,119 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
           {/* KEGIATAN TAB */}
           {activeTab === 'kegiatan' && !isBendaharaAdmin && (
-            <div className="p-6 md:p-8 space-y-6">
+            <div className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
               {/* Header */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-hw-dark to-slate-900 p-6 rounded-3xl text-white">
-                <div>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-hw-dark to-slate-900 p-5 sm:p-6 rounded-3xl text-white">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <Calendar className="text-emerald-400" size={20} />
-                    <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Resmi HW Jateng</span>
+                    <Calendar className="text-emerald-400 shrink-0" size={18} />
+                    <span className="text-[11px] font-bold tracking-wide text-emerald-400">Resmi HW Jateng</span>
                   </div>
-                  <h3 className="text-lg font-black font-display mt-0.5">Manajemen Kegiatan HW Jateng</h3>
-                  <p className="text-xs text-slate-300">Input dan kelola agenda kegiatan kepanduan wilayah Jawa Tengah</p>
+                  <h3 className="text-base sm:text-lg font-black font-display mt-0.5">Manajemen Kegiatan HW Jateng</h3>
+                  <p className="text-xs text-slate-300 mt-0.5">Input dan kelola agenda kegiatan kepanduan wilayah Jawa Tengah</p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => handleOpenActivityModal()}
-                  className="px-5 py-3 bg-hw-green hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-hw-green/20 flex items-center gap-2 cursor-pointer"
+                  className="w-full sm:w-auto px-4 sm:px-5 py-2.5 sm:py-3 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-hw-green/20 flex items-center justify-center gap-2 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <Plus size={16} /> Tambah Kegiatan Baru
                 </button>
               </div>
 
-              {/* Sub-tab Navigation */}
-              <div className="flex border-b border-gray-100 gap-6 text-xs font-black">
-                <button
-                  onClick={() => setActivitySubTab('kegiatan')}
-                  className={`pb-3 transition-colors cursor-pointer border-b-2 ${
-                    activitySubTab === 'kegiatan' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
-                  }`}
-                >
-                  Daftar Kegiatan ({activitiesList.filter(a => !isOnlyTrainingActivity(a)).length})
-                </button>
-                <button
-                  onClick={() => setActivitySubTab('jenis')}
-                  className={`pb-3 transition-colors cursor-pointer border-b-2 ${
-                    activitySubTab === 'jenis' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
-                  }`}
-                >
-                  Jenis Kegiatan ({activityCategoriesList.length})
-                </button>
-                <button
-                  onClick={() => setActivitySubTab('peserta')}
-                  className={`pb-3 transition-colors cursor-pointer border-b-2 ${
-                    activitySubTab === 'peserta' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
-                  }`}
-                >
-                  Peserta Terdaftar ({validActivityApplications.length})
-                </button>
-                <button
-                  onClick={() => setActivitySubTab('presensi')}
-                  className={`pb-3 transition-colors cursor-pointer border-b-2 inline-flex items-center gap-1.5 ${
-                    activitySubTab === 'presensi' ? 'border-hw-green text-hw-green' : 'border-transparent text-gray-400 hover:text-gray-600'
-                  }`}
-                >
-                  <QrCode size={14} /> Rekap Presensi
-                </button>
+              {/* Sub-tab Navigation - Responsive Boxy Menu Tiles */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1 text-xs">
+                  <span className="font-semibold text-slate-600">Menu Manajemen Kegiatan</span>
+                  <span className="text-slate-500 tabular-nums">4 Menu</span>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                  {[
+                    {
+                      id: 'kegiatan',
+                      title: 'Daftar Kegiatan',
+                      sub: `${activitiesList.filter(a => !isOnlyTrainingActivity(a)).length} Agenda Aktif`,
+                      icon: Calendar,
+                      iconBg: 'bg-emerald-600',
+                      hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
+                    },
+                    {
+                      id: 'jenis',
+                      title: 'Jenis Kegiatan',
+                      sub: `${activityCategoriesList.length} Kategori`,
+                      icon: Tag,
+                      iconBg: 'bg-teal-600',
+                      hoverClass: 'hover:border-teal-300 hover:bg-teal-50/40'
+                    },
+                    {
+                      id: 'peserta',
+                      title: 'Peserta Terdaftar',
+                      sub: `${validActivityApplications.length} Peserta`,
+                      icon: Users,
+                      iconBg: 'bg-blue-600',
+                      hoverClass: 'hover:border-blue-300 hover:bg-blue-50/40'
+                    },
+                    {
+                      id: 'presensi',
+                      title: 'Rekap Presensi',
+                      sub: 'Scan QR & Daftar Hadir',
+                      icon: QrCode,
+                      iconBg: 'bg-indigo-600',
+                      hoverClass: 'hover:border-indigo-300 hover:bg-indigo-50/40'
+                    }
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activitySubTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActivitySubTab(item.id as any)}
+                        className={cn(
+                          "p-3.5 sm:p-4 rounded-2xl border text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 sm:gap-3 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600",
+                          isActive
+                            ? "bg-gradient-to-br from-emerald-800 via-emerald-700 to-teal-700 text-white border-emerald-500 ring-2 ring-emerald-400/40 shadow-md"
+                            : `bg-white text-slate-800 border-slate-200 shadow-2xs hover:-translate-y-0.5 hover:shadow-sm ${item.hoverClass}`
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div
+                            className={cn(
+                              "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105",
+                              isActive ? "bg-white text-emerald-900 shadow-xs" : `${item.iconBg} text-white shadow-xs`
+                            )}
+                          >
+                            <Icon size={17} />
+                          </div>
+                          {isActive && (
+                            <span className="text-[10px] font-bold bg-white/20 text-white px-2 py-0.5 rounded-md">
+                              Aktif
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div
+                            className={cn(
+                              "text-xs sm:text-[13px] font-bold leading-snug truncate",
+                              isActive ? "text-white" : "text-slate-900"
+                            )}
+                          >
+                            {item.title}
+                          </div>
+                          <div
+                            className={cn(
+                              "text-[11px] font-medium mt-0.5 truncate tabular-nums",
+                              isActive ? "text-emerald-100" : "text-slate-500"
+                            )}
+                          >
+                            {item.sub}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* SUB TAB: JENIS KEGIATAN */}
@@ -10201,15 +10260,22 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               {/* SUB TAB 2: PESERTA TERDAFTAR / DAFTAR HADIR */}
               {activitySubTab === 'peserta' && (
                 <div className="space-y-4">
-                  {/* Filter, Search & Export Action Bar - Fully Responsive for Mobile, iPad, Laptop, PC */}
-                  <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 space-y-3">
-                    <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-0">
-                        <span className="text-xs font-black text-gray-500 uppercase tracking-wider shrink-0">Pilih Kegiatan:</span>
+                  {/* Filter, Search & Boxy Action Menu - Non-Overlapping & Fully Responsive */}
+                  <div className="bg-slate-50/80 p-4 sm:p-5 rounded-2xl border border-slate-200/80 space-y-4">
+                    {/* Row 1: Activity Selector & Search Bar */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                      <div className="lg:col-span-5 min-w-0 space-y-1.5">
+                        <label
+                          htmlFor="activity-participant-filter"
+                          className="block text-[11px] font-semibold text-slate-600"
+                        >
+                          Pilih Kegiatan
+                        </label>
                         <select
+                          id="activity-participant-filter"
                           value={selectedActivityForParticipants || 'semua'}
                           onChange={(e) => setSelectedActivityForParticipants(e.target.value)}
-                          className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-xs font-bold text-gray-800 outline-none w-full sm:w-auto focus:ring-2 focus:ring-hw-green/20"
+                          className="w-full min-w-0 max-w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green transition-all truncate"
                         >
                           <option value="semua">Semua Kegiatan ({validActivityApplications.length} Peserta)</option>
                           {nonTrainingActivities.map(a => (
@@ -10218,73 +10284,114 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         </select>
                       </div>
 
-                      {/* Export & Action Buttons */}
-                      <div className="grid grid-cols-2 sm:flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleOpenAddActivityParticipantModal}
-                          className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-hw-green hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                          title="Tambah Peserta Kegiatan Baru"
-                        >
-                          <UserPlus size={15} />
-                          <span>+ Tambah Peserta Kegiatan</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenShareRecapModal()}
-                          className="col-span-2 sm:col-span-1 px-3.5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                          title="Bagikan rekap daftar peserta kegiatan ke WhatsApp"
-                        >
-                          <MessageCircle size={15} />
-                          <span>Share Rekap WA</span>
-                        </button>
-                        <button
-                          onClick={exportActivityParticipantsToExcel}
-                          className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                          title="Export Daftar Hadir ke Excel (CSV)"
-                        >
-                          <FileSpreadsheet size={15} />
-                          <span>Export Excel</span>
-                        </button>
-                        <button
-                          onClick={exportActivityParticipantsToPDF}
-                          className="px-3.5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                          title="Export Daftar Hadir ke PDF"
-                        >
-                          <FileText size={15} />
-                          <span>Export PDF</span>
-                        </button>
+                      <div className="lg:col-span-7 min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <label
+                            htmlFor="activity-participant-search"
+                            className="font-semibold text-slate-600"
+                          >
+                            Cari Peserta Kegiatan
+                          </label>
+                          {activityParticipantSearchQuery.trim() && (
+                            <span className="font-semibold text-emerald-700 tabular-nums">
+                              Ditemukan {displayedActivityApplications.length} peserta
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative min-w-0">
+                          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            id="activity-participant-search"
+                            type="text"
+                            value={activityParticipantSearchQuery}
+                            onChange={(e) => setActivityParticipantSearchQuery(e.target.value)}
+                            placeholder="Cari nama peserta, Nomor KTA HW Jateng, unsur/Kwarda, jabatan, No. WA..."
+                            className="w-full pl-9 pr-9 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green transition-all"
+                          />
+                          {activityParticipantSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => setActivityParticipantSearchQuery('')}
+                              aria-label="Hapus pencarian peserta kegiatan"
+                              title="Hapus pencarian"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Search Bar for Activity Participants with Clear X */}
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <div className="relative flex-1 min-w-0">
-                        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={activityParticipantSearchQuery}
-                          onChange={(e) => setActivityParticipantSearchQuery(e.target.value)}
-                          placeholder="Cari nama peserta kegiatan, Nomor KTA HW Jateng, unsur/Kwarda, jabatan, No. WA..."
-                          className="w-full pl-9 pr-9 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-medium text-gray-800 placeholder:text-gray-400 outline-none focus:ring-2 focus:ring-hw-green/20 focus:border-hw-green transition-all"
-                        />
-                        {activityParticipantSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setActivityParticipantSearchQuery('')}
-                            aria-label="Hapus pencarian peserta kegiatan"
-                            title="Hapus pencarian"
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-                          >
-                            <X size={14} />
-                          </button>
-                        )}
-                      </div>
-                      {activityParticipantSearchQuery.trim() && (
-                        <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl shrink-0 tabular-nums self-start sm:self-auto">
-                          Ditemukan {displayedActivityApplications.length} peserta
+                    {/* Row 2: Boxy Action Menu Grid (2x2 on Mobile/Tablet, 4x1 on Desktop) */}
+                    <div className="pt-3 border-t border-slate-200/80 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-slate-600">Menu Aksi Peserta</span>
+                        <span className="text-slate-500 tabular-nums">
+                          {displayedActivityApplications.length} Peserta Ditampilkan
                         </span>
-                      )}
+                      </div>
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={handleOpenAddActivityParticipantModal}
+                          className="p-3 rounded-xl bg-white border border-emerald-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-left flex items-center gap-2.5 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer shadow-2xs group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                          title="Tambah Peserta Kegiatan Baru"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-hw-green text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                            <UserPlus size={16} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">Tambah Peserta</div>
+                            <div className="text-[11px] text-slate-500 truncate">Input data baru</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenShareRecapModal()}
+                          className="p-3 rounded-xl bg-white border border-teal-200 hover:border-teal-400 hover:bg-teal-50/60 text-left flex items-center gap-2.5 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer shadow-2xs group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
+                          title="Bagikan rekap daftar peserta kegiatan ke WhatsApp"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                            <MessageCircle size={16} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">Share Rekap WA</div>
+                            <div className="text-[11px] text-slate-500 truncate">Kirim ke WhatsApp</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={exportActivityParticipantsToExcel}
+                          className="p-3 rounded-xl bg-white border border-green-200 hover:border-green-400 hover:bg-green-50/60 text-left flex items-center gap-2.5 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer shadow-2xs group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
+                          title="Export Daftar Hadir ke Excel (CSV)"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                            <FileSpreadsheet size={16} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">Export Excel</div>
+                            <div className="text-[11px] text-slate-500 truncate">Unduh format CSV</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={exportActivityParticipantsToPDF}
+                          className="p-3 rounded-xl bg-white border border-rose-200 hover:border-rose-400 hover:bg-rose-50/60 text-left flex items-center gap-2.5 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer shadow-2xs group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600"
+                          title="Export Daftar Hadir ke PDF"
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
+                            <FileText size={16} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 truncate">Export PDF</div>
+                            <div className="text-[11px] text-slate-500 truncate">Cetak daftar hadir</div>
+                          </div>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -10294,8 +10401,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     const activeSelectedActIds = selectedActivityParticipantIds.filter(id => existingAppIds.has(id));
                     if (activeSelectedActIds.length === 0) return null;
                     return (
-                      <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold tabular-nums">
                               {activeSelectedActIds.length} peserta dipilih
@@ -10312,58 +10419,58 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             <button
                               type="button"
                               onClick={() => setSelectedActivityParticipantIds([])}
-                              className="text-gray-500 hover:text-gray-800 font-semibold cursor-pointer"
+                              className="text-slate-600 hover:text-slate-900 font-semibold cursor-pointer"
                             >
                               Batal Pilih
                             </button>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                             <button
                               type="button"
                               disabled={bulkActivityBusy}
                               onClick={() => void handleBulkDirectCheckInParticipants()}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               title="Catat hadir langsung tanpa scan QR (otomatis cocokkan KTA HW Jateng)"
                             >
-                              <UserCheck size={13} /> Presensi Hadir ({activeSelectedActIds.length})
+                              <UserCheck size={13} className="shrink-0" /> Presensi Hadir ({activeSelectedActIds.length})
                             </button>
                             <button
                               type="button"
                               disabled={bulkActivityBusy}
                               onClick={() => handleBulkUpdateActivityParticipantsStatus('approved')}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
-                              <CheckCircle2 size={13} /> Aktifkan / Setujui
+                              <CheckCircle2 size={13} className="shrink-0" /> Setujui
                             </button>
                             <button
                               type="button"
                               disabled={bulkActivityBusy}
                               onClick={() => handleBulkUpdateActivityParticipantsStatus('pending')}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
-                              <Clock size={13} /> Pending
+                              <Clock size={13} className="shrink-0" /> Pending
                             </button>
                             <button
                               type="button"
                               disabled={bulkActivityBusy}
                               onClick={handleBulkDeleteActivityParticipants}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
-                              <Trash2 size={13} /> Hapus ({activeSelectedActIds.length})
+                              <Trash2 size={13} className="shrink-0" /> Hapus ({activeSelectedActIds.length})
                             </button>
                           </div>
                         </div>
 
                         {nonTrainingActivities.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/70 text-xs">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2.5 border-t border-emerald-200/70 text-xs">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900 shrink-0">
                               <ArrowRightLeft size={13} /> Pindahkan ke Kegiatan:
                             </span>
                             <select
                               value={bulkTargetActivityId}
                               onChange={(e) => setBulkTargetActivityId(e.target.value)}
-                              className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-gray-800 outline-none max-w-xs"
+                              className="w-full sm:w-auto sm:max-w-xs min-w-0 px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-slate-800 outline-none truncate"
                             >
                               <option value="">-- Pilih Kegiatan Tujuan --</option>
                               {nonTrainingActivities.map((act: any) => (
@@ -10376,7 +10483,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               type="button"
                               disabled={bulkActivityBusy || !bulkTargetActivityId}
                               onClick={handleBulkMoveActivityParticipants}
-                              className="px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                              className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-40 shrink-0"
                             >
                               Pindahkan
                             </button>
