@@ -1619,5 +1619,73 @@ export const kwardaPtmaService = {
       totalMateriCount,
       items
     };
+  },
+
+  async exportAllCollections(forceRefresh = false): Promise<{
+    profil: ProfilOrgItem[];
+    pengurus: PengurusOrgItem[];
+    sugli: DewanSugliOrgItem[];
+    qabilah: QabilahOrgItem[];
+    kegiatan: KegiatanOrgItem[];
+    materi: MateriOrgItem[];
+  }> {
+    const batch = await fetchRemoteAllTypes(forceRefresh).catch(() => null);
+    const [profil, pengurus, sugli, qabilah, kegiatan, materi] = await Promise.all([
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<ProfilOrgItem>('profil', batch.profil))
+        : loadKwardaCollection<ProfilOrgItem>('profil', forceRefresh),
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<PengurusOrgItem>('pengurus', batch.pengurus))
+        : loadKwardaCollection<PengurusOrgItem>('pengurus', forceRefresh),
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<DewanSugliOrgItem>('sugli', batch.sugli))
+        : loadKwardaCollection<DewanSugliOrgItem>('sugli', forceRefresh),
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<QabilahOrgItem>('qabilah', batch.qabilah))
+        : loadKwardaCollection<QabilahOrgItem>('qabilah', forceRefresh),
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<KegiatanOrgItem>('kegiatan', batch.kegiatan))
+        : loadKwardaCollection<KegiatanOrgItem>('kegiatan', forceRefresh),
+      batch
+        ? Promise.resolve(resolveAuthoritativeList<MateriOrgItem>('materi', batch.materi))
+        : loadKwardaCollection<MateriOrgItem>('materi', forceRefresh),
+    ]);
+    return { profil, pengurus, sugli, qabilah, kegiatan, materi };
+  },
+
+  async restoreAllCollections(
+    data: Partial<{
+      profil: ProfilOrgItem[];
+      pengurus: PengurusOrgItem[];
+      sugli: DewanSugliOrgItem[];
+      qabilah: QabilahOrgItem[];
+      kegiatan: KegiatanOrgItem[];
+      materi: MateriOrgItem[];
+    }>,
+    options: { syncToCloud?: boolean } = {}
+  ): Promise<void> {
+    const types: KwardaPtmaCollectionType[] = ['profil', 'pengurus', 'sugli', 'qabilah', 'kegiatan', 'materi'];
+    safeStorageSet(DELETED_STORAGE_KEY, {});
+    for (const type of types) {
+      const rawList = Array.isArray((data as any)?.[type]) ? (data as any)[type] : [];
+      const normalized = rawList
+        .filter((item: any) => item && typeof item === 'object' && item.id)
+        .map((item: any) => normalizeItem<any>(type, item));
+      safeStorageSet(STORAGE_KEYS[type], normalized);
+      invalidateKwardaCache(type);
+      if (options.syncToCloud !== false && IS_API_VALID && normalized.length > 0) {
+        try {
+          await postSheetsApi({
+            action: 'saveKwardaPtmaBatch',
+            type,
+            items: normalized.map((n: any) => cleanData(n)),
+          });
+          markTypeHasRemoteRows(type);
+        } catch (err) {
+          console.warn(`[KwardaPTMA] Restore sync warning for ${type}:`, err);
+        }
+      }
+      broadcastKwardaUpdate(type);
+    }
   }
 };

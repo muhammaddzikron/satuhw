@@ -344,5 +344,42 @@ export const qrAttendanceService = {
       throw new Error(data?.error || 'Gagal memuat log presensi.');
     }
     return Array.isArray(data?.items) ? data.items : [];
+  },
+
+  async exportBackupState(): Promise<{
+    memberQrs: MemberQrRecord[];
+    attendances: any[];
+    notifications: AttendanceNotificationRecord[];
+    logs: AttendanceScanLog[];
+  }> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/backup');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.state) {
+      throw new Error(data?.error || 'Gagal mengambil backup QR Presensi.');
+    }
+    return {
+      memberQrs: Array.isArray(data.state.memberQrs) ? data.state.memberQrs : [],
+      attendances: Array.isArray(data.state.attendances) ? data.state.attendances : [],
+      notifications: Array.isArray(data.state.notifications) ? data.state.notifications : [],
+      logs: Array.isArray(data.state.logs) ? data.state.logs : []
+    };
+  },
+
+  async restoreBackupState(state: {
+    memberQrs?: any[];
+    attendances?: any[];
+    notifications?: any[];
+    logs?: any[];
+  }): Promise<{ success: boolean; counts?: Record<string, number> }> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/restore', {
+      method: 'POST',
+      body: JSON.stringify({ state })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.success) {
+      throw new Error(data?.error || 'Gagal merestore data QR Presensi.');
+    }
+    window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: 'semua' } }));
+    return data;
   }
 };

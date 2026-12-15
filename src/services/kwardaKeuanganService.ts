@@ -2509,4 +2509,121 @@ export const kwardaKeuanganService = {
 
     return treasurer;
   },
+
+  /**
+   * Restores a complete Keuangan Kwarda / PTMA bundle from a Super Admin JSON backup
+   * into local cache, Firestore, and Google Spreadsheet.
+   */
+  async restoreBundleFromBackup(
+    rawBundle: Partial<FinanceBundleData>,
+    options: { syncToCloud?: boolean; actor?: User | null } = {}
+  ): Promise<{ localCount: number; firestoreSynced: boolean; sheetsSynced: boolean }> {
+    const actor = options.actor || lastActiveActor;
+    const feeTypes = (Array.isArray(rawBundle?.feeTypes) ? rawBundle.feeTypes : [])
+      .filter(isValidFeeType)
+      .map(sanitizeFeeType);
+    const bills = (Array.isArray(rawBundle?.bills) ? rawBundle.bills : [])
+      .filter(isValidBill)
+      .map(sanitizeBill);
+    const payments = (Array.isArray(rawBundle?.payments) ? rawBundle.payments : [])
+      .filter(isValidPayment)
+      .map(sanitizePayment);
+    const treasurer =
+      rawBundle?.treasurer && isValidTreasurer(rawBundle.treasurer)
+        ? sanitizeTreasurer(rawBundle.treasurer)
+        : null;
+    const auditLogs = (Array.isArray(rawBundle?.auditLogs) ? rawBundle.auditLogs : [])
+      .filter(isValidAuditLog)
+      .map(sanitizeAuditLog);
+
+    const nextBundle = sortBundleStable({
+      feeTypes,
+      bills,
+      payments,
+      treasurer,
+      auditLogs,
+    });
+
+    // Clear stale tombstones & pending queues then write restored local bundle
+    writeTombstones({ feeTypeIds: {}, billIds: {} });
+    writePendingSync({
+      feeTypeIds: [],
+      billIds: [],
+      paymentIds: [],
+      treasurer: false,
+      deletedFeeTypeIds: [],
+      deletedBillIds: [],
+    });
+    writeLocalBundle(nextBundle);
+    try {
+      localStorage.setItem(FS_MIGRATED_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+    broadcastChange(true, 'local');
+
+    let firestoreSynced = false;
+    let sheetsSynced = false;
+
+    if (options.syncToCloud !== false) {
+      const ops: BatchOp[] = [];
+      feeTypes.forEach((f) => {
+        ops.push({ type: 'set', col: COL_FEE_TYPES, id: f.id, data: f as unknown as Record<string, unknown> });
+      });
+      bills.forEach((b) => {
+        ops.push({ type: 'set', col: COL_BILLS, id: b.id, data: b as unknown as Record<string, unknown> });
+      });
+      payments.forEach((p) => {
+        ops.push({ type: 'set', col: COL_PAYMENTS, id: p.id, data: p as unknown as Record<string, unknown> });
+      });
+      if (treasurer) {
+        ops.push({
+          type: 'set',
+          col: COL_SETTINGS,
+          id: TREASURER_DOC_ID,
+          data: treasurer as unknown as Record<string, unknown>,
+        });
+      }
+
+      if (ops.length > 0 && !isFirestoreQuotaPaused()) {
+        try {
+          await commitFirestoreOps(ops);
+          firestoreSynced = true;
+        } catch (err) {
+          console.warn('[Keuangan] Firestore restore deferred:', err);
+          markPending({
+            feeTypeIds: feeTypes.map((f) => f.id),
+            billIds: bills.map((b) => b.id),
+            paymentIds: payments.map((p) => p.id),
+            treasurer: Boolean(treasurer),
+          });
+        }
+      } else if (ops.length === 0) {
+        firestoreSynced = true;
+      }
+
+      if (isSheetsApiConfigured()) {
+        try {
+          const emptySheetBundle: FinanceBundleData = {
+            feeTypes: [],
+            bills: [],
+            payments: [],
+            treasurer: null,
+            auditLogs: [],
+          };
+          const pushRes = await pushMissingToSpreadsheet(nextBundle, emptySheetBundle, actor || null);
+          sheetsSynced = pushRes.synced;
+        } catch (err) {
+          console.warn('[Keuangan] Spreadsheet restore warning:', err);
+        }
+      }
+    }
+
+    broadcastChange(true, firestoreSynced ? 'firestore' : 'local');
+    return {
+      localCount: feeTypes.length + bills.length + payments.length + (treasurer ? 1 : 0),
+      firestoreSynced,
+      sheetsSynced,
+    };
+  },
 };

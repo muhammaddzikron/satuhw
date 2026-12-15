@@ -285,6 +285,7 @@ import KwardaPtmaPage from './KwardaPtmaPage';
 import { AdminSktWorkspace } from '../components/skt/AdminSktWorkspace';
 import { AdminProfilPengurusManager } from '../components/profil/AdminProfilPengurusManager';
 import { AdminRunningTextManager } from '../components/admin/AdminRunningTextManager';
+import { SuperAdminJsonBackupCard } from '../components/admin/SuperAdminJsonBackupCard';
 import ProfilePage from './ProfilePage';
 import { useAuthStore } from '../store/useAuthStore';
 import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -8956,6 +8957,50 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     </button>
                   </div>
                 </div>
+
+                <SuperAdminJsonBackupCard
+                  user={user}
+                  lastJsonBackup={settings?.lastJsonBackup}
+                  showToast={(type, text) => showToast(type, text)}
+                  onBackupCompleted={(timestampLabel) => {
+                    setSettings((prev: any) => {
+                      const next = { ...prev, lastJsonBackup: timestampLabel };
+                      sheetsService.saveSettings(next).catch(() => {});
+                      return next;
+                    });
+                  }}
+                  onRestoreCompleted={async (payload) => {
+                    const { data } = payload;
+                    if (data.settings && Object.keys(data.settings).length > 0) {
+                      setSettings((prev: any) => ({
+                        ...prev,
+                        ...data.settings,
+                        gSheetApiUrl: data.settings.gSheetApiUrl || prev.gSheetApiUrl
+                      }));
+                    }
+                    if (Array.isArray(data.members) && data.members.length > 0) {
+                      setMembers(data.members);
+                    }
+                    if (Array.isArray(data.trainingApplications)) {
+                      setTrainingApps(data.trainingApplications.filter((t: any) => isValidTrainingApp(t)));
+                    }
+                    if (Array.isArray(data.activities)) {
+                      setActivitiesList(data.activities.filter((a: any) => !isLegacySoloOrPlainJayaMelati1Activity(a)));
+                    }
+                    if (Array.isArray(data.activityCategories)) {
+                      setActivityCategoriesList(data.activityCategories);
+                    }
+                    if (Array.isArray(data.activityApplications)) {
+                      setActivityApplicationsList(sortActivityAppsByDate(data.activityApplications, true));
+                    }
+                    if (Array.isArray(data.materi)) {
+                      setMateriList(data.materi);
+                    }
+                    if (Array.isArray(data.contents)) {
+                      setContents(data.contents);
+                    }
+                  }}
+                />
               </div>
 
               {/* Google Sheets Apps Script Integration Guide */}

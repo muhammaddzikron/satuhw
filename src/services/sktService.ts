@@ -1658,4 +1658,20 @@ export const sktService = {
 
     return { ok: true, stl: finalRecord };
   },
+
+  restoreBundle(rawBundle: Partial<SktBundleData>): SktBundleData {
+    const next: SktBundleData = {
+      pelatihList: Array.isArray(rawBundle?.pelatihList) ? rawBundle.pelatihList : [],
+      bankSoal: Array.isArray(rawBundle?.bankSoal) ? rawBundle.bankSoal : [],
+      peserta: Array.isArray(rawBundle?.peserta) ? rawBundle.peserta : [],
+      ujian: Array.isArray(rawBundle?.ujian) ? rawBundle.ujian : [],
+      penilaian: Array.isArray(rawBundle?.penilaian) ? rawBundle.penilaian : [],
+      stlList: Array.isArray(rawBundle?.stlList) ? rawBundle.stlList : [],
+      logs: Array.isArray(rawBundle?.logs) ? rawBundle.logs : [],
+    };
+    writeDeletedGuard({ participantIds: [], examIds: [], updatedAt: Date.now() });
+    writeLocalBundle(next);
+    broadcastChange(false);
+    return next;
+  },
 };

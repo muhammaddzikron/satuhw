@@ -22,9 +22,10 @@ import {
   recordAtomicQrAttendance,
   saveQrAttendanceState,
   updateMemberQrStatusBySuperAdmin,
-  upsertMemberQrRecord
+  upsertMemberQrRecord,
+  withAtomicLock
 } from './store.ts';
-import type { MemberQrRecord, ScanValidationResponse } from './types.ts';
+import type { MemberQrRecord, QrAttendanceStateFile, ScanValidationResponse } from './types.ts';
 
 const EMPTY_KTA_MESSAGE = 'Lengkapi Nomor KTA HW Jawa Tengah untuk mengaktifkan Kartu Anggota Digital Anda.';
 
@@ -1701,6 +1702,66 @@ export function createQrAttendanceRouter() {
       res.json({ items: items.slice(0, 200) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Gagal memuat log presensi.' });
+    }
+  });
+
+  // 10. SUPER ADMIN ONLY: Export complete QR Attendance state for JSON backup
+  router.get('/admin/backup', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.gptUser?.isSuperAdmin) {
+        res.status(403).json({ error: 'Hanya Super Admin yang dapat membackup data QR Presensi.' });
+        return;
+      }
+      const state = await getQrAttendanceState(true);
+      res.json({
+        success: true,
+        state: {
+          memberQrs: Array.isArray(state.memberQrs) ? state.memberQrs : [],
+          attendances: Array.isArray(state.attendances) ? state.attendances : [],
+          notifications: Array.isArray(state.notifications) ? state.notifications : [],
+          logs: Array.isArray(state.logs) ? state.logs : []
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal mengambil backup data QR Presensi.' });
+    }
+  });
+
+  // 11. SUPER ADMIN ONLY: Restore complete QR Attendance state from JSON backup
+  router.post('/admin/restore', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.gptUser?.isSuperAdmin) {
+        res.status(403).json({ error: 'Hanya Super Admin yang dapat merestore data QR Presensi.' });
+        return;
+      }
+      const raw = req.body?.state ?? req.body;
+      if (!raw || typeof raw !== 'object') {
+        res.status(400).json({ error: 'Payload state QR Presensi tidak valid.' });
+        return;
+      }
+
+      const nextState: QrAttendanceStateFile = {
+        memberQrs: Array.isArray(raw.memberQrs) ? raw.memberQrs : [],
+        attendances: Array.isArray(raw.attendances) ? raw.attendances : [],
+        notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
+        logs: Array.isArray(raw.logs) ? raw.logs : []
+      };
+
+      await withAtomicLock('qr_attendance_full_restore', async () => {
+        await saveQrAttendanceState(nextState);
+      });
+
+      res.json({
+        success: true,
+        counts: {
+          memberQrs: nextState.memberQrs.length,
+          attendances: nextState.attendances.length,
+          notifications: nextState.notifications.length,
+          logs: nextState.logs.length
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal merestore data QR Presensi.' });
     }
   });
 
