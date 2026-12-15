@@ -60,7 +60,7 @@ export const GPTChatWindow: React.FC<GPTChatWindowProps> = ({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 20, scale: 0.96 }}
       transition={{ duration: 0.18, ease: 'easeOut' }}
-      className="fixed z-50 inset-x-2.5 bottom-[74px] top-16 md:inset-auto md:bottom-6 md:right-6 md:w-[404px] md:h-[590px] md:max-h-[calc(100vh-5.5rem)] flex flex-col bg-white rounded-2xl md:rounded-3xl shadow-[0_24px_60px_-12px_rgba(15,23,42,0.28)] border border-slate-200/90 overflow-hidden"
+      className="fixed z-50 inset-x-2.5 bottom-[74px] top-16 md:inset-auto md:bottom-[88px] md:left-4 xl:bottom-5 xl:left-5 md:w-[404px] md:h-[580px] md:max-h-[calc(100vh-7.5rem)] xl:max-h-[calc(100vh-5.5rem)] flex flex-col bg-white rounded-2xl md:rounded-3xl shadow-[0_24px_60px_-12px_rgba(15,23,42,0.28)] border border-slate-200/90 overflow-hidden"
     >
       <GPTChatHeader
         title={assistantName}
