@@ -6302,19 +6302,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     : 'Asisten Pelatih';
 
   const adminNavTabs = [
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-r from-emerald-700 to-teal-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-r from-sky-600 to-blue-700 text-white shadow-xs border-transparent' },
-    (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-xs border-transparent' },
-    (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-r from-emerald-700 via-teal-700 to-indigo-700 text-white shadow-xs border-transparent' },
-    (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-r from-emerald-700 to-cyan-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-r from-teal-700 to-cyan-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-r from-emerald-700 to-sky-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-r from-violet-600 to-indigo-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-r from-teal-700 to-sky-700 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-r from-indigo-700 to-blue-800 text-white shadow-xs border-transparent' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-r from-slate-800 to-slate-900 text-white shadow-xs border-transparent' },
-    { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-r from-rose-600 to-pink-700 text-white shadow-xs border-transparent' }
-  ].filter(Boolean) as Array<{ id: string; label: string; icon: any; badge?: number; activeClass: string }>;
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'anggota', label: 'Anggota', icon: Users, badge: activeTab === 'anggota' ? 0 : (pendingMembersList.length + membersWithUpgradeRequests.length), activeClass: 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
+    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'kegiatan', label: 'Kegiatan', icon: Calendar, activeClass: 'bg-gradient-to-br from-sky-600 to-blue-700 text-white shadow-sm border-transparent', iconClass: 'bg-sky-50 text-sky-700 border-sky-200/70' },
+    (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm border-transparent', iconClass: 'bg-amber-50 text-amber-700 border-amber-200/70' },
+    (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
+    (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-br from-emerald-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-cyan-50 text-cyan-700 border-cyan-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-br from-teal-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-br from-emerald-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
+    (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-violet-50 text-violet-700 border-violet-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-br from-teal-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-sky-50 text-teal-700 border-sky-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-br from-indigo-600 to-blue-800 text-white shadow-sm border-transparent', iconClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'pengaturan', label: 'Pengaturan', icon: Settings, activeClass: 'bg-gradient-to-br from-slate-700 to-slate-900 text-white shadow-sm border-transparent', iconClass: 'bg-slate-100 text-slate-700 border-slate-200' },
+    { id: 'akun', label: 'Akun Saya', icon: UserIcon, activeClass: 'bg-gradient-to-br from-rose-600 to-pink-700 text-white shadow-sm border-transparent', iconClass: 'bg-rose-50 text-rose-700 border-rose-200/70' }
+  ].filter(Boolean) as Array<{ id: string; label: string; icon: any; badge?: number; activeClass: string; iconClass: string }>;
 
   const headerTitle = isPelatihOnly
     ? 'Dasbor Pengelolaan Pelatihan'
@@ -6461,62 +6461,52 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         )}
       </div>
 
-      {/* Navigation Tabs - Responsive Mobile Tile Dock + Desktop Segmented Rail */}
+      {/* Navigation Tabs - Responsive Compact Boxy Menu Grid (Mobile, Tablet & Desktop) */}
       {!isPelatihOnly && (
-        <div className="w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs p-2">
-          {/* Mobile Compact 3-Column App Dock */}
-          <div className="grid grid-cols-3 gap-1.5 sm:hidden">
+        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3">
+          <div
+            className={cn(
+              "grid gap-2",
+              adminNavTabs.length <= 2
+                ? "grid-cols-2"
+                : adminNavTabs.length <= 4
+                ? "grid-cols-2 sm:grid-cols-4"
+                : adminNavTabs.length <= 6
+                ? "grid-cols-3 sm:grid-cols-6"
+                : "grid-cols-3 sm:grid-cols-4 lg:grid-cols-6"
+            )}
+          >
             {adminNavTabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
-                  key={`mob-${tab.id}`}
+                  key={`admin-tab-${tab.id}`}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "relative flex flex-col items-center justify-center gap-1 px-1.5 py-2.5 rounded-xl text-[11px] font-semibold transition-all cursor-pointer active:scale-95 min-w-0",
-                    isActive
-                      ? "bg-gradient-to-br from-emerald-800 via-teal-800 to-slate-900 text-white shadow-xs"
-                      : "bg-slate-50/80 hover:bg-slate-100 text-slate-700"
-                  )}
-                >
-                  <tab.icon size={16} className={cn("shrink-0", isActive ? "text-amber-300" : "text-slate-500")} />
-                  <span className="truncate max-w-full leading-tight">{tab.label}</span>
-                  {tab.badge && tab.badge > 0 ? (
-                    <span className={cn(
-                      "absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold tabular-nums flex items-center justify-center leading-none",
-                      isActive ? "bg-amber-300 text-slate-950" : "bg-rose-600 text-white"
-                    )}>
-                      {tab.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Tablet & Desktop Segmented Workspace Rail */}
-          <div className="hidden sm:flex flex-wrap items-center gap-1">
-            {adminNavTabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={`desk-${tab.id}`}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap shrink-0",
+                    "group relative flex flex-col items-center justify-center gap-1.5 min-h-[68px] sm:min-h-[72px] px-2 py-2.5 rounded-2xl border text-center transition-all cursor-pointer touch-manipulation active:scale-[0.97] min-w-0",
                     isActive
                       ? tab.activeClass
-                      : "bg-transparent text-slate-600 border-transparent hover:bg-slate-100/80 hover:text-slate-900"
+                      : "bg-slate-50/75 hover:bg-white text-slate-700 hover:text-slate-950 border-slate-200/80 hover:border-slate-300 hover:shadow-2xs"
                   )}
                 >
-                  <tab.icon size={15} className="shrink-0" />
-                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105",
+                      isActive
+                        ? "bg-white/20 text-white border-white/25"
+                        : tab.iconClass
+                    )}
+                  >
+                    <tab.icon size={16} />
+                  </span>
+                  <span className="text-[11px] sm:text-xs font-bold leading-tight truncate max-w-full px-0.5">
+                    {tab.label}
+                  </span>
                   {tab.badge && tab.badge > 0 ? (
                     <span className={cn(
-                      "px-1.5 py-0.5 text-[10px] font-bold rounded-full leading-none tabular-nums shrink-0",
-                      isActive ? "bg-white text-slate-900" : "bg-rose-600 text-white"
+                      "absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-[9px] font-bold tabular-nums flex items-center justify-center leading-none shadow-2xs",
+                      isActive ? "bg-amber-300 text-slate-950" : "bg-rose-600 text-white"
                     )}>
                       {tab.badge}
                     </span>
