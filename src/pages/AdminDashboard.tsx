@@ -10493,166 +10493,23 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     );
                   })()}
 
-                  {/* Responsive Container */}
-                  <div className="bg-white rounded-3xl border border-gray-150 overflow-hidden shadow-xs">
-                    {/* 1. Mobile Card View (Visible on small screens) */}
-                    <div className="block md:hidden divide-y divide-gray-100">
-                      {paginatedActivityApps.length > 0 && (
-                        <div className="px-4 py-2.5 bg-gray-50 flex items-center justify-between text-xs">
-                          <label className="inline-flex items-center gap-2 font-bold text-gray-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))}
-                              onChange={() => {
-                                const pageIds = paginatedActivityApps.map((a: any) => String(a.id));
-                                const allChecked = pageIds.every((id: string) => selectedActivityParticipantIds.includes(id));
-                                if (allChecked) {
-                                  setSelectedActivityParticipantIds(prev => prev.filter(id => !pageIds.includes(id)));
-                                } else {
-                                  setSelectedActivityParticipantIds(prev => Array.from(new Set([...prev, ...pageIds])));
-                                }
-                              }}
-                              className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
-                            />
-                            <span>Pilih Semua di Halaman Ini</span>
-                          </label>
+                  {/* Responsive Container - Zero Horizontal Scroll */}
+                  <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
+                    {/* 1. Mobile & Tablet Card Grid View (< xl, zero horizontal scroll) */}
+                    <div className="block xl:hidden">
+                      {paginatedActivityApps.length === 0 ? (
+                        <div className="py-12 px-4 text-center space-y-2">
+                          <Users size={28} className="mx-auto text-slate-300" />
+                          <p className="text-sm font-bold text-slate-700">Belum ada peserta yang sesuai</p>
+                          <p className="text-xs text-slate-500">Ubah filter kegiatan atau kata kunci pencarian, atau tambahkan peserta baru.</p>
                         </div>
-                      )}
-                      {paginatedActivityApps.map((app, index) => {
-                        const itemIndex = (activityPage - 1) * activityPageSize + index;
-                        const appIdStr = String(app.id);
-                        const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
-                        const attRow = getParticipantAttendanceRow(app);
-                        const isPresent = attRow?.attendanceStatus === 'HADIR';
-                        const isBusyChecking = directCheckInBusyId === appIdStr;
-                        const canViewWaContact = Boolean(
-                          (isAuthenticated && user) ||
-                          isAdminPortalUser(user) ||
-                          isSuperAdminUser(user)
-                        );
-                        const rawWa = String(app.noHp || app.noWa || '').trim();
-                        const waDigits = buildWaDigits(rawWa);
-                        return (
-                          <div key={app.id || index} className={`p-4 space-y-2 transition-colors ${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'}`}>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-start gap-2.5">
-                                <input
-                                  type="checkbox"
-                                  checked={isAppSelected}
-                                  onChange={() =>
-                                    setSelectedActivityParticipantIds(prev =>
-                                      prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
-                                    )
-                                  }
-                                  aria-label={`Pilih ${app.namaLengkap || 'peserta'}`}
-                                  className="mt-1 w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700 shrink-0"
-                                />
-                                <div className="space-y-0.5">
-                                  <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">#{itemIndex + 1} • {app.namaKegiatan || 'Kegiatan HW'}</span>
-                                  <h4 className="text-sm font-black text-gray-900">{app.namaLengkap}</h4>
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {(app.noKta || app.nomorKta) && (
-                                      <span className="inline-block text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded-md">
-                                        KTA HW Jateng: {app.noKta || app.nomorKta}
-                                      </span>
-                                    )}
-                                    {isPresent && (
-                                      <span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-800 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded-md">
-                                        <CheckCircle2 size={10} /> HADIR
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                              <span className="text-[10px] text-gray-400 font-mono shrink-0">
-                                {app.tanggalDaftar ? new Date(app.tanggalDaftar).toLocaleDateString('id-ID') : '-'}
-                              </span>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-gray-100">
-                              <div>
-                                <span className="text-[9px] font-bold text-gray-400 uppercase block">Unsur / Utusan</span>
-                                <p className="font-bold text-gray-800">{app.unsur || app.asalKwarda || '-'}</p>
-                                {(app.utusan || app.qabilahPtma) && (
-                                  <p className="text-[10px] text-emerald-700 font-bold">{app.utusan || app.qabilahPtma}</p>
-                                )}
-                              </div>
-
-                              <div>
-                                <span className="text-[9px] font-bold text-gray-400 uppercase block">Jabatan</span>
-                                <p className="font-bold text-gray-800">{app.jabatan || '-'}</p>
-                                {app.kategoriUndangan && app.kategoriUndangan !== 'Tidak Ada / Umum' && (
-                                  <span className="inline-block text-[9px] bg-emerald-50 text-emerald-800 px-1.5 py-0.5 rounded-md font-extrabold border border-emerald-200 mt-0.5">
-                                    {app.kategoriUndangan}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="pt-2 flex items-center justify-between text-xs border-t border-gray-100 gap-2 flex-wrap">
-                              {canViewWaContact ? (
-                                waDigits ? (
-                                  <a
-                                    href={`https://wa.me/${waDigits}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs transition-colors"
-                                    title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
-                                  >
-                                    <MessageCircle size={13} className="text-emerald-600 shrink-0" />
-                                    <span>{rawWa}</span>
-                                  </a>
-                                ) : (
-                                  <span className="font-mono font-bold text-gray-400">-</span>
-                                )
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 italic">
-                                  <Lock size={11} /> Khusus Login / Admin
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1.5">
-                                {!isPresent && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusyChecking}
-                                    onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
-                                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                    title="Presensi langsung tanpa scan QR"
-                                  >
-                                    {isBusyChecking ? <Loader2 size={11} className="animate-spin" /> : <UserCheck size={11} />} Presensi
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => handleOpenEditActivityParticipantModal(app)}
-                                  className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-lg border border-emerald-200 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Pencil size={11} /> Edit
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteActivityParticipant(app.id)}
-                                  className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg border border-rose-200 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-                                >
-                                  <Trash2 size={11} /> Hapus
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Desktop Table View */}
-                    <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-[920px]">
-                        <thead>
-                          <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase text-gray-400 tracking-wider">
-                            <th className="p-4 pl-5 pr-2 w-10">
+                      ) : (
+                        <>
+                          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
                               <input
                                 type="checkbox"
-                                checked={
-                                  paginatedActivityApps.length > 0 &&
-                                  paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))
-                                }
+                                checked={paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))}
                                 onChange={() => {
                                   const pageIds = paginatedActivityApps.map((a: any) => String(a.id));
                                   const allChecked = pageIds.every((id: string) => selectedActivityParticipantIds.includes(id));
@@ -10662,180 +10519,389 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                                     setSelectedActivityParticipantIds(prev => Array.from(new Set([...prev, ...pageIds])));
                                   }
                                 }}
-                                aria-label="Pilih semua peserta kegiatan di halaman ini"
-                                className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                                className="w-4 h-4 rounded border-slate-300 text-emerald-700 cursor-pointer accent-emerald-700"
                               />
-                            </th>
-                            <th className="p-4 w-12 text-center">No</th>
-                            <th className="p-4">Peserta Kegiatan</th>
-                            <th className="p-4">Unsur / Utusan</th>
-                            <th className="p-4">Jabatan</th>
-                            <th className="p-4">Kontak / No WA</th>
-                            <th className="p-4 text-center">Status</th>
-                            <th className="p-4 text-right pr-6">Tindakan</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50 text-xs font-semibold text-gray-700">
-                          {paginatedActivityApps.map((app: any, index: number) => {
-                            const itemIndex = (activityPage - 1) * activityPageSize + index;
-                            const appIdStr = String(app.id);
-                            const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
-                            const attRow = getParticipantAttendanceRow(app);
-                            const isPresent = attRow?.attendanceStatus === 'HADIR';
-                            const isBusyChecking = directCheckInBusyId === appIdStr;
-                            const canViewWaContact = Boolean(
-                              (isAuthenticated && user) ||
-                              isAdminPortalUser(user) ||
-                              isSuperAdminUser(user)
-                            );
-                            const rawWa = String(app.noHp || app.noWa || '').trim();
-                            const waDigits = buildWaDigits(rawWa);
-                            return (
-                              <tr key={app.id || index} className={`${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-gray-50/80'} transition-colors`}>
-                                <td className="p-4 pl-5 pr-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={isAppSelected}
-                                    onChange={() =>
-                                      setSelectedActivityParticipantIds(prev =>
-                                        prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
-                                      )
-                                    }
-                                    aria-label={`Pilih ${app.namaLengkap || app.nama || 'peserta'}`}
-                                    className="w-4 h-4 rounded border-gray-300 text-emerald-700 cursor-pointer accent-emerald-700"
-                                  />
-                                </td>
-                                <td className="p-4 text-center font-bold text-gray-400">
-                                  {itemIndex + 1}
-                                </td>
-                                <td className="p-4">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 overflow-hidden flex items-center justify-center font-black shrink-0">
-                                      <SmartAvatarImg
-                                        src={app.photo || app.foto}
-                                        alt={app.namaLengkap || app.nama || 'Peserta'}
-                                        fallback={(app.namaLengkap || app.nama || 'P').charAt(0).toUpperCase()}
+                              <span>Pilih Semua di Halaman Ini</span>
+                            </label>
+                            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                              {paginatedActivityApps.length} dari {displayedActivityApplications.length} peserta
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+                            {paginatedActivityApps.map((app, index) => {
+                              const itemIndex = (activityPage - 1) * activityPageSize + index;
+                              const appIdStr = String(app.id);
+                              const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
+                              const attRow = getParticipantAttendanceRow(app);
+                              const isPresent = attRow?.attendanceStatus === 'HADIR';
+                              const isBusyChecking = directCheckInBusyId === appIdStr;
+                              const canViewWaContact = Boolean(
+                                (isAuthenticated && user) ||
+                                isAdminPortalUser(user) ||
+                                isSuperAdminUser(user)
+                              );
+                              const rawWa = String(app.noHp || app.noWa || '').trim();
+                              const waDigits = buildWaDigits(rawWa);
+                              return (
+                                <div
+                                  key={app.id || index}
+                                  className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-colors shadow-2xs ${
+                                    isAppSelected
+                                      ? 'bg-emerald-50/70 border-emerald-300 ring-1 ring-emerald-200'
+                                      : 'bg-white border-slate-200/90 hover:border-slate-300'
+                                  }`}
+                                >
+                                  {/* Card Top: Checkbox, Avatar, Name, Status */}
+                                  <div className="flex items-start justify-between gap-2.5">
+                                    <div className="flex items-start gap-2.5 min-w-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={isAppSelected}
+                                        onChange={() =>
+                                          setSelectedActivityParticipantIds(prev =>
+                                            prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
+                                          )
+                                        }
+                                        aria-label={`Pilih ${app.namaLengkap || app.nama || 'peserta'}`}
+                                        className="mt-1 w-4 h-4 rounded border-slate-300 text-emerald-700 cursor-pointer accent-emerald-700 shrink-0"
                                       />
+                                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 overflow-hidden flex items-center justify-center font-black shrink-0">
+                                        <SmartAvatarImg
+                                          src={app.photo || app.foto}
+                                          alt={app.namaLengkap || app.nama || 'Peserta'}
+                                          fallback={(app.namaLengkap || app.nama || 'P').charAt(0).toUpperCase()}
+                                        />
+                                      </div>
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 tabular-nums">
+                                          <span>#{itemIndex + 1}</span>
+                                          <span aria-hidden="true">·</span>
+                                          <span className="truncate">{app.namaKegiatan || 'Kegiatan HW'}</span>
+                                        </div>
+                                        <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
+                                          {app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}
+                                        </h4>
+                                        {(app.noKta || app.nomorKta || app.nbm) && (
+                                          <div className="text-[11px] font-mono font-semibold text-teal-700 tabular-nums break-all">
+                                            KTA: {app.noKta || app.nomorKta || app.nbm}
+                                          </div>
+                                        )}
+                                        {app.email && (
+                                          <div className="text-[11px] text-slate-500 font-mono truncate">
+                                            {app.email}
+                                          </div>
+                                        )}
+                                      </div>
                                     </div>
-                                    <div>
-                                      <div className="font-bold text-gray-900 leading-snug">{app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}</div>
-                                      {(app.noKta || app.nomorKta || app.nbm) && (
-                                        <div className="text-[10px] text-teal-700 font-mono font-bold">KTA HW Jateng: {app.noKta || app.nomorKta || app.nbm}</div>
+
+                                    <div className="flex flex-col items-end gap-1 shrink-0">
+                                      {isPresent ? (
+                                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                                          <CheckCircle2 size={10} /> HADIR
+                                        </span>
+                                      ) : (
+                                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                                          {app.status || 'Terdaftar'}
+                                        </span>
                                       )}
-                                      <div className="text-[10px] text-gray-400 font-mono">{app.email || '-'}</div>
+                                      {app.tanggalDaftar && (
+                                        <span className="text-[10px] text-slate-400 font-mono tabular-nums">
+                                          {new Date(app.tanggalDaftar).toLocaleDateString('id-ID')}
+                                        </span>
+                                      )}
                                     </div>
                                   </div>
-                                </td>
-                                <td className="p-4">
-                                  <div className="font-bold text-gray-800">{app.unsur || app.asalKwarda || '-'}</div>
-                                  {(app.utusan || app.qabilahPtma) && (
-                                    <div className="text-[10px] text-emerald-700 font-bold">{app.utusan || app.qabilahPtma}</div>
-                                  )}
-                                </td>
-                                <td className="p-4">
-                                  <div className="font-bold text-gray-800">{app.jabatan || '-'}</div>
-                                  {app.kategoriUndangan && app.kategoriUndangan !== 'Tidak Ada / Umum' && (
-                                    <span className="inline-block text-[9px] bg-emerald-50 text-emerald-800 px-1.5 py-0.5 rounded-md font-extrabold border border-emerald-200 mt-0.5">
-                                      {app.kategoriUndangan}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="p-4">
-                                  {canViewWaContact ? (
-                                    waDigits ? (
-                                      <a
-                                        href={`https://wa.me/${waDigits}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs whitespace-nowrap transition-colors"
-                                        title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
-                                      >
-                                        <MessageCircle size={13} className="text-emerald-600 shrink-0" />
-                                        <span>{rawWa}</span>
-                                      </a>
-                                    ) : (
-                                      <span className="font-mono font-bold text-gray-400">-</span>
-                                    )
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 italic whitespace-nowrap">
-                                      <Lock size={11} /> Khusus Login / Admin
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="p-4 text-center">
-                                  {isPresent ? (
-                                    <div className="inline-flex flex-col items-center gap-0.5">
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
-                                        <CheckCircle2 size={11} /> HADIR
-                                      </span>
-                                      {attRow?.accountMatched && (
-                                        <span className="text-[9px] font-bold text-teal-700">Akun HW Valid</span>
+
+                                  {/* Card Middle: Unsur / Utusan & Jabatan */}
+                                  <div className="grid grid-cols-2 gap-2.5 text-xs pt-2.5 border-t border-slate-100">
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-semibold text-slate-400 block">Unsur / Utusan</span>
+                                      <p className="font-bold text-slate-800 break-words">{app.unsur || app.asalKwarda || '-'}</p>
+                                      {(app.utusan || app.qabilahPtma) && (
+                                        <p className="text-[11px] text-emerald-700 font-semibold break-words mt-0.5">
+                                          {app.utusan || app.qabilahPtma}
+                                        </p>
                                       )}
                                     </div>
-                                  ) : (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                      {app.status || 'Terdaftar'}
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="p-4 text-right pr-6">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {!isPresent && (
+
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-semibold text-slate-400 block">Jabatan</span>
+                                      <p className="font-bold text-slate-800 break-words">{app.jabatan || '-'}</p>
+                                      {app.kategoriUndangan && app.kategoriUndangan !== 'Tidak Ada / Umum' && (
+                                        <span className="inline-block text-[10px] bg-emerald-50 text-emerald-800 px-1.5 py-0.5 rounded-md font-semibold border border-emerald-200 mt-0.5 break-words">
+                                          {app.kategoriUndangan}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Card Footer: WA Contact & Action Buttons */}
+                                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    {canViewWaContact ? (
+                                      waDigits ? (
+                                        <a
+                                          href={`https://wa.me/${waDigits}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs transition-colors tabular-nums"
+                                          title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
+                                        >
+                                          <MessageCircle size={13} className="text-emerald-600 shrink-0" />
+                                          <span>{rawWa}</span>
+                                        </a>
+                                      ) : (
+                                        <span className="font-mono font-bold text-slate-400">-</span>
+                                      )
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 italic">
+                                        <Lock size={11} /> Khusus Login / Admin
+                                      </span>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                                      {!isPresent && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusyChecking}
+                                          onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
+                                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                          title="Presensi langsung tanpa scan QR"
+                                        >
+                                          {isBusyChecking ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />} Presensi
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
-                                        disabled={isBusyChecking}
-                                        onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
-                                        className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-black inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                                        title="Catat presensi langsung tanpa scan QR (otomatis cocokkan KTA HW Jateng)"
+                                        onClick={() => handleOpenEditActivityParticipantModal(app)}
+                                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl border border-emerald-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                       >
-                                        {isBusyChecking ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />}
-                                        Presensi
+                                        <Pencil size={12} /> Edit
                                       </button>
-                                    )}
-                                    <button
-                                      onClick={() => handleOpenEditActivityParticipantModal(app)}
-                                      className="p-1.5 bg-gray-50 hover:bg-emerald-50 text-gray-600 hover:text-emerald-800 rounded-lg border border-gray-200 transition-colors cursor-pointer"
-                                      title="Edit Data Peserta"
-                                    >
-                                      <Pencil size={13} />
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteActivityParticipant(app.id)}
-                                      className="p-1.5 bg-gray-50 hover:bg-rose-50 text-gray-600 hover:text-rose-700 rounded-lg border border-gray-200 transition-colors cursor-pointer"
-                                      title="Hapus Peserta"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteActivityParticipant(app.id)}
+                                        className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl border border-rose-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Trash2 size={12} /> Hapus
+                                      </button>
+                                    </div>
                                   </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* 2. Large Desktop Table View (>= xl, fluid width without forced overflow) */}
+                    <div className="hidden xl:block">
+                      {paginatedActivityApps.length === 0 ? (
+                        <div className="py-14 px-6 text-center space-y-2">
+                          <Users size={30} className="mx-auto text-slate-300" />
+                          <p className="text-sm font-bold text-slate-700">Belum ada peserta yang sesuai</p>
+                          <p className="text-xs text-slate-500">Ubah filter kegiatan atau kata kunci pencarian, atau tambahkan peserta baru.</p>
+                        </div>
+                      ) : (
+                        <table className="w-full text-left border-collapse table-auto">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] font-bold uppercase text-slate-500 tracking-wider">
+                              <th className="py-3.5 pl-4 pr-2 w-10">
+                                <input
+                                  type="checkbox"
+                                  checked={
+                                    paginatedActivityApps.length > 0 &&
+                                    paginatedActivityApps.every((a: any) => selectedActivityParticipantIds.includes(String(a.id)))
+                                  }
+                                  onChange={() => {
+                                    const pageIds = paginatedActivityApps.map((a: any) => String(a.id));
+                                    const allChecked = pageIds.every((id: string) => selectedActivityParticipantIds.includes(id));
+                                    if (allChecked) {
+                                      setSelectedActivityParticipantIds(prev => prev.filter(id => !pageIds.includes(id)));
+                                    } else {
+                                      setSelectedActivityParticipantIds(prev => Array.from(new Set([...prev, ...pageIds])));
+                                    }
+                                  }}
+                                  aria-label="Pilih semua peserta kegiatan di halaman ini"
+                                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                                />
+                              </th>
+                              <th className="py-3.5 px-2 w-10 text-center">No</th>
+                              <th className="py-3.5 px-3">Peserta Kegiatan</th>
+                              <th className="py-3.5 px-3">Unsur / Utusan</th>
+                              <th className="py-3.5 px-3">Jabatan</th>
+                              <th className="py-3.5 px-3">Kontak / No WA</th>
+                              <th className="py-3.5 px-3 text-center">Status</th>
+                              <th className="py-3.5 pl-3 pr-4 text-right">Tindakan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
+                            {paginatedActivityApps.map((app: any, index: number) => {
+                              const itemIndex = (activityPage - 1) * activityPageSize + index;
+                              const appIdStr = String(app.id);
+                              const isAppSelected = selectedActivityParticipantIds.includes(appIdStr);
+                              const attRow = getParticipantAttendanceRow(app);
+                              const isPresent = attRow?.attendanceStatus === 'HADIR';
+                              const isBusyChecking = directCheckInBusyId === appIdStr;
+                              const canViewWaContact = Boolean(
+                                (isAuthenticated && user) ||
+                                isAdminPortalUser(user) ||
+                                isSuperAdminUser(user)
+                              );
+                              const rawWa = String(app.noHp || app.noWa || '').trim();
+                              const waDigits = buildWaDigits(rawWa);
+                              return (
+                                <tr key={app.id || index} className={`${isAppSelected ? 'bg-emerald-50/50' : 'hover:bg-slate-50/80'} transition-colors`}>
+                                  <td className="py-3.5 pl-4 pr-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={isAppSelected}
+                                      onChange={() =>
+                                        setSelectedActivityParticipantIds(prev =>
+                                          prev.includes(appIdStr) ? prev.filter(x => x !== appIdStr) : [...prev, appIdStr]
+                                        )
+                                      }
+                                      aria-label={`Pilih ${app.namaLengkap || app.nama || 'peserta'}`}
+                                      className="w-4 h-4 rounded border-slate-300 text-emerald-700 cursor-pointer accent-emerald-700"
+                                    />
+                                  </td>
+                                  <td className="py-3.5 px-2 text-center font-bold text-slate-400 tabular-nums">
+                                    {itemIndex + 1}
+                                  </td>
+                                  <td className="py-3.5 px-3 max-w-[260px]">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 overflow-hidden flex items-center justify-center font-black shrink-0">
+                                        <SmartAvatarImg
+                                          src={app.photo || app.foto}
+                                          alt={app.namaLengkap || app.nama || 'Peserta'}
+                                          fallback={(app.namaLengkap || app.nama || 'P').charAt(0).toUpperCase()}
+                                        />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="font-bold text-slate-900 leading-snug truncate">{app.namaLengkap || app.nama || 'Peserta Tanpa Nama'}</div>
+                                        {(app.noKta || app.nomorKta || app.nbm) && (
+                                          <div className="text-[10px] text-teal-700 font-mono font-bold tabular-nums truncate">KTA: {app.noKta || app.nomorKta || app.nbm}</div>
+                                        )}
+                                        <div className="text-[10px] text-slate-400 font-mono truncate">{app.email || '-'}</div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="py-3.5 px-3 max-w-[180px]">
+                                    <div className="font-bold text-slate-800 truncate">{app.unsur || app.asalKwarda || '-'}</div>
+                                    {(app.utusan || app.qabilahPtma) && (
+                                      <div className="text-[10px] text-emerald-700 font-bold truncate">{app.utusan || app.qabilahPtma}</div>
+                                    )}
+                                  </td>
+                                  <td className="py-3.5 px-3 max-w-[150px]">
+                                    <div className="font-bold text-slate-800 truncate">{app.jabatan || '-'}</div>
+                                    {app.kategoriUndangan && app.kategoriUndangan !== 'Tidak Ada / Umum' && (
+                                      <span className="inline-block text-[9px] bg-emerald-50 text-emerald-800 px-1.5 py-0.5 rounded-md font-bold border border-emerald-200 mt-0.5 truncate max-w-full">
+                                        {app.kategoriUndangan}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3.5 px-3">
+                                    {canViewWaContact ? (
+                                      waDigits ? (
+                                        <a
+                                          href={`https://wa.me/${waDigits}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-mono font-bold text-xs whitespace-nowrap transition-colors tabular-nums"
+                                          title={`Chat WhatsApp ${app.namaLengkap || app.nama || 'Peserta'}`}
+                                        >
+                                          <MessageCircle size={13} className="text-emerald-600 shrink-0" />
+                                          <span>{rawWa}</span>
+                                        </a>
+                                      ) : (
+                                        <span className="font-mono font-bold text-slate-400">-</span>
+                                      )
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 italic whitespace-nowrap">
+                                        <Lock size={11} /> Khusus Login / Admin
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3.5 px-3 text-center">
+                                    {isPresent ? (
+                                      <div className="inline-flex flex-col items-center gap-0.5">
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap">
+                                          <CheckCircle2 size={11} /> HADIR
+                                        </span>
+                                        {attRow?.accountMatched && (
+                                          <span className="text-[9px] font-bold text-teal-700 whitespace-nowrap">Akun HW Valid</span>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                        {app.status || 'Terdaftar'}
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="py-3.5 pl-3 pr-4 text-right">
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      {!isPresent && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusyChecking}
+                                          onClick={() => void handleDirectCheckInRegisteredParticipant(app)}
+                                          className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                          title="Catat presensi langsung tanpa scan QR (otomatis cocokkan KTA HW Jateng)"
+                                        >
+                                          {isBusyChecking ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />}
+                                          Presensi
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEditActivityParticipantModal(app)}
+                                        className="p-1.5 bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-800 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                                        title="Edit Data Peserta"
+                                      >
+                                        <Pencil size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteActivityParticipant(app.id)}
+                                        className="p-1.5 bg-slate-50 hover:bg-rose-50 text-slate-600 hover:text-rose-700 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                                        title="Hapus Peserta"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
 
                     {/* Pagination */}
                     {totalActivityPages > 1 && (
-                      <div className="flex items-center justify-between p-4 border-t border-gray-100 bg-gray-50/50">
-                        <div className="text-xs font-bold text-gray-500">
+                      <div className="flex items-center justify-between p-4 border-t border-slate-100 bg-slate-50/50">
+                        <div className="text-xs font-bold text-slate-500 tabular-nums">
                           Halaman {activityPage} dari {totalActivityPages}
                         </div>
                         <div className="flex items-center gap-1">
                           <button
+                            type="button"
                             onClick={() => setActivityPage(p => Math.max(1, p - 1))}
                             disabled={activityPage === 1}
-                            className="p-2 rounded-xl border border-gray-200 bg-white text-gray-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-50 cursor-pointer"
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
                           >
                             <ChevronLeft size={16} />
                           </button>
-                          <span className="px-3 py-1 text-xs font-bold text-gray-700">
+                          <span className="px-3 py-1 text-xs font-bold text-slate-700 tabular-nums">
                             {activityPage} / {totalActivityPages}
                           </span>
                           <button
+                            type="button"
                             onClick={() => setActivityPage(p => Math.min(totalActivityPages, p + 1))}
                             disabled={activityPage === totalActivityPages}
-                            className="p-2 rounded-xl border border-gray-200 bg-white text-gray-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-50 cursor-pointer"
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-50 cursor-pointer"
                           >
                             <ChevronRight size={16} />
                           </button>
