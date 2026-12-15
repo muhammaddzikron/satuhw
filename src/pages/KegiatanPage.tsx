@@ -48,7 +48,10 @@ import {
   Youtube,
   Play,
   Globe,
-  Link2
+  Link2,
+  LayoutGrid,
+  Tent,
+  Landmark
 } from 'lucide-react';
 import { formatAudioUrl, handleAudioFileUpload } from '../utils/audioUtils';
 import { formatDocumentUrl, handleDocumentFileUpload, handleDownloadDocument } from '../utils/documentUtils';
@@ -1008,26 +1011,74 @@ export default function KegiatanPage() {
         </div>
       </div>
 
-      {/* Horizontal Category Filter & Counter Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
-        <div className="flex gap-2 overflow-x-auto scrollbar-none pb-0.5">
-          {categories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                selectedCategory === cat 
-                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
-                  : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+      {/* Responsive Boxy Category Menu & Counter Toolbar */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Kategori Kegiatan
+          </span>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700 shrink-0 tabular-nums">
+            <Calendar className="text-teal-600 shrink-0" size={14} />
+            <span>{filteredActivities.length} Agenda Tersedia</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0 text-xs font-bold text-slate-600">
-          <Calendar className="text-teal-600" size={16} />
-          <span>{filteredActivities.length} Agenda Tersedia</span>
+
+        <div
+          className={cn(
+            "grid gap-2 sm:gap-2.5",
+            categories.length <= 4
+              ? "grid-cols-2 sm:grid-cols-4"
+              : categories.length === 5
+              ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+              : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+          )}
+        >
+          {categories.map((cat, idx) => {
+            const active = selectedCategory === cat;
+            const lower = cat.toLowerCase();
+            const CatIcon =
+              lower === 'semua'
+                ? LayoutGrid
+                : lower === 'kegiatan saya'
+                ? UserCheck
+                : lower.includes('rapat')
+                ? Users
+                : lower.includes('musyawarah')
+                ? Landmark
+                : lower.includes('kemah') || lower.includes('perkemahan')
+                ? Tent
+                : Calendar;
+            const spanFullOnMobile = categories.length % 2 === 1 && idx === 0;
+
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={cn(
+                  "min-h-[68px] sm:min-h-[74px] flex flex-col items-center justify-center gap-1.5 px-2.5 py-3 rounded-2xl border text-center transition-all cursor-pointer touch-manipulation active:scale-[0.98]",
+                  spanFullOnMobile && "col-span-2 sm:col-span-1",
+                  active
+                    ? "bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white border-transparent shadow-sm"
+                    : "bg-slate-50/90 hover:bg-emerald-50/60 text-slate-700 hover:text-emerald-900 border-slate-200/80 hover:border-teal-300"
+                )}
+              >
+                <span
+                  className={cn(
+                    "w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors",
+                    active
+                      ? "bg-white/20 text-white"
+                      : "bg-white text-teal-700 border border-slate-200/80 shadow-2xs"
+                  )}
+                >
+                  <CatIcon size={16} />
+                </span>
+                <span className="text-xs font-bold leading-tight line-clamp-2">
+                  {cat}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

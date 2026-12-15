@@ -20,7 +20,13 @@ import {
   MessageCircle,
   ShieldAlert,
   UserCheck,
-  CreditCard
+  CreditCard,
+  LayoutGrid,
+  ShieldCheck,
+  GraduationCap,
+  Compass,
+  Users,
+  Building2
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -590,33 +596,71 @@ export default function MateriPage() {
         </div>
       )}
 
-      {/* Horizontal Filter Bar */}
-      <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-2">
-            {MATERI_FILTER_TABS.map((tab) => {
-              const showLockBadge = tab.key === 'umum_pandu' && !canViewUmumPandu;
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => setFilter(tab.key)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer inline-flex items-center gap-1.5 ${
-                    filter === tab.key 
-                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 text-white shadow-sm' 
-                    : 'bg-slate-50 text-slate-600 border border-slate-200/70 hover:border-teal-300 hover:text-teal-800'
+      {/* Responsive Boxy Category Menu Bar */}
+      <div className="bg-white p-3.5 sm:p-4 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Kategori Materi
+          </span>
+          {!noAccess && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700 shrink-0 tabular-nums">
+              <BookOpen size={14} className="text-teal-600 shrink-0" />
+              <span>{filteredMateri.length} materi ditampilkan</span>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 lg:grid-cols-9 gap-2 sm:gap-2.5">
+          {MATERI_FILTER_TABS.map((tab) => {
+            const active = filter === tab.key;
+            const showLockBadge = tab.key === 'umum_pandu' && !canViewUmumPandu;
+            const TabIcon =
+              tab.key === 'semua'
+                ? LayoutGrid
+                : tab.key === 'umum'
+                ? BookOpen
+                : tab.key === 'umum_pandu'
+                ? showLockBadge
+                  ? Lock
+                  : ShieldCheck
+                : tab.key === 'jati1' || tab.key === 'jati2'
+                ? Award
+                : tab.key === 'jari1'
+                ? GraduationCap
+                : tab.key === 'jawi'
+                ? Compass
+                : tab.key === 'sugli'
+                ? Users
+                : Building2;
+
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilter(tab.key)}
+                className={`relative min-h-[76px] sm:min-h-[78px] lg:min-h-[82px] flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 sm:px-2.5 sm:py-3 rounded-2xl border text-center transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
+                  active
+                    ? 'bg-gradient-to-br from-emerald-600 via-teal-600 to-sky-600 text-white border-transparent shadow-sm'
+                    : 'bg-slate-50/90 hover:bg-emerald-50/60 text-slate-700 hover:text-emerald-900 border-slate-200/80 hover:border-teal-300'
+                }`}
+              >
+                <span
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    active
+                      ? 'bg-white/20 text-white'
+                      : showLockBadge
+                      ? 'bg-amber-50 text-amber-600 border border-amber-200/80'
+                      : 'bg-white text-teal-700 border border-slate-200/80 shadow-2xs'
                   }`}
                 >
-                  {showLockBadge && <Lock size={12} className={filter === tab.key ? 'text-amber-200' : 'text-amber-600'} />}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          {!noAccess && (
-            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
-              {filteredMateri.length} materi ditampilkan
-            </span>
-          )}
+                  <TabIcon size={16} />
+                </span>
+                <span className="text-[11px] sm:text-xs font-bold leading-tight line-clamp-2">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
