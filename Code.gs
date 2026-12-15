@@ -5563,11 +5563,34 @@ function normalizeWaDigits_(raw) {
   return digits;
 }
 
+function getFinVal_(r, key) {
+  if (!r || typeof r !== 'object') return '';
+  if (r[key] !== undefined && r[key] !== null) return r[key];
+  var lower = String(key).toLowerCase();
+  if (r[lower] !== undefined && r[lower] !== null) return r[lower];
+  var keys = Object.keys(r);
+  for (var i = 0; i < keys.length; i++) {
+    if (keys[i].toLowerCase() === lower && r[keys[i]] !== undefined && r[keys[i]] !== null) {
+      return r[keys[i]];
+    }
+  }
+  return '';
+}
+
+function normalizeOrgMatchText_(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/\b(kwarda|kwartir daerah|kabupaten|kab\.?|kota|qabilah|ptma|hw|hizbul wathan|jateng|jawa tengah)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 function verifyFinanceAdminActor_(actor) {
   var actorObj = actor || {};
   var actorId = String(actorObj.actorId || actorObj.id || '').trim();
   var actorEmail = String(actorObj.actorEmail || actorObj.email || '').trim().toLowerCase();
   var actorRole = String(actorObj.actorRole || actorObj.role || '').trim().toLowerCase();
+  var actorAdminType = String(actorObj.actorAdminType || actorObj.adminType || '').trim().toLowerCase();
 
   // Verify against Users sheet when present
   try {
@@ -5576,20 +5599,23 @@ function verifyFinanceAdminActor_(actor) {
     var matched = null;
     for (var i = 0; i < users.length; i++) {
       var u = users[i];
-      var uEmail = String(u.email || '').trim().toLowerCase();
-      var uId = String(u.id || '').trim();
+      var uEmail = String(getFinVal_(u, 'email') || '').trim().toLowerCase();
+      var uId = String(getFinVal_(u, 'id') || '').trim();
       if ((actorEmail && uEmail === actorEmail) || (actorId && uId === actorId)) {
         matched = u;
         break;
       }
     }
     if (matched) {
-      var mRole = String(matched.role || '').trim().toLowerCase();
-      var mRoles = String(matched.roles || '').toLowerCase();
+      var mRole = String(getFinVal_(matched, 'role') || '').trim().toLowerCase();
+      var mRoles = String(getFinVal_(matched, 'roles') || '').toLowerCase();
+      var mAdminType = String(getFinVal_(matched, 'adminType') || actorAdminType || '').trim().toLowerCase();
       var isAllowed = (
         mRole === 'superadmin' ||
         mRole === 'admin' ||
         mRole === 'admin_bendahara' ||
+        mAdminType === 'bendahara' ||
+        mAdminType === 'admin_bendahara' ||
         mRoles.indexOf('superadmin') !== -1 ||
         mRoles.indexOf('admin_bendahara') !== -1 ||
         mRoles.indexOf('"admin"') !== -1 ||
@@ -5605,8 +5631,8 @@ function verifyFinanceAdminActor_(actor) {
               var rawList = setRows[sIdx].value || setRows[sIdx].Value || '';
               var parsedList = typeof rawList === 'string' && rawList.trim().indexOf('[') === 0 ? JSON.parse(rawList) : [];
               if (Array.isArray(parsedList)) {
-                var mIdClean = String(matched.id || '').trim().replace(/^user-/, '');
-                var mEmailClean = String(matched.email || '').trim().toLowerCase();
+                var mIdClean = String(getFinVal_(matched, 'id') || '').trim().replace(/^user-/, '');
+                var mEmailClean = String(getFinVal_(matched, 'email') || '').trim().toLowerCase();
                 for (var bIdx = 0; bIdx < parsedList.length; bIdx++) {
                   var entry = parsedList[bIdx] || {};
                   var bIdClean = String(entry.id || '').trim().replace(/^user-/, '');
@@ -5626,9 +5652,9 @@ function verifyFinanceAdminActor_(actor) {
       if (isAllowed) {
         return {
           ok: true,
-          actorId: String(matched.id || actorId),
-          actorName: String(matched.namalengkap || matched.nama || actorObj.actorName || 'Admin'),
-          actorEmail: String(matched.email || actorEmail),
+          actorId: String(getFinVal_(matched, 'id') || actorId),
+          actorName: String(getFinVal_(matched, 'namaLengkap') || getFinVal_(matched, 'nama') || actorObj.actorName || 'Admin'),
+          actorEmail: String(getFinVal_(matched, 'email') || actorEmail),
           actorRole: mRole || 'admin'
         };
       }
@@ -5636,19 +5662,23 @@ function verifyFinanceAdminActor_(actor) {
     }
   } catch (e) {}
 
-  // Fallback strictly for built-in default superadmin account (when not yet present in Users sheet)
+  // Fallback for built-in default admin accounts (when not yet present in Users sheet)
   var isBuiltInDefaultAdmin = (
     actorEmail === 'admin@hw.org' ||
+    actorEmail === 'admin@hwjateng.com' ||
+    actorEmail === 'medkom@hwjateng.com' ||
     actorEmail === 'admin' ||
-    actorEmail === 'superadmin@hw.org'
+    actorEmail === 'superadmin@hw.org' ||
+    actorId === 'super-admin' ||
+    actorId === '1777209184010'
   );
-  if (isBuiltInDefaultAdmin && (actorRole === 'superadmin' || actorRole === 'admin')) {
+  if (isBuiltInDefaultAdmin && (actorRole === 'superadmin' || actorRole === 'admin' || actorRole === 'admin_bendahara' || !actorRole)) {
     return {
       ok: true,
       actorId: actorId || 'admin',
       actorName: String(actorObj.actorName || 'Super Admin HW'),
       actorEmail: actorEmail,
-      actorRole: actorRole
+      actorRole: actorRole || 'superadmin'
     };
   }
   return { ok: false, message: 'Akses ditolak: izin administrator keuangan diperlukan.' };
@@ -5664,8 +5694,8 @@ function resolveUserOwnFinanceOrgCode_(actorEmail, actorId) {
     var matched = null;
     for (var i = 0; i < users.length; i++) {
       var u = users[i];
-      var uEmail = String(u.email || '').trim().toLowerCase();
-      var uId = String(u.id || '').trim();
+      var uEmail = String(getFinVal_(u, 'email') || '').trim().toLowerCase();
+      var uId = String(getFinVal_(u, 'id') || '').trim();
       if ((emailClean && uEmail === emailClean) || (idClean && uId === idClean)) {
         matched = u;
         break;
@@ -5673,13 +5703,31 @@ function resolveUserOwnFinanceOrgCode_(actorEmail, actorId) {
     }
     if (!matched) return '';
     // Check explicit numeric kodeKwarda if present
-    var explicitCode = normalizeFinanceOrgCode_(matched.kodekwarda || matched.orgcode || '');
+    var explicitCode = normalizeFinanceOrgCode_(getFinVal_(matched, 'kodeKwarda') || getFinVal_(matched, 'orgCode') || '');
     if (explicitCode && /^\d{2}$/.test(explicitCode)) return explicitCode;
 
-    // Derive from asalKwarda / qabilah against existing bills/org names
-    var rawKwarda = String(matched.asalkwarda || matched.asaldaerah || '').trim().toLowerCase();
-    var rawQabilah = String(matched.qabilah || '').trim().toLowerCase();
-    return { rawKwarda: rawKwarda, rawQabilah: rawQabilah };
+    // Derive from asalKwarda / asalDaerah / qabilah against canonical master list
+    var rawKwarda = String(getFinVal_(matched, 'asalKwarda') || getFinVal_(matched, 'asalDaerah') || '').trim();
+    var rawQabilah = String(getFinVal_(matched, 'qabilah') || '').trim();
+    var normKwarda = normalizeOrgMatchText_(rawKwarda);
+    var normQabilah = normalizeOrgMatchText_(rawQabilah);
+
+    if (typeof KWARDA_QABILAH_JATENG !== 'undefined' && Array.isArray(KWARDA_QABILAH_JATENG)) {
+      for (var m = 0; m < KWARDA_QABILAH_JATENG.length; m++) {
+        var entry = KWARDA_QABILAH_JATENG[m];
+        var entryRaw = String(entry.name || '').toLowerCase();
+        var entryNorm = normalizeOrgMatchText_(entry.name);
+        if (
+          (rawKwarda && entryRaw === rawKwarda.toLowerCase()) ||
+          (normKwarda && entryNorm && (entryNorm === normKwarda || entryNorm.indexOf(normKwarda) !== -1 || normKwarda.indexOf(entryNorm) !== -1)) ||
+          (normQabilah && entryNorm && (entryNorm === normQabilah || entryNorm.indexOf(normQabilah) !== -1))
+        ) {
+          return normalizeFinanceOrgCode_(entry.code);
+        }
+      }
+    }
+
+    return { rawKwarda: rawKwarda.toLowerCase(), rawQabilah: rawQabilah.toLowerCase() };
   } catch (e) {
     return '';
   }
@@ -5723,7 +5771,7 @@ function upsertFinanceRow_(sheetName, requiredHeaders, recordObj, quoteFields) {
   var targetId = String(recordObj.id || '').trim();
   var idx = -1;
   for (var i = 0; i < rows.length; i++) {
-    if (String(rows[i].id || '').trim() === targetId) {
+    if (String(getFinVal_(rows[i], 'id') || '').trim() === targetId) {
       idx = i;
       break;
     }
@@ -5741,122 +5789,127 @@ function upsertFinanceRow_(sheetName, requiredHeaders, recordObj, quoteFields) {
   } else {
     sheet.appendRow(rowValues);
   }
+  SpreadsheetApp.flush();
   return recordObj;
 }
 
 function mapFinanceFeeTypeRow_(r) {
+  var rawCodes = getFinVal_(r, 'targetOrgCodes');
   var codes = [];
   try {
-    if (Array.isArray(r.targetorgcodes)) codes = r.targetorgcodes;
-    else if (r.targetorgcodes) codes = JSON.parse(String(r.targetorgcodes));
+    if (Array.isArray(rawCodes)) codes = rawCodes;
+    else if (rawCodes) codes = JSON.parse(String(rawCodes));
   } catch (e) {
-    codes = String(r.targetorgcodes || '').split(',').map(function(x) { return normalizeFinanceOrgCode_(x); }).filter(Boolean);
+    codes = String(rawCodes || '').split(',').map(function(x) { return normalizeFinanceOrgCode_(x); }).filter(Boolean);
   }
   return {
-    id: String(r.id || '').trim(),
-    namaIuran: String(r.namaiuran || '').trim(),
-    nominalDefault: toSafeRupiahInt_(r.nominaldefault),
-    periode: String(r.periode || '').trim(),
-    tanggalMulai: String(r.tanggalmulai || '').trim(),
-    batasAkhir: String(r.batasakhir || '').trim(),
-    keterangan: String(r.keterangan || '').trim(),
-    status: String(r.status || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
-    targetScope: String(r.targetscope || 'all').trim() || 'all',
+    id: String(getFinVal_(r, 'id') || '').trim(),
+    namaIuran: String(getFinVal_(r, 'namaIuran') || '').trim(),
+    nominalDefault: toSafeRupiahInt_(getFinVal_(r, 'nominalDefault')),
+    periode: String(getFinVal_(r, 'periode') || '').replace(/^'/, '').trim(),
+    tanggalMulai: String(getFinVal_(r, 'tanggalMulai') || '').trim(),
+    batasAkhir: String(getFinVal_(r, 'batasAkhir') || '').trim(),
+    keterangan: String(getFinVal_(r, 'keterangan') || '').trim(),
+    status: String(getFinVal_(r, 'status') || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    targetScope: String(getFinVal_(r, 'targetScope') || 'all').trim() || 'all',
     targetOrgCodes: codes.map(function(c) { return normalizeFinanceOrgCode_(c); }).filter(Boolean),
-    createdBy: String(r.createdby || '').trim(),
-    createdAt: String(r.createdat || ''),
-    updatedAt: String(r.updatedat || '')
+    createdBy: String(getFinVal_(r, 'createdBy') || '').trim(),
+    createdAt: String(getFinVal_(r, 'createdAt') || ''),
+    updatedAt: String(getFinVal_(r, 'updatedAt') || '')
   };
 }
 
 function mapFinanceBillRow_(r) {
+  var rawAdj = getFinVal_(r, 'adjustmentHistory');
   var adj = [];
   try {
-    if (Array.isArray(r.adjustmenthistory)) adj = r.adjustmenthistory;
-    else if (r.adjustmenthistory) adj = JSON.parse(String(r.adjustmenthistory));
+    if (Array.isArray(rawAdj)) adj = rawAdj;
+    else if (rawAdj) adj = JSON.parse(String(rawAdj));
   } catch (e) { adj = []; }
   return {
-    id: String(r.id || '').trim(),
-    feeTypeId: String(r.feetypeid || '').trim(),
-    orgCode: normalizeFinanceOrgCode_(r.orgcode),
-    orgName: String(r.orgname || '').trim(),
-    orgType: String(r.orgtype || 'Kwarda').trim() === 'Qabilah PTMA' ? 'Qabilah PTMA' : 'Kwarda',
-    namaIuran: String(r.namaiuran || '').trim(),
-    periode: String(r.periode || '').trim(),
-    nominalTagihan: toSafeRupiahInt_(r.nominaltagihan),
-    tanggalMulai: String(r.tanggalmulai || '').trim(),
-    batasAkhir: String(r.batasakhir || '').trim(),
-    keterangan: String(r.keterangan || '').trim(),
-    statusIuran: String(r.statusiuran || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
-    isCustomNominal: String(r.iscustomnominal || '').toLowerCase() === 'true',
+    id: String(getFinVal_(r, 'id') || '').trim(),
+    feeTypeId: String(getFinVal_(r, 'feeTypeId') || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(getFinVal_(r, 'orgCode')),
+    orgName: String(getFinVal_(r, 'orgName') || '').trim(),
+    orgType: String(getFinVal_(r, 'orgType') || 'Kwarda').trim() === 'Qabilah PTMA' ? 'Qabilah PTMA' : 'Kwarda',
+    namaIuran: String(getFinVal_(r, 'namaIuran') || '').trim(),
+    periode: String(getFinVal_(r, 'periode') || '').replace(/^'/, '').trim(),
+    nominalTagihan: toSafeRupiahInt_(getFinVal_(r, 'nominalTagihan')),
+    tanggalMulai: String(getFinVal_(r, 'tanggalMulai') || '').trim(),
+    batasAkhir: String(getFinVal_(r, 'batasAkhir') || '').trim(),
+    keterangan: String(getFinVal_(r, 'keterangan') || '').trim(),
+    statusIuran: String(getFinVal_(r, 'statusIuran') || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    isCustomNominal: String(getFinVal_(r, 'isCustomNominal') || '').toLowerCase() === 'true',
     adjustmentHistory: adj,
-    createdBy: String(r.createdby || '').trim(),
-    createdAt: String(r.createdat || ''),
-    updatedAt: String(r.updatedat || '')
+    createdBy: String(getFinVal_(r, 'createdBy') || '').trim(),
+    createdAt: String(getFinVal_(r, 'createdAt') || ''),
+    updatedAt: String(getFinVal_(r, 'updatedAt') || '')
   };
 }
 
 function mapFinancePaymentRow_(r) {
   return {
-    id: String(r.id || '').trim(),
-    billId: String(r.billid || '').trim(),
-    feeTypeId: String(r.feetypeid || '').trim(),
-    orgCode: normalizeFinanceOrgCode_(r.orgcode),
-    orgName: String(r.orgname || '').trim(),
-    namaIuran: String(r.namaiuran || '').trim(),
-    periode: String(r.periode || '').trim(),
-    nominal: toSafeRupiahInt_(r.nominal),
-    tanggalBayar: String(r.tanggalbayar || '').trim(),
-    metodePembayaran: String(r.metodepembayaran || 'Transfer Bank').trim(),
-    noReferensi: String(r.noreferensi || '').trim(),
-    buktiUrl: String(r.buktiurl || '').trim(),
-    keterangan: String(r.keterangan || '').trim(),
-    status: String(r.status || 'aktif').trim().toLowerCase() === 'dibatalkan' ? 'dibatalkan' : 'aktif',
-    allowOverpayment: String(r.allowoverpayment || '').toLowerCase() === 'true',
-    cancelReason: String(r.cancelreason || '').trim(),
-    cancelledBy: String(r.cancelledby || '').trim(),
-    cancelledAt: String(r.cancelledat || '').trim(),
-    clientRequestId: String(r.clientrequestid || '').trim(),
-    recordedBy: String(r.recordedby || '').trim(),
-    recordedById: String(r.recordedbyid || '').trim(),
-    recordedByEmail: String(r.recordedbyemail || '').trim(),
-    createdAt: String(r.createdat || ''),
-    updatedAt: String(r.updatedat || '')
+    id: String(getFinVal_(r, 'id') || '').trim(),
+    billId: String(getFinVal_(r, 'billId') || '').trim(),
+    feeTypeId: String(getFinVal_(r, 'feeTypeId') || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(getFinVal_(r, 'orgCode')),
+    orgName: String(getFinVal_(r, 'orgName') || '').trim(),
+    namaIuran: String(getFinVal_(r, 'namaIuran') || '').trim(),
+    periode: String(getFinVal_(r, 'periode') || '').replace(/^'/, '').trim(),
+    nominal: toSafeRupiahInt_(getFinVal_(r, 'nominal')),
+    tanggalBayar: String(getFinVal_(r, 'tanggalBayar') || '').trim(),
+    metodePembayaran: String(getFinVal_(r, 'metodePembayaran') || 'Transfer Bank').trim(),
+    noReferensi: String(getFinVal_(r, 'noReferensi') || '').replace(/^'/, '').trim(),
+    buktiUrl: String(getFinVal_(r, 'buktiUrl') || '').trim(),
+    keterangan: String(getFinVal_(r, 'keterangan') || '').trim(),
+    status: String(getFinVal_(r, 'status') || 'aktif').trim().toLowerCase() === 'dibatalkan' ? 'dibatalkan' : 'aktif',
+    allowOverpayment: String(getFinVal_(r, 'allowOverpayment') || '').toLowerCase() === 'true',
+    cancelReason: String(getFinVal_(r, 'cancelReason') || '').trim(),
+    cancelledBy: String(getFinVal_(r, 'cancelledBy') || '').trim(),
+    cancelledAt: String(getFinVal_(r, 'cancelledAt') || '').trim(),
+    clientRequestId: String(getFinVal_(r, 'clientRequestId') || '').trim(),
+    recordedBy: String(getFinVal_(r, 'recordedBy') || '').trim(),
+    recordedById: String(getFinVal_(r, 'recordedById') || '').trim(),
+    recordedByEmail: String(getFinVal_(r, 'recordedByEmail') || '').trim(),
+    createdAt: String(getFinVal_(r, 'createdAt') || ''),
+    updatedAt: String(getFinVal_(r, 'updatedAt') || '')
   };
 }
 
 function mapFinanceTreasurerRow_(r) {
-  if (!r || (!r.namabendahara && !r.nowhatsapp)) return null;
+  var namaB = String(getFinVal_(r, 'namaBendahara') || '').trim();
+  var waB = String(getFinVal_(r, 'noWhatsapp') || '').trim();
+  if (!r || (!namaB && !waB)) return null;
   return {
-    id: String(r.id || 'treasurer-main').trim(),
-    namaBendahara: String(r.namabendahara || '').trim(),
-    jabatan: String(r.jabatan || 'Bendahara Kwartir Wilayah').trim(),
-    noWhatsapp: normalizeWaDigits_(r.nowhatsapp),
-    email: String(r.email || '').trim(),
-    fotoUrl: String(r.fotourl || '').trim(),
-    keterangan: String(r.keterangan || '').trim(),
-    status: String(r.status || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
-    updatedBy: String(r.updatedby || '').trim(),
-    updatedAt: String(r.updatedat || '')
+    id: String(getFinVal_(r, 'id') || 'treasurer-main').trim(),
+    namaBendahara: namaB,
+    jabatan: String(getFinVal_(r, 'jabatan') || 'Bendahara Kwartir Wilayah').trim(),
+    noWhatsapp: normalizeWaDigits_(waB),
+    email: String(getFinVal_(r, 'email') || '').trim(),
+    fotoUrl: String(getFinVal_(r, 'fotoUrl') || '').trim(),
+    keterangan: String(getFinVal_(r, 'keterangan') || '').trim(),
+    status: String(getFinVal_(r, 'status') || 'aktif').trim().toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    updatedBy: String(getFinVal_(r, 'updatedBy') || '').trim(),
+    updatedAt: String(getFinVal_(r, 'updatedAt') || '')
   };
 }
 
 function mapFinanceAuditRow_(r) {
   return {
-    id: String(r.id || '').trim(),
-    entityType: String(r.entitytype || 'payment').trim(),
-    entityId: String(r.entityid || '').trim(),
-    orgCode: normalizeFinanceOrgCode_(r.orgcode),
-    action: String(r.action || '').trim(),
-    summary: String(r.summary || '').trim(),
-    reason: String(r.reason || '').trim(),
-    beforeJson: String(r.beforejson || ''),
-    afterJson: String(r.afterjson || ''),
-    actorId: String(r.actorid || ''),
-    actorName: String(r.actorname || ''),
-    actorEmail: String(r.actoremail || ''),
-    actorRole: String(r.actorrole || ''),
-    createdAt: String(r.createdat || '')
+    id: String(getFinVal_(r, 'id') || '').trim(),
+    entityType: String(getFinVal_(r, 'entityType') || 'payment').trim(),
+    entityId: String(getFinVal_(r, 'entityId') || '').trim(),
+    orgCode: normalizeFinanceOrgCode_(getFinVal_(r, 'orgCode')),
+    action: String(getFinVal_(r, 'action') || '').trim(),
+    summary: String(getFinVal_(r, 'summary') || '').trim(),
+    reason: String(getFinVal_(r, 'reason') || '').trim(),
+    beforeJson: String(getFinVal_(r, 'beforeJson') || ''),
+    afterJson: String(getFinVal_(r, 'afterJson') || ''),
+    actorId: String(getFinVal_(r, 'actorId') || ''),
+    actorName: String(getFinVal_(r, 'actorName') || ''),
+    actorEmail: String(getFinVal_(r, 'actorEmail') || ''),
+    actorRole: String(getFinVal_(r, 'actorRole') || ''),
+    createdAt: String(getFinVal_(r, 'createdAt') || '')
   };
 }
 
@@ -5873,9 +5926,9 @@ function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole) {
   ensureHeaders('KwardaPtma_Keuangan_Bendahara', FINANCE_BENDAHARA_HEADERS);
   ensureHeaders('KwardaPtma_Keuangan_Audit', FINANCE_AUDIT_HEADERS);
 
-  var feeTypes = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_).filter(function(x) { return !!x.id; });
-  var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_).filter(function(x) { return !!x.id; });
-  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_).filter(function(x) { return !!x.id; });
+  var feeTypes = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_).filter(function(x) { return !!x.id && !!x.namaIuran; });
+  var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_).filter(function(x) { return !!x.id && !!x.orgCode; });
+  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_).filter(function(x) { return !!x.id && !!x.billId; });
   var trRows = getRowsAsObjects(trSheet).map(mapFinanceTreasurerRow_).filter(Boolean);
   var treasurer = trRows.length > 0 ? trRows[trRows.length - 1] : null;
   var auditLogs = getRowsAsObjects(audSheet).map(mapFinanceAuditRow_).filter(function(x) { return !!x.id; });
@@ -5920,10 +5973,10 @@ function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole) {
         payments = payments.filter(function(p) { return p.orgCode === normOrg; });
       }
     } else if (ownResolved && typeof ownResolved === 'object') {
-      var rk = ownResolved.rawKwarda || '';
-      var rq = ownResolved.rawQabilah || '';
+      var rk = normalizeOrgMatchText_(ownResolved.rawKwarda || '');
+      var rq = normalizeOrgMatchText_(ownResolved.rawQabilah || '');
       var matchesOwn = function(name) {
-        var n = String(name || '').toLowerCase();
+        var n = normalizeOrgMatchText_(name || '');
         if (!n) return false;
         return (rk && (n.indexOf(rk) !== -1 || rk.indexOf(n) !== -1)) ||
                (rq && (n.indexOf(rq) !== -1 || rq.indexOf(n) !== -1));
@@ -5949,152 +6002,159 @@ function handleSaveFinanceFeeType(data) {
   var auth = verifyFinanceAdminActor_(data.actor || data);
   if (!auth.ok) return responseError(auth.message);
 
-  var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    var ft = data.feeType || data;
-    var now = new Date().toISOString();
-    var namaIuran = String(ft.namaIuran || '').trim();
-    var periode = String(ft.periode || '').trim();
-    var nominalDefault = toSafeRupiahInt_(ft.nominalDefault);
-    if (!namaIuran || !periode) return responseError('Nama jenis iuran dan tahun/periode wajib diisi.');
-    if (nominalDefault <= 0) return responseError('Nominal iuran harus lebih dari Rp0.');
+  var ft = data.feeType || data;
+  var now = new Date().toISOString();
+  var namaIuran = String(ft.namaIuran || '').trim();
+  var periode = String(ft.periode || '').trim();
+  var nominalDefault = toSafeRupiahInt_(ft.nominalDefault);
+  if (!namaIuran || !periode) return responseError('Nama jenis iuran dan tahun/periode wajib diisi.');
+  if (nominalDefault <= 0) return responseError('Nominal iuran harus lebih dari Rp0.');
 
-    var id = String(ft.id || ('IURAN-' + new Date().getTime())).trim();
-    var status = String(ft.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif';
-    var targetScope = String(ft.targetScope || 'all').trim();
-    var targetOrgCodes = Array.isArray(ft.targetOrgCodes)
-      ? ft.targetOrgCodes.map(normalizeFinanceOrgCode_).filter(Boolean)
-      : [];
+  var id = String(ft.id || ('IURAN-' + new Date().getTime())).trim();
+  var status = String(ft.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif';
+  var targetScope = String(ft.targetScope || 'all').trim();
+  var targetOrgCodes = Array.isArray(ft.targetOrgCodes)
+    ? ft.targetOrgCodes.map(normalizeFinanceOrgCode_).filter(Boolean)
+    : [];
 
-    var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
-    ensureHeaders('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS);
-    var existingFees = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_);
-    var prevFee = existingFees.filter(function(f) { return f.id === id; })[0] || null;
+  var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
+  ensureHeaders('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS);
+  var existingFees = getRowsAsObjects(feeSheet).map(mapFinanceFeeTypeRow_);
+  var prevFee = existingFees.filter(function(f) { return f.id === id; })[0] || null;
 
-    var feeRecord = {
-      id: id,
-      namaIuran: namaIuran,
-      nominalDefault: nominalDefault,
-      periode: periode,
-      tanggalMulai: String(ft.tanggalMulai || '').trim(),
-      batasAkhir: String(ft.batasAkhir || '').trim(),
-      keterangan: String(ft.keterangan || '').trim(),
-      status: status,
-      targetScope: targetScope,
-      targetOrgCodes: JSON.stringify(targetOrgCodes),
-      createdBy: prevFee ? prevFee.createdBy : auth.actorName,
-      createdAt: prevFee ? prevFee.createdAt : now,
-      updatedAt: now
-    };
-    upsertFinanceRow_('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS, feeRecord, { periode: true });
+  var feeRecord = {
+    id: id,
+    namaIuran: namaIuran,
+    nominalDefault: nominalDefault,
+    periode: periode,
+    tanggalMulai: String(ft.tanggalMulai || '').trim(),
+    batasAkhir: String(ft.batasAkhir || '').trim(),
+    keterangan: String(ft.keterangan || '').trim(),
+    status: status,
+    targetScope: targetScope,
+    targetOrgCodes: JSON.stringify(targetOrgCodes),
+    createdBy: prevFee ? prevFee.createdBy : auth.actorName,
+    createdAt: prevFee ? prevFee.createdAt : now,
+    updatedAt: now
+  };
+  upsertFinanceRow_('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS, feeRecord, { periode: true });
 
-    // Sync / generate individual entity bills (deduplicated by orgCode + feeTypeId + periode)
-    var generatedBills = Array.isArray(data.targetEntities) ? data.targetEntities : [];
-    var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
-    ensureHeaders('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS);
-    var existingBills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
-    var billByComposite = {};
-    existingBills.forEach(function(b) {
-      var key = b.orgCode + '|' + b.feeTypeId + '|' + b.periode;
-      billByComposite[key] = b;
-    });
+  // Batch sync / generate individual entity bills (deduplicated by orgCode + feeTypeId + periode)
+  var generatedBills = Array.isArray(data.targetEntities) ? data.targetEntities : [];
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  ensureHeaders('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS);
+  var billHeaders = billSheet.getRange(1, 1, 1, billSheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? String(h).trim() : '';
+  });
+  var rawExistingBillRows = getRowsAsObjects(billSheet);
+  var existingBills = rawExistingBillRows.map(mapFinanceBillRow_);
+  var billByComposite = {};
+  var rowIndexById = {};
+  existingBills.forEach(function(b, idx) {
+    var key = b.orgCode + '|' + b.feeTypeId + '|' + b.periode;
+    billByComposite[key] = b;
+    if (b.id) rowIndexById[b.id] = idx + 2; // 1-based sheet row
+  });
 
-    var createdCount = 0;
-    var updatedCount = 0;
-    var updateDefaultBills = Boolean(data.syncDefaultNominalToBills);
+  var createdCount = 0;
+  var updatedCount = 0;
+  var updateDefaultBills = Boolean(data.syncDefaultNominalToBills);
+  var rowsToAppend = [];
 
-    generatedBills.forEach(function(ent) {
-      var oCode = normalizeFinanceOrgCode_(ent.code || ent.orgCode);
-      if (!oCode) return;
-      var compKey = oCode + '|' + id + '|' + periode;
-      var existing = billByComposite[compKey];
-      if (!existing) {
-        var newBill = {
-          id: 'TAG-' + oCode + '-' + id + '-' + periode.replace(/[^a-zA-Z0-9]/g, ''),
-          feeTypeId: id,
-          orgCode: oCode,
-          orgName: String(ent.name || ent.orgName || '').trim(),
-          orgType: String(ent.type || ent.orgType || 'Kwarda').trim(),
-          namaIuran: namaIuran,
-          periode: periode,
-          nominalTagihan: nominalDefault,
-          tanggalMulai: feeRecord.tanggalMulai,
-          batasAkhir: feeRecord.batasAkhir,
-          keterangan: feeRecord.keterangan,
-          statusIuran: status,
-          isCustomNominal: 'false',
-          adjustmentHistory: '[]',
-          createdBy: auth.actorName,
-          createdAt: now,
-          updatedAt: now
-        };
-        upsertFinanceRow_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, newBill, { orgCode: true, periode: true });
-        createdCount++;
-      } else {
-        // Update metadata & statusIuran without clobbering custom nominal overrides or historical payments
-        var nextNominal = (!existing.isCustomNominal && updateDefaultBills) ? nominalDefault : existing.nominalTagihan;
-        var updBill = {
-          id: existing.id,
-          feeTypeId: existing.feeTypeId,
-          orgCode: existing.orgCode,
-          orgName: existing.orgName || String(ent.name || ''),
-          orgType: existing.orgType,
-          namaIuran: namaIuran,
-          periode: existing.periode,
-          nominalTagihan: nextNominal,
-          tanggalMulai: feeRecord.tanggalMulai,
-          batasAkhir: feeRecord.batasAkhir,
-          keterangan: feeRecord.keterangan,
-          statusIuran: status,
-          isCustomNominal: existing.isCustomNominal ? 'true' : 'false',
-          adjustmentHistory: JSON.stringify(existing.adjustmentHistory || []),
-          createdBy: existing.createdBy || auth.actorName,
-          createdAt: existing.createdAt || now,
-          updatedAt: now
-        };
-        upsertFinanceRow_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, updBill, { orgCode: true, periode: true });
-        updatedCount++;
+  var formatBillRowValues = function(obj) {
+    return billHeaders.map(function(h) {
+      var val = obj[h] !== undefined ? obj[h] : '';
+      if ((h === 'orgCode' || h === 'periode') && val !== '' && String(val).indexOf("'") !== 0) {
+        return "'" + String(val);
       }
+      return val;
     });
+  };
 
-    appendFinanceAudit_({
-      entityType: 'fee_type',
-      entityId: id,
-      action: prevFee ? 'UPDATE_FEE_TYPE' : 'CREATE_FEE_TYPE',
-      summary: (prevFee ? 'Perbarui' : 'Tambah') + ' jenis iuran "' + namaIuran + '" (' + periode + ') Rp' + nominalDefault,
-      reason: String(data.reason || ''),
-      beforeJson: prevFee ? JSON.stringify(prevFee) : '',
-      afterJson: JSON.stringify(feeRecord),
-      actorId: auth.actorId,
-      actorName: auth.actorName,
-      actorEmail: auth.actorEmail,
-      actorRole: auth.actorRole
-    });
-
-    return responseOk({
-      success: true,
-      feeType: mapFinanceFeeTypeRow_({
-        id: feeRecord.id,
-        namaiuran: feeRecord.namaIuran,
-        nominaldefault: feeRecord.nominalDefault,
-        periode: feeRecord.periode,
-        tanggalmulai: feeRecord.tanggalMulai,
-        batasakhir: feeRecord.batasAkhir,
+  generatedBills.forEach(function(ent) {
+    var oCode = normalizeFinanceOrgCode_(ent.code || ent.orgCode);
+    if (!oCode) return;
+    var compKey = oCode + '|' + id + '|' + periode;
+    var existing = billByComposite[compKey];
+    if (!existing) {
+      var newBill = {
+        id: 'TAG-' + oCode + '-' + id + '-' + periode.replace(/[^a-zA-Z0-9]/g, ''),
+        feeTypeId: id,
+        orgCode: oCode,
+        orgName: String(ent.name || ent.orgName || '').trim(),
+        orgType: String(ent.type || ent.orgType || 'Kwarda').trim(),
+        namaIuran: namaIuran,
+        periode: periode,
+        nominalTagihan: nominalDefault,
+        tanggalMulai: feeRecord.tanggalMulai,
+        batasAkhir: feeRecord.batasAkhir,
         keterangan: feeRecord.keterangan,
-        status: feeRecord.status,
-        targetscope: feeRecord.targetScope,
-        targetorgcodes: feeRecord.targetOrgCodes,
-        createdby: feeRecord.createdBy,
-        createdat: feeRecord.createdAt,
-        updatedat: feeRecord.updatedAt
-      }),
-      createdBills: createdCount,
-      updatedBills: updatedCount
-    });
-  } finally {
-    lock.releaseLock();
+        statusIuran: status,
+        isCustomNominal: 'false',
+        adjustmentHistory: '[]',
+        createdBy: auth.actorName,
+        createdAt: now,
+        updatedAt: now
+      };
+      rowsToAppend.push(formatBillRowValues(newBill));
+      billByComposite[compKey] = newBill;
+      createdCount++;
+    } else {
+      var nextNominal = (!existing.isCustomNominal && updateDefaultBills) ? nominalDefault : existing.nominalTagihan;
+      var updBill = {
+        id: existing.id,
+        feeTypeId: existing.feeTypeId,
+        orgCode: existing.orgCode,
+        orgName: existing.orgName || String(ent.name || ''),
+        orgType: existing.orgType,
+        namaIuran: namaIuran,
+        periode: existing.periode,
+        nominalTagihan: nextNominal,
+        tanggalMulai: feeRecord.tanggalMulai,
+        batasAkhir: feeRecord.batasAkhir,
+        keterangan: feeRecord.keterangan,
+        statusIuran: status,
+        isCustomNominal: existing.isCustomNominal ? 'true' : 'false',
+        adjustmentHistory: JSON.stringify(existing.adjustmentHistory || []),
+        createdBy: existing.createdBy || auth.actorName,
+        createdAt: existing.createdAt || now,
+        updatedAt: now
+      };
+      var rowNum = rowIndexById[existing.id];
+      if (rowNum) {
+        billSheet.getRange(rowNum, 1, 1, billHeaders.length).setValues([formatBillRowValues(updBill)]);
+      } else {
+        rowsToAppend.push(formatBillRowValues(updBill));
+      }
+      updatedCount++;
+    }
+  });
+
+  if (rowsToAppend.length > 0) {
+    billSheet.getRange(billSheet.getLastRow() + 1, 1, rowsToAppend.length, billHeaders.length).setValues(rowsToAppend);
   }
+  SpreadsheetApp.flush();
+
+  appendFinanceAudit_({
+    entityType: 'fee_type',
+    entityId: id,
+    action: prevFee ? 'UPDATE_FEE_TYPE' : 'CREATE_FEE_TYPE',
+    summary: (prevFee ? 'Perbarui' : 'Tambah') + ' jenis iuran "' + namaIuran + '" (' + periode + ') Rp' + nominalDefault,
+    reason: String(data.reason || ''),
+    beforeJson: prevFee ? JSON.stringify(prevFee) : '',
+    afterJson: JSON.stringify(feeRecord),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({
+    success: true,
+    feeType: mapFinanceFeeTypeRow_(feeRecord),
+    createdBills: createdCount,
+    updatedBills: updatedCount
+  });
 }
 
 function handleDeleteFinanceFeeType(data) {
@@ -6115,7 +6175,7 @@ function handleDeleteFinanceFeeType(data) {
   var feeRows = getRowsAsObjects(feeSheet);
   var deletedFee = null;
   for (var i = feeRows.length - 1; i >= 0; i--) {
-    if (String(feeRows[i].id || '').trim() === feeTypeId) {
+    if (String(getFinVal_(feeRows[i], 'id') || '').trim() === feeTypeId) {
       deletedFee = mapFinanceFeeTypeRow_(feeRows[i]);
       feeSheet.deleteRow(i + 2);
     }
@@ -6125,10 +6185,11 @@ function handleDeleteFinanceFeeType(data) {
   var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
   var billRows = getRowsAsObjects(billSheet);
   for (var j = billRows.length - 1; j >= 0; j--) {
-    if (String(billRows[j].feetypeid || '').trim() === feeTypeId) {
+    if (String(getFinVal_(billRows[j], 'feeTypeId') || '').trim() === feeTypeId) {
       billSheet.deleteRow(j + 2);
     }
   }
+  SpreadsheetApp.flush();
 
   appendFinanceAudit_({
     entityType: 'fee_type',
@@ -6210,115 +6271,94 @@ function handleSaveFinanceBill(data) {
     actorRole: auth.actorRole
   });
 
-  return responseOk({ success: true, bill: mapFinanceBillRow_({
-    id: nextRecord.id, feetypeid: nextRecord.feeTypeId, orgcode: nextRecord.orgCode, orgname: nextRecord.orgName,
-    orgtype: nextRecord.orgType, namaiuran: nextRecord.namaIuran, periode: nextRecord.periode,
-    nominaltagihan: nextRecord.nominalTagihan, tanggalmulai: nextRecord.tanggalMulai, batasakhir: nextRecord.batasAkhir,
-    keterangan: nextRecord.keterangan, statusiuran: nextRecord.statusIuran, iscustomnominal: nextRecord.isCustomNominal,
-    adjustmenthistory: nextRecord.adjustmentHistory, createdby: nextRecord.createdBy, createdat: nextRecord.createdAt, updatedat: nextRecord.updatedAt
-  }) });
+  return responseOk({ success: true, bill: mapFinanceBillRow_(nextRecord) });
 }
 
 function handleRecordFinancePayment(data) {
   var auth = verifyFinanceAdminActor_(data.actor || data);
   if (!auth.ok) return responseError(auth.message);
 
-  var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    var p = data.payment || data;
-    var billId = String(p.billId || '').trim();
-    var nominal = toSafeRupiahInt_(p.nominal);
-    var clientRequestId = String(p.clientRequestId || '').trim();
-    var allowOverpayment = Boolean(p.allowOverpayment);
+  var p = data.payment || data;
+  var billId = String(p.billId || '').trim();
+  var nominal = toSafeRupiahInt_(p.nominal);
+  var clientRequestId = String(p.clientRequestId || '').trim();
+  var allowOverpayment = Boolean(p.allowOverpayment);
 
-    if (!billId) return responseError('Tagihan wajib dipilih.');
-    if (nominal <= 0) return responseError('Nominal pembayaran harus lebih dari Rp0.');
+  if (!billId) return responseError('Tagihan wajib dipilih.');
+  if (nominal <= 0) return responseError('Nominal pembayaran harus lebih dari Rp0.');
 
-    var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
-    var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
-    var bill = bills.filter(function(b) { return b.id === billId; })[0];
-    if (!bill) return responseError('Tagihan tidak ditemukan.');
+  var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
+  var bills = getRowsAsObjects(billSheet).map(mapFinanceBillRow_);
+  var bill = bills.filter(function(b) { return b.id === billId; })[0];
+  if (!bill) return responseError('Tagihan tidak ditemukan.');
 
-    var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
-    ensureHeaders('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS);
-    var existingPayments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  ensureHeaders('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS);
+  var existingPayments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
 
-    // Prevent duplicate rapid submit via clientRequestId
-    if (clientRequestId) {
-      var dup = existingPayments.filter(function(ep) { return ep.clientRequestId === clientRequestId; })[0];
-      if (dup) {
-        return responseOk({ success: true, payment: dup, deduplicated: true });
-      }
+  // Prevent duplicate rapid submit via clientRequestId
+  if (clientRequestId) {
+    var dup = existingPayments.filter(function(ep) { return ep.clientRequestId === clientRequestId; })[0];
+    if (dup) {
+      return responseOk({ success: true, payment: dup, deduplicated: true });
     }
-
-    // Calculate current paid amount (active payments only)
-    var totalPaid = existingPayments
-      .filter(function(ep) { return ep.billId === billId && ep.status === 'aktif'; })
-      .reduce(function(sum, ep) { return sum + ep.nominal; }, 0);
-    var sisa = Math.max(0, bill.nominalTagihan - totalPaid);
-
-    if (!allowOverpayment && nominal > sisa) {
-      return responseError('Nominal pembayaran (Rp' + nominal + ') melebihi sisa tagihan (Rp' + sisa + '). Aktifkan izin pembayaran lebih jika memang disengaja.');
-    }
-
-    var now = new Date().toISOString();
-    var txId = String(p.id || ('PAY-' + new Date().getTime() + '-' + Math.floor(100 + Math.random() * 900))).trim();
-    var payRecord = {
-      id: txId,
-      billId: bill.id,
-      feeTypeId: bill.feeTypeId,
-      orgCode: bill.orgCode,
-      orgName: bill.orgName,
-      namaIuran: bill.namaIuran,
-      periode: bill.periode,
-      nominal: nominal,
-      tanggalBayar: String(p.tanggalBayar || now.slice(0, 10)).trim(),
-      metodePembayaran: String(p.metodePembayaran || 'Transfer Bank').trim(),
-      noReferensi: String(p.noReferensi || '').trim(),
-      buktiUrl: String(p.buktiUrl || '').trim(),
-      keterangan: String(p.keterangan || '').trim(),
-      status: 'aktif',
-      allowOverpayment: allowOverpayment ? 'true' : 'false',
-      cancelReason: '',
-      cancelledBy: '',
-      cancelledAt: '',
-      clientRequestId: clientRequestId,
-      recordedBy: auth.actorName,
-      recordedById: auth.actorId,
-      recordedByEmail: auth.actorEmail,
-      createdAt: now,
-      updatedAt: now
-    };
-
-    upsertFinanceRow_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, payRecord, { orgCode: true, periode: true, noReferensi: true });
-
-    appendFinanceAudit_({
-      entityType: 'payment',
-      entityId: txId,
-      orgCode: bill.orgCode,
-      action: 'CREATE_PAYMENT',
-      summary: 'Catat pembayaran Rp' + nominal + ' untuk ' + bill.orgName + ' (' + bill.namaIuran + ' ' + bill.periode + ')',
-      afterJson: JSON.stringify(payRecord),
-      actorId: auth.actorId,
-      actorName: auth.actorName,
-      actorEmail: auth.actorEmail,
-      actorRole: auth.actorRole
-    });
-
-    return responseOk({ success: true, payment: mapFinancePaymentRow_({
-      id: payRecord.id, billid: payRecord.billId, feetypeid: payRecord.feeTypeId, orgcode: payRecord.orgCode,
-      orgname: payRecord.orgName, namaiuran: payRecord.namaIuran, periode: payRecord.periode,
-      nominal: payRecord.nominal, tanggalbayar: payRecord.tanggalBayar, metodepembayaran: payRecord.metodePembayaran,
-      noreferensi: payRecord.noReferensi, buktiurl: payRecord.buktiUrl, keterangan: payRecord.keterangan,
-      status: payRecord.status, allowoverpayment: payRecord.allowOverpayment, cancelreason: '', cancelledby: '',
-      cancelledat: '', clientrequestid: payRecord.clientRequestId, recordedby: payRecord.recordedBy,
-      recordedbyid: payRecord.recordedById, recordedbyemail: payRecord.recordedByEmail,
-      createdat: payRecord.createdAt, updatedat: payRecord.updatedAt
-    }) });
-  } finally {
-    lock.releaseLock();
   }
+
+  // Calculate current paid amount (active payments only)
+  var totalPaid = existingPayments
+    .filter(function(ep) { return ep.billId === billId && ep.status === 'aktif'; })
+    .reduce(function(sum, ep) { return sum + ep.nominal; }, 0);
+  var sisa = Math.max(0, bill.nominalTagihan - totalPaid);
+
+  if (!allowOverpayment && nominal > sisa) {
+    return responseError('Nominal pembayaran (Rp' + nominal + ') melebihi sisa tagihan (Rp' + sisa + '). Aktifkan izin pembayaran lebih jika memang disengaja.');
+  }
+
+  var now = new Date().toISOString();
+  var txId = String(p.id || ('PAY-' + new Date().getTime() + '-' + Math.floor(100 + Math.random() * 900))).trim();
+  var payRecord = {
+    id: txId,
+    billId: bill.id,
+    feeTypeId: bill.feeTypeId,
+    orgCode: bill.orgCode,
+    orgName: bill.orgName,
+    namaIuran: bill.namaIuran,
+    periode: bill.periode,
+    nominal: nominal,
+    tanggalBayar: String(p.tanggalBayar || now.slice(0, 10)).trim(),
+    metodePembayaran: String(p.metodePembayaran || 'Transfer Bank').trim(),
+    noReferensi: String(p.noReferensi || '').trim(),
+    buktiUrl: String(p.buktiUrl || '').trim(),
+    keterangan: String(p.keterangan || '').trim(),
+    status: 'aktif',
+    allowOverpayment: allowOverpayment ? 'true' : 'false',
+    cancelReason: '',
+    cancelledBy: '',
+    cancelledAt: '',
+    clientRequestId: clientRequestId,
+    recordedBy: auth.actorName,
+    recordedById: auth.actorId,
+    recordedByEmail: auth.actorEmail,
+    createdAt: now,
+    updatedAt: now
+  };
+
+  upsertFinanceRow_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, payRecord, { orgCode: true, periode: true, noReferensi: true });
+
+  appendFinanceAudit_({
+    entityType: 'payment',
+    entityId: txId,
+    orgCode: bill.orgCode,
+    action: 'CREATE_PAYMENT',
+    summary: 'Catat pembayaran Rp' + nominal + ' untuk ' + bill.orgName + ' (' + bill.namaIuran + ' ' + bill.periode + ')',
+    afterJson: JSON.stringify(payRecord),
+    actorId: auth.actorId,
+    actorName: auth.actorName,
+    actorEmail: auth.actorEmail,
+    actorRole: auth.actorRole
+  });
+
+  return responseOk({ success: true, payment: mapFinancePaymentRow_(payRecord) });
 }
 
 function handleUpdateFinancePayment(data) {

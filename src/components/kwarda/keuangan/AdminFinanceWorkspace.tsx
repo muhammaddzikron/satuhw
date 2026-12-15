@@ -49,7 +49,7 @@ export const AdminFinanceWorkspace: React.FC = () => {
   }, [toast]);
 
   const loadBundle = useCallback(
-    async (forceRefresh = false, silent = false) => {
+    async (forceRefresh = false, silent = false, showSyncToast = false) => {
       if (!silent) setLoading(true);
       if (forceRefresh) setRefreshing(true);
       try {
@@ -58,19 +58,33 @@ export const AdminFinanceWorkspace: React.FC = () => {
           actor: user,
         });
         setBundle(data);
-      } catch (err) {
+        if (showSyncToast) {
+          handleNotify(
+            'success',
+            `Sinkronisasi selesai (${data.feeTypes.length} jenis iuran, ${data.bills.length} tagihan, ${data.payments.length} transaksi).`
+          );
+        }
+      } catch (err: any) {
         console.warn('[AdminFinanceWorkspace] load error:', err);
+        if (showSyncToast) {
+          handleNotify('error', err?.message || 'Gagal menyinkronkan data keuangan.');
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [user]
+    [user, handleNotify]
   );
 
   useEffect(() => {
     loadBundle(false, false);
     return kwardaKeuanganService.subscribe((info) => {
+      if (!info?.forceRefresh && (info?.source === 'firestore' || info?.source === 'local')) {
+        setBundle(kwardaKeuanganService.getLocalSnapshot());
+        setLoading(false);
+        return;
+      }
       loadBundle(Boolean(info?.forceRefresh), true);
     });
   }, [loadBundle]);
@@ -131,7 +145,7 @@ export const AdminFinanceWorkspace: React.FC = () => {
         <button
           type="button"
           disabled={refreshing}
-          onClick={() => loadBundle(true, true)}
+          onClick={() => loadBundle(true, true, true)}
           className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer self-end lg:self-auto whitespace-nowrap"
         >
           <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />

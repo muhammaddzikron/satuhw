@@ -79,11 +79,20 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
   );
 
   useEffect(() => {
+    setBundle(kwardaKeuanganService.getLocalSnapshot(org.code));
     loadFinance(false, false);
-    return kwardaKeuanganService.subscribe((info) => {
-      loadFinance(Boolean(info?.forceRefresh), true);
-    });
-  }, [loadFinance]);
+    return kwardaKeuanganService.subscribe(
+      (info) => {
+        if (!info?.forceRefresh && (info?.source === 'firestore' || info?.source === 'local')) {
+          setBundle(kwardaKeuanganService.getLocalSnapshot(org.code));
+          setLoading(false);
+          return;
+        }
+        loadFinance(Boolean(info?.forceRefresh), true);
+      },
+      { orgCode: org.code }
+    );
+  }, [loadFinance, org.code]);
 
   const computedBills = useMemo(() => {
     const list = computeBillsWithPayments(bundle.bills, bundle.payments, bundle.feeTypes);

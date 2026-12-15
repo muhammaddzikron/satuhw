@@ -103,6 +103,84 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Keuangan Kwarda / Qabilah PTMA Realtime Collections
+    // Note: App uses custom session auth; payload validation enforces schema & bounds integrity.
+    function validFinanceString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function validFinanceFeeType(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.namaIuran is string && data.namaIuran.size() > 0 && data.namaIuran.size() <= 200
+        && data.nominalDefault is number && data.nominalDefault >= 0
+        && data.periode is string && data.periode.size() > 0 && data.periode.size() <= 80
+        && data.status in ['aktif', 'tidak_aktif']
+        && (!('keterangan' in data) || validFinanceString(data.keterangan, 1000));
+    }
+
+    function validFinanceBill(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160
+        && data.feeTypeId is string && data.feeTypeId.size() > 0 && data.feeTypeId.size() <= 120
+        && data.orgCode is string && data.orgCode.size() > 0 && data.orgCode.size() <= 16
+        && data.namaIuran is string && data.namaIuran.size() <= 200
+        && data.nominalTagihan is number && data.nominalTagihan >= 0
+        && (!('keterangan' in data) || validFinanceString(data.keterangan, 1000));
+    }
+
+    function validFinancePayment(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160
+        && data.billId is string && data.billId.size() > 0 && data.billId.size() <= 160
+        && data.orgCode is string && data.orgCode.size() > 0 && data.orgCode.size() <= 16
+        && data.nominal is number && data.nominal > 0
+        && data.status in ['aktif', 'dibatalkan']
+        && (!('keterangan' in data) || validFinanceString(data.keterangan, 1000));
+    }
+
+    function validFinanceTreasurer(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 80
+        && data.namaBendahara is string && data.namaBendahara.size() > 0 && data.namaBendahara.size() <= 160
+        && data.noWhatsapp is string && data.noWhatsapp.size() >= 9 && data.noWhatsapp.size() <= 32
+        && data.status in ['aktif', 'tidak_aktif'];
+    }
+
+    function validFinanceAudit(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160
+        && data.entityType in ['fee_type', 'bill', 'payment', 'treasurer']
+        && data.action is string && data.action.size() > 0 && data.action.size() <= 80
+        && (!('beforeJson' in data) || validFinanceString(data.beforeJson, 4000))
+        && (!('afterJson' in data) || validFinanceString(data.afterJson, 4000));
+    }
+
+    match /kwarda_keuangan_fee_types/{feeTypeId} {
+      allow read: if true;
+      allow create, update: if validFinanceFeeType(request.resource.data);
+      allow delete: if true;
+    }
+
+    match /kwarda_keuangan_bills/{billId} {
+      allow read: if true;
+      allow create, update: if validFinanceBill(request.resource.data);
+      allow delete: if true;
+    }
+
+    match /kwarda_keuangan_payments/{paymentId} {
+      allow read: if true;
+      allow create, update: if validFinancePayment(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /kwarda_keuangan_settings/{settingId} {
+      allow read: if true;
+      allow create, update: if validFinanceTreasurer(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /kwarda_keuangan_audit_logs/{logId} {
+      allow read: if true;
+      allow create: if validFinanceAudit(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

@@ -1,4 +1,17 @@
 import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  Unsubscribe,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
   FinanceAuditLog,
   FinanceBill,
   FinanceBundleData,
@@ -9,20 +22,81 @@ import {
   FinanceTreasurerContact,
   User,
 } from '../types';
+import {
+  auth,
+  db,
+  FirestoreErrorInfo,
+  isFirestoreQuotaError,
+  isFirestoreQuotaPaused,
+  markFirestoreQuotaExceeded,
+  OperationType,
+  testFirestoreConnection,
+} from '../lib/firebase';
 import { fetchSheetsApi, postSheetsApi } from '../utils/sheetsClient';
 import { getKwardaPtmaByCode, getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
 import { canManageBendaharaContact, canManageKwardaFinance } from '../utils/authRoles';
 import { normalizeWhatsappNumber, parseRupiahInput } from '../utils/keuanganUtils';
 
 const STORAGE_KEY = 'satuhw_kwarda_keuangan_bundle_v1';
+const DELETED_TOMBSTONE_KEY = 'satuhw_kwarda_keuangan_deleted_v1';
+const PENDING_SYNC_KEY = 'satuhw_kwarda_keuangan_pending_v1';
+const FS_MIGRATED_KEY = 'satuhw_kwarda_keuangan_fs_migrated_v1';
 const BROADCAST_CHANNEL = 'satuhw_realtime_kwarda_keuangan';
 
-type FinanceListener = (info?: { forceRefresh?: boolean }) => void;
+const COL_FEE_TYPES = 'kwarda_keuangan_fee_types';
+const COL_BILLS = 'kwarda_keuangan_bills';
+const COL_PAYMENTS = 'kwarda_keuangan_payments';
+const COL_SETTINGS = 'kwarda_keuangan_settings';
+const COL_AUDIT_LOGS = 'kwarda_keuangan_audit_logs';
+const TREASURER_DOC_ID = 'treasurer-main';
 
-const listeners = new Set<FinanceListener>();
+type FinanceListener = (info?: { forceRefresh?: boolean; source?: 'firestore' | 'sheets' | 'local' }) => void;
+
+interface SubscriberEntry {
+  listener: FinanceListener;
+  orgCode?: string;
+}
+
+interface DeletedTombstones {
+  feeTypeIds: Record<string, number>;
+  billIds: Record<string, number>;
+}
+
+interface PendingSyncState {
+  feeTypeIds: string[];
+  billIds: string[];
+  paymentIds: string[];
+  treasurer: boolean;
+  deletedFeeTypeIds: string[];
+  deletedBillIds: string[];
+}
+
+interface BatchOp {
+  type: 'set' | 'delete';
+  col: string;
+  id: string;
+  data?: Record<string, unknown>;
+}
+
+const subscribers = new Map<FinanceListener, SubscriberEntry>();
 let broadcastChannel: BroadcastChannel | null = null;
 let lastRemoteSyncAt = 0;
-let pendingFetchPromise: Promise<FinanceBundleData> | null = null;
+const pendingFetchByKey = new Map<string, Promise<FinanceBundleData>>();
+
+// Active Firestore realtime listener pool
+let activeRealtimeMode: 'none' | 'full' | 'scoped' = 'none';
+let activeRealtimeScopeKey = '';
+let activeUnsubscribes: Unsubscribe[] = [];
+let firestoreHydrated = {
+  feeTypes: false,
+  bills: false,
+  payments: false,
+  treasurer: false,
+  auditLogs: false,
+};
+let backfillInProgress = false;
+let sheetsBackfillAttempted = false;
+let onlineFlushRegistered = false;
 
 function getEmptyBundle(): FinanceBundleData {
   return {
@@ -34,18 +108,374 @@ function getEmptyBundle(): FinanceBundleData {
   };
 }
 
+function normalizeOrgCode(raw: unknown): string {
+  const s = String(raw || '').replace(/^'/, '').trim();
+  if (!s) return '';
+  if (/^\d+$/.test(s)) return s.length < 2 ? `0${s}` : s;
+  return s;
+}
+
+function clampStr(val: unknown, maxLen: number): string {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function stripUndefinedDeep<T>(input: T): T {
+  if (Array.isArray(input)) {
+    return input.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    Object.entries(input as Record<string, unknown>).forEach(([k, v]) => {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    });
+    return out as T;
+  }
+  return input;
+}
+
+function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
+  if (isFirestoreQuotaError(error)) {
+    markFirestoreQuotaExceeded();
+    return;
+  }
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+  };
+  console.error('[Keuangan] Firestore Error:', JSON.stringify(errInfo));
+}
+
+// Strict validators prevent malformed/empty rows from un-redeployed Apps Script from corrupting valid data
+function isValidFeeType(f: any): f is FinanceFeeType {
+  if (!f || typeof f !== 'object') return false;
+  const id = String(f.id || '').trim();
+  const namaIuran = String(f.namaIuran || '').trim();
+  return Boolean(id && namaIuran);
+}
+
+function isValidBill(b: any): b is FinanceBill {
+  if (!b || typeof b !== 'object') return false;
+  const id = String(b.id || '').trim();
+  const feeTypeId = String(b.feeTypeId || '').trim();
+  const orgCode = normalizeOrgCode(b.orgCode);
+  return Boolean(id && feeTypeId && orgCode);
+}
+
+function isValidPayment(p: any): p is FinancePayment {
+  if (!p || typeof p !== 'object') return false;
+  const id = String(p.id || '').trim();
+  const billId = String(p.billId || '').trim();
+  const orgCode = normalizeOrgCode(p.orgCode);
+  const nominal = parseRupiahInput(p.nominal);
+  return Boolean(id && billId && orgCode && nominal > 0);
+}
+
+function isValidTreasurer(t: any): t is FinanceTreasurerContact {
+  if (!t || typeof t !== 'object') return false;
+  const nama = String(t.namaBendahara || '').trim();
+  const wa = normalizeWhatsappNumber(t.noWhatsapp || '');
+  return Boolean(nama || wa.length >= 9);
+}
+
+function isValidAuditLog(a: any): a is FinanceAuditLog {
+  if (!a || typeof a !== 'object') return false;
+  return Boolean(String(a.id || '').trim() && String(a.action || '').trim());
+}
+
+function sanitizeFeeType(raw: any): FinanceFeeType {
+  const now = new Date().toISOString();
+  const codes = Array.isArray(raw.targetOrgCodes)
+    ? raw.targetOrgCodes.map((c: any) => normalizeOrgCode(c)).filter(Boolean)
+    : [];
+  return {
+    id: clampStr(raw.id, 120),
+    namaIuran: clampStr(raw.namaIuran, 200),
+    nominalDefault: parseRupiahInput(raw.nominalDefault),
+    periode: clampStr(raw.periode, 80),
+    tanggalMulai: clampStr(raw.tanggalMulai, 40),
+    batasAkhir: clampStr(raw.batasAkhir, 40),
+    keterangan: clampStr(raw.keterangan, 1000),
+    status: raw.status === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    targetScope:
+      raw.targetScope === 'kwarda' || raw.targetScope === 'ptma' || raw.targetScope === 'selected'
+        ? raw.targetScope
+        : 'all',
+    targetOrgCodes: codes.slice(0, 100),
+    createdBy: clampStr(raw.createdBy || '', 160),
+    createdAt: clampStr(raw.createdAt || now, 64),
+    updatedAt: clampStr(raw.updatedAt || now, 64),
+  };
+}
+
+function sanitizeBill(raw: any): FinanceBill {
+  const now = new Date().toISOString();
+  const orgCode = normalizeOrgCode(raw.orgCode);
+  const canonical = getKwardaPtmaByCode(orgCode);
+  const history = Array.isArray(raw.adjustmentHistory)
+    ? raw.adjustmentHistory.slice(-50).map((h: any) => ({
+        oldNominal: parseRupiahInput(h?.oldNominal),
+        newNominal: parseRupiahInput(h?.newNominal),
+        reason: clampStr(h?.reason || '', 500),
+        adjustedBy: clampStr(h?.adjustedBy || '', 160),
+        adjustedAt: clampStr(h?.adjustedAt || now, 64),
+      }))
+    : [];
+  return {
+    id: clampStr(raw.id, 160),
+    feeTypeId: clampStr(raw.feeTypeId, 120),
+    orgCode,
+    orgName: canonical ? canonical.name : clampStr(raw.orgName, 200),
+    orgType: canonical ? canonical.type : raw.orgType === 'Qabilah PTMA' ? 'Qabilah PTMA' : 'Kwarda',
+    namaIuran: clampStr(raw.namaIuran, 200),
+    periode: clampStr(raw.periode, 80),
+    nominalTagihan: parseRupiahInput(raw.nominalTagihan),
+    tanggalMulai: clampStr(raw.tanggalMulai, 40),
+    batasAkhir: clampStr(raw.batasAkhir, 40),
+    keterangan: clampStr(raw.keterangan, 1000),
+    statusIuran: raw.statusIuran === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    isCustomNominal: Boolean(raw.isCustomNominal),
+    adjustmentHistory: history,
+    createdBy: clampStr(raw.createdBy || '', 160),
+    createdAt: clampStr(raw.createdAt || now, 64),
+    updatedAt: clampStr(raw.updatedAt || now, 64),
+  };
+}
+
+function sanitizePayment(raw: any): FinancePayment {
+  const now = new Date().toISOString();
+  const orgCode = normalizeOrgCode(raw.orgCode);
+  const canonical = getKwardaPtmaByCode(orgCode);
+  return {
+    id: clampStr(raw.id, 160),
+    billId: clampStr(raw.billId, 160),
+    feeTypeId: clampStr(raw.feeTypeId, 120),
+    orgCode,
+    orgName: canonical ? canonical.name : clampStr(raw.orgName, 200),
+    namaIuran: clampStr(raw.namaIuran, 200),
+    periode: clampStr(raw.periode, 80),
+    nominal: parseRupiahInput(raw.nominal),
+    tanggalBayar: clampStr(raw.tanggalBayar, 40),
+    metodePembayaran: clampStr(raw.metodePembayaran || 'Transfer Bank', 100),
+    noReferensi: clampStr(raw.noReferensi || '', 160),
+    buktiUrl: clampStr(raw.buktiUrl || '', 1000),
+    keterangan: clampStr(raw.keterangan || '', 1000),
+    status: raw.status === 'dibatalkan' ? 'dibatalkan' : 'aktif',
+    allowOverpayment: Boolean(raw.allowOverpayment),
+    cancelReason: clampStr(raw.cancelReason || '', 500),
+    cancelledBy: clampStr(raw.cancelledBy || '', 160),
+    cancelledAt: clampStr(raw.cancelledAt || '', 64),
+    clientRequestId: clampStr(raw.clientRequestId || '', 160),
+    recordedBy: clampStr(raw.recordedBy || 'Administrator', 160),
+    recordedById: clampStr(raw.recordedById || '', 120),
+    recordedByEmail: clampStr(raw.recordedByEmail || '', 160),
+    createdAt: clampStr(raw.createdAt || now, 64),
+    updatedAt: clampStr(raw.updatedAt || now, 64),
+  };
+}
+
+function sanitizeTreasurer(raw: any): FinanceTreasurerContact {
+  const now = new Date().toISOString();
+  return {
+    id: clampStr(raw.id || TREASURER_DOC_ID, 80),
+    namaBendahara: clampStr(raw.namaBendahara, 160),
+    jabatan: clampStr(raw.jabatan || 'Bendahara Kwartir Wilayah', 160),
+    noWhatsapp: normalizeWhatsappNumber(raw.noWhatsapp || '').slice(0, 32),
+    email: clampStr(raw.email || '', 160),
+    fotoUrl: clampStr(raw.fotoUrl || '', 1500),
+    keterangan: clampStr(raw.keterangan || '', 1000),
+    status: raw.status === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+    updatedBy: clampStr(raw.updatedBy || '', 160),
+    updatedAt: clampStr(raw.updatedAt || now, 64),
+  };
+}
+
+function sanitizeAuditLog(raw: any): FinanceAuditLog {
+  const now = new Date().toISOString();
+  return {
+    id: clampStr(raw.id, 160),
+    entityType:
+      raw.entityType === 'fee_type' ||
+      raw.entityType === 'bill' ||
+      raw.entityType === 'payment' ||
+      raw.entityType === 'treasurer'
+        ? raw.entityType
+        : 'payment',
+    entityId: clampStr(raw.entityId, 160),
+    orgCode: raw.orgCode ? normalizeOrgCode(raw.orgCode) : '',
+    action: clampStr(raw.action, 80),
+    summary: clampStr(raw.summary, 600),
+    reason: clampStr(raw.reason || '', 500),
+    beforeJson: clampStr(raw.beforeJson || '', 4000),
+    afterJson: clampStr(raw.afterJson || '', 4000),
+    actorId: clampStr(raw.actorId || '', 120),
+    actorName: clampStr(raw.actorName || 'Administrator', 160),
+    actorEmail: clampStr(raw.actorEmail || '', 160),
+    actorRole: clampStr(raw.actorRole || '', 80),
+    createdAt: clampStr(raw.createdAt || now, 64),
+  };
+}
+
 function normalizeBundleOrgNames(bundle: FinanceBundleData): FinanceBundleData {
   return {
-    ...bundle,
-    bills: bundle.bills.map((b) => {
-      const canonical = getKwardaPtmaByCode(b.orgCode);
-      return canonical ? { ...b, orgName: canonical.name, orgType: canonical.type } : b;
-    }),
-    payments: bundle.payments.map((p) => {
-      const canonical = getKwardaPtmaByCode(p.orgCode);
-      return canonical ? { ...p, orgName: canonical.name } : p;
-    }),
+    feeTypes: (bundle.feeTypes || []).filter(isValidFeeType).map(sanitizeFeeType),
+    bills: (bundle.bills || []).filter(isValidBill).map(sanitizeBill),
+    payments: (bundle.payments || []).filter(isValidPayment).map(sanitizePayment),
+    treasurer: bundle.treasurer && isValidTreasurer(bundle.treasurer) ? sanitizeTreasurer(bundle.treasurer) : null,
+    auditLogs: (bundle.auditLogs || []).filter(isValidAuditLog).map(sanitizeAuditLog),
   };
+}
+
+function readTombstones(): DeletedTombstones {
+  try {
+    const raw = localStorage.getItem(DELETED_TOMBSTONE_KEY);
+    if (!raw) return { feeTypeIds: {}, billIds: {} };
+    const parsed = JSON.parse(raw);
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const feeTypeIds: Record<string, number> = {};
+    const billIds: Record<string, number> = {};
+    Object.entries(parsed?.feeTypeIds || {}).forEach(([k, v]) => {
+      if (Number(v) > cutoff) feeTypeIds[k] = Number(v);
+    });
+    Object.entries(parsed?.billIds || {}).forEach(([k, v]) => {
+      if (Number(v) > cutoff) billIds[k] = Number(v);
+    });
+    return { feeTypeIds, billIds };
+  } catch {
+    return { feeTypeIds: {}, billIds: {} };
+  }
+}
+
+function writeTombstones(t: DeletedTombstones): void {
+  try {
+    localStorage.setItem(DELETED_TOMBSTONE_KEY, JSON.stringify(t));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function recordDeletedTombstones(feeTypeId: string, billIds: string[]): void {
+  const t = readTombstones();
+  const now = Date.now();
+  t.feeTypeIds[feeTypeId] = now;
+  billIds.forEach((id) => {
+    t.billIds[id] = now;
+  });
+  writeTombstones(t);
+}
+
+function clearDeletedTombstone(feeTypeId: string, billIds: string[] = []): void {
+  const t = readTombstones();
+  let changed = false;
+  if (t.feeTypeIds[feeTypeId]) {
+    delete t.feeTypeIds[feeTypeId];
+    changed = true;
+  }
+  billIds.forEach((id) => {
+    if (t.billIds[id]) {
+      delete t.billIds[id];
+      changed = true;
+    }
+  });
+  if (changed) writeTombstones(t);
+}
+
+function readPendingSync(): PendingSyncState {
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_KEY);
+    if (!raw) {
+      return {
+        feeTypeIds: [],
+        billIds: [],
+        paymentIds: [],
+        treasurer: false,
+        deletedFeeTypeIds: [],
+        deletedBillIds: [],
+      };
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      feeTypeIds: Array.isArray(parsed.feeTypeIds) ? parsed.feeTypeIds : [],
+      billIds: Array.isArray(parsed.billIds) ? parsed.billIds : [],
+      paymentIds: Array.isArray(parsed.paymentIds) ? parsed.paymentIds : [],
+      treasurer: Boolean(parsed.treasurer),
+      deletedFeeTypeIds: Array.isArray(parsed.deletedFeeTypeIds) ? parsed.deletedFeeTypeIds : [],
+      deletedBillIds: Array.isArray(parsed.deletedBillIds) ? parsed.deletedBillIds : [],
+    };
+  } catch {
+    return {
+      feeTypeIds: [],
+      billIds: [],
+      paymentIds: [],
+      treasurer: false,
+      deletedFeeTypeIds: [],
+      deletedBillIds: [],
+    };
+  }
+}
+
+function writePendingSync(state: PendingSyncState): void {
+  try {
+    localStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore
+  }
+}
+
+function markPending(patch: Partial<PendingSyncState>): void {
+  const cur = readPendingSync();
+  const mergeUnique = (a: string[], b?: string[]) => Array.from(new Set([...a, ...(b || [])]));
+  writePendingSync({
+    feeTypeIds: mergeUnique(cur.feeTypeIds, patch.feeTypeIds),
+    billIds: mergeUnique(cur.billIds, patch.billIds),
+    paymentIds: mergeUnique(cur.paymentIds, patch.paymentIds),
+    treasurer: cur.treasurer || Boolean(patch.treasurer),
+    deletedFeeTypeIds: mergeUnique(cur.deletedFeeTypeIds, patch.deletedFeeTypeIds),
+    deletedBillIds: mergeUnique(cur.deletedBillIds, patch.deletedBillIds),
+  });
+}
+
+function clearPending(patch: Partial<PendingSyncState>): void {
+  const cur = readPendingSync();
+  const removeSet = (a: string[], rem?: string[]) => {
+    if (!rem || rem.length === 0) return a;
+    const set = new Set(rem);
+    return a.filter((x) => !set.has(x));
+  };
+  writePendingSync({
+    feeTypeIds: removeSet(cur.feeTypeIds, patch.feeTypeIds),
+    billIds: removeSet(cur.billIds, patch.billIds),
+    paymentIds: removeSet(cur.paymentIds, patch.paymentIds),
+    treasurer: patch.treasurer ? false : cur.treasurer,
+    deletedFeeTypeIds: removeSet(cur.deletedFeeTypeIds, patch.deletedFeeTypeIds),
+    deletedBillIds: removeSet(cur.deletedBillIds, patch.deletedBillIds),
+  });
+}
+
+function hasAnyPendingSync(): boolean {
+  const p = readPendingSync();
+  return (
+    p.feeTypeIds.length > 0 ||
+    p.billIds.length > 0 ||
+    p.paymentIds.length > 0 ||
+    p.treasurer ||
+    p.deletedFeeTypeIds.length > 0 ||
+    p.deletedBillIds.length > 0
+  );
 }
 
 function readLocalBundle(): FinanceBundleData {
@@ -73,13 +503,85 @@ function writeLocalBundle(bundle: FinanceBundleData): void {
   }
 }
 
+function recordTimestamp(item: { updatedAt?: string; createdAt?: string }): number {
+  const raw = item.updatedAt || item.createdAt || '';
+  const ts = Date.parse(raw);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function mergeById<T extends { id: string; updatedAt?: string; createdAt?: string }>(
+  primary: T[],
+  secondary: T[],
+  deletedIds?: Set<string>
+): T[] {
+  const map = new Map<string, T>();
+  secondary.forEach((item) => {
+    if (!item?.id) return;
+    if (deletedIds?.has(item.id)) return;
+    map.set(item.id, item);
+  });
+  primary.forEach((item) => {
+    if (!item?.id) return;
+    if (deletedIds?.has(item.id)) return;
+    const existing = map.get(item.id);
+    if (!existing || recordTimestamp(item) >= recordTimestamp(existing)) {
+      map.set(item.id, item);
+    }
+  });
+  return Array.from(map.values());
+}
+
+function sortBundleStable(bundle: FinanceBundleData): FinanceBundleData {
+  return {
+    feeTypes: [...bundle.feeTypes].sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    ),
+    bills: [...bundle.bills],
+    payments: [...bundle.payments].sort((a, b) =>
+      String(b.createdAt || b.tanggalBayar || '').localeCompare(String(a.createdAt || a.tanggalBayar || ''))
+    ),
+    treasurer: bundle.treasurer,
+    auditLogs: [...bundle.auditLogs]
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, 500),
+  };
+}
+
+/**
+ * Non-destructive merge: NEVER wipes valid records when remote returns empty or partial arrays.
+ */
+function mergeBundlesNonDestructive(local: FinanceBundleData, remote: FinanceBundleData): FinanceBundleData {
+  const cleanLocal = normalizeBundleOrgNames(local);
+  const cleanRemote = normalizeBundleOrgNames(remote);
+  const tombstones = readTombstones();
+  const deletedFeeIds = new Set(Object.keys(tombstones.feeTypeIds));
+  const deletedBillIds = new Set(Object.keys(tombstones.billIds));
+
+  const pickTreasurer = (): FinanceTreasurerContact | null => {
+    if (cleanRemote.treasurer && cleanLocal.treasurer) {
+      return recordTimestamp(cleanRemote.treasurer) >= recordTimestamp(cleanLocal.treasurer)
+        ? cleanRemote.treasurer
+        : cleanLocal.treasurer;
+    }
+    return cleanRemote.treasurer || cleanLocal.treasurer;
+  };
+
+  return sortBundleStable({
+    feeTypes: mergeById(cleanRemote.feeTypes, cleanLocal.feeTypes, deletedFeeIds),
+    bills: mergeById(cleanRemote.bills, cleanLocal.bills, deletedBillIds),
+    payments: mergeById(cleanRemote.payments, cleanLocal.payments),
+    treasurer: pickTreasurer(),
+    auditLogs: mergeById(cleanRemote.auditLogs, cleanLocal.auditLogs),
+  });
+}
+
 function initBroadcast() {
   if (typeof window === 'undefined') return;
   if (!broadcastChannel && 'BroadcastChannel' in window) {
     try {
       broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL);
       broadcastChannel.onmessage = (evt) => {
-        notifyListeners({ forceRefresh: Boolean(evt?.data?.forceRefresh) });
+        notifyListeners({ forceRefresh: Boolean(evt?.data?.forceRefresh), source: 'local' });
       };
     } catch {
       // Ignore if BroadcastChannel unsupported
@@ -91,23 +593,23 @@ if (typeof window !== 'undefined') {
   initBroadcast();
   window.addEventListener('storage', (e) => {
     if (e.key === STORAGE_KEY) {
-      notifyListeners({ forceRefresh: false });
+      notifyListeners({ forceRefresh: false, source: 'local' });
     }
   });
 }
 
-function notifyListeners(info?: { forceRefresh?: boolean }) {
-  listeners.forEach((cb) => {
+function notifyListeners(info?: { forceRefresh?: boolean; source?: 'firestore' | 'sheets' | 'local' }) {
+  subscribers.forEach((entry) => {
     try {
-      cb(info);
+      entry.listener(info);
     } catch {
       // Ignore subscriber errors
     }
   });
 }
 
-function broadcastChange(forceRefresh = false) {
-  notifyListeners({ forceRefresh });
+function broadcastChange(forceRefresh = false, source: 'firestore' | 'sheets' | 'local' = 'local') {
+  notifyListeners({ forceRefresh, source });
   try {
     broadcastChannel?.postMessage({ type: 'FINANCE_UPDATED', forceRefresh, ts: Date.now() });
   } catch {
@@ -116,11 +618,22 @@ function broadcastChange(forceRefresh = false) {
 }
 
 function buildActorPayload(actor: User | null) {
+  const roleSet = new Set<string>();
+  if (actor?.role) roleSet.add(String(actor.role).trim().toLowerCase());
+  if (actor?.activeRole) roleSet.add(String(actor.activeRole).trim().toLowerCase());
+  if (Array.isArray(actor?.roles)) {
+    actor.roles.forEach((r) => {
+      const clean = String(r || '').trim().toLowerCase();
+      if (clean) roleSet.add(clean);
+    });
+  }
   return {
     actorId: actor?.id || actor?.uid || '',
     actorName: actor?.namaLengkap || actor?.nama || actor?.email || 'Administrator',
     actorEmail: actor?.email || '',
     actorRole: actor?.role || actor?.activeRole || '',
+    actorRoles: Array.from(roleSet),
+    actorAdminType: (actor as any)?.adminType || '',
   };
 }
 
@@ -129,7 +642,7 @@ function resolveTargetEntities(scope: FinanceTargetScope, selectedCodes: string[
   if (scope === 'all') return master;
   if (scope === 'kwarda') return master.filter((m) => m.type === 'Kwarda');
   if (scope === 'ptma') return master.filter((m) => m.type === 'Qabilah PTMA');
-  const codeSet = new Set(selectedCodes.map((c) => String(c).trim().padStart(2, '0')));
+  const codeSet = new Set(selectedCodes.map((c) => normalizeOrgCode(c)));
   return master.filter((m) => codeSet.has(m.code));
 }
 
@@ -139,7 +652,7 @@ function appendLocalAudit(
   entry: Omit<FinanceAuditLog, 'id' | 'actorId' | 'actorName' | 'actorEmail' | 'actorRole' | 'createdAt'>
 ): FinanceAuditLog {
   const act = buildActorPayload(actor);
-  const log: FinanceAuditLog = {
+  const log: FinanceAuditLog = sanitizeAuditLog({
     id: `AUD-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
     ...entry,
     actorId: act.actorId,
@@ -147,30 +660,484 @@ function appendLocalAudit(
     actorEmail: act.actorEmail,
     actorRole: act.actorRole,
     createdAt: new Date().toISOString(),
-  };
+  });
   bundle.auditLogs = [log, ...bundle.auditLogs].slice(0, 500);
   return log;
 }
 
-function mergeBundles(local: FinanceBundleData, remote: FinanceBundleData): FinanceBundleData {
-  // Prefer remote when remote has data; if remote is completely empty while local has records (e.g. before Code.gs deploy), preserve local
-  const remoteHasAny =
-    remote.feeTypes.length > 0 ||
-    remote.bills.length > 0 ||
-    remote.payments.length > 0 ||
-    Boolean(remote.treasurer);
+async function commitFirestoreOps(ops: BatchOp[]): Promise<void> {
+  if (ops.length === 0) return;
+  if (isFirestoreQuotaPaused()) {
+    throw new Error('FIRESTORE_QUOTA_EXCEEDED');
+  }
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const chunk = ops.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((op) => {
+      const ref = doc(db, op.col, op.id);
+      if (op.type === 'delete') {
+        batch.delete(ref);
+      } else {
+        batch.set(ref, stripUndefinedDeep(op.data || {}), { merge: true });
+      }
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      logFirestoreError(err, OperationType.WRITE, chunk[0]?.col || COL_BILLS);
+      throw err;
+    }
+  }
+}
 
-  if (!remoteHasAny) {
-    return normalizeBundleOrgNames(local);
+async function fetchBundleFromFirestore(orgCode?: string): Promise<FinanceBundleData | null> {
+  if (isFirestoreQuotaPaused()) return null;
+  const normCode = orgCode ? normalizeOrgCode(orgCode) : '';
+  try {
+    const feeQ = query(collection(db, COL_FEE_TYPES), limit(200));
+    const billsQ = normCode
+      ? query(collection(db, COL_BILLS), where('orgCode', '==', normCode), limit(300))
+      : query(collection(db, COL_BILLS), limit(3000));
+    const payQ = normCode
+      ? query(collection(db, COL_PAYMENTS), where('orgCode', '==', normCode), limit(300))
+      : query(collection(db, COL_PAYMENTS), limit(3000));
+    const trRef = doc(db, COL_SETTINGS, TREASURER_DOC_ID);
+    const auditQ = !normCode
+      ? query(collection(db, COL_AUDIT_LOGS), orderBy('createdAt', 'desc'), limit(200))
+      : null;
+
+    const [feeSnap, billSnap, paySnap, trSnap, auditSnap] = await Promise.all([
+      getDocs(feeQ),
+      getDocs(billsQ),
+      getDocs(payQ),
+      getDoc(trRef),
+      auditQ ? getDocs(auditQ) : Promise.resolve(null),
+    ]);
+
+    const feeTypes = feeSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter(isValidFeeType)
+      .map(sanitizeFeeType);
+    const bills = billSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter(isValidBill)
+      .map(sanitizeBill);
+    const payments = paySnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter(isValidPayment)
+      .map(sanitizePayment);
+    const rawTr = trSnap.exists() ? { id: trSnap.id, ...trSnap.data() } : null;
+    const treasurer = rawTr && isValidTreasurer(rawTr) ? sanitizeTreasurer(rawTr) : null;
+    const auditLogs = auditSnap
+      ? auditSnap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter(isValidAuditLog)
+          .map(sanitizeAuditLog)
+      : [];
+
+    return sortBundleStable({ feeTypes, bills, payments, treasurer, auditLogs });
+  } catch (err) {
+    logFirestoreError(err, OperationType.LIST, COL_BILLS);
+    return null;
+  }
+}
+
+async function fetchBundleFromSheets(orgCode?: string, actor?: User | null): Promise<FinanceBundleData | null> {
+  try {
+    const act = buildActorPayload(actor || null);
+    const params: Record<string, string> = {};
+    if (orgCode) params.orgCode = normalizeOrgCode(orgCode);
+    if (act.actorEmail) params.actorEmail = act.actorEmail;
+    if (act.actorId) params.actorId = act.actorId;
+    if (act.actorRole) params.actorRole = act.actorRole;
+
+    const remote = await fetchSheetsApi('getFinanceBundle', params, 15000);
+    if (!remote || typeof remote !== 'object' || remote.error) return null;
+
+    const feeTypes = (Array.isArray(remote.feeTypes) ? remote.feeTypes : [])
+      .filter(isValidFeeType)
+      .map(sanitizeFeeType);
+    const bills = (Array.isArray(remote.bills) ? remote.bills : [])
+      .filter(isValidBill)
+      .map(sanitizeBill);
+    const payments = (Array.isArray(remote.payments) ? remote.payments : [])
+      .filter(isValidPayment)
+      .map(sanitizePayment);
+    const treasurer = remote.treasurer && isValidTreasurer(remote.treasurer) ? sanitizeTreasurer(remote.treasurer) : null;
+    const auditLogs = (Array.isArray(remote.auditLogs) ? remote.auditLogs : [])
+      .filter(isValidAuditLog)
+      .map(sanitizeAuditLog);
+
+    return sortBundleStable({ feeTypes, bills, payments, treasurer, auditLogs });
+  } catch (err) {
+    console.warn('[Keuangan] Sheets fetch failed:', err);
+    return null;
+  }
+}
+
+/**
+ * Automatically pushes any valid records present in `sourceBundle` (e.g. legacy localStorage or Google Sheets)
+ * that are missing from `firestoreBundle` into Firestore, so existing data becomes live across all devices.
+ */
+async function backfillMissingToFirestore(
+  sourceBundle: FinanceBundleData,
+  firestoreBundle: FinanceBundleData
+): Promise<number> {
+  if (backfillInProgress || isFirestoreQuotaPaused()) return 0;
+  backfillInProgress = true;
+  try {
+    const tombstones = readTombstones();
+    const deletedFees = new Set(Object.keys(tombstones.feeTypeIds));
+    const deletedBills = new Set(Object.keys(tombstones.billIds));
+
+    const fsFeeIds = new Set(firestoreBundle.feeTypes.map((f) => f.id));
+    const fsBillIds = new Set(firestoreBundle.bills.map((b) => b.id));
+    const fsPayIds = new Set(firestoreBundle.payments.map((p) => p.id));
+
+    const ops: BatchOp[] = [];
+    sourceBundle.feeTypes.forEach((f) => {
+      if (isValidFeeType(f) && !fsFeeIds.has(f.id) && !deletedFees.has(f.id)) {
+        ops.push({ type: 'set', col: COL_FEE_TYPES, id: f.id, data: sanitizeFeeType(f) as unknown as Record<string, unknown> });
+      }
+    });
+    sourceBundle.bills.forEach((b) => {
+      if (isValidBill(b) && !fsBillIds.has(b.id) && !deletedBills.has(b.id)) {
+        ops.push({ type: 'set', col: COL_BILLS, id: b.id, data: sanitizeBill(b) as unknown as Record<string, unknown> });
+      }
+    });
+    sourceBundle.payments.forEach((p) => {
+      if (isValidPayment(p) && !fsPayIds.has(p.id)) {
+        ops.push({ type: 'set', col: COL_PAYMENTS, id: p.id, data: sanitizePayment(p) as unknown as Record<string, unknown> });
+      }
+    });
+    if (sourceBundle.treasurer && isValidTreasurer(sourceBundle.treasurer) && !firestoreBundle.treasurer) {
+      ops.push({
+        type: 'set',
+        col: COL_SETTINGS,
+        id: TREASURER_DOC_ID,
+        data: sanitizeTreasurer(sourceBundle.treasurer) as unknown as Record<string, unknown>,
+      });
+    }
+
+    if (ops.length > 0) {
+      await commitFirestoreOps(ops);
+    }
+    return ops.length;
+  } catch (err) {
+    console.warn('[Keuangan] Backfill to Firestore deferred:', err);
+    return 0;
+  } finally {
+    backfillInProgress = false;
+  }
+}
+
+async function flushPendingSyncToFirestore(): Promise<void> {
+  if (!hasAnyPendingSync() || isFirestoreQuotaPaused()) return;
+  const pending = readPendingSync();
+  const local = readLocalBundle();
+  const ops: BatchOp[] = [];
+
+  const feeSet = new Set(pending.feeTypeIds);
+  const billSet = new Set(pending.billIds);
+  const paySet = new Set(pending.paymentIds);
+
+  local.feeTypes.forEach((f) => {
+    if (feeSet.has(f.id)) {
+      ops.push({ type: 'set', col: COL_FEE_TYPES, id: f.id, data: sanitizeFeeType(f) as unknown as Record<string, unknown> });
+    }
+  });
+  local.bills.forEach((b) => {
+    if (billSet.has(b.id)) {
+      ops.push({ type: 'set', col: COL_BILLS, id: b.id, data: sanitizeBill(b) as unknown as Record<string, unknown> });
+    }
+  });
+  local.payments.forEach((p) => {
+    if (paySet.has(p.id)) {
+      ops.push({ type: 'set', col: COL_PAYMENTS, id: p.id, data: sanitizePayment(p) as unknown as Record<string, unknown> });
+    }
+  });
+  if (pending.treasurer && local.treasurer && isValidTreasurer(local.treasurer)) {
+    ops.push({
+      type: 'set',
+      col: COL_SETTINGS,
+      id: TREASURER_DOC_ID,
+      data: sanitizeTreasurer(local.treasurer) as unknown as Record<string, unknown>,
+    });
+  }
+  pending.deletedFeeTypeIds.forEach((id) => {
+    ops.push({ type: 'delete', col: COL_FEE_TYPES, id });
+  });
+  pending.deletedBillIds.forEach((id) => {
+    ops.push({ type: 'delete', col: COL_BILLS, id });
+  });
+
+  if (ops.length === 0) {
+    clearPending(pending);
+    return;
   }
 
-  return normalizeBundleOrgNames({
-    feeTypes: remote.feeTypes,
-    bills: remote.bills,
-    payments: remote.payments,
-    treasurer: remote.treasurer || local.treasurer,
-    auditLogs: remote.auditLogs.length > 0 ? remote.auditLogs : local.auditLogs,
+  try {
+    await commitFirestoreOps(ops);
+    clearPending(pending);
+  } catch {
+    // Keep pending for next retry
+  }
+}
+
+function applyAuthoritativeCollectionUpdate(
+  kind: 'feeTypes' | 'bills' | 'payments' | 'treasurer' | 'auditLogs',
+  payload: any,
+  scopedOrgCode?: string
+) {
+  const cur = readLocalBundle();
+  const pending = readPendingSync();
+  const pendingFeeSet = new Set(pending.feeTypeIds);
+  const pendingBillSet = new Set(pending.billIds);
+  const pendingPaySet = new Set(pending.paymentIds);
+  const deletedFeeSet = new Set(pending.deletedFeeTypeIds);
+  const deletedBillSet = new Set(pending.deletedBillIds);
+
+  // Preserve pre-migration local data until one-time migration finishes
+  const isMigrated = (() => {
+    try {
+      return localStorage.getItem(FS_MIGRATED_KEY) === '1';
+    } catch {
+      return true;
+    }
+  })();
+
+  if (kind === 'feeTypes') {
+    const incoming: FinanceFeeType[] = (payload as any[]).filter(isValidFeeType).map(sanitizeFeeType);
+    const filteredIncoming = incoming.filter((f) => !deletedFeeSet.has(f.id));
+    if (!isMigrated && cur.feeTypes.length > 0 && filteredIncoming.length === 0) {
+      // Hold local data while migration runs
+      return;
+    }
+    const unsyncedLocal = cur.feeTypes.filter((f) => pendingFeeSet.has(f.id));
+    cur.feeTypes = mergeById(unsyncedLocal, filteredIncoming, deletedFeeSet);
+    firestoreHydrated.feeTypes = true;
+  } else if (kind === 'bills') {
+    const incoming: FinanceBill[] = (payload as any[]).filter(isValidBill).map(sanitizeBill);
+    const filteredIncoming = incoming.filter((b) => !deletedBillSet.has(b.id));
+    if (!isMigrated && cur.bills.length > 0 && filteredIncoming.length === 0) {
+      return;
+    }
+    if (scopedOrgCode) {
+      const otherOrgs = cur.bills.filter((b) => normalizeOrgCode(b.orgCode) !== scopedOrgCode);
+      const unsyncedOwn = cur.bills.filter(
+        (b) => normalizeOrgCode(b.orgCode) === scopedOrgCode && pendingBillSet.has(b.id)
+      );
+      cur.bills = [...otherOrgs, ...mergeById(unsyncedOwn, filteredIncoming, deletedBillSet)];
+    } else {
+      const unsyncedLocal = cur.bills.filter((b) => pendingBillSet.has(b.id));
+      cur.bills = mergeById(unsyncedLocal, filteredIncoming, deletedBillSet);
+    }
+    firestoreHydrated.bills = true;
+  } else if (kind === 'payments') {
+    const incoming: FinancePayment[] = (payload as any[]).filter(isValidPayment).map(sanitizePayment);
+    if (!isMigrated && cur.payments.length > 0 && incoming.length === 0) {
+      return;
+    }
+    if (scopedOrgCode) {
+      const otherOrgs = cur.payments.filter((p) => normalizeOrgCode(p.orgCode) !== scopedOrgCode);
+      const unsyncedOwn = cur.payments.filter(
+        (p) => normalizeOrgCode(p.orgCode) === scopedOrgCode && pendingPaySet.has(p.id)
+      );
+      cur.payments = [...otherOrgs, ...mergeById(unsyncedOwn, incoming)];
+    } else {
+      const unsyncedLocal = cur.payments.filter((p) => pendingPaySet.has(p.id));
+      cur.payments = mergeById(unsyncedLocal, incoming);
+    }
+    firestoreHydrated.payments = true;
+  } else if (kind === 'treasurer') {
+    const incoming = payload && isValidTreasurer(payload) ? sanitizeTreasurer(payload) : null;
+    if (!isMigrated && cur.treasurer && !incoming) {
+      return;
+    }
+    if (!pending.treasurer) {
+      cur.treasurer = incoming;
+    }
+    firestoreHydrated.treasurer = true;
+  } else if (kind === 'auditLogs') {
+    const incoming: FinanceAuditLog[] = (payload as any[]).filter(isValidAuditLog).map(sanitizeAuditLog);
+    cur.auditLogs = mergeById(incoming, cur.auditLogs).slice(0, 500);
+    firestoreHydrated.auditLogs = true;
+  }
+
+  const sorted = sortBundleStable(cur);
+  writeLocalBundle(sorted);
+  lastRemoteSyncAt = Date.now();
+  notifyListeners({ forceRefresh: false, source: 'firestore' });
+}
+
+function detachRealtimeListeners(): void {
+  activeUnsubscribes.forEach((unsub) => {
+    try {
+      unsub();
+    } catch {
+      // Ignore
+    }
   });
+  activeUnsubscribes = [];
+  activeRealtimeMode = 'none';
+  activeRealtimeScopeKey = '';
+}
+
+async function runOneTimeLocalMigrationIfNeeded(): Promise<void> {
+  if (isFirestoreQuotaPaused()) return;
+  try {
+    const alreadyMigrated = localStorage.getItem(FS_MIGRATED_KEY) === '1';
+    if (alreadyMigrated) {
+      if (hasAnyPendingSync()) {
+        await flushPendingSyncToFirestore();
+      }
+      return;
+    }
+    const local = readLocalBundle();
+    const localHasData =
+      local.feeTypes.length > 0 ||
+      local.bills.length > 0 ||
+      local.payments.length > 0 ||
+      Boolean(local.treasurer);
+
+    if (localHasData) {
+      const fsData = await fetchBundleFromFirestore();
+      if (fsData) {
+        await backfillMissingToFirestore(local, fsData);
+      }
+    }
+    localStorage.setItem(FS_MIGRATED_KEY, '1');
+  } catch (err) {
+    console.warn('[Keuangan] Initial local->Firestore migration deferred:', err);
+  }
+}
+
+function ensureRealtimeListeners(): void {
+  if (typeof window === 'undefined') return;
+
+  if (!onlineFlushRegistered) {
+    onlineFlushRegistered = true;
+    window.addEventListener('online', () => {
+      void flushPendingSyncToFirestore();
+    });
+  }
+
+  if (subscribers.size === 0) {
+    detachRealtimeListeners();
+    return;
+  }
+
+  if (isFirestoreQuotaPaused()) {
+    detachRealtimeListeners();
+    return;
+  }
+
+  // Determine whether we need full admin listeners or a single-org scoped listener
+  let needsFull = false;
+  const orgCodes = new Set<string>();
+  subscribers.forEach((entry) => {
+    if (!entry.orgCode) {
+      needsFull = true;
+    } else {
+      orgCodes.add(normalizeOrgCode(entry.orgCode));
+    }
+  });
+
+  if (orgCodes.size > 1) {
+    needsFull = true;
+  }
+
+  const desiredMode: 'full' | 'scoped' = needsFull ? 'full' : 'scoped';
+  const desiredScopeKey = desiredMode === 'full' ? '__all__' : Array.from(orgCodes)[0] || '__all__';
+
+  if (activeRealtimeMode === desiredMode && activeRealtimeScopeKey === desiredScopeKey && activeUnsubscribes.length > 0) {
+    return;
+  }
+
+  detachRealtimeListeners();
+  activeRealtimeMode = desiredMode;
+  activeRealtimeScopeKey = desiredScopeKey;
+  firestoreHydrated = {
+    feeTypes: false,
+    bills: false,
+    payments: false,
+    treasurer: false,
+    auditLogs: false,
+  };
+
+  void testFirestoreConnection();
+  void runOneTimeLocalMigrationIfNeeded();
+
+  const scopedCode = desiredMode === 'scoped' ? desiredScopeKey : undefined;
+
+  const unsubFeeTypes = onSnapshot(
+    query(collection(db, COL_FEE_TYPES), limit(200)),
+    (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      applyAuthoritativeCollectionUpdate('feeTypes', items);
+    },
+    (err) => logFirestoreError(err, OperationType.LIST, COL_FEE_TYPES)
+  );
+
+  const billsQuery = scopedCode
+    ? query(collection(db, COL_BILLS), where('orgCode', '==', scopedCode), limit(300))
+    : query(collection(db, COL_BILLS), limit(3000));
+  const unsubBills = onSnapshot(
+    billsQuery,
+    (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      applyAuthoritativeCollectionUpdate('bills', items, scopedCode);
+    },
+    (err) => logFirestoreError(err, OperationType.LIST, COL_BILLS)
+  );
+
+  const paymentsQuery = scopedCode
+    ? query(collection(db, COL_PAYMENTS), where('orgCode', '==', scopedCode), limit(300))
+    : query(collection(db, COL_PAYMENTS), limit(3000));
+  const unsubPayments = onSnapshot(
+    paymentsQuery,
+    (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      applyAuthoritativeCollectionUpdate('payments', items, scopedCode);
+    },
+    (err) => logFirestoreError(err, OperationType.LIST, COL_PAYMENTS)
+  );
+
+  const unsubTreasurer = onSnapshot(
+    doc(db, COL_SETTINGS, TREASURER_DOC_ID),
+    (snap) => {
+      const data = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+      applyAuthoritativeCollectionUpdate('treasurer', data);
+    },
+    (err) => logFirestoreError(err, OperationType.GET, `${COL_SETTINGS}/${TREASURER_DOC_ID}`)
+  );
+
+  activeUnsubscribes = [unsubFeeTypes, unsubBills, unsubPayments, unsubTreasurer];
+
+  if (desiredMode === 'full') {
+    const unsubAudit = onSnapshot(
+      query(collection(db, COL_AUDIT_LOGS), orderBy('createdAt', 'desc'), limit(200)),
+      (snap) => {
+        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        applyAuthoritativeCollectionUpdate('auditLogs', items);
+      },
+      (err) => logFirestoreError(err, OperationType.LIST, COL_AUDIT_LOGS)
+    );
+    activeUnsubscribes.push(unsubAudit);
+  }
+}
+
+function scopeBundleForOrg(bundle: FinanceBundleData, orgCode?: string): FinanceBundleData {
+  if (!orgCode) return bundle;
+  const normCode = normalizeOrgCode(orgCode);
+  return {
+    feeTypes: bundle.feeTypes,
+    bills: bundle.bills.filter((b) => normalizeOrgCode(b.orgCode) === normCode),
+    payments: bundle.payments.filter((p) => normalizeOrgCode(p.orgCode) === normCode),
+    treasurer: bundle.treasurer,
+    auditLogs: [],
+  };
 }
 
 export interface SaveFeeTypeInput {
@@ -224,112 +1191,196 @@ export interface SaveTreasurerInput {
 }
 
 export const kwardaKeuanganService = {
-  subscribe(listener: FinanceListener): () => void {
-    listeners.add(listener);
+  /**
+   * Subscribes to live Firestore + cross-tab updates for Keuangan Kwarda / PTMA.
+   * Pass `{ orgCode }` for single-Kwarda/PTMA views to keep Firestore reads scoped & minimal.
+   */
+  subscribe(listener: FinanceListener, options?: { orgCode?: string }): () => void {
+    subscribers.set(listener, {
+      listener,
+      orgCode: options?.orgCode ? normalizeOrgCode(options.orgCode) : undefined,
+    });
+    ensureRealtimeListeners();
     return () => {
-      listeners.delete(listener);
+      subscribers.delete(listener);
+      ensureRealtimeListeners();
     };
   },
 
-  getLocalSnapshot(): FinanceBundleData {
-    return readLocalBundle();
+  getLocalSnapshot(orgCode?: string): FinanceBundleData {
+    return scopeBundleForOrg(readLocalBundle(), orgCode);
   },
 
   /**
-   * Fetches complete financial bundle from Google Sheets (with local cache fallback & deduplication).
-   * If orgCode is provided (for Kwarda/PTMA entity view), strictly scopes returned bills & payments to that orgCode.
+   * Loads financial bundle from realtime Firestore cloud + Google Sheets reconciliation.
+   * Automatically migrates valid local or Sheets records into Firestore if missing.
    */
   async getBundle(options: {
     forceRefresh?: boolean;
     orgCode?: string;
     actor?: User | null;
   } = {}): Promise<FinanceBundleData> {
+    const normCode = options.orgCode ? normalizeOrgCode(options.orgCode) : '';
+    const act = buildActorPayload(options.actor || null);
     const local = readLocalBundle();
     const now = Date.now();
-    const shouldFetchRemote = Boolean(options.forceRefresh) || now - lastRemoteSyncAt > 15000;
+    const isRealtimeFresh =
+      !options.forceRefresh &&
+      firestoreHydrated.feeTypes &&
+      firestoreHydrated.bills &&
+      firestoreHydrated.payments &&
+      now - lastRemoteSyncAt < 30000;
 
-    let result = local;
-    if (shouldFetchRemote) {
-      if (!pendingFetchPromise) {
-        pendingFetchPromise = (async () => {
-          try {
-            const act = buildActorPayload(options.actor || null);
-            const params: Record<string, string> = {};
-            if (options.orgCode) params.orgCode = String(options.orgCode).trim().padStart(2, '0');
-            if (act.actorEmail) params.actorEmail = act.actorEmail;
-            if (act.actorId) params.actorId = act.actorId;
-            if (act.actorRole) params.actorRole = act.actorRole;
+    if (isRealtimeFresh) {
+      return scopeBundleForOrg(local, normCode);
+    }
 
-            const remote = await fetchSheetsApi('getFinanceBundle', params);
-            if (remote && typeof remote === 'object' && !remote.error && Array.isArray(remote.feeTypes)) {
-              const normalizedRemote: FinanceBundleData = {
-                feeTypes: remote.feeTypes || [],
-                bills: remote.bills || [],
-                payments: remote.payments || [],
-                treasurer: remote.treasurer || null,
-                auditLogs: remote.auditLogs || [],
-              };
-              lastRemoteSyncAt = Date.now();
-              // Only overwrite full local bundle when fetching unfiltered admin view; otherwise merge selectively
-              if (!options.orgCode) {
-                const merged = mergeBundles(readLocalBundle(), normalizedRemote);
-                writeLocalBundle(merged);
-                return merged;
+    const fetchKey = `${normCode || '__all__'}|${act.actorEmail}|${options.forceRefresh ? '1' : '0'}`;
+    let inFlight = pendingFetchByKey.get(fetchKey);
+
+    if (!inFlight) {
+      inFlight = (async () => {
+        try {
+          void testFirestoreConnection();
+
+          // Flush any pending offline writes first
+          if (hasAnyPendingSync()) {
+            await flushPendingSyncToFirestore();
+          }
+
+          // 1. Primary cloud source: Firestore
+          const fsBundle = await fetchBundleFromFirestore(normCode || undefined);
+
+          // 2. Check Google Sheets on forceRefresh OR if Firestore is currently empty (one-time recovery)
+          const fsHasData = Boolean(
+            fsBundle &&
+              (fsBundle.feeTypes.length > 0 ||
+                fsBundle.bills.length > 0 ||
+                fsBundle.payments.length > 0 ||
+                fsBundle.treasurer)
+          );
+          const shouldCheckSheets = Boolean(options.forceRefresh) || (!fsHasData && !sheetsBackfillAttempted);
+          let sheetsBundle: FinanceBundleData | null = null;
+          if (shouldCheckSheets) {
+            sheetsBackfillAttempted = true;
+            sheetsBundle = await fetchBundleFromSheets(normCode || undefined, options.actor || null);
+          }
+
+          const currentLocal = readLocalBundle();
+
+          // If Firestore succeeded and Sheets/local has valid records not yet in Firestore, backfill them once
+          if (fsBundle) {
+            const localValidHasData =
+              currentLocal.feeTypes.length > 0 ||
+              currentLocal.bills.length > 0 ||
+              currentLocal.payments.length > 0 ||
+              Boolean(currentLocal.treasurer);
+
+            const isMigrated = (() => {
+              try {
+                return localStorage.getItem(FS_MIGRATED_KEY) === '1';
+              } catch {
+                return true;
               }
-              // Merge org-scoped data into local cache without wiping other orgs if admin switches
-              const cur = readLocalBundle();
-              const normCode = String(options.orgCode).trim().padStart(2, '0');
-              const remoteHasOrgData =
-                normalizedRemote.feeTypes.length > 0 ||
-                normalizedRemote.bills.length > 0 ||
-                normalizedRemote.payments.length > 0 ||
-                Boolean(normalizedRemote.treasurer);
-              if (remoteHasOrgData) {
-                const nextBundle: FinanceBundleData = {
-                  feeTypes: normalizedRemote.feeTypes.length > 0 ? normalizedRemote.feeTypes : cur.feeTypes,
-                  bills: [
-                    ...cur.bills.filter((b) => String(b.orgCode).padStart(2, '0') !== normCode),
-                    ...normalizedRemote.bills,
-                  ],
-                  payments: [
-                    ...cur.payments.filter((p) => String(p.orgCode).padStart(2, '0') !== normCode),
-                    ...normalizedRemote.payments,
-                  ],
-                  treasurer: normalizedRemote.treasurer || cur.treasurer,
-                  auditLogs: cur.auditLogs,
-                };
-                writeLocalBundle(nextBundle);
-                return nextBundle;
+            })();
+
+            if (!isMigrated && localValidHasData) {
+              await backfillMissingToFirestore(currentLocal, fsBundle);
+              try {
+                localStorage.setItem(FS_MIGRATED_KEY, '1');
+              } catch {
+                // Ignore
               }
             }
-          } catch (err) {
-            console.warn('[Keuangan] Remote fetch fallback to local cache:', err);
-          } finally {
-            pendingFetchPromise = null;
+
+            if (sheetsBundle) {
+              const sheetsHasValidData =
+                sheetsBundle.feeTypes.length > 0 ||
+                sheetsBundle.bills.length > 0 ||
+                sheetsBundle.payments.length > 0 ||
+                Boolean(sheetsBundle.treasurer);
+              if (sheetsHasValidData) {
+                await backfillMissingToFirestore(sheetsBundle, fsBundle);
+              }
+            }
+
+            // Build merged view safely without wiping valid data
+            let nextBundle: FinanceBundleData;
+            if (normCode) {
+              const otherBills = currentLocal.bills.filter((b) => normalizeOrgCode(b.orgCode) !== normCode);
+              const otherPayments = currentLocal.payments.filter((p) => normalizeOrgCode(p.orgCode) !== normCode);
+              const mergedScoped = sheetsBundle
+                ? mergeBundlesNonDestructive(sheetsBundle, fsBundle)
+                : fsBundle;
+              nextBundle = sortBundleStable({
+                feeTypes: mergedScoped.feeTypes.length > 0 ? mergedScoped.feeTypes : currentLocal.feeTypes,
+                bills: [...otherBills, ...mergedScoped.bills],
+                payments: [...otherPayments, ...mergedScoped.payments],
+                treasurer: mergedScoped.treasurer || currentLocal.treasurer,
+                auditLogs: currentLocal.auditLogs,
+              });
+            } else {
+              const combinedCloud = sheetsBundle
+                ? mergeBundlesNonDestructive(sheetsBundle, fsBundle)
+                : fsBundle;
+              // If Firestore has already been migrated and has no pending local writes, trust cloud state (reflects deletions)
+              nextBundle =
+                !isMigrated || hasAnyPendingSync()
+                  ? mergeBundlesNonDestructive(currentLocal, combinedCloud)
+                  : sortBundleStable(combinedCloud);
+            }
+
+            writeLocalBundle(nextBundle);
+            lastRemoteSyncAt = Date.now();
+            return nextBundle;
           }
+
+          // Firestore unavailable/quota-paused fallback: use non-destructive merge with Sheets
+          if (sheetsBundle) {
+            const merged = normCode
+              ? sortBundleStable({
+                  feeTypes: sheetsBundle.feeTypes.length > 0 ? sheetsBundle.feeTypes : currentLocal.feeTypes,
+                  bills: [
+                    ...currentLocal.bills.filter((b) => normalizeOrgCode(b.orgCode) !== normCode),
+                    ...mergeById(
+                      sheetsBundle.bills,
+                      currentLocal.bills.filter((b) => normalizeOrgCode(b.orgCode) === normCode)
+                    ),
+                  ],
+                  payments: [
+                    ...currentLocal.payments.filter((p) => normalizeOrgCode(p.orgCode) !== normCode),
+                    ...mergeById(
+                      sheetsBundle.payments,
+                      currentLocal.payments.filter((p) => normalizeOrgCode(p.orgCode) === normCode)
+                    ),
+                  ],
+                  treasurer: sheetsBundle.treasurer || currentLocal.treasurer,
+                  auditLogs: currentLocal.auditLogs,
+                })
+              : mergeBundlesNonDestructive(currentLocal, sheetsBundle);
+            writeLocalBundle(merged);
+            lastRemoteSyncAt = Date.now();
+            return merged;
+          }
+
+          return currentLocal;
+        } catch (err) {
+          console.warn('[Keuangan] getBundle fallback to local cache:', err);
           return readLocalBundle();
-        })();
-      }
-      result = await pendingFetchPromise;
+        } finally {
+          pendingFetchByKey.delete(fetchKey);
+        }
+      })();
+      pendingFetchByKey.set(fetchKey, inFlight);
     }
 
-    if (options.orgCode) {
-      const normCode = String(options.orgCode).trim().padStart(2, '0');
-      return {
-        feeTypes: result.feeTypes,
-        bills: result.bills.filter((b) => String(b.orgCode).trim().padStart(2, '0') === normCode),
-        payments: result.payments.filter((p) => String(p.orgCode).trim().padStart(2, '0') === normCode),
-        treasurer: result.treasurer,
-        auditLogs: [],
-      };
-    }
-
-    return result;
+    const result = await inFlight;
+    return scopeBundleForOrg(result, normCode);
   },
 
   /**
    * Creates or updates a Jenis Iuran and atomically generates per-entity bills
-   * without duplicating existing (orgCode, feeTypeId, periode) records.
+   * persisted in realtime to Firestore + mirrored to Google Sheets.
    */
   async saveFeeType(
     input: SaveFeeTypeInput,
@@ -358,7 +1409,7 @@ export const kwardaKeuanganService = {
     const prevIdx = bundle.feeTypes.findIndex((f) => f.id === id);
     const prevFee = prevIdx >= 0 ? bundle.feeTypes[prevIdx] : null;
 
-    const feeType: FinanceFeeType = {
+    const feeType: FinanceFeeType = sanitizeFeeType({
       id,
       namaIuran,
       nominalDefault,
@@ -372,7 +1423,7 @@ export const kwardaKeuanganService = {
       createdBy: prevFee?.createdBy || act.actorName,
       createdAt: prevFee?.createdAt || now,
       updatedAt: now,
-    };
+    });
 
     if (prevIdx >= 0) {
       bundle.feeTypes[prevIdx] = feeType;
@@ -380,21 +1431,22 @@ export const kwardaKeuanganService = {
       bundle.feeTypes = [feeType, ...bundle.feeTypes];
     }
 
-    // Generate or update bills without duplicates (composite key: orgCode|feeTypeId|periode)
     let createdBills = 0;
     let updatedBills = 0;
+    const touchedBills: FinanceBill[] = [];
+    const touchedBillIds = new Set<string>();
 
     targetEntities.forEach((ent) => {
       const existingIdx = bundle.bills.findIndex(
         (b) =>
-          String(b.orgCode).padStart(2, '0') === ent.code &&
+          normalizeOrgCode(b.orgCode) === ent.code &&
           b.feeTypeId === id &&
           b.periode === periode
       );
 
       if (existingIdx < 0) {
         const cleanPeriode = periode.replace(/[^a-zA-Z0-9]/g, '');
-        const newBill: FinanceBill = {
+        const newBill: FinanceBill = sanitizeBill({
           id: `TAG-${ent.code}-${id}-${cleanPeriode}`,
           feeTypeId: id,
           orgCode: ent.code,
@@ -412,8 +1464,10 @@ export const kwardaKeuanganService = {
           createdBy: act.actorName,
           createdAt: now,
           updatedAt: now,
-        };
+        });
         bundle.bills.push(newBill);
+        touchedBills.push(newBill);
+        touchedBillIds.add(newBill.id);
         createdBills++;
       } else {
         const existing = bundle.bills[existingIdx];
@@ -421,7 +1475,7 @@ export const kwardaKeuanganService = {
           !existing.isCustomNominal && input.syncDefaultNominalToBills
             ? nominalDefault
             : existing.nominalTagihan;
-        bundle.bills[existingIdx] = {
+        const updatedBill = sanitizeBill({
           ...existing,
           orgName: ent.name,
           orgType: ent.type,
@@ -432,17 +1486,26 @@ export const kwardaKeuanganService = {
           keterangan: feeType.keterangan,
           statusIuran: feeType.status,
           updatedAt: now,
-        };
+        });
+        bundle.bills[existingIdx] = updatedBill;
+        touchedBills.push(updatedBill);
+        touchedBillIds.add(updatedBill.id);
         updatedBills++;
       }
     });
 
-    // If feeType was deactivated/reactivated, propagate statusIuran to existing bills of this feeType
-    bundle.bills = bundle.bills.map((b) =>
-      b.feeTypeId === id && b.periode === periode ? { ...b, statusIuran: feeType.status, updatedAt: now } : b
-    );
+    // Propagate statusIuran to any other existing bills of this feeType + periode
+    bundle.bills = bundle.bills.map((b) => {
+      if (b.feeTypeId === id && b.periode === periode && !touchedBillIds.has(b.id)) {
+        const upd = sanitizeBill({ ...b, statusIuran: feeType.status, updatedAt: now });
+        touchedBills.push(upd);
+        touchedBillIds.add(upd.id);
+        return upd;
+      }
+      return b;
+    });
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'fee_type',
       entityId: id,
       action: prevFee ? 'UPDATE_FEE_TYPE' : 'CREATE_FEE_TYPE',
@@ -452,21 +1515,57 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(feeType),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    clearDeletedTombstone(id, Array.from(touchedBillIds));
+    markPending({ feeTypeIds: [id], billIds: Array.from(touchedBillIds) });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
-    // Sync to Google Sheets backend (non-blocking error tolerance if script not yet redeployed)
+    // Primary realtime persistence: Atomic Firestore batch write
+    const fsOps: BatchOp[] = [
+      { type: 'set', col: COL_FEE_TYPES, id: feeType.id, data: feeType as unknown as Record<string, unknown> },
+      ...touchedBills.map((b) => ({
+        type: 'set' as const,
+        col: COL_BILLS,
+        id: b.id,
+        data: b as unknown as Record<string, unknown>,
+      })),
+      { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+    ];
+
+    let firestoreSaved = false;
+    let firestoreErr: unknown = null;
     try {
-      await postSheetsApi({
-        action: 'saveFinanceFeeType',
-        feeType,
-        targetEntities: targetEntities.map((e) => ({ code: e.code, name: e.name, type: e.type })),
-        syncDefaultNominalToBills: Boolean(input.syncDefaultNominalToBills),
-        reason: input.reason || '',
-        actor: act,
-      });
+      await commitFirestoreOps(fsOps);
+      firestoreSaved = true;
+      clearPending({ feeTypeIds: [id], billIds: Array.from(touchedBillIds) });
     } catch (err) {
-      console.warn('[Keuangan] saveFinanceFeeType remote sync deferred:', err);
+      firestoreErr = err;
+    }
+
+    // Secondary mirror: Google Sheets backend
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi(
+        {
+          action: 'saveFinanceFeeType',
+          feeType,
+          targetEntities: targetEntities.map((e) => ({ code: e.code, name: e.name, type: e.type })),
+          syncDefaultNominalToBills: Boolean(input.syncDefaultNominalToBills),
+          reason: input.reason || '',
+          actor: act,
+        },
+        28000
+      );
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
+    } catch (err) {
+      console.warn('[Keuangan] saveFinanceFeeType Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      const msg = isFirestoreQuotaError(firestoreErr)
+        ? 'Kuota harian database cloud telah tercapai. Data tersimpan sementara di perangkat ini dan akan disinkronkan ulang saat kuota reset.'
+        : 'Gagal menyimpan jenis iuran ke server cloud. Periksa koneksi internet Anda lalu coba klik "Sinkron Data".';
+      throw new Error(msg);
     }
 
     return { feeType, createdBills, updatedBills };
@@ -518,10 +1617,11 @@ export const kwardaKeuanganService = {
     }
 
     const prev = bundle.feeTypes.find((f) => f.id === feeTypeId);
+    const removedBillIds = bundle.bills.filter((b) => b.feeTypeId === feeTypeId).map((b) => b.id);
     bundle.feeTypes = bundle.feeTypes.filter((f) => f.id !== feeTypeId);
     bundle.bills = bundle.bills.filter((b) => b.feeTypeId !== feeTypeId);
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'fee_type',
       entityId: feeTypeId,
       action: 'DELETE_FEE_TYPE',
@@ -529,17 +1629,40 @@ export const kwardaKeuanganService = {
       beforeJson: prev ? JSON.stringify(prev) : '',
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    recordDeletedTombstones(feeTypeId, removedBillIds);
+    markPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    const fsOps: BatchOp[] = [
+      { type: 'delete', col: COL_FEE_TYPES, id: feeTypeId },
+      ...removedBillIds.map((bid) => ({ type: 'delete' as const, col: COL_BILLS, id: bid })),
+      { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+    ];
+
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps(fsOps);
+      firestoreSaved = true;
+      clearPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
+    } catch (err) {
+      console.warn('[Keuangan] deleteFeeType Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'deleteFinanceFeeType',
         feeTypeId,
         actor: buildActorPayload(actor),
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] deleteFinanceFeeType remote sync deferred:', err);
+      console.warn('[Keuangan] deleteFinanceFeeType Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal menghapus jenis iuran di server cloud. Periksa koneksi internet Anda lalu coba lagi.');
     }
   },
 
@@ -571,7 +1694,7 @@ export const kwardaKeuanganService = {
     const now = new Date().toISOString();
     const act = buildActorPayload(actor);
 
-    const updatedBill: FinanceBill = {
+    const updatedBill: FinanceBill = sanitizeBill({
       ...prev,
       nominalTagihan: newNominal,
       isCustomNominal: true,
@@ -586,11 +1709,11 @@ export const kwardaKeuanganService = {
         },
       ],
       updatedAt: now,
-    };
+    });
 
     bundle.bills[idx] = updatedBill;
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'bill',
       entityId: billId,
       orgCode: prev.orgCode,
@@ -601,30 +1724,44 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(updatedBill),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    markPending({ billIds: [updatedBill.id] });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps([
+        { type: 'set', col: COL_BILLS, id: updatedBill.id, data: updatedBill as unknown as Record<string, unknown> },
+        { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+      ]);
+      firestoreSaved = true;
+      clearPending({ billIds: [updatedBill.id] });
+    } catch (err) {
+      console.warn('[Keuangan] adjustBillNominal Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'saveFinanceBill',
         bill: updatedBill,
         reason: reason.trim(),
         actor: act,
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] saveFinanceBill remote sync deferred:', err);
+      console.warn('[Keuangan] saveFinanceBill Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal menyimpan penyesuaian tagihan ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
     }
 
     return updatedBill;
   },
 
   /**
-   * Records a new payment transaction (partial or full), enforcing:
-   * - Admin authorization
-   * - Positive integer Rupiah
-   * - Duplicate submit guard via clientRequestId
-   * - Overpayment guard unless explicitly authorized via allowOverpayment
-   * - Accumulates history without overwriting previous payments
+   * Records a new payment transaction (partial or full) in realtime to Firestore + Google Sheets.
    */
   async recordPayment(input: RecordPaymentInput, actor: User | null): Promise<FinancePayment> {
     if (!canManageKwardaFinance(actor)) {
@@ -659,7 +1796,7 @@ export const kwardaKeuanganService = {
 
     const now = new Date().toISOString();
     const act = buildActorPayload(actor);
-    const payment: FinancePayment = {
+    const payment: FinancePayment = sanitizePayment({
       id: `PAY-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       billId: bill.id,
       feeTypeId: bill.feeTypeId,
@@ -681,11 +1818,11 @@ export const kwardaKeuanganService = {
       recordedByEmail: act.actorEmail,
       createdAt: now,
       updatedAt: now,
-    };
+    });
 
     bundle.payments = [payment, ...bundle.payments];
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'payment',
       entityId: payment.id,
       orgCode: bill.orgCode,
@@ -694,17 +1831,36 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(payment),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    markPending({ paymentIds: [payment.id] });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps([
+        { type: 'set', col: COL_PAYMENTS, id: payment.id, data: payment as unknown as Record<string, unknown> },
+        { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+      ]);
+      firestoreSaved = true;
+      clearPending({ paymentIds: [payment.id] });
+    } catch (err) {
+      console.warn('[Keuangan] recordPayment Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'recordFinancePayment',
         payment,
         actor: act,
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] recordFinancePayment remote sync deferred:', err);
+      console.warn('[Keuangan] recordFinancePayment Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal menyimpan pembayaran ke server cloud. Periksa koneksi internet Anda lalu coba klik "Sinkron Data".');
     }
 
     return payment;
@@ -743,7 +1899,7 @@ export const kwardaKeuanganService = {
     }
 
     const now = new Date().toISOString();
-    const updated: FinancePayment = {
+    const updated: FinancePayment = sanitizePayment({
       ...prev,
       nominal,
       tanggalBayar: input.tanggalBayar || prev.tanggalBayar,
@@ -753,11 +1909,11 @@ export const kwardaKeuanganService = {
       keterangan: input.keterangan !== undefined ? input.keterangan.trim() : prev.keterangan,
       allowOverpayment: allowOver,
       updatedAt: now,
-    };
+    });
 
     bundle.payments[idx] = updated;
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'payment',
       entityId: prev.id,
       orgCode: prev.orgCode,
@@ -768,18 +1924,37 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(updated),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    markPending({ paymentIds: [updated.id] });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps([
+        { type: 'set', col: COL_PAYMENTS, id: updated.id, data: updated as unknown as Record<string, unknown> },
+        { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+      ]);
+      firestoreSaved = true;
+      clearPending({ paymentIds: [updated.id] });
+    } catch (err) {
+      console.warn('[Keuangan] updatePayment Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'updateFinancePayment',
         payment: updated,
         reason: (input.reason || '').trim(),
         actor: buildActorPayload(actor),
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] updatePayment remote sync deferred:', err);
+      console.warn('[Keuangan] updatePayment Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal menyimpan perubahan pembayaran ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
     }
 
     return updated;
@@ -805,18 +1980,18 @@ export const kwardaKeuanganService = {
 
     const now = new Date().toISOString();
     const act = buildActorPayload(actor);
-    const reversed: FinancePayment = {
+    const reversed: FinancePayment = sanitizePayment({
       ...prev,
       status: 'dibatalkan',
       cancelReason: reason.trim(),
       cancelledBy: act.actorName,
       cancelledAt: now,
       updatedAt: now,
-    };
+    });
 
     bundle.payments[idx] = reversed;
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'payment',
       entityId: prev.id,
       orgCode: prev.orgCode,
@@ -827,18 +2002,37 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(reversed),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    markPending({ paymentIds: [reversed.id] });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps([
+        { type: 'set', col: COL_PAYMENTS, id: reversed.id, data: reversed as unknown as Record<string, unknown> },
+        { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+      ]);
+      firestoreSaved = true;
+      clearPending({ paymentIds: [reversed.id] });
+    } catch (err) {
+      console.warn('[Keuangan] reversePayment Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'reverseFinancePayment',
         paymentId,
         reason: reason.trim(),
         actor: act,
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] reversePayment remote sync deferred:', err);
+      console.warn('[Keuangan] reversePayment Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal membatalkan transaksi di server cloud. Periksa koneksi internet Anda lalu coba lagi.');
     }
 
     return reversed;
@@ -867,8 +2061,8 @@ export const kwardaKeuanganService = {
     const now = new Date().toISOString();
     const act = buildActorPayload(actor);
 
-    const treasurer: FinanceTreasurerContact = {
-      id: input.id || prev?.id || 'treasurer-main',
+    const treasurer: FinanceTreasurerContact = sanitizeTreasurer({
+      id: TREASURER_DOC_ID,
       namaBendahara,
       jabatan: input.jabatan.trim() || 'Bendahara Kwartir Wilayah',
       noWhatsapp,
@@ -878,11 +2072,11 @@ export const kwardaKeuanganService = {
       status: input.status,
       updatedBy: act.actorName,
       updatedAt: now,
-    };
+    });
 
     bundle.treasurer = treasurer;
 
-    appendLocalAudit(bundle, actor, {
+    const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'treasurer',
       entityId: treasurer.id,
       action: prev ? 'UPDATE_TREASURER' : 'CREATE_TREASURER',
@@ -891,17 +2085,36 @@ export const kwardaKeuanganService = {
       afterJson: JSON.stringify(treasurer),
     });
 
-    writeLocalBundle(bundle);
-    broadcastChange(false);
+    markPending({ treasurer: true });
+    writeLocalBundle(sortBundleStable(bundle));
+    broadcastChange(false, 'local');
 
+    let firestoreSaved = false;
     try {
-      await postSheetsApi({
+      await commitFirestoreOps([
+        { type: 'set', col: COL_SETTINGS, id: TREASURER_DOC_ID, data: treasurer as unknown as Record<string, unknown> },
+        { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
+      ]);
+      firestoreSaved = true;
+      clearPending({ treasurer: true });
+    } catch (err) {
+      console.warn('[Keuangan] saveTreasurerContact Firestore error:', err);
+    }
+
+    let sheetsSaved = false;
+    try {
+      const res = await postSheetsApi({
         action: 'saveFinanceTreasurer',
         treasurer,
         actor: act,
       });
+      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
     } catch (err) {
-      console.warn('[Keuangan] saveFinanceTreasurer remote sync deferred:', err);
+      console.warn('[Keuangan] saveFinanceTreasurer Sheets sync warning:', err);
+    }
+
+    if (!firestoreSaved && !sheetsSaved) {
+      throw new Error('Gagal menyimpan kontak Bendahara ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
     }
 
     return treasurer;

@@ -321,6 +321,146 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "orgCode", "namaMateri", "linkDrive"]
+    },
+    "kwarda_keuangan_fee_types": {
+      "title": "Kwarda Keuangan Fee Types",
+      "description": "Master jenis iuran / fee types configured by Bendahara / Admin for Kwarda and Qabilah PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "namaIuran": { "type": "string", "maxLength": 200 },
+        "nominalDefault": { "type": "number" },
+        "periode": { "type": "string", "maxLength": 80 },
+        "tanggalMulai": { "type": "string", "maxLength": 40 },
+        "batasAkhir": { "type": "string", "maxLength": 40 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["aktif", "tidak_aktif"] },
+        "targetScope": { "type": "string", "enum": ["all", "kwarda", "ptma", "selected"] },
+        "targetOrgCodes": { "type": "array", "items": { "type": "string" } },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "namaIuran", "nominalDefault", "periode", "status"]
+    },
+    "kwarda_keuangan_bills": {
+      "title": "Kwarda Keuangan Bills",
+      "description": "Individual per-organization fee bills generated from fee types",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "feeTypeId": { "type": "string", "maxLength": 120 },
+        "orgCode": { "type": "string", "maxLength": 16 },
+        "orgName": { "type": "string", "maxLength": 200 },
+        "orgType": { "type": "string", "enum": ["Kwarda", "Qabilah PTMA"] },
+        "namaIuran": { "type": "string", "maxLength": 200 },
+        "periode": { "type": "string", "maxLength": 80 },
+        "nominalTagihan": { "type": "number" },
+        "tanggalMulai": { "type": "string", "maxLength": 40 },
+        "batasAkhir": { "type": "string", "maxLength": 40 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "statusIuran": { "type": "string", "enum": ["aktif", "tidak_aktif"] },
+        "isCustomNominal": { "type": "boolean" },
+        "adjustmentHistory": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "feeTypeId", "orgCode", "namaIuran", "periode", "nominalTagihan"]
+    },
+    "kwarda_keuangan_payments": {
+      "title": "Kwarda Keuangan Payments",
+      "description": "Payment transaction ledger for Kwarda and Qabilah PTMA fee bills",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "billId": { "type": "string", "maxLength": 160 },
+        "feeTypeId": { "type": "string", "maxLength": 120 },
+        "orgCode": { "type": "string", "maxLength": 16 },
+        "orgName": { "type": "string", "maxLength": 200 },
+        "namaIuran": { "type": "string", "maxLength": 200 },
+        "periode": { "type": "string", "maxLength": 80 },
+        "nominal": { "type": "number" },
+        "tanggalBayar": { "type": "string", "maxLength": 40 },
+        "metodePembayaran": { "type": "string", "maxLength": 100 },
+        "noReferensi": { "type": "string", "maxLength": 160 },
+        "buktiUrl": { "type": "string", "maxLength": 1000 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["aktif", "dibatalkan"] },
+        "allowOverpayment": { "type": "boolean" },
+        "cancelReason": { "type": "string", "maxLength": 500 },
+        "cancelledBy": { "type": "string", "maxLength": 160 },
+        "cancelledAt": { "type": "string", "maxLength": 64 },
+        "clientRequestId": { "type": "string", "maxLength": 160 },
+        "recordedBy": { "type": "string", "maxLength": 160 },
+        "recordedById": { "type": "string", "maxLength": 120 },
+        "recordedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "billId", "orgCode", "nominal", "tanggalBayar", "status"]
+    },
+    "kwarda_keuangan_settings": {
+      "title": "Kwarda Keuangan Settings",
+      "description": "Treasurer contact settings for Keuangan Kwarda / PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80 },
+        "namaBendahara": { "type": "string", "maxLength": 160 },
+        "jabatan": { "type": "string", "maxLength": 160 },
+        "noWhatsapp": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "fotoUrl": { "type": "string", "maxLength": 1500 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["aktif", "tidak_aktif"] },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "namaBendahara", "noWhatsapp", "status"]
+    },
+    "kwarda_keuangan_audit_logs": {
+      "title": "Kwarda Keuangan Audit Logs",
+      "description": "Audit log trail for all financial changes in Keuangan Kwarda / PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "entityType": { "type": "string", "enum": ["fee_type", "bill", "payment", "treasurer"] },
+        "entityId": { "type": "string", "maxLength": 160 },
+        "orgCode": { "type": "string", "maxLength": 16 },
+        "action": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "beforeJson": { "type": "string", "maxLength": 4000 },
+        "afterJson": { "type": "string", "maxLength": 4000 },
+        "actorId": { "type": "string", "maxLength": 120 },
+        "actorName": { "type": "string", "maxLength": 160 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "entityType", "entityId", "action", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/kwarda_keuangan_fee_types/{feeTypeId}": {
+      "schema": { "$ref": "#/entities/kwarda_keuangan_fee_types" },
+      "description": "Master jenis iuran Kwarda & Qabilah PTMA"
+    },
+    "/kwarda_keuangan_bills/{billId}": {
+      "schema": { "$ref": "#/entities/kwarda_keuangan_bills" },
+      "description": "Tagihan iuran per Kwarda & Qabilah PTMA"
+    },
+    "/kwarda_keuangan_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/kwarda_keuangan_payments" },
+      "description": "Riwayat transaksi pembayaran iuran Kwarda & Qabilah PTMA"
+    },
+    "/kwarda_keuangan_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/kwarda_keuangan_settings" },
+      "description": "Pengaturan kontak Bendahara Kwartir Wilayah"
+    },
+    "/kwarda_keuangan_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/kwarda_keuangan_audit_logs" },
+      "description": "Log audit aktivitas perubahan data keuangan Kwarda & Qabilah PTMA"
     }
   }
 }
