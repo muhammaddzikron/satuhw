@@ -292,21 +292,21 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Action Bar */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div>
           <h3 className="text-base sm:text-lg font-display font-black text-slate-900">
             Kelola Jenis Iuran &amp; Penetapan Tagihan
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
             Buat jenis iuran dinamis, tentukan sasaran Kwarda / Qabilah PTMA, atur nominal per entitas, dan kelola periode tagihan.
           </p>
         </div>
         <button
           type="button"
           onClick={openCreate}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="w-full sm:w-auto min-h-[46px] sm:min-h-0 px-4 py-2.5 rounded-2xl sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation active:scale-[0.98]"
         >
-          <Plus size={15} />
+          <Plus size={16} />
           <span>Tambah Jenis Iuran</span>
         </button>
       </div>
@@ -340,17 +340,17 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
 
           {/* Preset quick fill */}
           {!editingId && (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <span className="text-[11px] font-bold text-slate-500 block">Contoh cepat nama iuran:</span>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-1.5">
                 {FEE_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setNamaIuran(preset)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    className={`min-h-[42px] sm:min-h-0 px-3 py-2 sm:px-2.5 sm:py-1.5 rounded-xl sm:rounded-lg text-[11px] font-semibold border text-left sm:text-center leading-snug transition-colors cursor-pointer touch-manipulation ${
                       namaIuran === preset
-                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'
                     }`}
                   >
@@ -483,7 +483,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               {(
                 [
                   { id: 'all', title: 'Seluruh Kwarda / PTMA', desc: `${masterList.length} entitas` },
@@ -491,7 +491,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                   { id: 'ptma', title: 'Seluruh Qabilah PTMA', desc: `${ptmaList.length} Kampus` },
                   {
                     id: 'selected',
-                    title: 'Pilih Kwarda / PTMA Tertentu',
+                    title: 'Pilih Manual',
                     desc: `${selectedOrgCodes.length} dipilih`,
                   },
                 ] as const
@@ -500,7 +500,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setTargetScope(opt.id)}
-                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  className={`min-h-[70px] p-3.5 rounded-2xl border text-left flex flex-col justify-between transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
                     targetScope === opt.id
                       ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                       : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-300'
@@ -508,7 +508,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                 >
                   <div className="text-xs font-bold leading-snug">{opt.title}</div>
                   <div
-                    className={`text-[10px] mt-0.5 ${
+                    className={`text-[11px] mt-1 font-medium tabular-nums ${
                       targetScope === opt.id ? 'text-emerald-100' : 'text-slate-500'
                     }`}
                   >
@@ -520,36 +520,36 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
 
             {targetScope === 'selected' && (
               <div className="space-y-2.5 pt-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       value={orgSearch}
                       onChange={(e) => setOrgSearch(e.target.value)}
                       placeholder="Cari nama Kwarda atau Qabilah PTMA..."
-                      className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] pl-8 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
                     />
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px]">
+                  <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 text-[11px] w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setSelectedOrgCodes(kwardaList.map((k) => k.code))}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700 cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-white border border-slate-200 hover:border-emerald-400 font-semibold text-slate-700 cursor-pointer touch-manipulation"
                     >
-                      Pilih Semua Kwarda
+                      Semua Kwarda
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedOrgCodes(ptmaList.map((k) => k.code))}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 font-semibold text-slate-700 cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-white border border-slate-200 hover:border-indigo-400 font-semibold text-slate-700 cursor-pointer touch-manipulation"
                     >
-                      Pilih Semua PTMA
+                      Semua PTMA
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedOrgCodes([])}
-                      className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 font-semibold text-rose-600 cursor-pointer"
+                      className="min-h-[40px] sm:min-h-0 px-2.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-white border border-slate-200 hover:border-rose-300 font-semibold text-rose-600 cursor-pointer touch-manipulation"
                     >
                       Reset
                     </button>
@@ -562,7 +562,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                     return (
                       <label
                         key={ent.code}
-                        className={`flex items-center gap-2 p-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                        className={`flex items-center gap-2 min-h-[40px] p-2 rounded-lg text-xs cursor-pointer transition-colors ${
                           checked ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'hover:bg-slate-50 text-slate-700'
                         }`}
                       >
@@ -582,23 +582,23 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
               onClick={() => {
                 setShowForm(false);
                 resetForm();
               }}
-              className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer touch-manipulation"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm cursor-pointer touch-manipulation"
             >
-              {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan Iuran' : 'Simpan & Terapkan Tagihan'}
+              {saving ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan & Terapkan'}
             </button>
           </div>
         </form>
@@ -642,13 +642,13 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
               return (
                 <div
                   key={ft.id}
-                  className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
+                  className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
                 >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <h5 className="text-sm sm:text-base font-bold text-slate-900">{ft.namaIuran}</h5>
+                  <div className="min-w-0 flex-1 space-y-2.5 sm:space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 text-xs">
+                      <h5 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">{ft.namaIuran}</h5>
                       <span
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border shrink-0 ${
                           isAktif
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -658,7 +658,50 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    {/* Mobile Boxy Metric Summary */}
+                    <div className="grid grid-cols-2 gap-2 sm:hidden">
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block text-[10px] font-semibold text-slate-500">Nominal Default</span>
+                        <span className="block font-mono tabular-nums text-xs font-black text-slate-900 mt-0.5">
+                          {formatRupiah(ft.nominalDefault)}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block text-[10px] font-semibold text-slate-500">Periode · Sasaran</span>
+                        <span className="block text-xs font-bold text-slate-800 mt-0.5 tabular-nums">
+                          {ft.periode} · {st.lunas}/{st.totalBills} lunas
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <span className="block text-[10px] font-semibold text-slate-500">Total Tagihan</span>
+                        <span className="block font-mono tabular-nums text-xs font-bold text-slate-800 mt-0.5">
+                          {formatRupiah(st.totalTagihan)}
+                        </span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                        <span className="block text-[10px] font-semibold text-emerald-700">Terkumpul</span>
+                        <span className="block font-mono tabular-nums text-xs font-bold text-emerald-800 mt-0.5">
+                          {formatRupiah(st.totalDibayar)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {(ft.tanggalMulai || ft.batasAkhir || ft.keterangan) && (
+                      <div className="sm:hidden text-[11px] text-slate-500 space-y-1">
+                        {(ft.tanggalMulai || ft.batasAkhir) && (
+                          <div className="inline-flex items-center gap-1.5">
+                            <Calendar size={12} className="text-slate-400 shrink-0" />
+                            <span>
+                              {formatDateIndo(ft.tanggalMulai)} – {formatDateIndo(ft.batasAkhir)}
+                            </span>
+                          </div>
+                        )}
+                        {ft.keterangan && <p className="text-slate-500 leading-relaxed">{ft.keterangan}</p>}
+                      </div>
+                    )}
+
+                    {/* Desktop / Tablet Inline Summary */}
+                    <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
                       <span className="font-mono tabular-nums font-bold text-slate-800">
                         {formatRupiah(ft.nominalDefault)}
                       </span>
@@ -674,12 +717,12 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span>
+                      <span className="tabular-nums">
                         {st.totalBills} entitas ({st.lunas} lunas)
                       </span>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <div className="hidden sm:flex text-[11px] text-slate-500 flex-wrap items-center gap-x-3 gap-y-0.5">
                       <span>
                         Total Tagihan:{' '}
                         <strong className="font-mono tabular-nums text-slate-700">
@@ -696,7 +739,8 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {/* Boxy 2x2 Action Menu Grid on Mobile, Inline Row on Desktop */}
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 sm:gap-1.5 w-full lg:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -704,46 +748,46 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                         setAdjustSearch('');
                         setAdjustingBill(null);
                       }}
-                      className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 sm:border-transparent text-indigo-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-[0.98]"
                       title="Atur nominal berbeda per Kwarda / PTMA"
                     >
-                      <SlidersHorizontal size={13} />
+                      <SlidersHorizontal size={14} className="shrink-0" />
                       <span>Nominal Khusus</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => openEdit(ft)}
-                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200/80 sm:border-transparent text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-[0.98]"
                     >
-                      <Edit2 size={13} />
-                      <span>Edit</span>
+                      <Edit2 size={14} className="shrink-0" />
+                      <span>Edit Iuran</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(ft)}
-                      className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 rounded-xl border sm:border-transparent text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
                         isAktif
-                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800'
-                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                          ? 'bg-amber-50 hover:bg-amber-100 border-amber-200/80 text-amber-800'
+                          : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200/80 text-emerald-700'
                       }`}
                     >
-                      <Power size={13} />
+                      <Power size={14} className="shrink-0" />
                       <span>{isAktif ? 'Nonaktifkan' : 'Aktifkan'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteFee(ft)}
-                      className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200/80 sm:border-transparent text-rose-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-[0.98]"
                       title={
                         st.txCount > 0
                           ? 'Tidak dapat dihapus karena sudah ada riwayat transaksi'
                           : 'Hapus jenis iuran'
                       }
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} className="shrink-0" />
                       <span>Hapus</span>
                     </button>
                   </div>
@@ -856,7 +900,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                 {billsForAdjustModal.map((bill) => (
                   <div
                     key={bill.id}
-                    className="px-4 py-3 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white hover:bg-slate-50"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900 truncate">{bill.orgName}</p>
@@ -867,7 +911,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                         )}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                       <span className="font-mono tabular-nums text-xs font-bold text-slate-900">
                         {formatRupiah(bill.nominalTagihan)}
                       </span>
@@ -878,7 +922,7 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                           setCustomNominalText(formatNumberInput(bill.nominalTagihan, true));
                           setCustomReason('');
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold cursor-pointer"
+                        className="min-h-[36px] px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 text-indigo-700 text-[11px] font-bold cursor-pointer touch-manipulation"
                       >
                         Ubah
                       </button>

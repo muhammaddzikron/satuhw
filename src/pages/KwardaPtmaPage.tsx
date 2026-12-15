@@ -315,109 +315,145 @@ export default function KwardaPtmaPage() {
   // 4. GLOBAL DIRECTORY & MONITORING VIEW (Super Admin & Admin Petugas Only)
   // ---------------------------------------------------------------------------
   return (
-    <div className="max-w-7xl mx-auto space-y-6 py-2">
+    <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6 py-2">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-hw-dark via-slate-900 to-emerald-950 text-white p-6 sm:p-8 rounded-[2.5rem] shadow-xl relative overflow-hidden">
+      <div className="bg-gradient-to-r from-hw-dark via-slate-900 to-emerald-950 text-white p-4 sm:p-7 lg:p-8 rounded-3xl sm:rounded-[2.5rem] shadow-xl relative overflow-hidden">
         <div className="absolute right-0 top-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none -mr-24 -mt-24" />
         
         <div className="relative z-10">
           <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 text-xs font-black rounded-full border border-emerald-500/30 uppercase tracking-wider flex items-center gap-1.5">
+            <span className="px-2.5 py-1 bg-emerald-500/20 text-emerald-300 text-[11px] font-black rounded-lg border border-emerald-500/30 uppercase tracking-wider inline-flex items-center gap-1.5">
               <Building2 size={13} />
               Super Admin Monitoring
             </span>
-            <span className="px-3 py-1 bg-white/10 text-white/90 text-xs font-bold rounded-full border border-white/10">
+            <span className="px-2.5 py-1 bg-white/10 text-white/90 text-[11px] font-bold rounded-lg border border-white/10">
               Master Data Wilayah Jawa Tengah
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-display font-black text-white tracking-tight">
+          <h1 className="text-xl sm:text-3xl font-display font-black text-white tracking-tight">
             Kwarda / Qabilah PTMA
           </h1>
-          <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-2xl">
+          <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-2xl leading-relaxed">
             Pusat monitoring dan pengelolaan struktur organisasi Kwarda (Kabupaten/Kota) dan Qabilah PTMA (Perguruan Tinggi) se-Jawa Tengah terintegrasi SATU HW Jateng.
           </p>
         </div>
 
         {/* 8 Core Stat Cards for Super Admin */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-2.5 mt-6 pt-6 border-t border-white/10">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-2.5 mt-4 sm:mt-6 pt-4 sm:pt-6 border-t border-white/10">
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider block">Total Kwarda</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalKwarda}</p>
-            <span className="text-[9px] text-gray-300">Kab / Kota</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalKwarda}</p>
+            <span className="text-[10px] text-gray-300">Kab / Kota</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider block">Qabilah PTMA</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalQabilahPtma}</p>
-            <span className="text-[9px] text-gray-300">Kampus PTMA</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalQabilahPtma}</p>
+            <span className="text-[10px] text-gray-300">Kampus PTMA</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-blue-300 uppercase tracking-wider block">Total Qabilah</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalQabilahCount}</p>
-            <span className="text-[9px] text-gray-300">Pangkalan sekolah</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalQabilahCount}</p>
+            <span className="text-[10px] text-gray-300">Pangkalan sekolah</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-cyan-300 uppercase tracking-wider block">Total Anggota</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalAnggotaCount.toLocaleString('id-ID')}</p>
-            <span className="text-[9px] text-gray-300">Pandu terdaftar</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalAnggotaCount.toLocaleString('id-ID')}</p>
+            <span className="text-[10px] text-gray-300">Pandu terdaftar</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-teal-300 uppercase tracking-wider block">Total Pengurus</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalPengurusCount}</p>
-            <span className="text-[9px] text-gray-300">Pimpinan struktural</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalPengurusCount}</p>
+            <span className="text-[10px] text-gray-300">Pimpinan struktural</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-purple-300 uppercase tracking-wider block">Dewan Sugli</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalDewanSugliCount}</p>
-            <span className="text-[9px] text-gray-300">Sugli & Kafilah</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalDewanSugliCount}</p>
+            <span className="text-[10px] text-gray-300">Sugli & Kafilah</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-amber-300 uppercase tracking-wider block">Kegiatan</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalKegiatanCount}</p>
-            <span className="text-[9px] text-gray-300">Agenda aktif</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalKegiatanCount}</p>
+            <span className="text-[10px] text-gray-300">Agenda aktif</span>
           </div>
 
           <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/10">
             <span className="text-[10px] font-bold text-violet-300 uppercase tracking-wider block">Materi Kwarda</span>
-            <p className="text-xl font-black text-white mt-1">{summaryData.totalMateriCount || 0}</p>
-            <span className="text-[9px] text-gray-300">Google Drive arsip</span>
+            <p className="text-xl font-black text-white mt-1 tabular-nums">{summaryData.totalMateriCount || 0}</p>
+            <span className="text-[10px] text-gray-300">Google Drive arsip</span>
           </div>
         </div>
       </div>
 
-      {/* Tab Administrasi Kwarda / PTMA: Monitoring & Keuangan */}
+      {/* Tab Administrasi Kwarda / PTMA: Monitoring & Keuangan (Boxy Tiles on Mobile) */}
       {canManageFinance && (
-        <div className="bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleSwitchAdminMainTab('monitoring')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              adminMainTab === 'monitoring'
-                ? 'bg-slate-900 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <Building2 size={15} />
-            <span>Monitoring Kwarda / PTMA</span>
-          </button>
+        <div className="bg-white p-2.5 sm:p-2 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs">
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+            <button
+              type="button"
+              onClick={() => handleSwitchAdminMainTab('monitoring')}
+              className={`min-h-[72px] sm:min-h-[44px] flex flex-col sm:flex-row items-start sm:items-center justify-between sm:justify-start gap-2 p-3.5 sm:px-4 sm:py-2.5 rounded-2xl sm:rounded-xl border text-left transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
+                adminMainTab === 'monitoring'
+                  ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                  : 'bg-slate-50/80 sm:bg-transparent text-slate-700 border-slate-200/80 sm:border-transparent hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span
+                className={`w-8 h-8 sm:w-auto sm:h-auto rounded-xl sm:rounded-none flex items-center justify-center shrink-0 ${
+                  adminMainTab === 'monitoring'
+                    ? 'bg-white/15 sm:bg-transparent text-white'
+                    : 'bg-white sm:bg-transparent text-slate-700 border border-slate-200 sm:border-0'
+                }`}
+              >
+                <Building2 size={16} />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-xs font-bold leading-snug">Monitoring Kwarda / PTMA</span>
+                <span
+                  className={`block sm:hidden text-[10px] mt-0.5 ${
+                    adminMainTab === 'monitoring' ? 'text-slate-300' : 'text-slate-500'
+                  }`}
+                >
+                  Data {summaryData.items.length} wilayah & kampus
+                </span>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => handleSwitchAdminMainTab('keuangan')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
-              adminMainTab === 'keuangan'
-                ? 'bg-emerald-700 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <Wallet size={15} />
-            <span>Keuangan</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchAdminMainTab('keuangan')}
+              className={`min-h-[72px] sm:min-h-[44px] flex flex-col sm:flex-row items-start sm:items-center justify-between sm:justify-start gap-2 p-3.5 sm:px-4 sm:py-2.5 rounded-2xl sm:rounded-xl border text-left transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
+                adminMainTab === 'keuangan'
+                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                  : 'bg-emerald-50/50 sm:bg-transparent text-slate-700 border-emerald-200/70 sm:border-transparent hover:bg-emerald-50 hover:text-emerald-900'
+              }`}
+            >
+              <span
+                className={`w-8 h-8 sm:w-auto sm:h-auto rounded-xl sm:rounded-none flex items-center justify-center shrink-0 ${
+                  adminMainTab === 'keuangan'
+                    ? 'bg-white/15 sm:bg-transparent text-white'
+                    : 'bg-white sm:bg-transparent text-emerald-700 border border-emerald-200 sm:border-0'
+                }`}
+              >
+                <Wallet size={16} />
+              </span>
+              <div className="min-w-0">
+                <span className="block text-xs font-bold leading-snug">Keuangan</span>
+                <span
+                  className={`block sm:hidden text-[10px] mt-0.5 ${
+                    adminMainTab === 'keuangan' ? 'text-emerald-100' : 'text-slate-500'
+                  }`}
+                >
+                  Iuran, setor & rekap
+                </span>
+              </div>
+            </button>
+          </div>
         </div>
       )}
 
@@ -426,164 +462,284 @@ export default function KwardaPtmaPage() {
       ) : (
         <>
           {/* Filter & Search Bar */}
-          <div className="bg-white p-4 rounded-3xl border border-gray-100 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Filter Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-gray-100 rounded-2xl">
-          <button
-            type="button"
-            onClick={() => setActiveFilter('all')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeFilter === 'all'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            Semua ({summaryData.items.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('kwarda')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeFilter === 'kwarda'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-gray-600 hover:text-emerald-700'
-            }`}
-          >
-            Kwarda ({summaryData.totalKwarda})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveFilter('ptma')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeFilter === 'ptma'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-gray-600 hover:text-indigo-700'
-            }`}
-          >
-            Qabilah PTMA ({summaryData.totalQabilahPtma})
-          </button>
-        </div>
+          <div className="bg-white p-3.5 sm:p-4 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            {/* Filter Tabs: Boxy 3-column grid on mobile */}
+            <div className="grid grid-cols-3 gap-2 sm:inline-flex sm:items-center sm:gap-1.5 p-1.5 sm:p-1 bg-slate-100 rounded-2xl w-full md:w-auto">
+              <button
+                type="button"
+                onClick={() => setActiveFilter('all')}
+                className={`min-h-[50px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                  activeFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200/80'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <span>Semua</span>
+                <span className={`text-[11px] tabular-nums ${activeFilter === 'all' ? 'text-slate-600' : 'text-slate-400'}`}>
+                  ({summaryData.items.length})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('kwarda')}
+                className={`min-h-[50px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                  activeFilter === 'kwarda'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-emerald-700'
+                }`}
+              >
+                <span>Kwarda</span>
+                <span className={`text-[11px] tabular-nums ${activeFilter === 'kwarda' ? 'text-emerald-100' : 'text-slate-400'}`}>
+                  ({summaryData.totalKwarda})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFilter('ptma')}
+                className={`min-h-[50px] sm:min-h-[38px] flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation ${
+                  activeFilter === 'ptma'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-indigo-700'
+                }`}
+              >
+                <span className="sm:hidden">PTMA</span>
+                <span className="hidden sm:inline">Qabilah PTMA</span>
+                <span className={`text-[11px] tabular-nums ${activeFilter === 'ptma' ? 'text-indigo-100' : 'text-slate-400'}`}>
+                  ({summaryData.totalQabilahPtma})
+                </span>
+              </button>
+            </div>
 
-        {/* Search Input */}
-        <div className="relative flex-1 max-w-md">
-          <div className="absolute left-3.5 top-3 text-gray-400">
-            <Search size={16} />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama kabupaten/kota, kampus, kode wilayah..."
-            className="w-full pl-9 pr-4 py-2.5 text-xs bg-gray-50 border border-gray-200 rounded-2xl focus:bg-white focus:border-emerald-500 focus:outline-none transition-all"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-2.5 text-xs font-bold text-gray-400 hover:text-gray-600"
-            >
-              ✕
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Monitoring Table */}
-      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-100 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                <th className="py-3.5 px-4 text-center w-12">No</th>
-                <th className="py-3.5 px-4">Nama Entitas</th>
-                <th className="py-3.5 px-3 text-center">Jenis</th>
-                <th className="py-3.5 px-3 text-center">Kode Wilayah</th>
-                <th className="py-3.5 px-3 text-center">Total Qabilah</th>
-                <th className="py-3.5 px-3 text-center">Total Anggota</th>
-                <th className="py-3.5 px-3 text-center">Pengurus</th>
-                <th className="py-3.5 px-3 text-center">Dewan Sugli</th>
-                <th className="py-3.5 px-3 text-center">Kegiatan</th>
-                <th className="py-3.5 px-3 text-center">Materi</th>
-                <th className="py-3.5 px-4 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 text-xs">
-              {loading ? (
-                <tr>
-                  <td colSpan={11} className="py-16 text-center text-gray-400">
-                    <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                    <span>Memuat master data Kwarda & Qabilah PTMA...</span>
-                  </td>
-                </tr>
-              ) : filteredItems.length === 0 ? (
-                <tr>
-                  <td colSpan={11} className="py-12 text-center text-gray-400">
-                    Tidak ditemukan data yang sesuai dengan filter pencarian.
-                  </td>
-                </tr>
-              ) : (
-                filteredItems.map((item) => (
-                  <tr 
-                    key={item.code} 
-                    className="hover:bg-emerald-50/30 transition-colors group"
-                  >
-                    <td className="py-3.5 px-4 text-center font-bold text-gray-400">
-                      {item.order}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-gray-900 group-hover:text-emerald-800 transition-colors">
-                        {item.name}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3 text-center">
-                      <span className={`inline-block px-2.5 py-0.5 text-[10px] font-black rounded-md ${
-                        item.type === 'Kwarda'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-100'
-                          : 'bg-indigo-50 text-indigo-800 border border-indigo-100'
-                      }`}>
-                        {item.type}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-3 text-center">
-                      <span className="font-mono text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
-                        {item.kodeWilayah}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-gray-700">
-                      {item.type === 'Kwarda' ? item.totalQabilah : <span className="text-gray-300 font-normal">-</span>}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-gray-700">
-                      {item.type === 'Kwarda' ? item.totalAnggota.toLocaleString('id-ID') : <span className="text-gray-300 font-normal">-</span>}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-emerald-700">
-                      {item.totalPengurus}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-cyan-700">
-                      {item.totalDewanSugli}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-amber-700">
-                      {item.totalKegiatan}
-                    </td>
-                    <td className="py-3.5 px-3 text-center font-bold text-violet-700">
-                      {item.totalMateri || 0}
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectOrg(item.code)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs transition-all cursor-pointer active:scale-95"
-                      >
-                        <span>{access.isSuperAdmin || (access.isOrgAdmin && access.assignedOrg?.code === item.code) ? 'Kelola' : 'Buka Detail'}</span>
-                        <ChevronRight size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+            {/* Search Input */}
+            <div className="relative flex-1 md:max-w-md">
+              <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                <Search size={16} />
+              </div>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama kabupaten/kota, kampus, kode wilayah..."
+                className="w-full min-h-[44px] pl-10 pr-9 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:border-emerald-500 focus:outline-none transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
+                >
+                  ✕
+                </button>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </div>
+          </div>
+
+          {/* Mobile Card List (Comfortable Boxy Cards without horizontal scroll) */}
+          <div className="md:hidden space-y-3">
+            {loading ? (
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center text-slate-400">
+                <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                <span className="text-xs">Memuat master data Kwarda & Qabilah PTMA...</span>
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center text-xs text-slate-400">
+                Tidak ditemukan data yang sesuai dengan filter pencarian.
+              </div>
+            ) : (
+              filteredItems.map((item) => {
+                const isManageable =
+                  access.isSuperAdmin || (access.isOrgAdmin && access.assignedOrg?.code === item.code);
+                return (
+                  <div
+                    key={item.code}
+                    className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
+                            #{String(item.order).padStart(2, '0')}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-black rounded-md border ${
+                              item.type === 'Kwarda'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200/70'
+                                : 'bg-indigo-50 text-indigo-800 border-indigo-200/70'
+                            }`}
+                          >
+                            {item.type}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                            {item.kodeWilayah}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                          {item.name}
+                        </h3>
+                      </div>
+                    </div>
+
+                    {/* Boxy Metric Grid */}
+                    <div
+                      className={`grid gap-1.5 ${
+                        item.type === 'Kwarda' ? 'grid-cols-3' : 'grid-cols-2'
+                      }`}
+                    >
+                      {item.type === 'Kwarda' && (
+                        <>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 text-center">
+                            <span className="block text-[10px] font-semibold text-slate-500">Qabilah</span>
+                            <span className="block text-sm font-black text-slate-800 tabular-nums mt-0.5">
+                              {item.totalQabilah}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 text-center">
+                            <span className="block text-[10px] font-semibold text-slate-500">Anggota</span>
+                            <span className="block text-sm font-black text-slate-800 tabular-nums mt-0.5">
+                              {item.totalAnggota.toLocaleString('id-ID')}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      <div className="p-2 rounded-xl bg-emerald-50/60 border border-emerald-100 text-center">
+                        <span className="block text-[10px] font-semibold text-emerald-700">Pengurus</span>
+                        <span className="block text-sm font-black text-emerald-800 tabular-nums mt-0.5">
+                          {item.totalPengurus}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-cyan-50/60 border border-cyan-100 text-center">
+                        <span className="block text-[10px] font-semibold text-cyan-700">Dewan Sugli</span>
+                        <span className="block text-sm font-black text-cyan-800 tabular-nums mt-0.5">
+                          {item.totalDewanSugli}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-amber-50/60 border border-amber-100 text-center">
+                        <span className="block text-[10px] font-semibold text-amber-700">Kegiatan</span>
+                        <span className="block text-sm font-black text-amber-800 tabular-nums mt-0.5">
+                          {item.totalKegiatan}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-violet-50/60 border border-violet-100 text-center">
+                        <span className="block text-[10px] font-semibold text-violet-700">Materi</span>
+                        <span className="block text-sm font-black text-violet-800 tabular-nums mt-0.5">
+                          {item.totalMateri || 0}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectOrg(item.code)}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs transition-all cursor-pointer active:scale-[0.98] touch-manipulation"
+                    >
+                      <span>{isManageable ? 'Kelola Data Wilayah' : 'Buka Detail'}</span>
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop & Tablet Monitoring Table */}
+          <div className="hidden md:block bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-gray-50/80 border-b border-gray-100 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
+                    <th className="py-3.5 px-4 text-center w-12">No</th>
+                    <th className="py-3.5 px-4">Nama Entitas</th>
+                    <th className="py-3.5 px-3 text-center">Jenis</th>
+                    <th className="py-3.5 px-3 text-center">Kode Wilayah</th>
+                    <th className="py-3.5 px-3 text-center">Total Qabilah</th>
+                    <th className="py-3.5 px-3 text-center">Total Anggota</th>
+                    <th className="py-3.5 px-3 text-center">Pengurus</th>
+                    <th className="py-3.5 px-3 text-center">Dewan Sugli</th>
+                    <th className="py-3.5 px-3 text-center">Kegiatan</th>
+                    <th className="py-3.5 px-3 text-center">Materi</th>
+                    <th className="py-3.5 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-xs">
+                  {loading ? (
+                    <tr>
+                      <td colSpan={11} className="py-16 text-center text-gray-400">
+                        <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+                        <span>Memuat master data Kwarda & Qabilah PTMA...</span>
+                      </td>
+                    </tr>
+                  ) : filteredItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="py-12 text-center text-gray-400">
+                        Tidak ditemukan data yang sesuai dengan filter pencarian.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredItems.map((item) => (
+                      <tr
+                        key={item.code}
+                        className="hover:bg-emerald-50/30 transition-colors group"
+                      >
+                        <td className="py-3.5 px-4 text-center font-bold text-gray-400 tabular-nums">
+                          {item.order}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="font-bold text-gray-900 group-hover:text-emerald-800 transition-colors">
+                            {item.name}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-center">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 text-[10px] font-black rounded-md ${
+                              item.type === 'Kwarda'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-100'
+                                : 'bg-indigo-50 text-indigo-800 border border-indigo-100'
+                            }`}
+                          >
+                            {item.type}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-center">
+                          <span className="font-mono text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded">
+                            {item.kodeWilayah}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-gray-700 tabular-nums">
+                          {item.type === 'Kwarda' ? item.totalQabilah : <span className="text-gray-300 font-normal">-</span>}
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-gray-700 tabular-nums">
+                          {item.type === 'Kwarda' ? item.totalAnggota.toLocaleString('id-ID') : <span className="text-gray-300 font-normal">-</span>}
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-emerald-700 tabular-nums">
+                          {item.totalPengurus}
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-cyan-700 tabular-nums">
+                          {item.totalDewanSugli}
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-amber-700 tabular-nums">
+                          {item.totalKegiatan}
+                        </td>
+                        <td className="py-3.5 px-3 text-center font-bold text-violet-700 tabular-nums">
+                          {item.totalMateri || 0}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectOrg(item.code)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-2xs transition-all cursor-pointer active:scale-95"
+                          >
+                            <span>{access.isSuperAdmin || (access.isOrgAdmin && access.assignedOrg?.code === item.code) ? 'Kelola' : 'Buka Detail'}</span>
+                            <ChevronRight size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </>
       )}
     </div>

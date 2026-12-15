@@ -18,7 +18,12 @@ import {
   Building2,
   Shield,
   Layers,
-  Wallet
+  Wallet,
+  Menu,
+  X,
+  Music,
+  Video,
+  PhoneCall
 } from 'lucide-react';
 import { useAuthStore } from './store/useAuthStore';
 import { cn } from './lib/utils';
@@ -178,57 +183,61 @@ const Header = React.memo(() => {
   const isRealAdmin = isAdminPortalUser(user);
   const isPelatihOnly = Boolean(isAuthenticated && !isRealAdmin && assignedTrainerEntries.length > 0);
   const primaryTrainerRole = assignedTrainerEntries.some((e) => e.isPelatih) ? 'Pelatih' : 'Asisten Pelatih';
+  const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setTabletMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  const navItems = useMemo(
+    () => [
+      { to: '/', label: 'Beranda', icon: HomeIcon },
+      { to: '/materi', label: 'Materi', icon: BookOpen },
+      { to: '/kegiatan', label: 'Kegiatan', icon: Calendar },
+      { to: '/pelatihan', label: 'Pelatihan', icon: GraduationCap },
+      { to: '/playlist', label: 'Musik', icon: Music },
+      { to: '/gallery', label: 'Video', icon: Video },
+      { to: '/contact', label: 'Kontak', icon: PhoneCall },
+    ],
+    []
+  );
 
   const navLinkClass = (active: boolean) =>
     cn(
-      "text-sm font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2",
+      "text-[13px] xl:text-sm font-medium transition-colors whitespace-nowrap shrink-0 py-1 border-b-2",
       active
         ? "text-teal-700 font-semibold border-teal-600"
         : "text-slate-600 hover:text-slate-900 border-transparent"
     );
 
   return (
-    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 h-14 flex items-center isolate">
-      <div className="mx-auto w-full max-w-7xl min-w-0 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-        {/* Zone 1: Single-line Brand Wordmark */}
-        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer touch-manipulation min-w-0 shrink">
-          <img
-            src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
-            alt="Logo Gerakan Kepanduan Hizbul Wathan"
-            className="h-7 sm:h-8 w-auto shrink-0 transition-transform duration-150 group-hover:scale-105"
-          />
-          <span className="text-sm sm:text-lg font-display font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent whitespace-nowrap truncate">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 h-14 sm:h-15 flex items-center isolate">
+      <div className="mx-auto w-full max-w-7xl min-w-0 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 xl:gap-8">
+        {/* Zone 1: Protected Brand Logo + Wordmark (never squishes on tablet/mobile) */}
+        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer touch-manipulation shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center">
+            <img
+              src="https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png"
+              alt="Logo Gerakan Kepanduan Hizbul Wathan"
+              className="w-full h-full object-contain transition-transform duration-150 group-hover:scale-105"
+            />
+          </div>
+          <span className="text-sm sm:text-base xl:text-lg font-display font-bold tracking-tight bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 bg-clip-text text-transparent whitespace-nowrap shrink-0">
             SATU HW JATENG
           </span>
         </Link>
 
-        {/* Zone 2: Clean Single-Line Nav Links on Desktop across all pages */}
-        <nav className="hidden md:flex items-center gap-4 lg:gap-6 shrink-0" aria-label="Navigasi Utama">
-          <Link to="/" className={navLinkClass(location.pathname === '/')}>
-            Beranda
-          </Link>
-          <Link to="/materi" className={navLinkClass(location.pathname === '/materi')}>
-            Materi
-          </Link>
-          <Link to="/kegiatan" className={navLinkClass(location.pathname === '/kegiatan')}>
-            Kegiatan
-          </Link>
-          <Link to="/pelatihan" className={navLinkClass(location.pathname === '/pelatihan')}>
-            Pelatihan
-          </Link>
-          <Link to="/playlist" className={navLinkClass(location.pathname === '/playlist')}>
-            Musik
-          </Link>
-          <Link to="/gallery" className={navLinkClass(location.pathname === '/gallery')}>
-            Video
-          </Link>
-          <Link to="/contact" className={navLinkClass(location.pathname === '/contact')}>
-            Kontak
-          </Link>
+        {/* Zone 2: Clean Single-Line Nav Links on Desktop (lg+ so tablet 768-1023px stays spacious) */}
+        <nav className="hidden lg:flex items-center gap-3.5 xl:gap-6 shrink-0" aria-label="Navigasi Utama">
+          {navItems.map((item) => (
+            <Link key={item.to} to={item.to} className={navLinkClass(location.pathname === item.to)}>
+              {item.label}
+            </Link>
+          ))}
         </nav>
 
-        {/* Zone 3: Primary Action + Notification */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Zone 3: Primary Action + Notification + Tablet/Mobile Menu Trigger */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <NotificationBell />
           {isAuthenticated ? (
             <>
@@ -243,15 +252,15 @@ const Header = React.memo(() => {
                   }
                   title="Dasbor Admin"
                   className={cn(
-                    "flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                    "flex items-center gap-1 sm:gap-1.5 min-h-[36px] py-1.5 px-2.5 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                     location.pathname === '/admin'
                       ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent shadow-xs"
                       : "bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200"
                   )}
                 >
                   <Shield size={14} className={cn("shrink-0", location.pathname === '/admin' ? "text-white" : "text-emerald-700")} />
-                  <span className="sm:hidden">Admin</span>
-                  <span className="hidden sm:inline">Dasbor Admin</span>
+                  <span className="sm:hidden lg:inline xl:hidden">Admin</span>
+                  <span className="hidden sm:inline lg:hidden xl:inline">Dasbor Admin</span>
                 </Link>
               )}
               {isPelatihOnly && (
@@ -259,15 +268,15 @@ const Header = React.memo(() => {
                   to="/admin?tab=pelatihan"
                   title={`Dasbor Pelatihan (${primaryTrainerRole})`}
                   className={cn(
-                    "flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                    "flex items-center gap-1 sm:gap-1.5 min-h-[36px] py-1.5 px-2.5 sm:px-3 rounded-lg border transition-colors text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                     location.pathname === '/admin'
                       ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent shadow-xs"
                       : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200"
                   )}
                 >
                   <GraduationCap size={14} className={cn("shrink-0", location.pathname === '/admin' ? "text-white" : "text-amber-700")} />
-                  <span className="sm:hidden">Pelatih</span>
-                  <span className="hidden sm:inline">Dasbor Pelatih</span>
+                  <span className="sm:hidden lg:inline xl:hidden">Pelatih</span>
+                  <span className="hidden sm:inline lg:hidden xl:inline">Dasbor Pelatih</span>
                 </Link>
               )}
               <Link
@@ -275,7 +284,7 @@ const Header = React.memo(() => {
                 title="Akun Saya"
                 aria-label="Akun Saya"
                 className={cn(
-                  "flex items-center justify-center gap-2 p-1.5 sm:py-1.5 sm:px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
+                  "flex items-center justify-center gap-2 min-h-[36px] p-1.5 sm:py-1.5 sm:px-2.5 xl:px-3 rounded-lg border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 touch-manipulation cursor-pointer",
                   location.pathname === '/profile'
                     ? "bg-gradient-to-r from-emerald-600 to-sky-600 text-white border-transparent"
                     : "bg-slate-50 hover:bg-teal-50 text-slate-800 border-slate-200 hover:border-teal-300"
@@ -289,19 +298,74 @@ const Header = React.memo(() => {
                     fallback={<UserIcon size={14} className={location.pathname === '/profile' ? "text-white" : "text-teal-700"} />}
                   />
                 </div>
-                <span className="hidden sm:inline">Akun Saya</span>
+                <span className="hidden sm:inline lg:hidden xl:inline">Akun Saya</span>
+                <span className="hidden lg:inline xl:hidden">Akun</span>
               </Link>
             </>
           ) : (
             <Link
               to="/login"
-              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:via-teal-700 hover:to-sky-700 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap shrink-0 touch-manipulation"
+              className="min-h-[36px] inline-flex items-center px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:via-teal-700 hover:to-sky-700 text-white text-xs font-semibold shadow-xs transition-all whitespace-nowrap shrink-0 touch-manipulation"
             >
               Masuk
             </Link>
           )}
+
+          {/* Tablet & Mobile Menu Button */}
+          <button
+            type="button"
+            onClick={() => setTabletMenuOpen((prev) => !prev)}
+            aria-label={tabletMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+            aria-expanded={tabletMenuOpen}
+            className={cn(
+              "lg:hidden inline-flex items-center justify-center gap-1.5 min-h-[36px] min-w-[36px] px-2 sm:px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer touch-manipulation shrink-0",
+              tabletMenuOpen
+                ? "bg-slate-900 text-white border-slate-900"
+                : "bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200"
+            )}
+          >
+            {tabletMenuOpen ? <X size={16} /> : <Menu size={16} />}
+            <span className="hidden sm:inline">Menu</span>
+          </button>
         </div>
       </div>
+
+      {/* Tablet & Mobile Boxy Grid Dropdown Menu */}
+      {tabletMenuOpen && (
+        <div className="lg:hidden absolute top-full inset-x-0 bg-white/98 backdrop-blur-xl border-b border-slate-200 shadow-xl px-3 sm:px-6 py-4 z-50">
+          <div className="mx-auto max-w-4xl">
+            <nav aria-label="Menu Navigasi Tablet dan Mobile" className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = location.pathname === item.to;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setTabletMenuOpen(false)}
+                    className={cn(
+                      "flex items-center gap-2.5 min-h-[48px] px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all touch-manipulation",
+                      active
+                        ? "bg-emerald-700 text-white border-emerald-700 shadow-xs"
+                        : "bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border-slate-200/80"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+                        active ? "bg-white/15 text-white" : "bg-white text-emerald-700 border border-slate-200/80"
+                      )}
+                    >
+                      <Icon size={15} />
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        </div>
+      )}
     </header>
   );
 });

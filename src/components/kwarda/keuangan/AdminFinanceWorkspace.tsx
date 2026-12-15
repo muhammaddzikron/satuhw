@@ -138,15 +138,35 @@ export const AdminFinanceWorkspace: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Submenu Navigation Bar */}
-      <div className="bg-white p-2.5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Submenu Navigation Bar: Boxy 2x2 Grid on Mobile, 4-col on Tablet, Sleek Bar on Desktop */}
+      <div className="bg-white p-3 lg:p-2.5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-wrap lg:items-center gap-2 lg:gap-1.5">
           {(
             [
-              { id: 'jenis_iuran', label: 'Kelola Jenis Iuran', icon: Wallet },
-              { id: 'input_pembayaran', label: 'Input Pembayaran', icon: CreditCard },
-              { id: 'rekapitulasi', label: 'Rekapitulasi Keuangan', icon: BarChart3 },
-              { id: 'kontak_bendahara', label: 'Kontak Bendahara', icon: Phone },
+              {
+                id: 'jenis_iuran',
+                label: 'Kelola Jenis Iuran',
+                desc: 'Atur tagihan & nominal',
+                icon: Wallet,
+              },
+              {
+                id: 'input_pembayaran',
+                label: 'Input Pembayaran',
+                desc: 'Catat setoran masuk',
+                icon: CreditCard,
+              },
+              {
+                id: 'rekapitulasi',
+                label: 'Rekapitulasi Keuangan',
+                desc: 'Laporan, Excel & PDF',
+                icon: BarChart3,
+              },
+              {
+                id: 'kontak_bendahara',
+                label: 'Kontak Bendahara',
+                desc: 'Info WA & rekening',
+                icon: Phone,
+              },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -156,14 +176,33 @@ export const AdminFinanceWorkspace: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveSubMenu(item.id)}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
+                className={`min-h-[82px] lg:min-h-[42px] flex flex-col lg:flex-row items-start lg:items-center justify-between lg:justify-start gap-2 p-3.5 lg:px-4 lg:py-2.5 rounded-2xl border text-left transition-all cursor-pointer touch-manipulation active:scale-[0.98] ${
                   active
-                    ? 'bg-emerald-700 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                    : 'bg-slate-50/80 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
-                <Icon size={15} />
-                <span>{item.label}</span>
+                <span
+                  className={`w-8 h-8 lg:w-auto lg:h-auto rounded-xl lg:rounded-none flex items-center justify-center shrink-0 ${
+                    active
+                      ? 'bg-white/15 lg:bg-transparent text-white'
+                      : 'bg-white lg:bg-transparent text-emerald-700 border border-slate-200/80 lg:border-0'
+                  }`}
+                >
+                  <Icon size={16} />
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-xs font-bold leading-snug lg:whitespace-nowrap">
+                    {item.label}
+                  </span>
+                  <span
+                    className={`block lg:hidden text-[10px] mt-0.5 leading-tight ${
+                      active ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    {item.desc}
+                  </span>
+                </div>
               </button>
             );
           })}
@@ -173,9 +212,9 @@ export const AdminFinanceWorkspace: React.FC = () => {
           type="button"
           disabled={refreshing}
           onClick={handleManualSync}
-          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer self-end lg:self-auto whitespace-nowrap"
+          className="w-full lg:w-auto min-h-[44px] lg:min-h-[40px] px-4 py-2.5 lg:py-2 rounded-2xl lg:rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200/80 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap touch-manipulation active:scale-[0.98]"
         >
-          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
           <span>Sinkron Data</span>
         </button>
       </div>

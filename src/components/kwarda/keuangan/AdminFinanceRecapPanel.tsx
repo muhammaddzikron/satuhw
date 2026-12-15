@@ -193,33 +193,33 @@ export const AdminFinanceRecapPanel: React.FC<AdminFinanceRecapPanelProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center gap-2">
             <button
               type="button"
               onClick={handleExportExcel}
-              className="px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] lg:min-h-0 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
             >
-              <FileSpreadsheet size={14} />
+              <FileSpreadsheet size={14} className="shrink-0" />
               <span>Export Excel</span>
             </button>
             <button
               type="button"
               onClick={handleExportPdf}
-              className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] lg:min-h-0 px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap touch-manipulation"
             >
-              <Download size={14} />
-              <span>Cetak Laporan PDF</span>
+              <Download size={14} className="shrink-0" />
+              <span>Cetak PDF</span>
             </button>
             <button
               type="button"
               onClick={() => setShowAuditLogs((v) => !v)}
-              className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`col-span-2 sm:col-span-1 min-h-[44px] lg:min-h-0 px-3.5 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap touch-manipulation ${
                 showAuditLogs
                   ? 'bg-slate-900 text-white border-slate-900'
                   : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
               }`}
             >
-              <ClipboardList size={14} />
+              <ClipboardList size={14} className="shrink-0" />
               <span>Audit Log ({bundle.auditLogs.length})</span>
             </button>
           </div>
@@ -333,8 +333,72 @@ export const AdminFinanceRecapPanel: React.FC<AdminFinanceRecapPanelProps> = ({
         </div>
       )}
 
-      {/* Rekapitulasi Table */}
-      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* Rekapitulasi Mobile Card View */}
+      <div className="md:hidden space-y-2.5">
+        {rows.length === 0 ? (
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center text-xs text-slate-400">
+            Tidak ada data Kwarda / PTMA yang sesuai dengan filter.
+          </div>
+        ) : (
+          rows.map((recap, idx) => (
+            <button
+              key={recap.orgCode}
+              type="button"
+              onClick={() => setSelectedOrgCode(recap.orgCode)}
+              className="w-full text-left bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 hover:border-emerald-300 transition-colors cursor-pointer touch-manipulation active:scale-[0.99]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                      {recap.kodeWilayah}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      {recap.jumlahTagihan} jenis iuran
+                    </span>
+                  </div>
+                  <p className="text-sm font-bold text-slate-900 leading-snug">{recap.orgName}</p>
+                </div>
+                <div className="shrink-0">
+                  <FinanceStatusBadge status={recap.status} hasBills={recap.jumlahTagihan > 0} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
+                  <span className="block text-[10px] font-semibold text-slate-500">Tagihan</span>
+                  <span className="block text-xs font-mono font-bold tabular-nums text-slate-800 mt-0.5 truncate">
+                    {formatRupiah(recap.totalTagihan)}
+                  </span>
+                </div>
+                <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                  <span className="block text-[10px] font-semibold text-emerald-700">Dibayar</span>
+                  <span className="block text-xs font-mono font-bold tabular-nums text-emerald-800 mt-0.5 truncate">
+                    {formatRupiah(recap.totalDibayar)}
+                  </span>
+                </div>
+                <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-100">
+                  <span className="block text-[10px] font-semibold text-orange-700">Kurang</span>
+                  <span className="block text-xs font-mono font-bold tabular-nums text-orange-800 mt-0.5 truncate">
+                    {formatRupiah(recap.totalKekurangan)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-emerald-700">
+                <span>Lihat Rincian Tagihan</span>
+                <ChevronRight size={15} />
+              </div>
+            </button>
+          ))
+        )}
+      </div>
+
+      {/* Rekapitulasi Desktop Table */}
+      <div className="hidden md:block bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

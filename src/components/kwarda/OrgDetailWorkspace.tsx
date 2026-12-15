@@ -250,128 +250,128 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Tab Navigation Menu */}
-      <div className="bg-white p-2 rounded-2xl border border-gray-100 shadow-xs flex flex-wrap items-center gap-1.5 sm:gap-2">
+      {/* Tab Navigation Menu: Boxy Grid on Mobile/Tablet, Compact Row on Desktop */}
+      <div className="bg-white p-2.5 lg:p-2 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap lg:items-center gap-2">
         <button
           type="button"
           onClick={() => setActiveSubTab('dashboard')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'dashboard'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <LayoutDashboard size={16} />
-          <span>Dashboard</span>
+          <LayoutDashboard size={16} className="shrink-0" />
+          <span className="leading-snug">Dashboard</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('profil')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'profil'
-              ? 'bg-teal-600 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-teal-600 text-white border-teal-600 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <Landmark size={16} />
-          <span>Profil</span>
+          <Landmark size={16} className="shrink-0" />
+          <span className="leading-snug">Profil</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('pengurus')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'pengurus'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <Users size={16} />
-          <span>Pengurus {org.type === 'Kwarda' ? 'Kwarda' : 'Qabilah'} ({pengurusCount})</span>
+          <Users size={16} className="shrink-0" />
+          <span className="leading-snug">Pengurus {org.type === 'Kwarda' ? 'Kwarda' : 'Qabilah'} ({pengurusCount})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveSubTab('sugli')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'sugli'
-              ? 'bg-cyan-600 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <Shield size={16} />
-          <span>Dewan Sugli / Kafilah ({sugliCount})</span>
+          <Shield size={16} className="shrink-0" />
+          <span className="leading-snug">Dewan Sugli ({sugliCount})</span>
         </button>
 
         {org.type === 'Kwarda' && (
           <button
             type="button"
             onClick={() => setActiveSubTab('qabilah')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
               activeSubTab === 'qabilah'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
             }`}
           >
-            <School size={16} />
-            <span>Data Qabilah ({qabilahCount})</span>
+            <School size={16} className="shrink-0" />
+            <span className="leading-snug">Data Qabilah ({qabilahCount})</span>
           </button>
         )}
 
         <button
           type="button"
           onClick={() => setActiveSubTab('kegiatan')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'kegiatan'
-              ? 'bg-amber-600 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <Calendar size={16} />
-          <span>Kegiatan {org.type === 'Kwarda' ? 'Kwarda' : 'PTMA'} ({kegiatanCount})</span>
+          <Calendar size={16} className="shrink-0" />
+          <span className="leading-snug">Kegiatan ({kegiatanCount})</span>
         </button>
 
         {/* 1 Fitur Tab setelah Kegiatan: Materi Kwarda / PTMA */}
         <button
           type="button"
           onClick={() => setActiveSubTab('materi')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'materi'
-              ? 'bg-violet-600 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <BookOpen size={16} />
-          <span>Materi {org.type === 'Kwarda' ? 'Kwarda' : 'PTMA'} ({materiCount})</span>
+          <BookOpen size={16} className="shrink-0" />
+          <span className="leading-snug">Materi ({materiCount})</span>
         </button>
 
         {/* Tab Keuangan Kwarda / PTMA */}
         <button
           type="button"
           onClick={() => setActiveSubTab('keuangan')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'keuangan'
-              ? 'bg-emerald-700 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-emerald-50/60 lg:bg-transparent text-emerald-800 lg:text-slate-700 border-emerald-200/80 lg:border-transparent hover:bg-emerald-50'
           }`}
         >
-          <Wallet size={16} />
-          <span>Keuangan</span>
+          <Wallet size={16} className="shrink-0" />
+          <span className="leading-snug">Keuangan</span>
         </button>
 
         {/* Tab UKT Qabilah (Monitoring SKT HW Read-Only) */}
         <button
           type="button"
           onClick={() => setActiveSubTab('ukt_qabilah')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
             activeSubTab === 'ukt_qabilah'
-              ? 'bg-teal-700 text-white shadow-sm'
-              : 'text-gray-600 hover:bg-gray-100'
+              ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
           }`}
         >
-          <Award size={16} />
-          <span>UKT Qabilah</span>
+          <Award size={16} className="shrink-0" />
+          <span className="leading-snug">UKT Qabilah</span>
         </button>
       </div>
 
