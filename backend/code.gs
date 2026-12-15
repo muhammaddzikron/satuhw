@@ -108,7 +108,7 @@ function doGet(e) {
   }
 
   if (action == 'getFinanceBundle') {
-    return handleGetFinanceBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole);
+    return handleGetFinanceBundle(e.parameter.orgCode, e.parameter.actorEmail, e.parameter.actorId, e.parameter.actorRole, e.parameter.actorAdminType);
   }
 
   if (action == 'getSktBundle') {
@@ -340,7 +340,7 @@ function doPost(e) {
 
     // === MODUL KEUANGAN KWARDA / PTMA (ADDITIVE) ===
     if (action == 'getFinanceBundle') {
-      return handleGetFinanceBundle(data.orgCode, data.actorEmail, data.actorId, data.actorRole);
+      return handleGetFinanceBundle(data.orgCode, data.actorEmail, data.actorId, data.actorRole, data.actorAdminType);
     }
 
     if (action == 'saveFinanceFeeType') {
@@ -369,6 +369,10 @@ function doPost(e) {
 
     if (action == 'saveFinanceTreasurer') {
       return handleSaveFinanceTreasurer(data);
+    }
+
+    if (action == 'syncFinanceBundle') {
+      return handleSyncFinanceBundle(data);
     }
 
     // === MODUL SKT HW – UJIAN KENAIKAN TINGKAT (ADDITIVE) ===
@@ -5913,7 +5917,7 @@ function mapFinanceAuditRow_(r) {
   };
 }
 
-function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole) {
+function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole, actorAdminType) {
   var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
   var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
   var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
@@ -5933,7 +5937,7 @@ function handleGetFinanceBundle(orgCode, actorEmail, actorId, actorRole) {
   var treasurer = trRows.length > 0 ? trRows[trRows.length - 1] : null;
   var auditLogs = getRowsAsObjects(audSheet).map(mapFinanceAuditRow_).filter(function(x) { return !!x.id; });
 
-  var roleCheck = verifyFinanceAdminActor_({ actorEmail: actorEmail, actorId: actorId, actorRole: actorRole });
+  var roleCheck = verifyFinanceAdminActor_({ actorEmail: actorEmail, actorId: actorId, actorRole: actorRole, actorAdminType: actorAdminType });
   var normOrg = normalizeFinanceOrgCode_(orgCode);
 
   if (roleCheck.ok) {
@@ -6544,6 +6548,208 @@ function handleSaveFinanceTreasurer(data) {
   });
 
   return responseOk({ success: true, treasurer: record });
+}
+
+function batchUpsertFinanceRows_(sheetName, requiredHeaders, records, quoteFields) {
+  if (!Array.isArray(records) || records.length === 0) return 0;
+  var sheet = getSheet(sheetName);
+  ensureHeaders(sheetName, requiredHeaders);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? String(h).trim() : '';
+  });
+  var existingRows = getRowsAsObjects(sheet);
+  var rowNumById = {};
+  var updatedAtById = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var rId = String(getFinVal_(existingRows[i], 'id') || '').trim();
+    if (rId) {
+      rowNumById[rId] = i + 2;
+      updatedAtById[rId] = String(getFinVal_(existingRows[i], 'updatedAt') || getFinVal_(existingRows[i], 'createdAt') || '');
+    }
+  }
+
+  var qSet = quoteFields || {};
+  var toRowValues = function(obj) {
+    return headers.map(function(h) {
+      var val = obj[h] !== undefined ? obj[h] : '';
+      if (qSet[h] && val !== '' && String(val).indexOf("'") !== 0) {
+        return "'" + String(val);
+      }
+      return val;
+    });
+  };
+
+  var rowsToAppend = [];
+  var syncedCount = 0;
+  for (var j = 0; j < records.length; j++) {
+    var rec = records[j];
+    if (!rec || !rec.id) continue;
+    var id = String(rec.id).trim();
+    var existingRowNum = rowNumById[id];
+    var incomingTs = Date.parse(String(rec.updatedAt || rec.createdAt || '')) || 0;
+    var existingTs = Date.parse(String(updatedAtById[id] || '')) || 0;
+    if (existingRowNum) {
+      if (incomingTs >= existingTs) {
+        sheet.getRange(existingRowNum, 1, 1, headers.length).setValues([toRowValues(rec)]);
+        updatedAtById[id] = String(rec.updatedAt || rec.createdAt || '');
+        syncedCount++;
+      }
+    } else {
+      rowsToAppend.push(toRowValues(rec));
+      rowNumById[id] = -1; // mark appended to avoid duplicate in same batch
+      syncedCount++;
+    }
+  }
+
+  if (rowsToAppend.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, rowsToAppend.length, headers.length).setValues(rowsToAppend);
+  }
+  return syncedCount;
+}
+
+function handleSyncFinanceBundle(data) {
+  var auth = verifyFinanceAdminActor_(data.actor || data);
+  if (!auth.ok) return responseError(auth.message);
+
+  var now = new Date().toISOString();
+  var rawFeeTypes = Array.isArray(data.feeTypes) ? data.feeTypes : [];
+  var rawBills = Array.isArray(data.bills) ? data.bills : [];
+  var rawPayments = Array.isArray(data.payments) ? data.payments : [];
+  var rawAuditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : [];
+
+  var feeRecords = rawFeeTypes
+    .filter(function(f) { return f && f.id && f.namaIuran; })
+    .map(function(ft) {
+      var codes = Array.isArray(ft.targetOrgCodes)
+        ? ft.targetOrgCodes.map(normalizeFinanceOrgCode_).filter(Boolean)
+        : [];
+      return {
+        id: String(ft.id).trim(),
+        namaIuran: String(ft.namaIuran || '').trim(),
+        nominalDefault: toSafeRupiahInt_(ft.nominalDefault),
+        periode: String(ft.periode || '').trim(),
+        tanggalMulai: String(ft.tanggalMulai || '').trim(),
+        batasAkhir: String(ft.batasAkhir || '').trim(),
+        keterangan: String(ft.keterangan || '').trim(),
+        status: String(ft.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+        targetScope: String(ft.targetScope || 'all').trim(),
+        targetOrgCodes: JSON.stringify(codes),
+        createdBy: String(ft.createdBy || auth.actorName).trim(),
+        createdAt: String(ft.createdAt || now),
+        updatedAt: String(ft.updatedAt || now)
+      };
+    });
+
+  var billRecords = rawBills
+    .filter(function(b) { return b && b.id && b.feeTypeId && b.orgCode; })
+    .map(function(b) {
+      return {
+        id: String(b.id).trim(),
+        feeTypeId: String(b.feeTypeId).trim(),
+        orgCode: normalizeFinanceOrgCode_(b.orgCode),
+        orgName: String(b.orgName || '').trim(),
+        orgType: String(b.orgType || 'Kwarda').trim(),
+        namaIuran: String(b.namaIuran || '').trim(),
+        periode: String(b.periode || '').trim(),
+        nominalTagihan: toSafeRupiahInt_(b.nominalTagihan),
+        tanggalMulai: String(b.tanggalMulai || '').trim(),
+        batasAkhir: String(b.batasAkhir || '').trim(),
+        keterangan: String(b.keterangan || '').trim(),
+        statusIuran: String(b.statusIuran || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+        isCustomNominal: b.isCustomNominal ? 'true' : 'false',
+        adjustmentHistory: JSON.stringify(Array.isArray(b.adjustmentHistory) ? b.adjustmentHistory : []),
+        createdBy: String(b.createdBy || auth.actorName).trim(),
+        createdAt: String(b.createdAt || now),
+        updatedAt: String(b.updatedAt || now)
+      };
+    });
+
+  var payRecords = rawPayments
+    .filter(function(p) { return p && p.id && p.billId && p.orgCode && toSafeRupiahInt_(p.nominal) > 0; })
+    .map(function(p) {
+      return {
+        id: String(p.id).trim(),
+        billId: String(p.billId).trim(),
+        feeTypeId: String(p.feeTypeId || '').trim(),
+        orgCode: normalizeFinanceOrgCode_(p.orgCode),
+        orgName: String(p.orgName || '').trim(),
+        namaIuran: String(p.namaIuran || '').trim(),
+        periode: String(p.periode || '').trim(),
+        nominal: toSafeRupiahInt_(p.nominal),
+        tanggalBayar: String(p.tanggalBayar || now.slice(0, 10)).trim(),
+        metodePembayaran: String(p.metodePembayaran || 'Transfer Bank').trim(),
+        noReferensi: String(p.noReferensi || '').trim(),
+        buktiUrl: String(p.buktiUrl || '').trim(),
+        keterangan: String(p.keterangan || '').trim(),
+        status: String(p.status || 'aktif').toLowerCase() === 'dibatalkan' ? 'dibatalkan' : 'aktif',
+        allowOverpayment: p.allowOverpayment ? 'true' : 'false',
+        cancelReason: String(p.cancelReason || '').trim(),
+        cancelledBy: String(p.cancelledBy || '').trim(),
+        cancelledAt: String(p.cancelledAt || '').trim(),
+        clientRequestId: String(p.clientRequestId || '').trim(),
+        recordedBy: String(p.recordedBy || auth.actorName).trim(),
+        recordedById: String(p.recordedById || auth.actorId).trim(),
+        recordedByEmail: String(p.recordedByEmail || auth.actorEmail).trim(),
+        createdAt: String(p.createdAt || now),
+        updatedAt: String(p.updatedAt || now)
+      };
+    });
+
+  var auditRecords = rawAuditLogs
+    .filter(function(a) { return a && a.id && a.action; })
+    .slice(0, 100)
+    .map(function(a) {
+      return {
+        id: String(a.id).trim(),
+        entityType: String(a.entityType || 'payment').trim(),
+        entityId: String(a.entityId || '').trim(),
+        orgCode: a.orgCode ? normalizeFinanceOrgCode_(a.orgCode) : '',
+        action: String(a.action || '').trim(),
+        summary: String(a.summary || '').trim(),
+        reason: String(a.reason || '').trim(),
+        beforeJson: String(a.beforeJson || '').slice(0, 4000),
+        afterJson: String(a.afterJson || '').slice(0, 4000),
+        actorId: String(a.actorId || auth.actorId),
+        actorName: String(a.actorName || auth.actorName),
+        actorEmail: String(a.actorEmail || auth.actorEmail),
+        actorRole: String(a.actorRole || auth.actorRole),
+        createdAt: String(a.createdAt || now)
+      };
+    });
+
+  var syncedFeeTypes = batchUpsertFinanceRows_('KwardaPtma_Keuangan_Iuran', FINANCE_IURAN_HEADERS, feeRecords, { periode: true });
+  var syncedBills = batchUpsertFinanceRows_('KwardaPtma_Keuangan_Tagihan', FINANCE_TAGIHAN_HEADERS, billRecords, { orgCode: true, periode: true });
+  var syncedPayments = batchUpsertFinanceRows_('KwardaPtma_Keuangan_Pembayaran', FINANCE_PEMBAYARAN_HEADERS, payRecords, { orgCode: true, periode: true, noReferensi: true });
+  var syncedAuditLogs = batchUpsertFinanceRows_('KwardaPtma_Keuangan_Audit', FINANCE_AUDIT_HEADERS, auditRecords, { orgCode: true });
+
+  var syncedTreasurer = 0;
+  var t = data.treasurer;
+  if (t && t.namaBendahara && normalizeWaDigits_(t.noWhatsapp).length >= 9) {
+    var trRec = {
+      id: String(t.id || 'treasurer-main').trim(),
+      namaBendahara: String(t.namaBendahara || '').trim(),
+      jabatan: String(t.jabatan || 'Bendahara Kwartir Wilayah').trim(),
+      noWhatsapp: normalizeWaDigits_(t.noWhatsapp),
+      email: String(t.email || '').trim(),
+      fotoUrl: String(t.fotoUrl || '').trim(),
+      keterangan: String(t.keterangan || '').trim(),
+      status: String(t.status || 'aktif').toLowerCase() === 'tidak_aktif' ? 'tidak_aktif' : 'aktif',
+      updatedBy: String(t.updatedBy || auth.actorName).trim(),
+      updatedAt: String(t.updatedAt || now)
+    };
+    syncedTreasurer = batchUpsertFinanceRows_('KwardaPtma_Keuangan_Bendahara', FINANCE_BENDAHARA_HEADERS, [trRec], { noWhatsapp: true });
+  }
+
+  SpreadsheetApp.flush();
+
+  return responseOk({
+    success: true,
+    syncedFeeTypes: syncedFeeTypes,
+    syncedBills: syncedBills,
+    syncedPayments: syncedPayments,
+    syncedTreasurer: syncedTreasurer,
+    syncedAuditLogs: syncedAuditLogs
+  });
 }
 
 // ============================================================================

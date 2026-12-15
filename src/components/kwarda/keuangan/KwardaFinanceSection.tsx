@@ -83,7 +83,10 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
     loadFinance(false, false);
     return kwardaKeuanganService.subscribe(
       (info) => {
-        if (!info?.forceRefresh && (info?.source === 'firestore' || info?.source === 'local')) {
+        if (
+          !info?.forceRefresh &&
+          (info?.source === 'firestore' || info?.source === 'sheets' || info?.source === 'local')
+        ) {
           setBundle(kwardaKeuanganService.getLocalSnapshot(org.code));
           setLoading(false);
           return;

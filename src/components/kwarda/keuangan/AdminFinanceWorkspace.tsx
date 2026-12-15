@@ -49,7 +49,7 @@ export const AdminFinanceWorkspace: React.FC = () => {
   }, [toast]);
 
   const loadBundle = useCallback(
-    async (forceRefresh = false, silent = false, showSyncToast = false) => {
+    async (forceRefresh = false, silent = false) => {
       if (!silent) setLoading(true);
       if (forceRefresh) setRefreshing(true);
       try {
@@ -58,29 +58,56 @@ export const AdminFinanceWorkspace: React.FC = () => {
           actor: user,
         });
         setBundle(data);
-        if (showSyncToast) {
-          handleNotify(
-            'success',
-            `Sinkronisasi selesai (${data.feeTypes.length} jenis iuran, ${data.bills.length} tagihan, ${data.payments.length} transaksi).`
-          );
-        }
       } catch (err: any) {
         console.warn('[AdminFinanceWorkspace] load error:', err);
-        if (showSyncToast) {
-          handleNotify('error', err?.message || 'Gagal menyinkronkan data keuangan.');
-        }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [user, handleNotify]
+    [user]
   );
+
+  const handleManualSync = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await kwardaKeuanganService.syncAllWithSpreadsheet(user);
+      setBundle(res.bundle);
+      if (!res.sheetsConfigured) {
+        handleNotify(
+          'error',
+          res.sheetsMessage || 'URL Google Spreadsheet belum diatur di Pengaturan Admin.'
+        );
+      } else if (res.sheetsSynced) {
+        const pushedInfo =
+          res.pushedToSheetsCount + res.flushedQueueCount > 0
+            ? `, ${res.pushedToSheetsCount + res.flushedQueueCount} data terkirim ke Spreadsheet`
+            : '';
+        handleNotify(
+          'success',
+          `Sinkronisasi Spreadsheet selesai (${res.bundle.feeTypes.length} jenis iuran, ${res.bundle.bills.length} tagihan, ${res.bundle.payments.length} transaksi${pushedInfo}).`
+        );
+      } else {
+        handleNotify(
+          'error',
+          res.sheetsMessage ||
+            'Data tersimpan di cloud, tetapi sinkronisasi ke Google Spreadsheet tertunda. Pastikan Code.gs terbaru sudah di-deploy.'
+        );
+      }
+    } catch (err: any) {
+      handleNotify('error', err?.message || 'Gagal menyinkronkan data ke Google Spreadsheet.');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [user, handleNotify]);
 
   useEffect(() => {
     loadBundle(false, false);
     return kwardaKeuanganService.subscribe((info) => {
-      if (!info?.forceRefresh && (info?.source === 'firestore' || info?.source === 'local')) {
+      if (
+        !info?.forceRefresh &&
+        (info?.source === 'firestore' || info?.source === 'sheets' || info?.source === 'local')
+      ) {
         setBundle(kwardaKeuanganService.getLocalSnapshot());
         setLoading(false);
         return;
@@ -145,7 +172,7 @@ export const AdminFinanceWorkspace: React.FC = () => {
         <button
           type="button"
           disabled={refreshing}
-          onClick={() => loadBundle(true, true, true)}
+          onClick={handleManualSync}
           className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer self-end lg:self-auto whitespace-nowrap"
         >
           <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />

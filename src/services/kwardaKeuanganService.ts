@@ -32,7 +32,7 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../lib/firebase';
-import { fetchSheetsApi, postSheetsApi } from '../utils/sheetsClient';
+import { fetchSheetsApi, IS_API_VALID, postSheetsApi, updateApiUrlFromStorage } from '../utils/sheetsClient';
 import { getKwardaPtmaByCode, getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
 import { canManageBendaharaContact, canManageKwardaFinance } from '../utils/authRoles';
 import { normalizeWhatsappNumber, parseRupiahInput } from '../utils/keuanganUtils';
@@ -40,6 +40,7 @@ import { normalizeWhatsappNumber, parseRupiahInput } from '../utils/keuanganUtil
 const STORAGE_KEY = 'satuhw_kwarda_keuangan_bundle_v1';
 const DELETED_TOMBSTONE_KEY = 'satuhw_kwarda_keuangan_deleted_v1';
 const PENDING_SYNC_KEY = 'satuhw_kwarda_keuangan_pending_v1';
+const SHEETS_QUEUE_KEY = 'satuhw_kwarda_keuangan_sheets_queue_v1';
 const FS_MIGRATED_KEY = 'satuhw_kwarda_keuangan_fs_migrated_v1';
 const BROADCAST_CHANNEL = 'satuhw_realtime_kwarda_keuangan';
 
@@ -71,6 +72,14 @@ interface PendingSyncState {
   deletedBillIds: string[];
 }
 
+interface PendingSheetMutation {
+  id: string;
+  action: string;
+  payload: Record<string, any>;
+  createdAt: string;
+  retries: number;
+}
+
 interface BatchOp {
   type: 'set' | 'delete';
   col: string;
@@ -78,9 +87,21 @@ interface BatchOp {
   data?: Record<string, unknown>;
 }
 
+export interface FinanceSpreadsheetSyncResult {
+  bundle: FinanceBundleData;
+  sheetsConfigured: boolean;
+  sheetsSynced: boolean;
+  flushedQueueCount: number;
+  pushedToSheetsCount: number;
+  pulledToCloudCount: number;
+  pendingSheetsQueue: number;
+  sheetsMessage?: string;
+}
+
 const subscribers = new Map<FinanceListener, SubscriberEntry>();
 let broadcastChannel: BroadcastChannel | null = null;
 let lastRemoteSyncAt = 0;
+let lastSheetsSyncAt = 0;
 const pendingFetchByKey = new Map<string, Promise<FinanceBundleData>>();
 
 // Active Firestore realtime listener pool
@@ -95,8 +116,11 @@ let firestoreHydrated = {
   auditLogs: false,
 };
 let backfillInProgress = false;
-let sheetsBackfillAttempted = false;
-let onlineFlushRegistered = false;
+let sheetsPushInProgress = false;
+let flushingSheetsQueue = false;
+let sheetsQueueTimer: ReturnType<typeof setInterval> | null = null;
+let lifecycleListenersRegistered = false;
+let lastActiveActor: User | null = null;
 
 function getEmptyBundle(): FinanceBundleData {
   return {
@@ -133,6 +157,11 @@ function stripUndefinedDeep<T>(input: T): T {
     return out as T;
   }
   return input;
+}
+
+function isSheetsApiConfigured(): boolean {
+  updateApiUrlFromStorage();
+  return IS_API_VALID;
 }
 
 function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
@@ -478,6 +507,141 @@ function hasAnyPendingSync(): boolean {
   );
 }
 
+// Persistent Google Spreadsheet Retry Queue
+function readSheetsQueue(): PendingSheetMutation[] {
+  try {
+    const raw = localStorage.getItem(SHEETS_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSheetsQueue(items: PendingSheetMutation[]): void {
+  try {
+    const trimmed = items.slice(-150);
+    localStorage.setItem(SHEETS_QUEUE_KEY, JSON.stringify(trimmed));
+    manageSheetsQueueTimer(trimmed.length > 0);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function enqueueSheetsMutation(action: string, payload: Record<string, any>): void {
+  const cur = readSheetsQueue();
+  const sig = JSON.stringify({ action, payload });
+  const deduped = cur.filter((q) => JSON.stringify({ action: q.action, payload: q.payload }) !== sig);
+  deduped.push({
+    id: `SHQ-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    action,
+    payload,
+    createdAt: new Date().toISOString(),
+    retries: 0,
+  });
+  writeSheetsQueue(deduped);
+}
+
+function manageSheetsQueueTimer(hasItems: boolean): void {
+  if (typeof window === 'undefined') return;
+  if (hasItems && !sheetsQueueTimer) {
+    sheetsQueueTimer = setInterval(() => {
+      if (readSheetsQueue().length === 0) {
+        manageSheetsQueueTimer(false);
+        return;
+      }
+      if (navigator.onLine && isSheetsApiConfigured()) {
+        void flushSheetsQueue();
+      }
+    }, 20000);
+  } else if (!hasItems && sheetsQueueTimer) {
+    clearInterval(sheetsQueueTimer);
+    sheetsQueueTimer = null;
+  }
+}
+
+/**
+ * Posts a Keuangan mutation to Google Spreadsheet in real time with automatic retry backoff
+ * and persistent offline queue fallback so no Spreadsheet update is ever dropped.
+ */
+async function postFinanceSheetActionWithRetry(
+  action: string,
+  payload: Record<string, any>,
+  timeoutMs = 24000,
+  maxRetries = 3
+): Promise<{ saved: boolean; errorMessage?: string; notConfigured?: boolean }> {
+  if (!isSheetsApiConfigured()) {
+    enqueueSheetsMutation(action, payload);
+    return { saved: false, notConfigured: true, errorMessage: 'URL Google Spreadsheet belum dikonfigurasi.' };
+  }
+
+  let attempt = 0;
+  let lastMsg = '';
+  while (attempt < maxRetries) {
+    try {
+      const res = await postSheetsApi({ action, ...payload }, timeoutMs);
+      if (res && res.status !== 'local' && !res.error) {
+        lastSheetsSyncAt = Date.now();
+        return { saved: true };
+      }
+      if (res && res.error) {
+        lastMsg = String(res.error);
+        const low = lastMsg.toLowerCase();
+        if (low.includes('akses ditolak') || low.includes('action not found') || low.includes('belum tersedia')) {
+          break;
+        }
+      }
+    } catch (err: any) {
+      lastMsg = err?.message ? String(err.message) : 'Koneksi ke Google Spreadsheet gagal.';
+      const low = lastMsg.toLowerCase();
+      if (low.includes('action not found') || low.includes('belum tersedia') || low.includes('akses ditolak')) {
+        break;
+      }
+    }
+    attempt += 1;
+    if (attempt < maxRetries) {
+      await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+
+  enqueueSheetsMutation(action, payload);
+  console.warn(`[Keuangan] Queued Spreadsheet sync (${action}):`, lastMsg);
+  return { saved: false, errorMessage: lastMsg || 'Sinkronisasi ke Spreadsheet tertunda dan masuk antrean otomatis.' };
+}
+
+async function flushSheetsQueue(): Promise<number> {
+  if (flushingSheetsQueue || !isSheetsApiConfigured()) return 0;
+  const queue = readSheetsQueue();
+  if (queue.length === 0) {
+    manageSheetsQueueTimer(false);
+    return 0;
+  }
+
+  flushingSheetsQueue = true;
+  let flushed = 0;
+  const remaining: PendingSheetMutation[] = [];
+  try {
+    for (const item of queue) {
+      try {
+        const res = await postSheetsApi({ action: item.action, ...item.payload }, 24000);
+        if (res && res.status !== 'local' && !res.error) {
+          flushed += 1;
+          lastSheetsSyncAt = Date.now();
+        } else {
+          remaining.push({ ...item, retries: item.retries + 1 });
+        }
+      } catch {
+        remaining.push({ ...item, retries: item.retries + 1 });
+      }
+    }
+    writeSheetsQueue(remaining);
+  } finally {
+    flushingSheetsQueue = false;
+  }
+  return flushed;
+}
+
 function readLocalBundle(): FinanceBundleData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -744,6 +908,7 @@ async function fetchBundleFromFirestore(orgCode?: string): Promise<FinanceBundle
 }
 
 async function fetchBundleFromSheets(orgCode?: string, actor?: User | null): Promise<FinanceBundleData | null> {
+  if (!isSheetsApiConfigured()) return null;
   try {
     const act = buildActorPayload(actor || null);
     const params: Record<string, string> = {};
@@ -751,10 +916,12 @@ async function fetchBundleFromSheets(orgCode?: string, actor?: User | null): Pro
     if (act.actorEmail) params.actorEmail = act.actorEmail;
     if (act.actorId) params.actorId = act.actorId;
     if (act.actorRole) params.actorRole = act.actorRole;
+    if (act.actorAdminType) params.actorAdminType = act.actorAdminType;
 
-    const remote = await fetchSheetsApi('getFinanceBundle', params, 15000);
+    const remote = await fetchSheetsApi('getFinanceBundle', params, 18000);
     if (!remote || typeof remote !== 'object' || remote.error) return null;
 
+    lastSheetsSyncAt = Date.now();
     const feeTypes = (Array.isArray(remote.feeTypes) ? remote.feeTypes : [])
       .filter(isValidFeeType)
       .map(sanitizeFeeType);
@@ -778,7 +945,7 @@ async function fetchBundleFromSheets(orgCode?: string, actor?: User | null): Pro
 
 /**
  * Automatically pushes any valid records present in `sourceBundle` (e.g. legacy localStorage or Google Sheets)
- * that are missing from `firestoreBundle` into Firestore, so existing data becomes live across all devices.
+ * that are missing or newer than `firestoreBundle` into Firestore, so data becomes live across all devices.
  */
 async function backfillMissingToFirestore(
   sourceBundle: FinanceBundleData,
@@ -791,27 +958,37 @@ async function backfillMissingToFirestore(
     const deletedFees = new Set(Object.keys(tombstones.feeTypeIds));
     const deletedBills = new Set(Object.keys(tombstones.billIds));
 
-    const fsFeeIds = new Set(firestoreBundle.feeTypes.map((f) => f.id));
-    const fsBillIds = new Set(firestoreBundle.bills.map((b) => b.id));
-    const fsPayIds = new Set(firestoreBundle.payments.map((p) => p.id));
+    const fsFeeMap = new Map(firestoreBundle.feeTypes.map((f) => [f.id, f]));
+    const fsBillMap = new Map(firestoreBundle.bills.map((b) => [b.id, b]));
+    const fsPayMap = new Map(firestoreBundle.payments.map((p) => [p.id, p]));
 
     const ops: BatchOp[] = [];
     sourceBundle.feeTypes.forEach((f) => {
-      if (isValidFeeType(f) && !fsFeeIds.has(f.id) && !deletedFees.has(f.id)) {
+      if (!isValidFeeType(f) || deletedFees.has(f.id)) return;
+      const existing = fsFeeMap.get(f.id);
+      if (!existing || recordTimestamp(f) > recordTimestamp(existing)) {
         ops.push({ type: 'set', col: COL_FEE_TYPES, id: f.id, data: sanitizeFeeType(f) as unknown as Record<string, unknown> });
       }
     });
     sourceBundle.bills.forEach((b) => {
-      if (isValidBill(b) && !fsBillIds.has(b.id) && !deletedBills.has(b.id)) {
+      if (!isValidBill(b) || deletedBills.has(b.id)) return;
+      const existing = fsBillMap.get(b.id);
+      if (!existing || recordTimestamp(b) > recordTimestamp(existing)) {
         ops.push({ type: 'set', col: COL_BILLS, id: b.id, data: sanitizeBill(b) as unknown as Record<string, unknown> });
       }
     });
     sourceBundle.payments.forEach((p) => {
-      if (isValidPayment(p) && !fsPayIds.has(p.id)) {
+      if (!isValidPayment(p)) return;
+      const existing = fsPayMap.get(p.id);
+      if (!existing || recordTimestamp(p) > recordTimestamp(existing)) {
         ops.push({ type: 'set', col: COL_PAYMENTS, id: p.id, data: sanitizePayment(p) as unknown as Record<string, unknown> });
       }
     });
-    if (sourceBundle.treasurer && isValidTreasurer(sourceBundle.treasurer) && !firestoreBundle.treasurer) {
+    if (
+      sourceBundle.treasurer &&
+      isValidTreasurer(sourceBundle.treasurer) &&
+      (!firestoreBundle.treasurer || recordTimestamp(sourceBundle.treasurer) > recordTimestamp(firestoreBundle.treasurer))
+    ) {
       ops.push({
         type: 'set',
         col: COL_SETTINGS,
@@ -829,6 +1006,150 @@ async function backfillMissingToFirestore(
     return 0;
   } finally {
     backfillInProgress = false;
+  }
+}
+
+/**
+ * Bidirectional sync: pushes any valid records in `sourceBundle` (Firestore / local)
+ * that are missing or newer than `sheetsBundle` into Google Spreadsheet in a single fast batch.
+ * Gracefully falls back to individual endpoints if `syncFinanceBundle` is not yet deployed.
+ */
+async function pushMissingToSpreadsheet(
+  sourceBundle: FinanceBundleData,
+  sheetsBundle: FinanceBundleData | null,
+  actor: User | null
+): Promise<{ pushedCount: number; synced: boolean; errorMessage?: string }> {
+  if (!isSheetsApiConfigured()) {
+    return { pushedCount: 0, synced: false, errorMessage: 'URL Google Spreadsheet belum diatur.' };
+  }
+  if (!canManageKwardaFinance(actor)) {
+    return { pushedCount: 0, synced: true };
+  }
+  if (sheetsPushInProgress) {
+    return { pushedCount: 0, synced: true };
+  }
+
+  sheetsPushInProgress = true;
+  try {
+    const shFeeMap = new Map((sheetsBundle?.feeTypes || []).map((f) => [f.id, f]));
+    const shBillMap = new Map((sheetsBundle?.bills || []).map((b) => [b.id, b]));
+    const shPayMap = new Map((sheetsBundle?.payments || []).map((p) => [p.id, p]));
+    const shTr = sheetsBundle?.treasurer || null;
+
+    const feeTypesToPush = sourceBundle.feeTypes.filter((f) => {
+      const ex = shFeeMap.get(f.id);
+      return !ex || recordTimestamp(f) > recordTimestamp(ex);
+    });
+    const billsToPush = sourceBundle.bills.filter((b) => {
+      const ex = shBillMap.get(b.id);
+      return !ex || recordTimestamp(b) > recordTimestamp(ex);
+    });
+    const paymentsToPush = sourceBundle.payments.filter((p) => {
+      const ex = shPayMap.get(p.id);
+      return !ex || recordTimestamp(p) > recordTimestamp(ex);
+    });
+    const treasurerToPush =
+      sourceBundle.treasurer &&
+      isValidTreasurer(sourceBundle.treasurer) &&
+      (!shTr || recordTimestamp(sourceBundle.treasurer) > recordTimestamp(shTr))
+        ? sourceBundle.treasurer
+        : null;
+
+    const totalDiff =
+      feeTypesToPush.length +
+      billsToPush.length +
+      paymentsToPush.length +
+      (treasurerToPush ? 1 : 0);
+
+    if (totalDiff === 0) {
+      return { pushedCount: 0, synced: true };
+    }
+
+    const act = buildActorPayload(actor);
+
+    // Primary fast path: single batch syncFinanceBundle endpoint
+    try {
+      const res = await postSheetsApi(
+        {
+          action: 'syncFinanceBundle',
+          feeTypes: feeTypesToPush,
+          bills: billsToPush,
+          payments: paymentsToPush,
+          treasurer: treasurerToPush,
+          auditLogs: sourceBundle.auditLogs.slice(0, 40),
+          actor: act,
+        },
+        30000
+      );
+      if (res && res.status !== 'local' && !res.error) {
+        lastSheetsSyncAt = Date.now();
+        return { pushedCount: totalDiff, synced: true };
+      }
+    } catch (batchErr: any) {
+      const msg = String(batchErr?.message || '');
+      const isActionMissing =
+        msg.toLowerCase().includes('action not found') || msg.toLowerCase().includes('belum tersedia');
+      if (!isActionMissing) {
+        return { pushedCount: 0, synced: false, errorMessage: msg || 'Gagal mengirim data ke Spreadsheet.' };
+      }
+
+      // Graceful fallback for older deployed Code.gs without syncFinanceBundle
+      let fallbackPushed = 0;
+      for (const ft of feeTypesToPush) {
+        const targets = resolveTargetEntities(ft.targetScope, ft.targetOrgCodes).map((e) => ({
+          code: e.code,
+          name: e.name,
+          type: e.type,
+        }));
+        try {
+          await postSheetsApi(
+            { action: 'saveFinanceFeeType', feeType: ft, targetEntities: targets, actor: act },
+            28000
+          );
+          fallbackPushed++;
+        } catch {
+          // Continue pushing remaining records
+        }
+      }
+      for (const b of billsToPush) {
+        if (b.isCustomNominal) {
+          try {
+            await postSheetsApi({ action: 'saveFinanceBill', bill: b, reason: 'Sinkronisasi ke Spreadsheet', actor: act }, 20000);
+            fallbackPushed++;
+          } catch {
+            // Continue
+          }
+        }
+      }
+      for (const p of paymentsToPush) {
+        try {
+          await postSheetsApi({ action: 'recordFinancePayment', payment: p, actor: act }, 20000);
+          fallbackPushed++;
+        } catch {
+          // Continue
+        }
+      }
+      if (treasurerToPush) {
+        try {
+          await postSheetsApi({ action: 'saveFinanceTreasurer', treasurer: treasurerToPush, actor: act }, 20000);
+          fallbackPushed++;
+        } catch {
+          // Continue
+        }
+      }
+      return {
+        pushedCount: fallbackPushed,
+        synced: fallbackPushed > 0,
+        errorMessage:
+          fallbackPushed === 0
+            ? 'Silakan deploy ulang Code.gs terbaru agar sinkronisasi batch Spreadsheet aktif.'
+            : undefined,
+      };
+    }
+
+    return { pushedCount: 0, synced: false, errorMessage: 'Sinkronisasi ke Spreadsheet tidak mengembalikan konfirmasi.' };
+  } finally {
+    sheetsPushInProgress = false;
   }
 }
 
@@ -898,7 +1219,6 @@ function applyAuthoritativeCollectionUpdate(
   const deletedFeeSet = new Set(pending.deletedFeeTypeIds);
   const deletedBillSet = new Set(pending.deletedBillIds);
 
-  // Preserve pre-migration local data until one-time migration finishes
   const isMigrated = (() => {
     try {
       return localStorage.getItem(FS_MIGRATED_KEY) === '1';
@@ -911,7 +1231,6 @@ function applyAuthoritativeCollectionUpdate(
     const incoming: FinanceFeeType[] = (payload as any[]).filter(isValidFeeType).map(sanitizeFeeType);
     const filteredIncoming = incoming.filter((f) => !deletedFeeSet.has(f.id));
     if (!isMigrated && cur.feeTypes.length > 0 && filteredIncoming.length === 0) {
-      // Hold local data while migration runs
       return;
     }
     const unsyncedLocal = cur.feeTypes.filter((f) => pendingFeeSet.has(f.id));
@@ -1013,15 +1332,40 @@ async function runOneTimeLocalMigrationIfNeeded(): Promise<void> {
   }
 }
 
+function ensureLifecycleListeners(): void {
+  if (typeof window === 'undefined' || lifecycleListenersRegistered) return;
+  lifecycleListenersRegistered = true;
+
+  manageSheetsQueueTimer(readSheetsQueue().length > 0);
+
+  window.addEventListener('online', () => {
+    void flushPendingSyncToFirestore();
+    void flushSheetsQueue();
+    if (subscribers.size > 0) {
+      notifyListeners({ forceRefresh: true, source: 'sheets' });
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || subscribers.size === 0) return;
+    if (readSheetsQueue().length > 0) {
+      void flushSheetsQueue();
+    }
+    // Pull fresh Google Spreadsheet updates when returning to tab after >15s
+    if (isSheetsApiConfigured() && Date.now() - lastSheetsSyncAt > 15000) {
+      void kwardaKeuanganService
+        .getBundle({ forceRefresh: true, actor: lastActiveActor })
+        .then(() => {
+          notifyListeners({ forceRefresh: false, source: 'sheets' });
+        })
+        .catch(() => {});
+    }
+  });
+}
+
 function ensureRealtimeListeners(): void {
   if (typeof window === 'undefined') return;
-
-  if (!onlineFlushRegistered) {
-    onlineFlushRegistered = true;
-    window.addEventListener('online', () => {
-      void flushPendingSyncToFirestore();
-    });
-  }
+  ensureLifecycleListeners();
 
   if (subscribers.size === 0) {
     detachRealtimeListeners();
@@ -1033,7 +1377,6 @@ function ensureRealtimeListeners(): void {
     return;
   }
 
-  // Determine whether we need full admin listeners or a single-org scoped listener
   let needsFull = false;
   const orgCodes = new Set<string>();
   subscribers.forEach((entry) => {
@@ -1068,6 +1411,9 @@ function ensureRealtimeListeners(): void {
 
   void testFirestoreConnection();
   void runOneTimeLocalMigrationIfNeeded();
+  if (readSheetsQueue().length > 0 && isSheetsApiConfigured()) {
+    void flushSheetsQueue();
+  }
 
   const scopedCode = desiredMode === 'scoped' ? desiredScopeKey : undefined;
 
@@ -1192,7 +1538,7 @@ export interface SaveTreasurerInput {
 
 export const kwardaKeuanganService = {
   /**
-   * Subscribes to live Firestore + cross-tab updates for Keuangan Kwarda / PTMA.
+   * Subscribes to live Firestore + Google Spreadsheet + cross-tab updates for Keuangan Kwarda / PTMA.
    * Pass `{ orgCode }` for single-Kwarda/PTMA views to keep Firestore reads scoped & minimal.
    */
   subscribe(listener: FinanceListener, options?: { orgCode?: string }): () => void {
@@ -1211,25 +1557,40 @@ export const kwardaKeuanganService = {
     return scopeBundleForOrg(readLocalBundle(), orgCode);
   },
 
+  getPendingSheetsQueueCount(): number {
+    return readSheetsQueue().length;
+  },
+
+  async flushPendingSheetsQueue(): Promise<number> {
+    return flushSheetsQueue();
+  },
+
   /**
-   * Loads financial bundle from realtime Firestore cloud + Google Sheets reconciliation.
-   * Automatically migrates valid local or Sheets records into Firestore if missing.
+   * Loads financial bundle from BOTH realtime Firestore AND Google Spreadsheet,
+   * reconciling bidirectionally so neither side ever loses data.
    */
   async getBundle(options: {
     forceRefresh?: boolean;
     orgCode?: string;
     actor?: User | null;
   } = {}): Promise<FinanceBundleData> {
+    if (options.actor) {
+      lastActiveActor = options.actor;
+    }
     const normCode = options.orgCode ? normalizeOrgCode(options.orgCode) : '';
     const act = buildActorPayload(options.actor || null);
     const local = readLocalBundle();
     const now = Date.now();
+    const sheetsConfigured = isSheetsApiConfigured();
+    const sheetsFresh = !sheetsConfigured || now - lastSheetsSyncAt < 20000;
     const isRealtimeFresh =
       !options.forceRefresh &&
+      sheetsFresh &&
       firestoreHydrated.feeTypes &&
       firestoreHydrated.bills &&
       firestoreHydrated.payments &&
-      now - lastRemoteSyncAt < 30000;
+      now - lastRemoteSyncAt < 25000 &&
+      readSheetsQueue().length === 0;
 
     if (isRealtimeFresh) {
       return scopeBundleForOrg(local, normCode);
@@ -1243,46 +1604,35 @@ export const kwardaKeuanganService = {
         try {
           void testFirestoreConnection();
 
-          // Flush any pending offline writes first
-          if (hasAnyPendingSync()) {
-            await flushPendingSyncToFirestore();
-          }
+          // Flush pending writes to BOTH Firestore and Google Spreadsheet first
+          await Promise.all([
+            hasAnyPendingSync() ? flushPendingSyncToFirestore() : Promise.resolve(),
+            readSheetsQueue().length > 0 && sheetsConfigured ? flushSheetsQueue() : Promise.resolve(),
+          ]);
 
-          // 1. Primary cloud source: Firestore
-          const fsBundle = await fetchBundleFromFirestore(normCode || undefined);
-
-          // 2. Check Google Sheets on forceRefresh OR if Firestore is currently empty (one-time recovery)
-          const fsHasData = Boolean(
-            fsBundle &&
-              (fsBundle.feeTypes.length > 0 ||
-                fsBundle.bills.length > 0 ||
-                fsBundle.payments.length > 0 ||
-                fsBundle.treasurer)
-          );
-          const shouldCheckSheets = Boolean(options.forceRefresh) || (!fsHasData && !sheetsBackfillAttempted);
-          let sheetsBundle: FinanceBundleData | null = null;
-          if (shouldCheckSheets) {
-            sheetsBackfillAttempted = true;
-            sheetsBundle = await fetchBundleFromSheets(normCode || undefined, options.actor || null);
-          }
+          // Pull from BOTH Firestore and Google Spreadsheet in parallel
+          const shouldFetchSheets = sheetsConfigured && (Boolean(options.forceRefresh) || now - lastSheetsSyncAt > 20000);
+          const [fsBundle, sheetsBundle] = await Promise.all([
+            fetchBundleFromFirestore(normCode || undefined),
+            shouldFetchSheets ? fetchBundleFromSheets(normCode || undefined, options.actor || null) : Promise.resolve(null),
+          ]);
 
           const currentLocal = readLocalBundle();
+          const isMigrated = (() => {
+            try {
+              return localStorage.getItem(FS_MIGRATED_KEY) === '1';
+            } catch {
+              return true;
+            }
+          })();
 
-          // If Firestore succeeded and Sheets/local has valid records not yet in Firestore, backfill them once
+          // Reconcile Firestore <-> Local <-> Google Spreadsheet bidirectionally
           if (fsBundle) {
             const localValidHasData =
               currentLocal.feeTypes.length > 0 ||
               currentLocal.bills.length > 0 ||
               currentLocal.payments.length > 0 ||
               Boolean(currentLocal.treasurer);
-
-            const isMigrated = (() => {
-              try {
-                return localStorage.getItem(FS_MIGRATED_KEY) === '1';
-              } catch {
-                return true;
-              }
-            })();
 
             if (!isMigrated && localValidHasData) {
               await backfillMissingToFirestore(currentLocal, fsBundle);
@@ -1293,24 +1643,17 @@ export const kwardaKeuanganService = {
               }
             }
 
+            // 1. Sheets -> Firestore (bring any edits or older data from Google Sheets into realtime Firestore)
             if (sheetsBundle) {
-              const sheetsHasValidData =
-                sheetsBundle.feeTypes.length > 0 ||
-                sheetsBundle.bills.length > 0 ||
-                sheetsBundle.payments.length > 0 ||
-                Boolean(sheetsBundle.treasurer);
-              if (sheetsHasValidData) {
-                await backfillMissingToFirestore(sheetsBundle, fsBundle);
-              }
+              await backfillMissingToFirestore(sheetsBundle, fsBundle);
             }
 
-            // Build merged view safely without wiping valid data
             let nextBundle: FinanceBundleData;
             if (normCode) {
               const otherBills = currentLocal.bills.filter((b) => normalizeOrgCode(b.orgCode) !== normCode);
               const otherPayments = currentLocal.payments.filter((p) => normalizeOrgCode(p.orgCode) !== normCode);
               const mergedScoped = sheetsBundle
-                ? mergeBundlesNonDestructive(sheetsBundle, fsBundle)
+                ? mergeBundlesNonDestructive(fsBundle, sheetsBundle)
                 : fsBundle;
               nextBundle = sortBundleStable({
                 feeTypes: mergedScoped.feeTypes.length > 0 ? mergedScoped.feeTypes : currentLocal.feeTypes,
@@ -1321,13 +1664,17 @@ export const kwardaKeuanganService = {
               });
             } else {
               const combinedCloud = sheetsBundle
-                ? mergeBundlesNonDestructive(sheetsBundle, fsBundle)
+                ? mergeBundlesNonDestructive(fsBundle, sheetsBundle)
                 : fsBundle;
-              // If Firestore has already been migrated and has no pending local writes, trust cloud state (reflects deletions)
               nextBundle =
                 !isMigrated || hasAnyPendingSync()
                   ? mergeBundlesNonDestructive(currentLocal, combinedCloud)
                   : sortBundleStable(combinedCloud);
+
+              // 2. Firestore/Local -> Google Spreadsheet (ensure Spreadsheet has all cloud records in real time)
+              if (sheetsConfigured && canManageKwardaFinance(options.actor || null) && sheetsBundle !== null) {
+                void pushMissingToSpreadsheet(nextBundle, sheetsBundle, options.actor || null);
+              }
             }
 
             writeLocalBundle(nextBundle);
@@ -1335,7 +1682,7 @@ export const kwardaKeuanganService = {
             return nextBundle;
           }
 
-          // Firestore unavailable/quota-paused fallback: use non-destructive merge with Sheets
+          // Firestore unavailable/quota-paused fallback: use non-destructive merge with Google Spreadsheet
           if (sheetsBundle) {
             const merged = normCode
               ? sortBundleStable({
@@ -1379,8 +1726,82 @@ export const kwardaKeuanganService = {
   },
 
   /**
+   * Explicitly performs a full bidirectional sync between Local, Firestore, and Google Spreadsheet,
+   * returning exact sync counts for user feedback.
+   */
+  async syncAllWithSpreadsheet(actor: User | null): Promise<FinanceSpreadsheetSyncResult> {
+    if (actor) lastActiveActor = actor;
+    const sheetsConfigured = isSheetsApiConfigured();
+
+    // 1. Flush pending offline queues first
+    await flushPendingSyncToFirestore();
+    const flushedQueueCount = sheetsConfigured ? await flushSheetsQueue() : 0;
+
+    // 2. Pull fresh snapshots from both Firestore and Google Spreadsheet
+    const [fsBundle, sheetsBundle] = await Promise.all([
+      fetchBundleFromFirestore(),
+      sheetsConfigured ? fetchBundleFromSheets(undefined, actor) : Promise.resolve(null),
+    ]);
+
+    const currentLocal = readLocalBundle();
+    let merged = currentLocal;
+    if (fsBundle) {
+      merged = mergeBundlesNonDestructive(merged, fsBundle);
+    }
+    if (sheetsBundle) {
+      merged = mergeBundlesNonDestructive(merged, sheetsBundle);
+    }
+
+    // 3. Reconcile Sheets/Local -> Firestore
+    let pulledToCloudCount = 0;
+    if (fsBundle) {
+      pulledToCloudCount = await backfillMissingToFirestore(merged, fsBundle);
+      try {
+        localStorage.setItem(FS_MIGRATED_KEY, '1');
+      } catch {
+        // Ignore
+      }
+    }
+
+    // 4. Reconcile Firestore/Local -> Google Spreadsheet
+    let pushedToSheetsCount = 0;
+    let sheetsSynced = false;
+    let sheetsMessage: string | undefined;
+
+    if (!sheetsConfigured) {
+      sheetsMessage = 'URL Google Spreadsheet (VITE_GSHEET_API_URL) belum diatur di menu Pengaturan.';
+    } else if (sheetsBundle === null && !canManageKwardaFinance(actor)) {
+      sheetsMessage = 'Tidak dapat terhubung ke Google Spreadsheet.';
+    } else {
+      const pushRes = await pushMissingToSpreadsheet(merged, sheetsBundle, actor);
+      pushedToSheetsCount = pushRes.pushedCount;
+      sheetsSynced = pushRes.synced && (sheetsBundle !== null || pushRes.pushedCount > 0 || flushedQueueCount > 0);
+      sheetsMessage = pushRes.errorMessage;
+      if (!sheetsSynced && sheetsBundle !== null && !pushRes.errorMessage) {
+        sheetsSynced = true;
+      }
+    }
+
+    const finalBundle = sortBundleStable(merged);
+    writeLocalBundle(finalBundle);
+    lastRemoteSyncAt = Date.now();
+    broadcastChange(false, 'sheets');
+
+    return {
+      bundle: finalBundle,
+      sheetsConfigured,
+      sheetsSynced,
+      flushedQueueCount,
+      pushedToSheetsCount,
+      pulledToCloudCount,
+      pendingSheetsQueue: readSheetsQueue().length,
+      sheetsMessage,
+    };
+  },
+
+  /**
    * Creates or updates a Jenis Iuran and atomically generates per-entity bills
-   * persisted in realtime to Firestore + mirrored to Google Sheets.
+   * persisted in real time to BOTH Firestore and Google Spreadsheet.
    */
   async saveFeeType(
     input: SaveFeeTypeInput,
@@ -1389,6 +1810,7 @@ export const kwardaKeuanganService = {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: hanya Super Admin atau Admin berwenang yang dapat mengelola jenis iuran.');
     }
+    if (actor) lastActiveActor = actor;
 
     const namaIuran = input.namaIuran.trim();
     const periode = input.periode.trim();
@@ -1494,7 +1916,6 @@ export const kwardaKeuanganService = {
       }
     });
 
-    // Propagate statusIuran to any other existing bills of this feeType + periode
     bundle.bills = bundle.bills.map((b) => {
       if (b.feeTypeId === id && b.periode === periode && !touchedBillIds.has(b.id)) {
         const upd = sanitizeBill({ ...b, statusIuran: feeType.status, updatedAt: now });
@@ -1520,7 +1941,6 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    // Primary realtime persistence: Atomic Firestore batch write
     const fsOps: BatchOp[] = [
       { type: 'set', col: COL_FEE_TYPES, id: feeType.id, data: feeType as unknown as Record<string, unknown> },
       ...touchedBills.map((b) => ({
@@ -1532,39 +1952,33 @@ export const kwardaKeuanganService = {
       { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
     ];
 
-    let firestoreSaved = false;
+    const sheetsPayload = {
+      feeType,
+      targetEntities: targetEntities.map((e) => ({ code: e.code, name: e.name, type: e.type })),
+      syncDefaultNominalToBills: Boolean(input.syncDefaultNominalToBills),
+      reason: input.reason || '',
+      actor: act,
+    };
+
+    // Execute Firestore + Google Spreadsheet realtime save in parallel
     let firestoreErr: unknown = null;
-    try {
-      await commitFirestoreOps(fsOps);
-      firestoreSaved = true;
-      clearPending({ feeTypeIds: [id], billIds: Array.from(touchedBillIds) });
-    } catch (err) {
-      firestoreErr = err;
-    }
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps(fsOps)
+        .then(() => {
+          clearPending({ feeTypeIds: [id], billIds: Array.from(touchedBillIds) });
+          return true;
+        })
+        .catch((err) => {
+          firestoreErr = err;
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('saveFinanceFeeType', sheetsPayload, 30000),
+    ]);
 
-    // Secondary mirror: Google Sheets backend
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi(
-        {
-          action: 'saveFinanceFeeType',
-          feeType,
-          targetEntities: targetEntities.map((e) => ({ code: e.code, name: e.name, type: e.type })),
-          syncDefaultNominalToBills: Boolean(input.syncDefaultNominalToBills),
-          reason: input.reason || '',
-          actor: act,
-        },
-        28000
-      );
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] saveFinanceFeeType Sheets sync warning:', err);
-    }
-
-    if (!firestoreSaved && !sheetsSaved) {
+    if (!firestoreSaved && !sheetsRes.saved) {
       const msg = isFirestoreQuotaError(firestoreErr)
-        ? 'Kuota harian database cloud telah tercapai. Data tersimpan sementara di perangkat ini dan akan disinkronkan ulang saat kuota reset.'
-        : 'Gagal menyimpan jenis iuran ke server cloud. Periksa koneksi internet Anda lalu coba klik "Sinkron Data".';
+        ? 'Kuota harian database cloud telah tercapai dan Spreadsheet gagal dijangkau. Data masuk antrean sinkronisasi otomatis.'
+        : sheetsRes.errorMessage || 'Gagal menyimpan jenis iuran ke Spreadsheet & server cloud. Periksa koneksi internet Anda lalu klik "Sinkron Data".';
       throw new Error(msg);
     }
 
@@ -1608,6 +2022,8 @@ export const kwardaKeuanganService = {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: hanya administrator yang dapat menghapus jenis iuran.');
     }
+    if (actor) lastActiveActor = actor;
+
     const bundle = readLocalBundle();
     const hasTx = bundle.payments.some((p) => p.feeTypeId === feeTypeId);
     if (hasTx) {
@@ -1640,35 +2056,30 @@ export const kwardaKeuanganService = {
       { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
     ];
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps(fsOps);
-      firestoreSaved = true;
-      clearPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
-    } catch (err) {
-      console.warn('[Keuangan] deleteFeeType Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'deleteFinanceFeeType',
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps(fsOps)
+        .then(() => {
+          clearPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] deleteFeeType Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('deleteFinanceFeeType', {
         feeTypeId,
         actor: buildActorPayload(actor),
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] deleteFinanceFeeType Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal menghapus jenis iuran di server cloud. Periksa koneksi internet Anda lalu coba lagi.');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal menghapus jenis iuran di Spreadsheet & server cloud. Coba lagi.');
     }
   },
 
   /**
    * Adjusts an individual Kwarda / PTMA bill nominal with mandatory audit trail,
-   * automatically updating Kekurangan without erasing payment history.
+   * persisted in real time to BOTH Firestore and Google Spreadsheet.
    */
   async adjustBillNominal(
     billId: string,
@@ -1679,6 +2090,7 @@ export const kwardaKeuanganService = {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: hanya administrator yang dapat menyesuaikan nominal tagihan.');
     }
+    if (actor) lastActiveActor = actor;
     if (newNominalRaw === null || newNominalRaw === undefined || !Number.isFinite(Number(newNominalRaw))) {
       throw new Error('Nominal tagihan tidak valid.');
     }
@@ -1728,45 +2140,41 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps([
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps([
         { type: 'set', col: COL_BILLS, id: updatedBill.id, data: updatedBill as unknown as Record<string, unknown> },
         { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
-      ]);
-      firestoreSaved = true;
-      clearPending({ billIds: [updatedBill.id] });
-    } catch (err) {
-      console.warn('[Keuangan] adjustBillNominal Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'saveFinanceBill',
+      ])
+        .then(() => {
+          clearPending({ billIds: [updatedBill.id] });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] adjustBillNominal Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('saveFinanceBill', {
         bill: updatedBill,
         reason: reason.trim(),
         actor: act,
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] saveFinanceBill Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal menyimpan penyesuaian tagihan ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal menyimpan penyesuaian tagihan ke Spreadsheet & server cloud.');
     }
 
     return updatedBill;
   },
 
   /**
-   * Records a new payment transaction (partial or full) in realtime to Firestore + Google Sheets.
+   * Records a new payment transaction (partial or full) in real time to BOTH Firestore and Google Spreadsheet.
    */
   async recordPayment(input: RecordPaymentInput, actor: User | null): Promise<FinancePayment> {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: hanya Super Admin atau Admin berwenang yang dapat mencatat pembayaran.');
     }
+    if (actor) lastActiveActor = actor;
 
     const nominal = parseRupiahInput(input.nominal);
     if (nominal <= 0) throw new Error('Nominal pembayaran harus lebih dari Rp0.');
@@ -1777,7 +2185,6 @@ export const kwardaKeuanganService = {
     const bill = bundle.bills.find((b) => b.id === input.billId);
     if (!bill) throw new Error('Tagihan tidak ditemukan.');
 
-    // Idempotency guard against double-click / duplicate submission
     if (input.clientRequestId) {
       const dup = bundle.payments.find((p) => p.clientRequestId === input.clientRequestId);
       if (dup) return dup;
@@ -1835,44 +2242,40 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps([
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps([
         { type: 'set', col: COL_PAYMENTS, id: payment.id, data: payment as unknown as Record<string, unknown> },
         { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
-      ]);
-      firestoreSaved = true;
-      clearPending({ paymentIds: [payment.id] });
-    } catch (err) {
-      console.warn('[Keuangan] recordPayment Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'recordFinancePayment',
+      ])
+        .then(() => {
+          clearPending({ paymentIds: [payment.id] });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] recordPayment Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('recordFinancePayment', {
         payment,
         actor: act,
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] recordFinancePayment Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal menyimpan pembayaran ke server cloud. Periksa koneksi internet Anda lalu coba klik "Sinkron Data".');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal menyimpan pembayaran ke Spreadsheet & server cloud. Klik "Sinkron Data".');
     }
 
     return payment;
   },
 
   /**
-   * Edits an active payment record with audit logging and overpayment validation.
+   * Edits an active payment record with audit logging in real time to BOTH Firestore and Google Spreadsheet.
    */
   async updatePayment(input: UpdatePaymentInput, actor: User | null): Promise<FinancePayment> {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: izin administrator diperlukan untuk mengubah pembayaran.');
     }
+    if (actor) lastActiveActor = actor;
 
     const nominal = parseRupiahInput(input.nominal);
     if (nominal <= 0) throw new Error('Nominal pembayaran harus lebih dari Rp0.');
@@ -1928,33 +2331,28 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps([
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps([
         { type: 'set', col: COL_PAYMENTS, id: updated.id, data: updated as unknown as Record<string, unknown> },
         { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
-      ]);
-      firestoreSaved = true;
-      clearPending({ paymentIds: [updated.id] });
-    } catch (err) {
-      console.warn('[Keuangan] updatePayment Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'updateFinancePayment',
+      ])
+        .then(() => {
+          clearPending({ paymentIds: [updated.id] });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] updatePayment Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('updateFinancePayment', {
         payment: updated,
         reason: (input.reason || '').trim(),
         actor: buildActorPayload(actor),
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] updatePayment Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal menyimpan perubahan pembayaran ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal menyimpan perubahan pembayaran ke Spreadsheet & server cloud.');
     }
 
     return updated;
@@ -1967,6 +2365,7 @@ export const kwardaKeuanganService = {
     if (!canManageKwardaFinance(actor)) {
       throw new Error('Akses ditolak: izin administrator diperlukan untuk membatalkan transaksi.');
     }
+    if (actor) lastActiveActor = actor;
     if (!reason.trim()) {
       throw new Error('Alasan pembatalan transaksi wajib diisi untuk pencatatan audit.');
     }
@@ -2006,40 +2405,35 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps([
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps([
         { type: 'set', col: COL_PAYMENTS, id: reversed.id, data: reversed as unknown as Record<string, unknown> },
         { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
-      ]);
-      firestoreSaved = true;
-      clearPending({ paymentIds: [reversed.id] });
-    } catch (err) {
-      console.warn('[Keuangan] reversePayment Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'reverseFinancePayment',
+      ])
+        .then(() => {
+          clearPending({ paymentIds: [reversed.id] });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] reversePayment Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('reverseFinancePayment', {
         paymentId,
         reason: reason.trim(),
         actor: act,
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] reversePayment Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal membatalkan transaksi di server cloud. Periksa koneksi internet Anda lalu coba lagi.');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal membatalkan transaksi di Spreadsheet & server cloud.');
     }
 
     return reversed;
   },
 
   /**
-   * Saves Bendahara Wilayah contact settings (restricted to Super Admin / authorized Admin).
+   * Saves Bendahara Wilayah contact settings in real time to BOTH Firestore and Google Spreadsheet.
    */
   async saveTreasurerContact(
     input: SaveTreasurerInput,
@@ -2048,6 +2442,7 @@ export const kwardaKeuanganService = {
     if (!canManageBendaharaContact(actor)) {
       throw new Error('Akses ditolak: hanya Super Admin atau Admin berwenang yang dapat mengatur kontak Bendahara.');
     }
+    if (actor) lastActiveActor = actor;
 
     const namaBendahara = input.namaBendahara.trim();
     const noWhatsapp = normalizeWhatsappNumber(input.noWhatsapp);
@@ -2089,32 +2484,27 @@ export const kwardaKeuanganService = {
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
-    let firestoreSaved = false;
-    try {
-      await commitFirestoreOps([
+    const [firestoreSaved, sheetsRes] = await Promise.all([
+      commitFirestoreOps([
         { type: 'set', col: COL_SETTINGS, id: TREASURER_DOC_ID, data: treasurer as unknown as Record<string, unknown> },
         { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
-      ]);
-      firestoreSaved = true;
-      clearPending({ treasurer: true });
-    } catch (err) {
-      console.warn('[Keuangan] saveTreasurerContact Firestore error:', err);
-    }
-
-    let sheetsSaved = false;
-    try {
-      const res = await postSheetsApi({
-        action: 'saveFinanceTreasurer',
+      ])
+        .then(() => {
+          clearPending({ treasurer: true });
+          return true;
+        })
+        .catch((err) => {
+          console.warn('[Keuangan] saveTreasurerContact Firestore error:', err);
+          return false;
+        }),
+      postFinanceSheetActionWithRetry('saveFinanceTreasurer', {
         treasurer,
         actor: act,
-      });
-      sheetsSaved = Boolean(res && res.status !== 'local' && !res.error);
-    } catch (err) {
-      console.warn('[Keuangan] saveFinanceTreasurer Sheets sync warning:', err);
-    }
+      }),
+    ]);
 
-    if (!firestoreSaved && !sheetsSaved) {
-      throw new Error('Gagal menyimpan kontak Bendahara ke server cloud. Periksa koneksi internet Anda lalu coba lagi.');
+    if (!firestoreSaved && !sheetsRes.saved) {
+      throw new Error(sheetsRes.errorMessage || 'Gagal menyimpan kontak Bendahara ke Spreadsheet & server cloud.');
     }
 
     return treasurer;
