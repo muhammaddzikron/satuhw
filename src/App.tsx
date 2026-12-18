@@ -42,39 +42,60 @@ import {
   doesTrainingRecordMatchMember
 } from './utils/trainingUtils';
 
+function isDynamicImportLoadError(err: any): boolean {
+  const msg = String(err?.message || err || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'chunkloaderror' ||
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('error loading dynamically imported module') ||
+    msg.includes('dynamically imported module') ||
+    msg.includes('outdated optimize dep') ||
+    msg.includes('module script') ||
+    msg.includes('load failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror')
+  );
+}
+
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>
 ): React.LazyExoticComponent<T> {
   return lazy(async () => {
-    try {
-      return await factory();
-    } catch (firstErr: any) {
-      await new Promise((r) => setTimeout(r, 350));
+    const retryDelays = [450, 1000];
+    let lastErr: any = null;
+
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
       try {
         return await factory();
-      } catch (secondErr: any) {
-        const msg = String(secondErr?.message || firstErr?.message || '');
-        const isChunkLoadErr =
-          msg.includes('Failed to fetch dynamically imported module') ||
-          msg.includes('Importing a module script failed') ||
-          msg.includes('dynamically imported module') ||
-          secondErr?.name === 'ChunkLoadError';
-
-        if (isChunkLoadErr && typeof window !== 'undefined') {
-          try {
-            const lastReload = Number(sessionStorage.getItem('hw_chunk_reload_at') || '0');
-            if (!lastReload || Date.now() - lastReload > 10000) {
-              sessionStorage.setItem('hw_chunk_reload_at', String(Date.now()));
-              window.location.reload();
-              return new Promise<{ default: T }>(() => {});
-            }
-          } catch {
-            // fallback to throwing so ErrorBoundary displays recovery UI
-          }
+      } catch (err: any) {
+        lastErr = err;
+        if (attempt < retryDelays.length) {
+          await new Promise((r) => setTimeout(r, retryDelays[attempt]));
         }
-        throw secondErr;
       }
     }
+
+    if (isDynamicImportLoadError(lastErr) && typeof window !== 'undefined') {
+      try {
+        const lastReload = Number(sessionStorage.getItem('hw_chunk_reload_at') || '0');
+        if (!lastReload || Date.now() - lastReload > 15000) {
+          sessionStorage.setItem('hw_chunk_reload_at', String(Date.now()));
+          window.location.reload();
+          return new Promise<{ default: T }>(() => {});
+        }
+      } catch {
+        // fallback to throwing so ErrorBoundary displays recovery UI
+      }
+      const friendlyErr = new Error(
+        'Gagal memuat modul halaman terbaru karena koneksi terputus atau pembaruan sistem. Silakan tekan Muat Ulang.'
+      );
+      friendlyErr.name = 'ChunkLoadError';
+      throw friendlyErr;
+    }
+
+    throw lastErr;
   });
 }
 

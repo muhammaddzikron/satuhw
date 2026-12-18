@@ -24,9 +24,25 @@ export default defineConfig(({mode}) => {
       include: [
         'react',
         'react-dom',
+        'react-dom/client',
         'react-router-dom',
         'motion/react',
         'zustand',
+        'zustand/middleware',
+        'lucide-react',
+        'clsx',
+        'tailwind-merge',
+        'dompurify',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'html2canvas',
+        'html5-qrcode',
+        'jspdf',
+        'jspdf-autotable',
+        'qrcode',
+        'xlsx',
+        'axios',
       ],
     },
     build: {
@@ -45,6 +61,13 @@ export default defineConfig(({mode}) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify - file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      warmup: {
+        clientFiles: [
+          './src/App.tsx',
+          './src/pages/HomePage.tsx',
+          './src/pages/AdminDashboard.tsx',
+        ],
+      },
     },
   };
 });

@@ -44,6 +44,19 @@ export class ErrorBoundary extends (Component as any) {
   }
 
   handleSoftReset = () => {
+    const err = (this.state as State)?.error;
+    const msg = String(err?.message || '').toLowerCase();
+    const isChunkErr =
+      err?.name === 'ChunkLoadError' ||
+      msg.includes('dynamically imported module') ||
+      msg.includes('importing a module script failed') ||
+      msg.includes('load failed') ||
+      msg.includes('outdated optimize dep') ||
+      msg.includes('gagal memuat modul halaman');
+    if (isChunkErr) {
+      this.handleReload();
+      return;
+    }
     this.setState({ hasError: false, error: null });
   };
 
