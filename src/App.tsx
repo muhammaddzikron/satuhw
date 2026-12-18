@@ -105,6 +105,7 @@ import LoginPage from './pages/LoginPage';
 const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage'));
 const ProfilePage = lazyWithRetry(() => import('./pages/ProfilePage'));
 const MateriPage = lazyWithRetry(() => import('./pages/MateriPage'));
+const EmagazinePage = lazyWithRetry(() => import('./pages/EmagazinePage'));
 const QuranPage = lazyWithRetry(() => import('./pages/QuranPage'));
 const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'));
 const BahasaIsyaratPage = lazyWithRetry(() => import('./pages/BahasaIsyaratPage'));
@@ -215,6 +216,7 @@ const Header = React.memo(() => {
     () => [
       { to: '/', label: 'Beranda', icon: HomeIcon },
       { to: '/materi', label: 'Materi', icon: BookOpen },
+      { to: '/e-majalah', label: 'E-Majalah', icon: BookOpen },
       { to: '/kegiatan', label: 'Kegiatan', icon: Calendar },
       { to: '/pelatihan', label: 'Pelatihan', icon: GraduationCap },
       { to: '/playlist', label: 'Musik', icon: Music },
@@ -250,7 +252,7 @@ const Header = React.memo(() => {
         </Link>
 
         {/* Zone 2: Clean Single-Line Nav Links on Desktop (lg+ so tablet 768-1023px stays spacious) */}
-        <nav className="hidden lg:flex items-center gap-3.5 xl:gap-6 shrink-0" aria-label="Navigasi Utama">
+        <nav className="hidden lg:flex items-center gap-3 xl:gap-5 shrink-0" aria-label="Navigasi Utama">
           {navItems.map((item) => (
             <Link key={item.to} to={item.to} className={navLinkClass(location.pathname === item.to)}>
               {item.label}
@@ -736,6 +738,7 @@ const AnimatedRoutes = () => {
           <Route path="/profile" element={<PageTransition><ProfilePage /></PageTransition>} />
           <Route path="/about" element={<PageTransition><AboutPage /></PageTransition>} />
           <Route path="/materi" element={<PageTransition><MateriPage /></PageTransition>} />
+          <Route path="/e-majalah" element={<PageTransition fullWidth><EmagazinePage /></PageTransition>} />
           <Route path="/quran" element={<PageTransition><QuranPage /></PageTransition>} />
           <Route path="/tools" element={<PageTransition><ToolsPage /></PageTransition>} />
           <Route path="/bahasa-isyarat" element={<PageTransition><BahasaIsyaratPage /></PageTransition>} />

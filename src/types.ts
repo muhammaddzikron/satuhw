@@ -887,3 +887,23 @@ export interface MaterialSubmission {
   clientRequestId?: string;
   statusHistory: MaterialSubmissionAuditEntry[];
 }
+
+// === E-MAJALAH DIGITAL LIBRARY & FLIPBOOK (ADDITIVE) ===
+
+export interface EMagazine {
+  id: string;
+  title: string;
+  google_drive_url: string;
+  google_drive_file_id: string;
+  resource_key?: string;
+  cover_url: string;
+  cover_aspect_ratio?: number;
+  total_pages: number;
+  is_published: boolean;
+  view_count: number;
+  created_by?: string;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+  published_at?: string;
+}

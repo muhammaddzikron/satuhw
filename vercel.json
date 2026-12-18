@@ -35,6 +35,14 @@
       "destination": "/api/material-submissions"
     },
     {
+      "source": "/api/emagazine/(.*)",
+      "destination": "/api/emagazine?__path=$1"
+    },
+    {
+      "source": "/api/emagazine",
+      "destination": "/api/emagazine"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },

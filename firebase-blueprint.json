@@ -473,6 +473,29 @@
         "statusHistory": { "type": "array" }
       },
       "required": ["id", "judul", "kategori", "status", "submittedById", "submittedByName", "submittedAt"]
+    },
+    "e_magazines": {
+      "title": "E-Majalah",
+      "description": "Digital HW magazines, bulletins, books, and PDF modules rendered via flipbook from Google Drive",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 240 },
+        "google_drive_url": { "type": "string", "maxLength": 2000 },
+        "google_drive_file_id": { "type": "string", "maxLength": 120 },
+        "resource_key": { "type": "string", "maxLength": 120 },
+        "cover_url": { "type": "string" },
+        "cover_aspect_ratio": { "type": "number" },
+        "total_pages": { "type": "number" },
+        "is_published": { "type": "boolean" },
+        "view_count": { "type": "number" },
+        "created_by": { "type": "string", "maxLength": 160 },
+        "created_by_name": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 },
+        "published_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "google_drive_url", "google_drive_file_id", "total_pages", "is_published", "created_at", "updated_at"]
     }
   },
   "firestore": {
@@ -499,6 +522,10 @@
     "/material_submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/material_submissions" },
       "description": "Pengiriman materi anggota SATU HW JATENG menunggu review Admin"
+    },
+    "/e_magazines/{magazineId}": {
+      "schema": { "$ref": "#/entities/e_magazines" },
+      "description": "Koleksi E-Majalah digital dan publikasi PDF Gerakan Kepanduan Hizbul Wathan"
     }
   }
 }

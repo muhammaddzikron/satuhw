@@ -71,6 +71,23 @@ async function main() {
   });
 
   console.log('[build-vercel-api] Generated api/material-submissions.js successfully.');
+
+  await esbuild.build({
+    entryPoints: [path.resolve(rootDir, 'server/emagazine/vercelHandler.ts')],
+    outfile: path.resolve(rootDir, 'api/emagazine.js'),
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'esm',
+    packages: 'external',
+    minify: false,
+    sourcemap: false,
+    banner: {
+      js: '/* Auto-generated standalone Vercel Serverless bundle for /api/emagazine */'
+    }
+  });
+
+  console.log('[build-vercel-api] Generated api/emagazine.js successfully.');
 }
 
 main().catch((err) => {

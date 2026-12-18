@@ -204,6 +204,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // E-Majalah digital library collection
+    function validEMagazine(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 240
+        && data.google_drive_url is string && data.google_drive_url.size() > 0 && data.google_drive_url.size() <= 2000
+        && data.google_drive_file_id is string && data.google_drive_file_id.size() >= 10 && data.google_drive_file_id.size() <= 120
+        && data.total_pages is number && data.total_pages >= 1 && data.total_pages <= 5000
+        && data.is_published is bool
+        && data.view_count is number && data.view_count >= 0
+        && data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() > 0 && data.updated_at.size() <= 64
+        && (!('cover_url' in data) || (data.cover_url is string && data.cover_url.size() <= 900000))
+        && (!('published_at' in data) || (data.published_at is string && data.published_at.size() <= 64))
+        && (!('resource_key' in data) || (data.resource_key is string && data.resource_key.size() <= 120));
+    }
+
+    match /e_magazines/{magazineId} {
+      allow read: if true;
+      allow create, update: if magazineId.size() <= 120 && validEMagazine(request.resource.data);
+      allow delete: if true;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

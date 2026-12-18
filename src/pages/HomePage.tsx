@@ -1898,13 +1898,14 @@ export default function HomePage() {
                   <ChevronRight size={14} className="text-emerald-300" />
                 </Link>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
+              <div className={cn("grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3", isSuperAdmin ? "lg:grid-cols-6 xl:grid-cols-11" : "lg:grid-cols-9")}>
                 <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-slate-900 to-emerald-950 text-amber-300" />
                 <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-amber-700 text-white" />
                 <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-teal-900 text-amber-200" />
                 <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-slate-800 to-slate-950 text-emerald-300" />
                 <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-700 to-teal-800 text-white" />
+                <MenuCard to="/e-majalah" icon={BookOpen} label="E-Majalah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-amber-600 to-yellow-700 text-white" />
                 {isSuperAdmin && (
                   <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-slate-800 to-slate-900 text-amber-300" />
@@ -1978,7 +1979,7 @@ export default function HomePage() {
           : 'Asisten Pelatih';
 
         const memberMenuCount =
-          6 +
+          7 +
           (hasKwardaPtmaRole ? 1 : 0) +
           (hasPelatihQabilahRole ? 1 : 0) +
           (isStaffMemberAdmin ? 1 : 0) +
@@ -2084,6 +2085,7 @@ export default function HomePage() {
 
               <div className={cn("relative grid gap-2.5 sm:gap-3.5", memberGridCols)}>
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-800 to-teal-900 text-amber-200" />
+                <MenuCard surface="onDark" to="/e-majalah" icon={BookOpen} label="E-Majalah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard
                   surface="onDark"
                   icon={BookPlus}
