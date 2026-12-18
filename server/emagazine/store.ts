@@ -181,7 +181,7 @@ export async function lookupEmagazineById(magazineId: string): Promise<EMagazine
 
   const state = await loadEmagazineState();
   const localMatch = state.magazines.find((m) => m.id === cleanId);
-  if (localMatch) return localMatch;
+  if (localMatch && localMatch.is_published) return localMatch;
 
   try {
     const projectId = firebaseConfig.projectId;
@@ -191,12 +191,12 @@ export async function lookupEmagazineById(magazineId: string): Promise<EMagazine
     const timer = setTimeout(() => controller.abort(), 5000);
     try {
       const resp = await fetch(url, { signal: controller.signal });
-      if (!resp.ok) return null;
+      if (!resp.ok) return localMatch || null;
       const docJson = (await resp.json()) as { fields?: Record<string, any> };
       const f = docJson?.fields;
-      if (!f) return null;
+      if (!f) return localMatch || null;
       const fileId = String(parseFirestoreScalar(f.google_drive_file_id) || '').trim();
-      if (!DRIVE_FILE_ID_RE.test(fileId)) return null;
+      if (!DRIVE_FILE_ID_RE.test(fileId)) return localMatch || null;
       return {
         id: cleanId,
         title: String(parseFirestoreScalar(f.title) || 'E-Majalah HW'),
@@ -216,7 +216,7 @@ export async function lookupEmagazineById(magazineId: string): Promise<EMagazine
       clearTimeout(timer);
     }
   } catch {
-    return null;
+    return localMatch || null;
   }
 }
 

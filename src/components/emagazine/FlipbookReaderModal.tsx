@@ -33,11 +33,21 @@ interface FlipbookReaderModalProps {
   onClose: () => void;
 }
 
-const MAX_ZOOM = 2.2;
+const MAX_ZOOM = 2.25;
 const MIN_ZOOM = 0.75;
 const ZOOM_STEP = 0.25;
 const RENDER_BUFFER_RADIUS = 3;
 const EVICT_DISTANCE = 8;
+
+function getVisibleSpreadPages(page: number, total: number, isPortrait: boolean): number[] {
+  const safePage = Math.max(1, Math.min(total, page));
+  if (isPortrait || safePage === 1 || total <= 1) {
+    return [safePage];
+  }
+  const left = safePage % 2 === 0 ? safePage : safePage - 1;
+  const right = Math.min(total, left + 1);
+  return right > left ? [left, right] : [left];
+}
 
 export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
   magazine,
@@ -47,17 +57,21 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
   const modalRootRef = useRef<HTMLDivElement | null>(null);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const bookMountRef = useRef<HTMLDivElement | null>(null);
+  const thumbScrollRef = useRef<HTMLDivElement | null>(null);
 
   const pageFlipRef = useRef<PageFlip | null>(null);
   const pdfDocRef = useRef<PdfJsTypes.PDFDocumentProxy | null>(null);
   const loadingTaskRef = useRef<PdfJsTypes.PDFDocumentLoadingTask | null>(null);
   const pageElementsRef = useRef<HTMLDivElement[]>([]);
-  const renderedPagesRef = useRef<Set<number>>(new Set());
+  const renderedZoomRef = useRef<Map<number, number>>(new Map());
   const inFlightPagesRef = useRef<Map<number, Promise<void>>>(new Map());
   const activeRenderTasksRef = useRef<Map<number, PdfJsTypes.RenderTask>>(new Map());
   const pageFlipSizeKeyRef = useRef<string>('');
+  const zoomRef = useRef<number>(1);
+  const currentPageRef = useRef<number>(1);
 
   const [loading, setLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState<number>(0);
   const [error, setError] = useState<EMagazineFriendlyError | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -76,6 +90,13 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
   const [thumbnailUrls, setThumbnailUrls] = useState<Record<number, string>>({});
   const thumbInFlightRef = useRef<Set<number>>(new Set());
+  const thumbQueueRef = useRef<number[]>([]);
+  const thumbWorkerRunningRef = useRef<boolean>(false);
+  const thumbUrlsRef = useRef<Record<number, string>>({});
+
+  zoomRef.current = zoom;
+  currentPageRef.current = currentPage;
+  thumbUrlsRef.current = thumbnailUrls;
 
   // 1. Lock body scroll & restore exact scroll position on close
   useEffect(() => {
@@ -94,7 +115,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
     };
   }, [magazine]);
 
-  // 2. Escape & Arrow keyboard shortcuts
+  // 2. Escape, Arrow, and Zoom keyboard shortcuts
   useEffect(() => {
     if (!magazine) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -121,41 +142,75 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       } else if (e.key === 'End') {
         e.preventDefault();
         if (totalPages > 0) pageFlipRef.current?.flip(totalPages - 1, 'bottom');
+      } else if ((e.key === '+' || e.key === '=') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setZoom((z) => Math.min(MAX_ZOOM, Number((z + ZOOM_STEP).toFixed(2))));
+      } else if (e.key === '-' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setZoom((z) => Math.max(MIN_ZOOM, Number((z - ZOOM_STEP).toFixed(2))));
+      } else if (e.key === '0' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setZoom(1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [magazine, onClose, totalPages]);
 
-  // 3. Measure stage viewport dynamically on resize / orientation change
+  // 3. Measure stage viewport dynamically with debounce to avoid PageFlip rebuild thrashing
   useEffect(() => {
-    const updateSize = () => {
+    let timer: number | null = null;
+    const applySize = () => {
+      let nextW = window.innerWidth;
+      let nextH = Math.max(320, window.innerHeight - 136);
       if (stageViewportRef.current) {
         const rect = stageViewportRef.current.getBoundingClientRect();
         if (rect.width > 120 && rect.height > 120) {
-          setStageSize({ width: rect.width, height: rect.height });
-          return;
+          nextW = Math.round(rect.width);
+          nextH = Math.round(rect.height);
         }
       }
-      setStageSize({
-        width: window.innerWidth,
-        height: Math.max(320, window.innerHeight - 136)
+      setStageSize((prev) => {
+        if (Math.abs(prev.width - nextW) <= 8 && Math.abs(prev.height - nextH) <= 8) {
+          return prev;
+        }
+        return { width: nextW, height: nextH };
       });
     };
 
-    updateSize();
+    const scheduleSize = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(applySize, 140);
+    };
+
+    applySize();
     const ro = typeof ResizeObserver !== 'undefined' && stageViewportRef.current
-      ? new ResizeObserver(updateSize)
+      ? new ResizeObserver(scheduleSize)
       : null;
     if (ro && stageViewportRef.current) ro.observe(stageViewportRef.current);
-    window.addEventListener('resize', updateSize);
-    window.addEventListener('orientationchange', updateSize);
+    window.addEventListener('resize', scheduleSize);
+    window.addEventListener('orientationchange', scheduleSize);
     return () => {
+      if (timer !== null) window.clearTimeout(timer);
       ro?.disconnect();
-      window.removeEventListener('resize', updateSize);
-      window.removeEventListener('orientationchange', updateSize);
+      window.removeEventListener('resize', scheduleSize);
+      window.removeEventListener('orientationchange', scheduleSize);
     };
   }, [showThumbnails]);
+
+  // Ctrl/Cmd + mouse wheel zoom on reading stage
+  useEffect(() => {
+    const el = stageViewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+      setZoom((z) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((z + delta).toFixed(2)))));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -186,21 +241,41 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       singleH = singleW / safeRatio;
     }
 
+    const finalSingleW = Math.max(200, Math.floor(singleW));
+    const finalSingleH = Math.max(260, Math.floor(singleH));
     return {
       isPortraitMode,
-      singleW: Math.max(200, Math.floor(singleW)),
-      singleH: Math.max(260, Math.floor(singleH))
+      singleW: finalSingleW,
+      singleH: finalSingleH,
+      spreadW: isPortraitMode ? finalSingleW : finalSingleW * 2
     };
   }, [stageSize, pageRatio]);
 
   const renderPageIntoSlot = useCallback(
-    async (pageNum: number, singleW: number) => {
+    async (pageNum: number, singleW: number, forceUpgrade = false) => {
       const pdfDoc = pdfDocRef.current;
       if (!pdfDoc) return;
       if (pageNum < 1 || pageNum > pdfDoc.numPages) return;
-      if (renderedPagesRef.current.has(pageNum)) return;
-      if (inFlightPagesRef.current.has(pageNum)) {
+
+      const currentZoomBoost = zoomRef.current > 1.15 ? Math.min(zoomRef.current, 2.0) : 1.15;
+      const existingZoom = renderedZoomRef.current.get(pageNum);
+      if (existingZoom !== undefined && (!forceUpgrade || existingZoom >= currentZoomBoost - 0.05)) {
+        return;
+      }
+
+      if (!forceUpgrade && inFlightPagesRef.current.has(pageNum)) {
         return inFlightPagesRef.current.get(pageNum);
+      }
+
+      // Cancel any prior render task on this page before starting a fresh high-res render
+      const priorTask = activeRenderTasksRef.current.get(pageNum);
+      if (priorTask) {
+        try {
+          priorTask.cancel();
+        } catch {
+          // ignore
+        }
+        activeRenderTasksRef.current.delete(pageNum);
       }
 
       const slotEl = pageElementsRef.current[pageNum - 1];
@@ -209,40 +284,51 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       const taskPromise = (async () => {
         try {
           const page = await pdfDoc.getPage(pageNum);
-          if (!pdfDocRef.current) return;
+          if (pdfDocRef.current !== pdfDoc) return;
 
           const baseViewport = page.getViewport({ scale: 1 });
           const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
-          const zoomBoost = zoom > 1.15 ? Math.min(zoom, 1.8) : 1.15;
-          const desiredPxW = Math.max(480, Math.round(singleW * dpr * zoomBoost));
-          const scale = Math.min(3, Math.max(0.5, desiredPxW / Math.max(1, baseViewport.width)));
+          const desiredPxW = Math.max(480, Math.round(singleW * dpr * currentZoomBoost));
+          const scale = Math.min(3.2, Math.max(0.5, desiredPxW / Math.max(1, baseViewport.width)));
           const viewport = page.getViewport({ scale });
 
-          let canvas = slotEl.querySelector('canvas.emag-page-canvas') as HTMLCanvasElement | null;
-          if (!canvas) {
-            canvas = document.createElement('canvas');
-            canvas.className = 'emag-page-canvas w-full h-full block object-contain bg-white select-none';
-            slotEl.appendChild(canvas);
-          }
+          // Render onto a fresh canvas then swap atomically to avoid flicker & PDF.js concurrent-canvas errors
+          const nextCanvas = document.createElement('canvas');
+          nextCanvas.className = 'emag-page-canvas w-full h-full block object-contain bg-white select-none';
+          nextCanvas.width = Math.max(1, Math.floor(viewport.width));
+          nextCanvas.height = Math.max(1, Math.floor(viewport.height));
 
-          canvas.width = Math.max(1, Math.floor(viewport.width));
-          canvas.height = Math.max(1, Math.floor(viewport.height));
-
-          const ctx = canvas.getContext('2d', { alpha: false });
+          const ctx = nextCanvas.getContext('2d', { alpha: false });
           if (!ctx) return;
 
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
 
           const renderTask = page.render({
             canvasContext: ctx,
             viewport,
-            canvas
+            canvas: nextCanvas
           });
           activeRenderTasksRef.current.set(pageNum, renderTask);
 
           await renderTask.promise;
-          renderedPagesRef.current.add(pageNum);
+
+          if (pdfDocRef.current !== pdfDoc || pageElementsRef.current[pageNum - 1] !== slotEl) {
+            nextCanvas.width = 0;
+            nextCanvas.height = 0;
+            return;
+          }
+
+          const prevCanvas = slotEl.querySelector('canvas.emag-page-canvas') as HTMLCanvasElement | null;
+          if (prevCanvas) {
+            prevCanvas.replaceWith(nextCanvas);
+            prevCanvas.width = 0;
+            prevCanvas.height = 0;
+          } else {
+            slotEl.appendChild(nextCanvas);
+          }
+
+          renderedZoomRef.current.set(pageNum, currentZoomBoost);
 
           const placeholder = slotEl.querySelector('.emag-page-loading');
           if (placeholder) {
@@ -254,19 +340,25 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
             // Keep loading indicator subtle
           }
         } finally {
-          activeRenderTasksRef.current.delete(pageNum);
-          inFlightPagesRef.current.delete(pageNum);
+          if (activeRenderTasksRef.current.get(pageNum) && !forceUpgrade) {
+            activeRenderTasksRef.current.delete(pageNum);
+          } else {
+            activeRenderTasksRef.current.delete(pageNum);
+          }
+          if (inFlightPagesRef.current.get(pageNum) === taskPromise) {
+            inFlightPagesRef.current.delete(pageNum);
+          }
         }
       })();
 
       inFlightPagesRef.current.set(pageNum, taskPromise);
       return taskPromise;
     },
-    [zoom]
+    []
   );
 
   const cleanupDistantPages = useCallback((centerPage: number) => {
-    for (const renderedPage of Array.from<number>(renderedPagesRef.current)) {
+    for (const renderedPage of Array.from<number>(renderedZoomRef.current.keys())) {
       if (Math.abs(renderedPage - centerPage) > EVICT_DISTANCE) {
         const slotEl = pageElementsRef.current[renderedPage - 1];
         const canvas = slotEl?.querySelector('canvas.emag-page-canvas') as HTMLCanvasElement | null;
@@ -279,7 +371,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         if (placeholder) {
           placeholder.style.opacity = '1';
         }
-        renderedPagesRef.current.delete(renderedPage);
+        renderedZoomRef.current.delete(renderedPage);
       }
     }
   }, []);
@@ -299,23 +391,27 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       }
 
       for (const p of order) {
-        void renderPageIntoSlot(p, layoutMetrics.singleW);
+        void renderPageIntoSlot(p, layoutMetrics.singleW, false);
       }
       cleanupDistantPages(centerPage);
     },
     [cleanupDistantPages, layoutMetrics.singleW, renderPageIntoSlot]
   );
 
+  // Re-render visible spread crisply when zoomed in
   useEffect(() => {
     if (!pdfDocRef.current || loading || error) return;
-    if (zoom > 1.25) {
-      renderedPagesRef.current.delete(currentPage);
-      renderedPagesRef.current.delete(currentPage + 1);
-      renderVisibleWindow(currentPage);
-    }
-  }, [zoom, currentPage, loading, error, renderVisibleWindow]);
+    if (zoom <= 1.15) return;
+    const timer = window.setTimeout(() => {
+      const visible = getVisibleSpreadPages(currentPage, totalPages, layoutMetrics.isPortraitMode);
+      for (const p of visible) {
+        void renderPageIntoSlot(p, layoutMetrics.singleW, true);
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [zoom, currentPage, totalPages, layoutMetrics.isPortraitMode, layoutMetrics.singleW, loading, error, renderPageIntoSlot]);
 
-  // 4. Load PDF document from Drive Proxy + initialize PageFlip
+  // 4. Load PDF document (local asset or Drive Proxy) + initialize metadata
   useEffect(() => {
     if (!magazine) return;
     const abortCtrl = new AbortController();
@@ -331,7 +427,10 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       }
       activeRenderTasksRef.current.clear();
       inFlightPagesRef.current.clear();
-      renderedPagesRef.current.clear();
+      renderedZoomRef.current.clear();
+      thumbQueueRef.current = [];
+      thumbInFlightRef.current.clear();
+      thumbWorkerRunningRef.current = false;
 
       if (pageFlipRef.current) {
         try {
@@ -377,11 +476,14 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
     const bootReader = async () => {
       setLoading(true);
+      setLoadProgress(0);
       setError(null);
       setCurrentPage(1);
       setJumpInput('1');
+      setZoom(1);
       setThumbnailUrls({});
       thumbInFlightRef.current.clear();
+      thumbQueueRef.current = [];
 
       await cleanupPdfAndFlip();
       if (cancelled) return;
@@ -390,11 +492,15 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         const sessionToken = await emagazineService.ensureSessionToken();
         const { loadingTask, pdfDoc } = await openDrivePdfDocument({
           fileId: magazine.google_drive_file_id,
+          pdfUrl: magazine.google_drive_url,
           resourceKey: magazine.resource_key,
           magazineId: magazine.id,
           preview: isPreview || !magazine.is_published,
           sessionToken,
-          signal: abortCtrl.signal
+          signal: abortCtrl.signal,
+          onProgress: (pct) => {
+            if (!cancelled) setLoadProgress(pct);
+          }
         });
 
         loadingTaskRef.current = loadingTask;
@@ -450,7 +556,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       return;
     }
 
-    const preservePageIdx = Math.max(0, Math.min(totalPages - 1, currentPage - 1));
+    const preservePageIdx = Math.max(0, Math.min(totalPages - 1, currentPageRef.current - 1));
 
     for (const task of activeRenderTasksRef.current.values()) {
       try {
@@ -461,7 +567,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
     }
     activeRenderTasksRef.current.clear();
     inFlightPagesRef.current.clear();
-    renderedPagesRef.current.clear();
+    renderedZoomRef.current.clear();
 
     if (pageFlipRef.current) {
       try {
@@ -517,7 +623,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         maxHeight: 2000,
         startPage: preservePageIdx,
         drawShadow: true,
-        flippingTime: 650,
+        flippingTime: 600,
         usePortrait: layoutMetrics.isPortraitMode,
         startZIndex: 10,
         autoSize: false,
@@ -554,46 +660,112 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
     }
   }, [currentPage, loading, error, renderVisibleWindow]);
 
+  // 6. Lazy-render thumbnails via IntersectionObserver so 300-page books open instantly
   useEffect(() => {
     if (!showThumbnails || !pdfDocRef.current || loading || error) return;
+    const container = thumbScrollRef.current;
+    if (!container) return;
+
     let cancelled = false;
     const pdfDoc = pdfDocRef.current;
 
-    const loadThumbnails = async () => {
-      for (let p = 1; p <= totalPages; p++) {
-        if (cancelled) break;
-        if (thumbnailUrls[p] || thumbInFlightRef.current.has(p)) continue;
-        thumbInFlightRef.current.add(p);
-        try {
-          const page = await pdfDoc.getPage(p);
-          const vp0 = page.getViewport({ scale: 1 });
-          const scale = Math.min(0.45, 110 / Math.max(1, vp0.width));
-          const vp = page.getViewport({ scale });
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.floor(vp.width));
-          canvas.height = Math.max(1, Math.floor(vp.height));
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
-            const url = canvas.toDataURL('image/jpeg', 0.72);
-            if (!cancelled) {
-              setThumbnailUrls((prev) => ({ ...prev, [p]: url }));
+    const drainQueue = async () => {
+      if (thumbWorkerRunningRef.current) return;
+      thumbWorkerRunningRef.current = true;
+      try {
+        while (!cancelled && thumbQueueRef.current.length > 0) {
+          const p = thumbQueueRef.current.shift()!;
+          if (thumbUrlsRef.current[p] || thumbInFlightRef.current.has(p)) continue;
+          thumbInFlightRef.current.add(p);
+          try {
+            const page = await pdfDoc.getPage(p);
+            if (cancelled || pdfDocRef.current !== pdfDoc) {
+              page.cleanup();
+              break;
             }
+            const vp0 = page.getViewport({ scale: 1 });
+            const scale = Math.min(0.42, 108 / Math.max(1, vp0.width));
+            const vp = page.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.floor(vp.width));
+            canvas.height = Math.max(1, Math.floor(vp.height));
+            const ctx = canvas.getContext('2d', { alpha: false });
+            if (ctx) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+              const url = canvas.toDataURL('image/jpeg', 0.7);
+              if (!cancelled && pdfDocRef.current === pdfDoc) {
+                setThumbnailUrls((prev) => ({ ...prev, [p]: url }));
+              }
+            }
+            canvas.width = 0;
+            canvas.height = 0;
+            page.cleanup();
+            // Yield briefly so reading page turns remain smooth
+            await new Promise((r) => window.setTimeout(r, 12));
+          } catch {
+            // skip failed thumbnail gently
+          } finally {
+            thumbInFlightRef.current.delete(p);
           }
-          canvas.width = 0;
-          canvas.height = 0;
-          page.cleanup();
-        } catch {
-          // skip failed thumbnail gently
         }
+      } finally {
+        thumbWorkerRunningRef.current = false;
       }
     };
 
-    void loadThumbnails();
+    const enqueuePage = (p: number) => {
+      if (p < 1 || p > totalPages) return;
+      if (thumbUrlsRef.current[p] || thumbInFlightRef.current.has(p)) return;
+      if (!thumbQueueRef.current.includes(p)) {
+        thumbQueueRef.current.push(p);
+      }
+      void drainQueue();
+    };
+
+    // Scroll active page thumbnail into view gently when drawer opens
+    const activeBtn = container.querySelector(`[data-thumb-page="${currentPageRef.current}"]`) as HTMLElement | null;
+    if (activeBtn) {
+      activeBtn.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+    }
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const pageAttr = Number((entry.target as HTMLElement).dataset.thumbPage || 0);
+            if (pageAttr > 0) enqueuePage(pageAttr);
+          }
+        },
+        {
+          root: container,
+          rootMargin: '260px 0px',
+          threshold: 0.01
+        }
+      );
+
+      const items = container.querySelectorAll('[data-thumb-page]');
+      items.forEach((el) => io.observe(el));
+
+      return () => {
+        cancelled = true;
+        thumbQueueRef.current = [];
+        io.disconnect();
+      };
+    }
+
+    // Fallback for environments without IntersectionObserver: render around currentPage
+    const fallbackStart = Math.max(1, currentPageRef.current - 6);
+    const fallbackEnd = Math.min(totalPages, currentPageRef.current + 12);
+    for (let p = fallbackStart; p <= fallbackEnd; p++) {
+      enqueuePage(p);
+    }
+
     return () => {
       cancelled = true;
+      thumbQueueRef.current = [];
     };
   }, [showThumbnails, totalPages, loading, error]);
 
@@ -651,13 +823,14 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
     }
   };
 
-  const spreadLabel = (() => {
-    if (layoutMetrics.isPortraitMode || currentPage === 1 || (currentPage === totalPages && totalPages % 2 === 0)) {
-      return `${currentPage} / ${totalPages}`;
-    }
-    const rightPage = Math.min(totalPages, currentPage + 1);
-    return rightPage > currentPage ? `${currentPage}–${rightPage} / ${totalPages}` : `${currentPage} / ${totalPages}`;
-  })();
+  const visibleSpreadPages = getVisibleSpreadPages(currentPage, totalPages, layoutMetrics.isPortraitMode);
+  const spreadLabel =
+    visibleSpreadPages.length > 1
+      ? `${visibleSpreadPages[0]}–${visibleSpreadPages[1]} / ${totalPages}`
+      : `${visibleSpreadPages[0]} / ${totalPages}`;
+
+  const scaledBookW = Math.ceil(layoutMetrics.spreadW * zoom);
+  const scaledBookH = Math.ceil(layoutMetrics.singleH * zoom);
 
   return (
     <div
@@ -736,26 +909,36 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         <div
           ref={stageViewportRef}
           className={cn(
-            'flex-1 min-w-0 min-h-0 flex items-center justify-center p-2 sm:p-5',
-            zoom > 1.01 ? 'overflow-auto' : 'overflow-hidden'
+            'flex-1 min-w-0 min-h-0 flex p-2 sm:p-5',
+            zoom > 1.01 ? 'overflow-auto' : 'overflow-hidden items-center justify-center'
           )}
         >
           {loading && (
-            <div className="flex flex-col items-center justify-center gap-3 p-6 text-center max-w-sm">
+            <div className="m-auto flex flex-col items-center justify-center gap-3 p-6 text-center max-w-sm">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
                 <Loader2 size={24} className="animate-spin" />
               </div>
-              <div className="space-y-1">
-                <p className="text-sm font-bold text-white">Menyiapkan E-Majalah...</p>
+              <div className="space-y-1.5 w-full">
+                <p className="text-sm font-bold text-white">
+                  Menyiapkan E-Majalah{loadProgress > 0 && loadProgress < 100 ? ` (${loadProgress}%)` : '...'}
+                </p>
                 <p className="text-xs text-slate-400">
                   Memuat dokumen PDF dan menyusun efek halaman flipbook.
                 </p>
+                {loadProgress > 0 && (
+                  <div className="w-48 mx-auto h-1.5 rounded-full bg-white/10 overflow-hidden mt-2">
+                    <div
+                      className="h-full bg-emerald-400 rounded-full transition-all duration-200"
+                      style={{ width: `${Math.min(100, loadProgress)}%` }}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}
 
           {!loading && error && (
-            <div className="max-w-md w-full rounded-2xl bg-slate-900/95 border border-rose-500/35 p-6 text-center space-y-4 shadow-2xl">
+            <div className="m-auto max-w-md w-full rounded-2xl bg-slate-900/95 border border-rose-500/35 p-6 text-center space-y-4 shadow-2xl">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center text-rose-300">
                 <AlertTriangle size={24} />
               </div>
@@ -785,18 +968,30 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
           <div
             className={cn(
-              'transition-transform duration-150 origin-center',
-              loading || error ? 'hidden' : 'flex items-center justify-center'
+              'shrink-0 m-auto',
+              loading || error ? 'hidden' : 'relative'
             )}
-            style={{
-              transform: `scale(${zoom})`,
-              transformOrigin: 'center center'
-            }}
+            style={
+              zoom > 1.01
+                ? {
+                    width: `${scaledBookW}px`,
+                    height: `${scaledBookH}px`
+                  }
+                : undefined
+            }
           >
             <div
-              ref={bookMountRef}
-              className="drop-shadow-[0_24px_55px_rgba(0,0,0,0.65)]"
-            />
+              className="transition-transform duration-150"
+              style={{
+                transform: `scale(${zoom})`,
+                transformOrigin: zoom > 1.01 ? 'top left' : 'center center'
+              }}
+            >
+              <div
+                ref={bookMountRef}
+                className="drop-shadow-[0_24px_55px_rgba(0,0,0,0.65)]"
+              />
+            </div>
           </div>
         </div>
 
@@ -817,19 +1012,18 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
                 <X size={14} />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-2.5 grid grid-cols-2 gap-2 content-start">
+            <div
+              ref={thumbScrollRef}
+              className="flex-1 overflow-y-auto p-2.5 grid grid-cols-2 gap-2 content-start"
+            >
               {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
-                const isActive =
-                  pageNum === currentPage ||
-                  (!layoutMetrics.isPortraitMode &&
-                    currentPage > 1 &&
-                    currentPage < totalPages &&
-                    pageNum === currentPage + 1);
+                const isActive = visibleSpreadPages.includes(pageNum);
                 const thumbSrc = thumbnailUrls[pageNum];
                 return (
                   <button
                     key={pageNum}
                     type="button"
+                    data-thumb-page={pageNum}
                     onClick={() => handleJumpToPage(pageNum)}
                     className={cn(
                       'group flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-all cursor-pointer text-left',

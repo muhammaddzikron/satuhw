@@ -3,18 +3,49 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  increment,
+  limit,
   onSnapshot,
-  setDoc
+  query,
+  setDoc,
+  updateDoc
 } from 'firebase/firestore';
-import { db, isFirestoreQuotaPaused, markFirestoreQuotaExceeded } from '../lib/firebase';
+import {
+  db,
+  isFirestoreQuotaError,
+  isFirestoreQuotaPaused,
+  markFirestoreQuotaExceeded
+} from '../lib/firebase';
 import { useAuthStore } from '../store/useAuthStore';
 import type { EMagazine, User } from '../types';
 import { safeStorageSet } from '../utils/safeStorage';
 
+const MAX_QUERY_LIMIT = 100;
+
 const COLLECTION_NAME = 'e_magazines';
 const LOCAL_CACHE_KEY = 'satuhw_emagazines_cache_v1';
+const DELETED_SEEDS_KEY = 'satuhw_emagazines_deleted_seeds_v1';
 const VIEWED_SESSION_KEY = 'satuhw_viewed_emagazines_v1';
 const VIEW_DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+export const DEFAULT_SAMPLE_EMAGAZINES: EMagazine[] = [
+  {
+    id: 'emag-selamanya-memandu-hw',
+    title: 'Selamanya Memandu — Novel Kepanduan Hizbul Wathan',
+    google_drive_url: '/assets/aistudio/Buku_Novel_HW_967b4677.pdf',
+    google_drive_file_id: 'local-aistudio-buku-novel-hw-967b4677',
+    cover_url: '/assets/emagazine-selamanya-memandu-cover.jpg',
+    cover_aspect_ratio: 0.70445,
+    total_pages: 297,
+    is_published: true,
+    view_count: 0,
+    created_by: 'super-admin',
+    created_by_name: 'Admin SATU HW',
+    created_at: '2025-10-01T00:00:00.000Z',
+    updated_at: '2025-10-01T00:00:00.000Z',
+    published_at: '2025-10-01T00:00:00.000Z'
+  }
+];
 
 let cachedSessionToken: string | null = null;
 let cachedSessionUserKey: string | null = null;
@@ -84,6 +115,49 @@ function writeLocalMagazines(items: EMagazine[]): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function readDeletedSeedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DELETED_SEEDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.map((id) => String(id || '').trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDeletedSeedIds(ids: Set<string>): void {
+  try {
+    safeStorageSet(DELETED_SEEDS_KEY, Array.from(ids));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function markSeedDeleted(id: string): void {
+  const deleted = readDeletedSeedIds();
+  deleted.add(id);
+  writeDeletedSeedIds(deleted);
+}
+
+function unmarkSeedDeleted(id: string): void {
+  const deleted = readDeletedSeedIds();
+  if (deleted.delete(id)) {
+    writeDeletedSeedIds(deleted);
+  }
+}
+
+function withActiveSampleSeeds(items: EMagazine[]): EMagazine[] {
+  const deletedIds = readDeletedSeedIds();
+  const filtered = items.filter((item) => !deletedIds.has(item.id));
+  const existingIds = new Set(filtered.map((item) => item.id));
+  const missingSeeds = DEFAULT_SAMPLE_EMAGAZINES.filter(
+    (seed) => !deletedIds.has(seed.id) && !existingIds.has(seed.id)
+  );
+  return sortMagazinesNewest([...filtered, ...missingSeeds]);
 }
 
 function emitEmagazineUpdated(): void {
@@ -190,30 +264,37 @@ export const emagazineService = {
     }
   },
 
+  getCachedMagazines(options: { includeAll?: boolean } = {}): EMagazine[] {
+    const includeAll = Boolean(options.includeAll);
+    const seeded = withActiveSampleSeeds(readLocalMagazines());
+    return includeAll ? seeded : seeded.filter((m) => m.is_published);
+  },
+
   async listMagazines(options: { includeAll?: boolean } = {}): Promise<EMagazine[]> {
     const includeAll = Boolean(options.includeAll);
     const localItems = readLocalMagazines();
     let merged = localItems;
+    let firestoreOk = false;
 
     if (!isFirestoreQuotaPaused()) {
       try {
-        const snap = await getDocs(collection(db, COLLECTION_NAME));
+        const snap = await getDocs(query(collection(db, COLLECTION_NAME), limit(MAX_QUERY_LIMIT)));
+        firestoreOk = true;
         const remote = snap.docs
           .map((d) => normalizeEmagazineRecord({ ...d.data(), id: d.id }))
           .filter((m) => Boolean(m.id && m.google_drive_file_id));
-        merged = mergeMagazines(remote, localItems);
+        merged = remote.length > 0 ? remote : localItems;
         if (remote.length > 0) {
-          writeLocalMagazines(merged);
+          writeLocalMagazines(withActiveSampleSeeds(remote));
         }
       } catch (err: any) {
-        const msg = String(err?.message || '').toLowerCase();
-        if (String(err?.code || '').toLowerCase() === 'resource-exhausted' || msg.includes('quota')) {
+        if (isFirestoreQuotaError(err)) {
           markFirestoreQuotaExceeded();
         }
       }
     }
 
-    if (merged.length === 0) {
+    if (!firestoreOk || merged.length === 0) {
       try {
         const token = includeAll ? await this.ensureSessionToken() : null;
         const headers: Record<string, string> = {};
@@ -221,14 +302,20 @@ export const emagazineService = {
         const resp = await fetch(`/api/emagazine/list${includeAll ? '?all=1' : ''}`, { headers });
         if (resp.ok) {
           const data = await resp.json();
-          if (Array.isArray(data?.magazines)) {
-            merged = sortMagazinesNewest(data.magazines.map(normalizeEmagazineRecord));
-            writeLocalMagazines(merged);
+          if (Array.isArray(data?.magazines) && data.magazines.length > 0) {
+            const serverItems = data.magazines.map(normalizeEmagazineRecord);
+            merged = mergeMagazines(serverItems, merged);
+            writeLocalMagazines(withActiveSampleSeeds(merged));
           }
         }
       } catch {
         // ignore fallback error
       }
+    }
+
+    merged = withActiveSampleSeeds(merged);
+    if (localItems.length === 0 && merged.length > 0) {
+      writeLocalMagazines(merged);
     }
 
     return includeAll ? merged : merged.filter((m) => m.is_published);
@@ -239,25 +326,27 @@ export const emagazineService = {
     options: { includeAll?: boolean } = {}
   ): () => void {
     const includeAll = Boolean(options.includeAll);
-    const filterItems = (list: EMagazine[]) =>
-      includeAll ? sortMagazinesNewest(list) : sortMagazinesNewest(list.filter((m) => m.is_published));
+    const filterItems = (list: EMagazine[]) => {
+      const seeded = withActiveSampleSeeds(list);
+      return includeAll ? seeded : seeded.filter((m) => m.is_published);
+    };
 
     onData(filterItems(readLocalMagazines()));
 
     let unsubFirestore: (() => void) | null = null;
     if (!isFirestoreQuotaPaused()) {
       unsubFirestore = onSnapshot(
-        collection(db, COLLECTION_NAME),
+        query(collection(db, COLLECTION_NAME), limit(MAX_QUERY_LIMIT)),
         (snapshot) => {
           const remote = snapshot.docs
             .map((d) => normalizeEmagazineRecord({ ...d.data(), id: d.id }))
             .filter((m) => Boolean(m.id && m.google_drive_file_id));
-          writeLocalMagazines(remote);
-          onData(filterItems(remote));
+          const withSeeds = withActiveSampleSeeds(remote);
+          writeLocalMagazines(withSeeds);
+          onData(filterItems(withSeeds));
         },
         (err: any) => {
-          const msg = String(err?.message || '').toLowerCase();
-          if (String(err?.code || '').toLowerCase() === 'resource-exhausted' || msg.includes('quota')) {
+          if (isFirestoreQuotaError(err)) {
             markFirestoreQuotaExceeded();
           }
           onData(filterItems(readLocalMagazines()));
@@ -284,8 +373,13 @@ export const emagazineService = {
     }
   ): Promise<EMagazine> {
     const now = new Date().toISOString();
+    if (payload.id) {
+      unmarkSeedDeleted(payload.id);
+    }
     const existingList = readLocalMagazines();
-    const existing = payload.id ? existingList.find((m) => m.id === payload.id) : undefined;
+    const existing = payload.id
+      ? withActiveSampleSeeds(existingList).find((m) => m.id === payload.id)
+      : undefined;
     const id = payload.id || `emag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
     const record: EMagazine = normalizeEmagazineRecord({
@@ -301,7 +395,15 @@ export const emagazineService = {
     });
 
     if (!isFirestoreQuotaPaused()) {
-      await setDoc(doc(db, COLLECTION_NAME, id), stripUndefined(record));
+      try {
+        await setDoc(doc(db, COLLECTION_NAME, id), stripUndefined(record));
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+        } else {
+          throw err;
+        }
+      }
     }
 
     const updatedLocal = mergeMagazines([record], existingList);
@@ -335,8 +437,18 @@ export const emagazineService = {
 
   async deleteMagazine(id: string): Promise<void> {
     if (!id) return;
+    if (DEFAULT_SAMPLE_EMAGAZINES.some((seed) => seed.id === id)) {
+      markSeedDeleted(id);
+    }
     if (!isFirestoreQuotaPaused()) {
-      await deleteDoc(doc(db, COLLECTION_NAME, id));
+      try {
+        await deleteDoc(doc(db, COLLECTION_NAME, id));
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+        }
+        // ignore if seed does not exist in Firestore yet
+      }
     }
     const remaining = readLocalMagazines().filter((m) => m.id !== id);
     writeLocalMagazines(remaining);
@@ -377,16 +489,19 @@ export const emagazineService = {
     };
 
     const existingList = readLocalMagazines();
-    writeLocalMagazines(
-      existingList.map((m) => (m.id === magazine.id ? { ...m, view_count: nextCount } : m))
-    );
+    writeLocalMagazines(mergeMagazines(existingList, [updatedRecord]));
     emitEmagazineUpdated();
 
     if (!isFirestoreQuotaPaused()) {
       try {
-        await setDoc(doc(db, COLLECTION_NAME, magazine.id), stripUndefined(updatedRecord), { merge: true });
-      } catch {
-        // non-blocking view increment
+        await updateDoc(doc(db, COLLECTION_NAME, magazine.id), {
+          view_count: increment(1)
+        });
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+        }
+        // non-blocking view increment (e.g. local sample seed not persisted in Firestore)
       }
     }
 

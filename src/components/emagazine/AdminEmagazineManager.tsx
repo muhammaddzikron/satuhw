@@ -22,7 +22,7 @@ import { emagazineService } from '../../services/emagazineService';
 import {
   formatMagazineDate,
   inspectAndExtractDrivePdfCover,
-  parseGoogleDrivePdfUrl,
+  parseEmagazinePdfSource,
   type EMagazineFriendlyError,
   type InspectedDrivePdfResult
 } from '../../utils/emagazineUtils';
@@ -69,22 +69,18 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
 
   useEffect(() => {
     setLoading(true);
+    let syncedOnce = false;
     const unsub = emagazineService.subscribeMagazines(
       (items) => {
         setMagazines(items);
         setLoading(false);
+        if (!syncedOnce && items.length > 0) {
+          syncedOnce = true;
+          void emagazineService.syncToServer(items);
+        }
       },
       { includeAll: true }
     );
-
-    void emagazineService
-      .listMagazines({ includeAll: true })
-      .then((items) => {
-        setMagazines(items);
-        setLoading(false);
-        void emagazineService.syncToServer(items);
-      })
-      .catch(() => setLoading(false));
 
     return () => unsub();
   }, []);
@@ -146,7 +142,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
 
   const runPdfInspection = useCallback(async (rawUrl: string): Promise<InspectedDrivePdfResult | null> => {
     const trimmedUrl = rawUrl.trim();
-    const parsed = parseGoogleDrivePdfUrl(trimmedUrl);
+    const parsed = parseEmagazinePdfSource(trimmedUrl);
     if (parsed.ok === false) {
       setFormError(parsed.error);
       setInspectedData(null);
@@ -202,7 +198,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
     if (trimmed === inspectedSourceUrl && inspectedData) {
       return;
     }
-    const parsed = parseGoogleDrivePdfUrl(trimmed);
+    const parsed = parseEmagazinePdfSource(trimmed);
     if (parsed.ok === false) {
       return;
     }
@@ -228,7 +224,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
       return;
     }
 
-    const parsed = parseGoogleDrivePdfUrl(cleanUrl);
+    const parsed = parseEmagazinePdfSource(cleanUrl);
     if (parsed.ok === false) {
       setFormError(parsed.error);
       return;
@@ -760,7 +756,8 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                   <Link2 size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                   <input
                     id="emag-drive-url"
-                    type="url"
+                    type="text"
+                    inputMode="url"
                     required
                     value={driveUrlInput}
                     onChange={(e) => setDriveUrlInput(e.target.value)}

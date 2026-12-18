@@ -12,24 +12,36 @@ export default function EmagazinePage() {
   const [activeMagazine, setActiveMagazine] = useState<EMagazine | null>(null);
 
   useEffect(() => {
-    setLoading(true);
-    const unsub = emagazineService.subscribeMagazines(
-      (items) => {
-        setMagazines(items);
-        setLoading(false);
-      },
-      { includeAll: false }
-    );
+    let active = true;
+    const cached = emagazineService.getCachedMagazines({ includeAll: false });
+    if (cached.length > 0) {
+      setMagazines(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
 
     void emagazineService
       .listMagazines({ includeAll: false })
       .then((items) => {
+        if (!active) return;
         setMagazines(items);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        if (active) setLoading(false);
+      });
 
-    return () => unsub();
+    const onLocalUpdate = () => {
+      if (!active) return;
+      setMagazines(emagazineService.getCachedMagazines({ includeAll: false }));
+    };
+    window.addEventListener('emagazines_updated', onLocalUpdate);
+
+    return () => {
+      active = false;
+      window.removeEventListener('emagazines_updated', onLocalUpdate);
+    };
   }, []);
 
   const filteredMagazines = useMemo(() => {

@@ -63,6 +63,10 @@
       "destination": "/api/drive-audio"
     },
     {
+      "source": "/api/drive-pdf",
+      "destination": "/api/drive-pdf"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

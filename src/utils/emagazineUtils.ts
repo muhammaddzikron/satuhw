@@ -13,6 +13,7 @@ export { pdfjsLib };
 
 const DRIVE_FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const RESOURCE_KEY_RE = /^[a-zA-Z0-9_-]{4,120}$/;
+const LOCAL_PDF_ASSET_RE = /^\/assets\/[a-zA-Z0-9/_-]+\.pdf(?:\?[^#\s]*)?$/i;
 
 export interface ParsedDrivePdfUrl {
   fileId: string;
@@ -36,6 +37,40 @@ export interface EMagazineFriendlyError {
   code: EMagazineErrorCode;
   title: string;
   message: string;
+}
+
+export function isSafeLocalPdfAssetUrl(rawInput: string): boolean {
+  const trimmed = String(rawInput || '').trim();
+  return Boolean(trimmed && !trimmed.includes('..') && LOCAL_PDF_ASSET_RE.test(trimmed));
+}
+
+export function buildLocalPdfAssetFileId(assetUrl: string): string {
+  const cleanPath = String(assetUrl || '')
+    .trim()
+    .split('?')[0]
+    .replace(/^\/assets\//i, '')
+    .replace(/\.pdf$/i, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const base = `local-${cleanPath || 'emagazine-pdf'}`;
+  return (base.length >= 10 ? base : `${base}-emagazine`).slice(0, 110);
+}
+
+export function parseEmagazinePdfSource(
+  rawInput: string
+): { ok: true; data: ParsedDrivePdfUrl } | { ok: false; error: EMagazineFriendlyError } {
+  const trimmed = String(rawInput || '').trim();
+  if (isSafeLocalPdfAssetUrl(trimmed)) {
+    return {
+      ok: true,
+      data: {
+        fileId: buildLocalPdfAssetFileId(trimmed),
+        normalizedUrl: trimmed
+      }
+    };
+  }
+  return parseGoogleDrivePdfUrl(rawInput);
 }
 
 /**
@@ -163,7 +198,7 @@ export function classifyEmagazineError(err: unknown, serverCode?: string, status
       message: rawMsg || 'E-Majalah ini sedang disembunyikan oleh Admin dan belum tersedia untuk pembaca.'
     };
   }
-  if (code === 'DRIVE_NOT_FOUND' || statusCode === 404) {
+  if (code === 'DRIVE_NOT_FOUND' || code === 'FILE_NOT_FOUND' || statusCode === 404) {
     return {
       code: 'DRIVE_NOT_FOUND',
       title: 'File PDF Tidak Ditemukan',
@@ -184,7 +219,7 @@ export function classifyEmagazineError(err: unknown, serverCode?: string, status
       message: rawMsg || 'Terlalu banyak permintaan atau kuota sementara Google Drive penuh. Silakan coba lagi sebentar lagi.'
     };
   }
-  if (code === 'DRIVE_INVALID_LINK') {
+  if (code === 'DRIVE_INVALID_LINK' || code === 'INVALID_FILE_ID') {
     return {
       code: 'DRIVE_INVALID_LINK',
       title: 'Link Google Drive Tidak Valid',
@@ -229,11 +264,22 @@ export function classifyEmagazineError(err: unknown, serverCode?: string, status
 
 export interface DrivePdfFetchOptions {
   fileId: string;
+  pdfUrl?: string;
   resourceKey?: string;
   magazineId?: string;
   preview?: boolean;
   sessionToken?: string | null;
   signal?: AbortSignal;
+  onProgress?: (percent: number) => void;
+}
+
+function buildEmagazineProxyUrl(options: DrivePdfFetchOptions): string {
+  const params = new URLSearchParams();
+  params.set('fileId', options.fileId);
+  if (options.resourceKey) params.set('rk', options.resourceKey);
+  if (options.magazineId) params.set('magazineId', options.magazineId);
+  if (options.preview) params.set('preview', '1');
+  return `/api/emagazine/pdf?${params.toString()}`;
 }
 
 function buildDrivePdfFallbackUrl(options: DrivePdfFetchOptions): string {
@@ -245,21 +291,28 @@ function buildDrivePdfFallbackUrl(options: DrivePdfFetchOptions): string {
   return `/api/drive-pdf?${params.toString()}`;
 }
 
-export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise<Uint8Array> {
-  const emagParams = new URLSearchParams();
-  emagParams.set('fileId', options.fileId);
-  if (options.resourceKey) emagParams.set('rk', options.resourceKey);
-  if (options.magazineId) emagParams.set('magazineId', options.magazineId);
-  if (options.preview) emagParams.set('preview', '1');
+function attachLoadingProgress(
+  task: pdfjsLib.PDFDocumentLoadingTask,
+  onProgress?: (percent: number) => void
+): void {
+  if (!onProgress) return;
+  task.onProgress = (progressData: { loaded: number; total: number }) => {
+    if (progressData && progressData.total > 0) {
+      const pct = Math.max(1, Math.min(99, Math.round((progressData.loaded / progressData.total) * 100)));
+      onProgress(pct);
+    }
+  };
+}
 
+export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise<Uint8Array> {
   const headers: Record<string, string> = {};
   if (options.sessionToken) {
     headers.Authorization = `Bearer ${options.sessionToken}`;
   }
 
   const endpoints = [
-    { url: `/api/emagazine/pdf?${emagParams.toString()}`, headers },
-    { url: buildDrivePdfFallbackUrl(options), headers: {} as Record<string, string> }
+    { url: buildEmagazineProxyUrl(options), headers },
+    { url: buildDrivePdfFallbackUrl(options), headers }
   ];
 
   let lastError: EMagazineFriendlyError | null = null;
@@ -280,23 +333,27 @@ export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise
     }
 
     if (!response.ok) {
-      let payload: { error?: string; code?: string } = {};
+      let payload: { error?: string; code?: string; message?: string } = {};
       let hasJson = false;
       try {
         payload = await response.json();
-        hasJson = Boolean(payload && (payload.error || payload.code));
+        hasJson = Boolean(payload && (payload.error || payload.code || payload.message));
       } catch {
         // non-json response (e.g. host 404 or 413 payload limit)
       }
 
+      const inferredCode =
+        payload.code ||
+        (payload.error && /^[A-Z0-9_]{3,64}$/.test(payload.error) ? payload.error : undefined);
+      const inferredMessage = payload.message || payload.error || `HTTP ${response.status}`;
+
       const friendly = classifyEmagazineError(
-        new Error(payload.error || `HTTP ${response.status}`),
-        payload.code,
+        new Error(inferredMessage),
+        inferredCode,
         response.status
       );
       lastError = friendly;
 
-      // Definitive non-route client errors (private file, unpublished, non-PDF, rate-limit) can stop unless /api/emagazine route returned non-JSON 404/auth fallback
       const shouldTryNextEndpoint =
         i === 0 &&
         (!hasJson || response.status === 404 || response.status === 403 || response.status >= 500 || response.status === 413);
@@ -311,6 +368,38 @@ export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise
       lastError = classifyEmagazineError(new Error('Endpoint mengembalikan HTML alih-alih PDF.'), 'NOT_A_PDF', 422);
       if (i === 0) continue;
       throw lastError;
+    }
+
+    const totalBytes = Number(response.headers.get('content-length') || 0);
+    if (options.onProgress && response.body && totalBytes > 0) {
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            received += value.byteLength;
+            options.onProgress(Math.max(1, Math.min(99, Math.round((received / totalBytes) * 100))));
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      if (received < 5) {
+        lastError = classifyEmagazineError(new Error('File PDF kosong atau gagal diunduh penuh.'), 'NOT_A_PDF', 422);
+        if (i === 0) continue;
+        throw lastError;
+      }
+      const combined = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return combined;
     }
 
     const buffer = await response.arrayBuffer();
@@ -332,6 +421,46 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
 }> {
   ensurePdfWorker();
 
+  if (options.pdfUrl && isSafeLocalPdfAssetUrl(options.pdfUrl)) {
+    const localUrl = options.pdfUrl.trim();
+    const streamTask = pdfjsLib.getDocument({
+      url: localUrl,
+      rangeChunkSize: 262144,
+      disableAutoFetch: false,
+      disableFontFace: false
+    });
+    attachLoadingProgress(streamTask, options.onProgress);
+    try {
+      const pdfDoc = await streamTask.promise;
+      options.onProgress?.(100);
+      return { loadingTask: streamTask, pdfDoc };
+    } catch (streamErr: any) {
+      await streamTask.destroy().catch(() => {});
+      if (options.signal?.aborted || streamErr?.name === 'AbortError') {
+        throw streamErr;
+      }
+      const response = await fetch(localUrl, { method: 'GET', signal: options.signal });
+      if (!response.ok) {
+        throw classifyEmagazineError(new Error(`HTTP ${response.status}`), undefined, response.status);
+      }
+      const ct = String(response.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        throw classifyEmagazineError(new Error('File lokal tidak ditemukan atau bukan PDF.'), 'NOT_A_PDF', 422);
+      }
+      const buffer = await response.arrayBuffer();
+      if (!buffer || buffer.byteLength < 5) {
+        throw classifyEmagazineError(new Error('File PDF lokal kosong atau rusak.'), 'NOT_A_PDF', 422);
+      }
+      const loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(buffer),
+        disableFontFace: false
+      });
+      const pdfDoc = await loadingTask.promise;
+      options.onProgress?.(100);
+      return { loadingTask, pdfDoc };
+    }
+  }
+
   try {
     const pdfBytes = await fetchDrivePdfBytes(options);
     const loadingTask = pdfjsLib.getDocument({
@@ -339,6 +468,7 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       disableFontFace: false
     });
     const pdfDoc = await loadingTask.promise;
+    options.onProgress?.(100);
     return { loadingTask, pdfDoc };
   } catch (primaryErr: any) {
     if (options.signal?.aborted || primaryErr?.name === 'AbortError') {
@@ -357,22 +487,36 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       throw primaryErr;
     }
 
-    // Fallback to HTTP Range streaming via /api/drive-pdf (handles large PDFs > 4.5MB cleanly on serverless hosts)
-    const rangeUrl = buildDrivePdfFallbackUrl(options);
-    const rangeTask = pdfjsLib.getDocument({
-      url: rangeUrl,
-      rangeChunkSize: 262144,
-      disableAutoFetch: true,
-      disableStream: true,
-      disableFontFace: false
-    });
-    try {
-      const pdfDoc = await rangeTask.promise;
-      return { loadingTask: rangeTask, pdfDoc };
-    } catch {
-      await rangeTask.destroy().catch(() => {});
-      throw primaryErr;
+    // Fallback to HTTP Range streaming via proxy (handles large PDFs > 4.5MB cleanly on serverless hosts)
+    const httpHeaders: Record<string, string> = {};
+    if (options.sessionToken) {
+      httpHeaders.Authorization = `Bearer ${options.sessionToken}`;
     }
+    const rangeCandidates = [
+      buildEmagazineProxyUrl(options),
+      buildDrivePdfFallbackUrl(options)
+    ];
+
+    for (const rangeUrl of rangeCandidates) {
+      const rangeTask = pdfjsLib.getDocument({
+        url: rangeUrl,
+        httpHeaders,
+        rangeChunkSize: 262144,
+        disableAutoFetch: true,
+        disableStream: true,
+        disableFontFace: false
+      });
+      attachLoadingProgress(rangeTask, options.onProgress);
+      try {
+        const pdfDoc = await rangeTask.promise;
+        options.onProgress?.(100);
+        return { loadingTask: rangeTask, pdfDoc };
+      } catch {
+        await rangeTask.destroy().catch(() => {});
+      }
+    }
+
+    throw primaryErr;
   }
 }
 
@@ -393,7 +537,7 @@ export async function inspectAndExtractDrivePdfCover(
   driveUrl: string,
   options: { sessionToken?: string | null; signal?: AbortSignal } = {}
 ): Promise<InspectedDrivePdfResult> {
-  const parsed = parseGoogleDrivePdfUrl(driveUrl);
+  const parsed = parseEmagazinePdfSource(driveUrl);
   if (parsed.ok === false) {
     throw parsed.error;
   }
@@ -405,6 +549,7 @@ export async function inspectAndExtractDrivePdfCover(
   try {
     const opened = await openDrivePdfDocument({
       fileId: parsed.data.fileId,
+      pdfUrl: parsed.data.normalizedUrl,
       resourceKey: parsed.data.resourceKey,
       preview: true,
       sessionToken: options.sessionToken,

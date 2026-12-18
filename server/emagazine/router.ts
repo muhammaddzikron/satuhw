@@ -443,7 +443,14 @@ export function createEmagazineRouter() {
           sawNonPdf = true;
           continue;
         }
-        if (finalCt && !finalCt.includes('pdf') && !finalCt.includes('octet-stream') && !finalCt.includes('binary')) {
+        if (
+          finalCt &&
+          !finalCt.includes('pdf') &&
+          !finalCt.includes('octet-stream') &&
+          !finalCt.includes('binary') &&
+          !finalCt.includes('download') &&
+          !finalCt.includes('unknown')
+        ) {
           sawNonPdf = true;
           continue;
         }
@@ -487,6 +494,12 @@ export function createEmagazineRouter() {
         );
         if (contentLength) res.setHeader('Content-Length', contentLength);
         if (contentRange) res.setHeader('Content-Range', contentRange);
+
+        if (req.method === 'HEAD') {
+          await reader.cancel().catch(() => {});
+          res.end();
+          return;
+        }
 
         async function* streamWithFirstChunk() {
           yield firstChunk;
