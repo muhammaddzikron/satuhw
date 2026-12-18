@@ -736,7 +736,7 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
           </div>
 
           {/* Grid Pilihan Sandi */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
             {filteredCiphers.map((item) => {
               const active = item.id === selectedId;
               return (
