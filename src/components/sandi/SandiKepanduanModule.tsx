@@ -11,6 +11,7 @@ type SandiTab = 'konverter' | 'ensiklopedia' | 'referensi' | 'latihan';
 
 interface SandiKepanduanModuleProps {
   initialInput?: string;
+  prefillKey?: number;
 }
 
 const TABS: {
@@ -26,6 +27,7 @@ const TABS: {
 
 export const SandiKepanduanModule: React.FC<SandiKepanduanModuleProps> = ({
   initialInput = '',
+  prefillKey = 0,
 }) => {
   const [activeTab, setActiveTab] = useState<SandiTab>('konverter');
   const [selectedId, setSelectedId] = useState<SandiId>('az');
@@ -49,7 +51,7 @@ export const SandiKepanduanModule: React.FC<SandiKepanduanModuleProps> = ({
       setInputText(initialInput);
       setActiveTab('konverter');
     }
-  }, [initialInput]);
+  }, [initialInput, prefillKey]);
 
   const handleOpenReference = (id: SandiId) => {
     setSelectedId(id);
@@ -144,6 +146,7 @@ export const SandiKepanduanModule: React.FC<SandiKepanduanModuleProps> = ({
             onSelectDetail={setEncyclopediaDetailId}
             options={options}
             onTryConvert={handleTryConvert}
+            onOpenReference={handleOpenReference}
           />
         )}
 

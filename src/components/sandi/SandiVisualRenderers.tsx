@@ -24,6 +24,7 @@ import {
   Sprout,
   UserCheck,
   Volume2,
+  X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import {
@@ -569,24 +570,33 @@ export const PeluitVisualPlayer: React.FC<{ letters: string[] }> = ({ letters })
   const [playing, setPlaying] = useState(false);
   const [activeIdx, setActiveIdx] = useState<number>(-1);
   const cancelRef = useRef(false);
+  const runIdRef = useRef(0);
 
   const validItems = letters.filter((c) => c === ' ' || Boolean(PELUIT_MAP[c]));
+  const itemsKey = validItems.join('');
 
   useEffect(() => {
+    cancelRef.current = true;
+    runIdRef.current += 1;
+    setPlaying(false);
+    setActiveIdx(-1);
     return () => {
       cancelRef.current = true;
+      runIdRef.current += 1;
     };
-  }, []);
+  }, [itemsKey]);
 
   const playWhistle = async () => {
     if (playing) {
       cancelRef.current = true;
+      runIdRef.current += 1;
       setPlaying(false);
       setActiveIdx(-1);
       return;
     }
     if (validItems.length === 0) return;
 
+    const currentRun = ++runIdRef.current;
     cancelRef.current = false;
     setPlaying(true);
 
@@ -602,6 +612,7 @@ export const PeluitVisualPlayer: React.FC<{ letters: string[] }> = ({ letters })
     const beep = async (durationMs: number) => {
       if (ctx) {
         try {
+          if (ctx.state === 'suspended') await ctx.resume();
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
@@ -621,7 +632,7 @@ export const PeluitVisualPlayer: React.FC<{ letters: string[] }> = ({ letters })
     };
 
     for (let i = 0; i < validItems.length; i++) {
-      if (cancelRef.current) break;
+      if (cancelRef.current || runIdRef.current !== currentRun) break;
       setActiveIdx(i);
       const ch = validItems[i];
       if (ch === ' ') {
@@ -631,7 +642,7 @@ export const PeluitVisualPlayer: React.FC<{ letters: string[] }> = ({ letters })
       const spec = PELUIT_MAP[ch];
       if (!spec) continue;
       for (const p of spec.pulses) {
-        if (cancelRef.current) break;
+        if (cancelRef.current || runIdRef.current !== currentRun) break;
         await beep(p === 'L' ? 420 : 140);
         await sleep(110);
       }
@@ -643,8 +654,10 @@ export const PeluitVisualPlayer: React.FC<{ letters: string[] }> = ({ letters })
         await ctx.close();
       } catch {}
     }
-    setPlaying(false);
-    setActiveIdx(-1);
+    if (runIdRef.current === currentRun) {
+      setPlaying(false);
+      setActiveIdx(-1);
+    }
   };
 
   return (
@@ -705,18 +718,27 @@ export const CahayaSimulator: React.FC<{ letters: string[] }> = ({ letters }) =>
   const [activeLetterIdx, setActiveLetterIdx] = useState(-1);
   const [activePulse, setActivePulse] = useState<LightPulse | null>(null);
   const cancelRef = useRef(false);
+  const runIdRef = useRef(0);
 
   const validItems = letters.filter((c) => c === ' ' || Boolean(CAHAYA_MAP[c]));
+  const itemsKey = validItems.join('');
 
   useEffect(() => {
+    cancelRef.current = true;
+    runIdRef.current += 1;
+    setPlaying(false);
+    setActiveLetterIdx(-1);
+    setActivePulse(null);
     return () => {
       cancelRef.current = true;
+      runIdRef.current += 1;
     };
-  }, []);
+  }, [itemsKey]);
 
   const toggleSim = async () => {
     if (playing) {
       cancelRef.current = true;
+      runIdRef.current += 1;
       setPlaying(false);
       setActiveLetterIdx(-1);
       setActivePulse(null);
@@ -724,12 +746,13 @@ export const CahayaSimulator: React.FC<{ letters: string[] }> = ({ letters }) =>
     }
     if (validItems.length === 0) return;
 
+    const currentRun = ++runIdRef.current;
     cancelRef.current = false;
     setPlaying(true);
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
     for (let i = 0; i < validItems.length; i++) {
-      if (cancelRef.current) break;
+      if (cancelRef.current || runIdRef.current !== currentRun) break;
       setActiveLetterIdx(i);
       const ch = validItems[i];
       if (ch === ' ') {
@@ -740,19 +763,22 @@ export const CahayaSimulator: React.FC<{ letters: string[] }> = ({ letters }) =>
       const spec = CAHAYA_MAP[ch];
       if (!spec) continue;
       for (const p of spec.pulses) {
-        if (cancelRef.current) break;
+        if (cancelRef.current || runIdRef.current !== currentRun) break;
         setActivePulse(p);
         const dur = p === 'K' ? 220 : p === 'S' ? 480 : 820;
         await sleep(dur);
+        if (cancelRef.current || runIdRef.current !== currentRun) break;
         setActivePulse(null);
         await sleep(160);
       }
       await sleep(350);
     }
 
-    setPlaying(false);
-    setActiveLetterIdx(-1);
-    setActivePulse(null);
+    if (runIdRef.current === currentRun) {
+      setPlaying(false);
+      setActiveLetterIdx(-1);
+      setActivePulse(null);
+    }
   };
 
   const lampLabel =
@@ -838,7 +864,8 @@ export const SandiVisualOutput: React.FC<{
   result: SandiConversionResult;
   options?: SandiOptions;
   compact?: boolean;
-}> = ({ id, inputText, result, options, compact = false }) => {
+  onRemoveFieldSign?: (index: number) => void;
+}> = ({ id, inputText, result, options, compact = false, onRemoveFieldSign }) => {
   const [mirrorReflected, setMirrorReflected] = useState(false);
 
   if (id === 'kotak1' || id === 'kotak2' || id === 'kotak3' || id === 'pigpen') {
@@ -912,14 +939,19 @@ export const SandiVisualOutput: React.FC<{
   }
 
   if (id === 'cermin') {
-    const displayText = inputText || result.output;
+    const isReverseMode = options?.cerminMode === 'balik_baris';
+    const displayText = isReverseMode
+      ? mirrorReflected
+        ? inputText
+        : result.output
+      : inputText || result.output;
     return (
       <div className="space-y-3">
         <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 sm:p-6 overflow-x-auto">
           <div
             className={cn(
-              'font-display font-bold text-xl sm:text-2xl tracking-wider whitespace-pre-wrap transition-transform duration-300 select-none',
-              !mirrorReflected && 'scale-x-[-1] text-right'
+              'font-display font-bold text-xl sm:text-2xl tracking-wider whitespace-pre-wrap transition-transform duration-300',
+              !isReverseMode && !mirrorReflected && 'scale-x-[-1] text-right select-none'
             )}
           >
             {displayText}
@@ -928,14 +960,28 @@ export const SandiVisualOutput: React.FC<{
         {!compact && (
           <div className="flex flex-wrap items-center justify-between gap-2 bg-sky-50/70 border border-sky-200/70 rounded-xl px-4 py-3">
             <p className="text-xs text-slate-700 leading-relaxed">
-              <strong>Panduan Cermin:</strong> Hadapkan layar ke cermin datar di sisi samping, atau tekan tombol di samping untuk memantulkan optik secara langsung.
+              {isReverseMode ? (
+                <>
+                  <strong>Mode Balik Baris:</strong> Urutan huruf per baris dibalik dari kanan ke kiri tanpa membalik bentuk optik huruf.
+                </>
+              ) : (
+                <>
+                  <strong>Panduan Cermin:</strong> Hadapkan layar ke cermin datar di sisi samping, atau tekan tombol di samping untuk memantulkan optik secara langsung.
+                </>
+              )}
             </p>
             <button
               type="button"
               onClick={() => setMirrorReflected((prev) => !prev)}
               className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {mirrorReflected ? 'Tampilkan Mode Cermin' : 'Pantulkan Cermin'}
+              {isReverseMode
+                ? mirrorReflected
+                  ? 'Tampilkan Balik Baris'
+                  : 'Lihat Teks Asli'
+                : mirrorReflected
+                ? 'Tampilkan Mode Cermin'
+                : 'Pantulkan Cermin'}
             </button>
           </div>
         )}
@@ -946,7 +992,7 @@ export const SandiVisualOutput: React.FC<{
   if (id === 'baca' && result.matrix && result.matrix.length > 0 && !compact) {
     return (
       <div className="space-y-3">
-        <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 font-mono text-base break-all tracking-wider">
+        <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 font-mono text-base whitespace-pre-wrap break-all tracking-wider">
           {result.output}
         </div>
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 overflow-x-auto">
@@ -979,7 +1025,7 @@ export const SandiVisualOutput: React.FC<{
     const activeSet = new Set(result.normalizedLetters);
     return (
       <div className="space-y-3">
-        <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 font-mono text-base break-words tracking-wider">
+        <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 font-mono text-base whitespace-pre-wrap break-words tracking-wider">
           {result.output}
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 overflow-x-auto">
@@ -1033,7 +1079,21 @@ export const SandiVisualOutput: React.FC<{
     return (
       <div className="flex flex-wrap items-center gap-2.5">
         {items.map((item, idx) => (
-          <div key={`${item.code}-${idx}`} className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-col items-center text-center w-28 sm:w-32 shadow-xs">
+          <div
+            key={`${item.code}-${idx}`}
+            className="relative bg-white border border-slate-200 rounded-2xl p-3 flex flex-col items-center text-center w-28 sm:w-32 shadow-xs"
+          >
+            {!compact && onRemoveFieldSign && (
+              <button
+                type="button"
+                onClick={() => onRemoveFieldSign(idx)}
+                aria-label={`Hapus tanda ${item.label}`}
+                title="Hapus tanda ini"
+                className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            )}
             {id === 'jejak' ? <JejakSignSvg id={item.id} size={40} /> : <IsyaratTubuhSvg id={item.id} size={42} />}
             <span className="text-xs font-bold text-slate-900 mt-1.5 leading-tight">{item.label}</span>
             {!compact && <span className="text-[11px] text-slate-500 mt-0.5 leading-snug">{item.meaning}</span>}
@@ -1054,7 +1114,7 @@ export const SandiVisualOutput: React.FC<{
   return (
     <div
       className={cn(
-        'w-full rounded-2xl font-mono break-words leading-relaxed tracking-wider',
+        'w-full rounded-2xl font-mono whitespace-pre-wrap break-words leading-relaxed tracking-wider',
         compact
           ? 'bg-slate-900 text-emerald-100 p-3 text-xs'
           : 'bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white p-5 sm:p-6 text-base sm:text-lg shadow-md'

@@ -58,7 +58,6 @@ function encodeWordTokens(
     return { output: '', normalizedLetters: [], unsupportedChars: [] };
   }
   const unsupported = new Set<string>();
-  const normalizedLetters: string[] = [];
 
   const lines = text.split('\n');
   const encodedLines = lines.map((line) => {
@@ -71,7 +70,6 @@ function encodeWordTokens(
           const tok = letterToToken(upper);
           if (tok !== null) {
             tokens.push(tok);
-            normalizedLetters.push(upper);
           } else {
             unsupported.add(ch);
           }
@@ -99,9 +97,6 @@ function encodeWordTokens(
       }
       return out;
     });
-    if (encodedWords.length > 0) {
-      // Mark word breaks in normalizedLetters
-    }
     return encodedWords.join(wordSep);
   });
 
@@ -493,6 +488,8 @@ export function runSandiBaca(
     };
   }
 
+  const formatCell = (cell: string) => (cell === ' ' ? '␣' : cell === '\n' ? '↵' : cell);
+
   if (pattern === 'zigzag') {
     const rails = Math.min(Math.max(2, cols), Math.max(2, n));
     const railIndices: number[] = [];
@@ -512,7 +509,7 @@ export function runSandiBaca(
       );
       for (let i = 0; i < n; i++) {
         buckets[railIndices[i]].push(chars[i]);
-        if (i < 24) visualMatrix[railIndices[i]][i] = chars[i] === ' ' ? '␣' : chars[i];
+        if (i < 24) visualMatrix[railIndices[i]][i] = formatCell(chars[i]);
       }
       const output = buckets.map((b) => b.join('')).join('');
       return {
@@ -567,7 +564,7 @@ export function runSandiBaca(
         output,
         normalizedLetters: output.toUpperCase().split('').filter((c) => /[A-Z ]/.test(c)),
         unsupportedChars: [],
-        matrix: matrix.map((row) => row.map((cell) => (cell === ' ' ? '␣' : cell))),
+        matrix: matrix.map((row) => row.map(formatCell)),
       };
     } else {
       const matrix: string[][] = Array.from({ length: rows }, () =>
@@ -589,7 +586,7 @@ export function runSandiBaca(
         output,
         normalizedLetters: output.toUpperCase().split('').filter((c) => /[A-Z ]/.test(c)),
         unsupportedChars: [],
-        matrix: matrix.map((row) => row.map((cell) => (cell === ' ' ? '␣' : cell))),
+        matrix: matrix.map((row) => row.map(formatCell)),
       };
     }
   }
@@ -604,7 +601,7 @@ export function runSandiBaca(
       output += transformed.join('');
       const padded = Array.from({ length: cols }, (_, idx) => {
         const val = slice[idx] ?? '';
-        return val === ' ' ? '␣' : val;
+        return formatCell(val);
       });
       matrix.push(padded);
     }
@@ -630,7 +627,7 @@ export function runSandiBaca(
       output,
       normalizedLetters: output.toUpperCase().split('').filter((c) => /[A-Z ]/.test(c)),
       unsupportedChars: [],
-      matrix: matrix.map((row) => row.map((cell) => (cell === ' ' ? '␣' : cell))),
+      matrix: matrix.map((row) => row.map(formatCell)),
     };
   } else {
     const matrix: string[][] = Array.from({ length: rows }, () =>
@@ -647,7 +644,7 @@ export function runSandiBaca(
       output,
       normalizedLetters: output.toUpperCase().split('').filter((c) => /[A-Z ]/.test(c)),
       unsupportedChars: [],
-      matrix: matrix.map((row) => row.map((cell) => (cell === ' ' ? '␣' : cell))),
+      matrix: matrix.map((row) => row.map(formatCell)),
     };
   }
 }
@@ -696,7 +693,7 @@ export function runSandiKoordinat(
     ...decodeWordTokens(
       text,
       (tok) => {
-        const cleaned = tok.replace(/[()]/g, '');
+        const cleaned = tok.replace(/[()]/g, '').replace('-', ',');
         if (coordToLetter[cleaned]) return coordToLetter[cleaned];
         // Also accept compact 2-digit Polybius style like "24" -> "2,4"
         if (/^\d{2}$/.test(cleaned)) {
@@ -812,26 +809,30 @@ export function runFieldSignCipher(
     .map((p) => p.trim())
     .filter(Boolean);
 
+  const matchFieldSign = (rawPart: string) => {
+    const stripped = rawPart.replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const upper = stripped.toUpperCase();
+    const lower = stripped.toLowerCase();
+    return (
+      byCode[upper] ||
+      byLabel[lower] ||
+      catalog.find(
+        (s) =>
+          s.id.toLowerCase() === lower ||
+          s.label.toLowerCase().includes(lower) ||
+          s.meaning.toLowerCase().includes(lower)
+      ) ||
+      null
+    );
+  };
+
   if (direction === 'encode') {
     const matchedCodes: string[] = [];
     const unsupported: string[] = [];
     for (const part of parts) {
-      const upper = part.toUpperCase();
-      const lower = part.toLowerCase();
-      if (byCode[upper]) {
-        matchedCodes.push(byCode[upper].code);
-      } else if (byLabel[lower]) {
-        matchedCodes.push(byLabel[lower].code);
-      } else {
-        const fuzzy = catalog.find(
-          (s) =>
-            s.label.toLowerCase().includes(lower) ||
-            s.meaning.toLowerCase().includes(lower) ||
-            s.id.toLowerCase() === lower
-        );
-        if (fuzzy) matchedCodes.push(fuzzy.code);
-        else unsupported.push(part);
-      }
+      const item = matchFieldSign(part);
+      if (item) matchedCodes.push(item.code);
+      else unsupported.push(part);
     }
     return {
       output: matchedCodes.join(' → '),
@@ -845,10 +846,7 @@ export function runFieldSignCipher(
   const matchedCodes: string[] = [];
   const unsupported: string[] = [];
   for (const part of parts) {
-    const upper = part.toUpperCase();
-    const item =
-      byCode[upper] ||
-      catalog.find((s) => s.label.toLowerCase() === part.toLowerCase());
+    const item = matchFieldSign(part);
     if (item) {
       instructions.push(`${item.label} (${item.meaning})`);
       matchedCodes.push(item.code);

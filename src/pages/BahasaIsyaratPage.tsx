@@ -82,6 +82,7 @@ export default function BahasaIsyaratPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [prefillText, setPrefillText] = useState('');
+  const [prefillNonce, setPrefillNonce] = useState(0);
 
   const trimmedQuery = searchQuery.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
@@ -102,6 +103,7 @@ export default function BahasaIsyaratPage() {
   const handleSelectMenu = (menuId: SignalMenuId, initialText?: string) => {
     if (typeof initialText === 'string') {
       setPrefillText(initialText);
+      setPrefillNonce((n) => n + 1);
     }
     setSearchParams({ menu: menuId }, { replace: true });
     requestAnimationFrame(() => {
@@ -304,7 +306,7 @@ export default function BahasaIsyaratPage() {
       {/* Panel Isi Menu Aktif */}
       <div ref={workspaceRef} className="pt-1">
         {activeMenu === 'sandi' && (
-          <SandiKepanduanModule initialInput={prefillText} />
+          <SandiKepanduanModule initialInput={prefillText} prefillKey={prefillNonce} />
         )}
 
         {activeMenu === 'semafor' && (

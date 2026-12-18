@@ -15,7 +15,7 @@ import {
   PIGPEN_MAP,
   RUMPUT_MAP,
 } from '../../utils/sandi/mappings';
-import { KoordinatSize, NomorPattern, SandiId, SandiOptions } from '../../utils/sandi/types';
+import { KoordinatSize, MatematikaOp, NomorPattern, SandiId, SandiOptions } from '../../utils/sandi/types';
 import {
   BoxGlyphSvg,
   GambarIconSvg,
@@ -44,11 +44,11 @@ export const SandiReferensiTab: React.FC<SandiReferensiTabProps> = ({
   const meta = SANDI_BY_ID[selectedId];
   const rows = useMemo(() => getReferenceRows(selectedId, options), [selectedId, options]);
 
-  const handleCopyCode = async (code: string) => {
+  const handleCopyCode = async (code: string, rowKey: string) => {
     const ok = await copyToClipboard(code);
     if (ok) {
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1400);
+      setCopiedCode(rowKey);
+      setTimeout(() => setCopiedCode((c) => (c === rowKey ? null : c)), 1400);
     }
   };
 
@@ -89,7 +89,108 @@ export const SandiReferensiTab: React.FC<SandiReferensiTabProps> = ({
         </button>
       </div>
 
-      {/* Optional pattern selectors for Nomor / Koordinat */}
+      {/* Dynamic controls for Caesar, Geser, Matematika, Nomor, and Koordinat */}
+      {selectedId === 'caesar' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <span className="text-xs font-bold text-slate-700">
+            Geseran Caesar: <span className="text-emerald-700 tabular-nums">+{options.caesarShift ?? 3}</span> (A → {String.fromCharCode(65 + ((options.caesarShift ?? 3) % 26))})
+          </span>
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={1}
+              max={25}
+              value={options.caesarShift ?? 3}
+              onChange={(e) => onOptionsChange({ ...options, caesarShift: Number(e.target.value) })}
+              aria-label="Atur pergeseran tabel Caesar"
+              className="w-32 sm:w-44 accent-emerald-700 cursor-pointer"
+            />
+            <span className="w-8 text-center font-mono text-xs font-bold text-emerald-900">
+              {options.caesarShift ?? 3}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {selectedId === 'geser' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <span className="text-xs font-bold text-slate-700">
+            Kunci Sandi Geser: <span className="text-emerald-700">A = {String.fromCharCode(65 + ((options.geserShift ?? 5) % 26))}</span>
+          </span>
+          <select
+            aria-label="Pilih kunci tabel Sandi Geser"
+            value={options.geserShift ?? 5}
+            onChange={(e) => onOptionsChange({ ...options, geserShift: Number(e.target.value) })}
+            className="min-h-[36px] px-3 py-1 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer"
+          >
+            {Array.from({ length: 25 }, (_, i) => i + 1).map((s) => (
+              <option key={s} value={s}>
+                A = {String.fromCharCode(65 + s)} (Geser +{s})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {selectedId === 'matematika' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'tambah', label: 'Tambah (+k)' },
+                { id: 'kurang', label: 'Kurang (-k)' },
+                { id: 'kali', label: 'Kali (×k)' },
+                { id: 'persamaan', label: 'a·n + k' },
+              ] as { id: MatematikaOp; label: string }[]
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onOptionsChange({ ...options, matematikaOp: m.id })}
+                className={cn(
+                  'min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer',
+                  (options.matematikaOp || 'tambah') === m.id
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white border border-slate-200 text-slate-700'
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            {(options.matematikaOp || 'tambah') === 'persamaan' && (
+              <label className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+                <span>a:</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={9}
+                  value={options.matematikaMul ?? 2}
+                  onChange={(e) =>
+                    onOptionsChange({ ...options, matematikaMul: Math.max(2, Math.min(9, Number(e.target.value) || 2)) })
+                  }
+                  className="w-12 px-2 py-1 text-xs font-mono font-bold text-center bg-white border border-slate-200 rounded-lg"
+                />
+              </label>
+            )}
+            <label className="flex items-center gap-1 text-xs font-semibold text-slate-700">
+              <span>k:</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={options.matematikaKey ?? 5}
+                onChange={(e) =>
+                  onOptionsChange({ ...options, matematikaKey: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })
+                }
+                className="w-14 px-2 py-1 text-xs font-mono font-bold text-center bg-white border border-slate-200 rounded-lg"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+
       {selectedId === 'nomor' && (
         <div className="flex flex-wrap items-center gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
           <span className="text-xs font-bold text-slate-700 mr-1">Pola Nomor:</span>
@@ -268,11 +369,11 @@ export const SandiReferensiTab: React.FC<SandiReferensiTabProps> = ({
                     <td className="py-2.5 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => handleCopyCode(row.code)}
+                        onClick={() => handleCopyCode(row.code, `${row.letter}-${row.code}`)}
                         aria-label={`Salin kode ${row.letter}`}
                         className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-lg bg-slate-50 hover:bg-emerald-100 text-slate-600 hover:text-emerald-800 transition-colors cursor-pointer"
                       >
-                        {copiedCode === row.code ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
+                        {copiedCode === `${row.letter}-${row.code}` ? <Check size={14} className="text-emerald-700" /> : <Copy size={14} />}
                       </button>
                     </td>
                   </tr>

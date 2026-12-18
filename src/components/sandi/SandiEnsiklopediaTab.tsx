@@ -11,6 +11,8 @@ import { cn } from '../../lib/utils';
 import { convertSandi, getReferenceRows } from '../../utils/sandi/algorithms';
 import { SANDI_BY_ID, SANDI_CATALOG } from '../../utils/sandi/encyclopedia';
 import {
+  ISYARAT_TUBUH_SIGNS,
+  JEJAK_SIGNS,
   KOTAK1_MAP,
   KOTAK2_MAP,
   KOTAK3_MAP,
@@ -22,6 +24,8 @@ import { SandiCategory, SandiId, SandiOptions } from '../../utils/sandi/types';
 import {
   BoxGlyphSvg,
   GambarIconSvg,
+  IsyaratTubuhSvg,
+  JejakSignSvg,
   RumputGlyphSvg,
   SandiIcon,
   SandiVisualOutput,
@@ -32,6 +36,7 @@ interface SandiEnsiklopediaTabProps {
   onSelectDetail: (id: SandiId | null) => void;
   options: SandiOptions;
   onTryConvert: (id: SandiId, sampleInput: string) => void;
+  onOpenReference: (id: SandiId) => void;
 }
 
 export const SandiEnsiklopediaTab: React.FC<SandiEnsiklopediaTabProps> = ({
@@ -39,6 +44,7 @@ export const SandiEnsiklopediaTab: React.FC<SandiEnsiklopediaTabProps> = ({
   onSelectDetail,
   options,
   onTryConvert,
+  onOpenReference,
 }) => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<SandiCategory | 'all'>('all');
@@ -130,40 +136,52 @@ export const SandiEnsiklopediaTab: React.FC<SandiEnsiklopediaTabProps> = ({
 
         {/* 7. Cuplikan Tabel Alfabet / Simbol */}
         <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="font-display font-bold text-sm text-slate-900">
               Tabel Ringkas Alfabet / Simbol
             </h4>
-            <span className="text-xs text-slate-500">Lihat lengkap di tab Referensi</span>
+            <button
+              type="button"
+              onClick={() => onOpenReference(meta.id)}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            >
+              Lihat Tabel Lengkap →
+            </button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-            {refRows.map((row) => (
-              <div
-                key={row.letter}
-                className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col items-center text-center gap-1"
-              >
-                <span className="text-xs font-bold text-emerald-900">{row.letter}</span>
-                {(meta.id === 'kotak1' || meta.id === 'kotak2' || meta.id === 'kotak3' || meta.id === 'pigpen') && (
-                  <BoxGlyphSvg
-                    spec={
-                      meta.id === 'kotak1'
-                        ? KOTAK1_MAP[row.letter]
-                        : meta.id === 'kotak2'
-                        ? KOTAK2_MAP[row.letter]
-                        : meta.id === 'kotak3'
-                        ? KOTAK3_MAP[row.letter]
-                        : PIGPEN_MAP[row.letter]
-                    }
-                    size={28}
-                  />
-                )}
-                {meta.id === 'rumput' && RUMPUT_MAP[row.letter] && (
-                  <RumputGlyphSvg pattern={RUMPUT_MAP[row.letter].pattern} height={24} />
-                )}
-                {meta.id === 'gambar' && <GambarIconSvg letter={row.letter} size={26} />}
-                <span className="font-mono text-xs text-slate-700 break-all">{row.code}</span>
-              </div>
-            ))}
+            {refRows.map((row) => {
+              const jejakSign = meta.id === 'jejak' ? JEJAK_SIGNS.find((s) => s.code === row.code) : undefined;
+              const tubuhSign = meta.id === 'isyarat_tubuh' ? ISYARAT_TUBUH_SIGNS.find((s) => s.code === row.code) : undefined;
+              return (
+                <div
+                  key={`${row.letter}-${row.code}`}
+                  className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col items-center text-center gap-1"
+                >
+                  <span className="text-xs font-bold text-emerald-900 leading-tight">{row.letter}</span>
+                  {(meta.id === 'kotak1' || meta.id === 'kotak2' || meta.id === 'kotak3' || meta.id === 'pigpen') && (
+                    <BoxGlyphSvg
+                      spec={
+                        meta.id === 'kotak1'
+                          ? KOTAK1_MAP[row.letter]
+                          : meta.id === 'kotak2'
+                          ? KOTAK2_MAP[row.letter]
+                          : meta.id === 'kotak3'
+                          ? KOTAK3_MAP[row.letter]
+                          : PIGPEN_MAP[row.letter]
+                      }
+                      size={28}
+                    />
+                  )}
+                  {meta.id === 'rumput' && RUMPUT_MAP[row.letter] && (
+                    <RumputGlyphSvg pattern={RUMPUT_MAP[row.letter].pattern} height={24} />
+                  )}
+                  {meta.id === 'gambar' && <GambarIconSvg letter={row.letter} size={26} />}
+                  {jejakSign && <JejakSignSvg id={jejakSign.id} size={30} />}
+                  {tubuhSign && <IsyaratTubuhSvg id={tubuhSign.id} size={32} />}
+                  <span className="font-mono text-[11px] text-slate-700 break-all">{row.code}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
 

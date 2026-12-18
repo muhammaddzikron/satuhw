@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -73,13 +73,19 @@ function generateQuizQuestions(
         ? (['tebak_arti', 'alfabet_ke_sandi', 'sandi_ke_alfabet'] as const)[i % 3]
         : mode;
 
-    const distractors = shuffle(WORD_POOLS[difficulty].filter((w) => w !== plainWord)).slice(0, 3);
+    const candidateWords = shuffle(WORD_POOLS[difficulty].filter((w) => w !== plainWord));
 
     if (qType === 'alfabet_ke_sandi') {
-      const optionCodes = shuffle([
-        encoded,
-        ...distractors.map((d) => convertSandi(sandiId, d, 'encode').output),
-      ]);
+      const seenCodes = new Set<string>([encoded]);
+      const optionCodes: string[] = [encoded];
+      for (const d of candidateWords) {
+        if (optionCodes.length >= 4) break;
+        const dCode = convertSandi(sandiId, d, 'encode').output;
+        if (!seenCodes.has(dCode)) {
+          seenCodes.add(dCode);
+          optionCodes.push(dCode);
+        }
+      }
       questions.push({
         id: `q-${Date.now()}-${i}`,
         sandiId,
@@ -88,12 +94,12 @@ function generateQuizQuestions(
         plainWord,
         encodedText: encoded,
         correctAnswer: encoded,
-        options: Array.from(new Set(optionCodes)),
+        options: shuffle(optionCodes),
         showVisualCipher: false,
         explanation: `${meta.name}: "${plainWord}" dikonversi menjadi "${encoded}". ${meta.howItWorks}`,
       });
     } else {
-      const optionWords = shuffle([plainWord, ...distractors]);
+      const optionWords = shuffle([plainWord, ...candidateWords.slice(0, 3)]);
       questions.push({
         id: `q-${Date.now()}-${i}`,
         sandiId,
@@ -105,7 +111,7 @@ function generateQuizQuestions(
         plainWord,
         encodedText: encoded,
         correctAnswer: plainWord,
-        options: Array.from(new Set(optionWords)),
+        options: optionWords,
         showVisualCipher: Boolean(meta.hasVisualOutput),
         explanation: `Kode "${encoded}" pada ${meta.name} berarti "${plainWord}". ${meta.decodeGuide}`,
       });
@@ -133,6 +139,7 @@ export const SandiLatihanTab: React.FC = () => {
   const [submitted, setSubmitted] = useState(false);
   const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(90);
+  const savedRunRef = useRef(false);
 
   const [history, setHistory] = useState<QuizHistoryEntry[]>(() => {
     try {
@@ -161,39 +168,51 @@ export const SandiLatihanTab: React.FC = () => {
     }
   }, [storageKey]);
 
-  const saveHistory = (finalScore: number, total: number) => {
-    const entry: QuizHistoryEntry = {
-      id: `hist-${Date.now()}`,
-      dateIso: new Date().toISOString(),
-      difficulty,
-      mode,
-      timed: timedChallenge,
-      score: finalScore,
-      total,
-      percentage: Math.round((finalScore / Math.max(1, total)) * 100),
-    };
-    const next = [entry, ...history].slice(0, 12);
-    setHistory(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {}
-  };
+  const saveHistoryOnce = useCallback(
+    (finalScore: number, total: number) => {
+      if (savedRunRef.current || total <= 0) return;
+      savedRunRef.current = true;
+      const entry: QuizHistoryEntry = {
+        id: `hist-${Date.now()}`,
+        dateIso: new Date().toISOString(),
+        difficulty,
+        mode,
+        timed: timedChallenge,
+        score: finalScore,
+        total,
+        percentage: Math.round((finalScore / Math.max(1, total)) * 100),
+      };
+      setHistory((prev) => {
+        const next = [entry, ...prev].slice(0, 12);
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [difficulty, mode, timedChallenge, storageKey]
+  );
 
+  // Stable 1-second countdown interval (never recreates per tick)
   useEffect(() => {
     if (!started || finished || !timedChallenge) return;
-    if (timeLeft <= 0) {
-      setFinished(true);
-      saveHistory(score, questions.length);
-      return;
-    }
     const timer = window.setInterval(() => {
-      setTimeLeft((prev) => Math.max(0, prev - 1));
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [started, finished, timedChallenge, timeLeft, score, questions.length]);
+  }, [started, finished, timedChallenge]);
+
+  // Finish quiz cleanly when countdown hits 0
+  useEffect(() => {
+    if (started && !finished && timedChallenge && timeLeft === 0) {
+      setFinished(true);
+      saveHistoryOnce(score, questions.length);
+    }
+  }, [started, finished, timedChallenge, timeLeft, score, questions.length, saveHistoryOnce]);
 
   const startQuiz = () => {
     const generated = generateQuizQuestions(difficulty, mode, 6);
+    savedRunRef.current = false;
     setQuestions(generated);
     setCurrentIdx(0);
     setScore(0);
@@ -214,13 +233,27 @@ export const SandiLatihanTab: React.FC = () => {
 
   const normalizeCompare = (val: string) => val.trim().replace(/\s+/g, ' ').toUpperCase();
 
+  const checkAnswerCorrect = (question: QuizQuestion, answer: string): boolean => {
+    if (normalizeCompare(answer) === normalizeCompare(question.correctAnswer)) return true;
+    if (question.questionType === 'alfabet_ke_sandi') {
+      const decoded = convertSandi(question.sandiId, answer, 'decode');
+      if (
+        decoded.unsupportedChars.length === 0 &&
+        normalizeCompare(decoded.output) === normalizeCompare(question.plainWord)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const handleSubmitAnswer = (choice?: string) => {
     if (!currentQuestion || submitted) return;
     const chosen = choice ?? (answerFormat === 'pilihan_ganda' ? selectedAnswer : typedAnswer);
     if (!chosen.trim()) return;
     setSelectedAnswer(chosen);
     setSubmitted(true);
-    if (normalizeCompare(chosen) === normalizeCompare(currentQuestion.correctAnswer)) {
+    if (checkAnswerCorrect(currentQuestion, chosen)) {
       setScore((prev) => prev + 1);
     }
   };
@@ -228,7 +261,7 @@ export const SandiLatihanTab: React.FC = () => {
   const handleNext = () => {
     if (currentIdx + 1 >= questions.length) {
       setFinished(true);
-      saveHistory(score, questions.length);
+      saveHistoryOnce(score, questions.length);
     } else {
       setCurrentIdx((prev) => prev + 1);
       setSelectedAnswer('');
@@ -434,30 +467,38 @@ export const SandiLatihanTab: React.FC = () => {
   }
 
   if (!currentQuestion) return null;
-  const isCorrect =
-    submitted && normalizeCompare(selectedAnswer) === normalizeCompare(currentQuestion.correctAnswer);
+  const isCorrect = submitted && checkAnswerCorrect(currentQuestion, selectedAnswer);
+  const progressPct = Math.round(((currentIdx + (submitted ? 1 : 0)) / Math.max(1, questions.length)) * 100);
 
   return (
     <div className="space-y-5">
       {/* Progress Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 text-xs font-semibold text-slate-600">
-        <span className="tabular-nums">
-          Soal {currentIdx + 1} dari {questions.length} · Skor: <strong className="text-emerald-800">{score}</strong>
-        </span>
-        <div className="flex items-center gap-3">
-          {timedChallenge && (
-            <span className={cn('inline-flex items-center gap-1 font-mono font-bold tabular-nums', timeLeft <= 15 ? 'text-rose-600' : 'text-amber-700')}>
-              <Clock size={14} />
-              <span>{timeLeft}d</span>
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setStarted(false)}
-            className="text-slate-500 hover:text-slate-800 cursor-pointer"
-          >
-            Keluar Latihan
-          </button>
+      <div className="space-y-2.5 pb-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+          <span className="tabular-nums">
+            Soal {currentIdx + 1} dari {questions.length} · Skor: <strong className="text-emerald-800">{score}</strong>
+          </span>
+          <div className="flex items-center gap-3">
+            {timedChallenge && (
+              <span className={cn('inline-flex items-center gap-1 font-mono font-bold tabular-nums', timeLeft <= 15 ? 'text-rose-600' : 'text-amber-700')}>
+                <Clock size={14} />
+                <span>{timeLeft}d</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setStarted(false)}
+              className="text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              Keluar Latihan
+            </button>
+          </div>
+        </div>
+        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-emerald-600 to-teal-600 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
       </div>
 

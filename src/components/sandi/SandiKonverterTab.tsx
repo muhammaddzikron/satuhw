@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  Delete,
   Download,
   LayoutGrid,
   Play,
@@ -163,9 +164,28 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
   const handleSwapDirection = () => {
     const nextDir: ConversionDirection = direction === 'encode' ? 'decode' : 'encode';
     setDirection(nextDir);
+    if (isFieldBuilder) {
+      if (result.normalizedLetters.length > 0) {
+        onInputTextChange(result.normalizedLetters.join(' → '));
+      }
+      return;
+    }
     if (result.output) {
       onInputTextChange(result.output);
     }
+  };
+
+  const handleSelectCipher = (nextId: SandiId) => {
+    const nextMeta = SANDI_BY_ID[nextId];
+    const nextIsField = Boolean(nextMeta.isVisualBuilder);
+    if (nextIsField !== isFieldBuilder) {
+      setDirection('encode');
+      const trimmed = inputText.trim();
+      if (isFieldBuilder && /^(JJ|IT)-[A-Z_]+(\s*→\s*(JJ|IT)-[A-Z_]+)*$/i.test(trimmed)) {
+        onInputTextChange('');
+      }
+    }
+    onSelectId(nextId);
   };
 
   const handleTriggerConvert = () => {
@@ -174,16 +194,48 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
   };
 
   const handleAppendToken = (token: string, sep = ' ') => {
-    const trimmed = inputText.trim();
-    if (!trimmed) {
-      onInputTextChange(token);
+    if (selectedId === 'simbol') {
+      onInputTextChange(inputText + (token === '/' ? ' ' : token));
       return;
     }
-    if (selectedId === 'simbol') {
-      onInputTextChange(inputText + token);
+    const trimmed = inputText.trim();
+    if (!trimmed) {
+      onInputTextChange(token === '/' ? '' : token);
+      return;
+    }
+    if (token === '/') {
+      if (trimmed.endsWith('/')) return;
+      onInputTextChange(`${trimmed} /`);
+      return;
+    }
+    if (trimmed.endsWith('/')) {
+      onInputTextChange(`${trimmed} ${token}`);
       return;
     }
     onInputTextChange(`${trimmed}${sep}${token}`);
+  };
+
+  const handleBackspaceToken = () => {
+    if (!inputText) return;
+    if (selectedId === 'simbol') {
+      const chars = Array.from(inputText);
+      chars.pop();
+      onInputTextChange(chars.join(''));
+      return;
+    }
+    const trimmed = inputText.trim();
+    if (!trimmed) {
+      onInputTextChange('');
+      return;
+    }
+    if (selectedId === 'rumput' || selectedId === 'gambar') {
+      const next = trimmed.replace(/(?:\s*\/\s*|[-\s]+)?[^-\s/]+$|(?:\s*\/\s*)$/, '').trim();
+      onInputTextChange(next);
+      return;
+    }
+    const parts = trimmed.split(/\s+/);
+    parts.pop();
+    onInputTextChange(parts.join(' '));
   };
 
   const handleAppendFieldSign = (code: string) => {
@@ -193,6 +245,17 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
     } else {
       onInputTextChange(`${trimmed} → ${code}`);
     }
+  };
+
+  const handleRemoveFieldSign = (index: number) => {
+    const nextCodes = result.normalizedLetters.filter((_, idx) => idx !== index);
+    onInputTextChange(nextCodes.join(' → '));
+  };
+
+  const handleUndoFieldSign = () => {
+    if (result.normalizedLetters.length === 0) return;
+    const nextCodes = result.normalizedLetters.slice(0, -1);
+    onInputTextChange(nextCodes.join(' → '));
   };
 
   const handleReverseFromAll = (id: SandiId, encodedOutput: string) => {
@@ -476,17 +539,28 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
     if (direction !== 'decode' || !selectedMeta.hasInteractiveKeypad) return null;
     return (
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-slate-800">
             Papan Simbol Cepat ({selectedMeta.name}) — Klik simbol untuk memasukkan kode
           </span>
-          <button
-            type="button"
-            onClick={() => handleAppendToken('/', ' ')}
-            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-          >
-            + Spasi Kata (/)
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleAppendToken('/', ' ')}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+            >
+              {selectedId === 'simbol' ? '+ Spasi' : '+ Spasi Kata (/)'}
+            </button>
+            <button
+              type="button"
+              onClick={handleBackspaceToken}
+              disabled={!inputText}
+              className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Delete size={13} />
+              <span>Hapus 1</span>
+            </button>
+          </div>
         </div>
         <div className="grid grid-cols-6 sm:grid-cols-9 md:grid-cols-13 gap-1.5">
           {ALPHABET.map((letter) => {
@@ -669,7 +743,7 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => onSelectId(item.id)}
+                  onClick={() => handleSelectCipher(item.id)}
                   className={cn(
                     'text-left p-3 rounded-xl border transition-all flex items-start gap-2.5 cursor-pointer touch-manipulation',
                     active
@@ -749,11 +823,20 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={handleUndoFieldSign}
+                  disabled={result.normalizedLetters.length === 0}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-40 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Delete size={14} />
+                  <span>HAPUS TERAKHIR</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => onInputTextChange('')}
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 size={14} />
-                  <span>HAPUS</span>
+                  <span>HAPUS SEMUA</span>
                 </button>
                 <button
                   type="button"
@@ -761,7 +844,7 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
                   className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-50 hover:text-sky-700 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeftRight size={14} />
-                  <span>{direction === 'encode' ? 'TERJEMAHKAN ARTI' : 'KEMBALI KE KODE'}</span>
+                  <span>{direction === 'encode' ? 'TERJEMAHKAN ARTI' : 'TAMPILKAN KODE'}</span>
                 </button>
                 <button
                   type="button"
@@ -801,10 +884,26 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
               className="w-full bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none"
             />
 
+            {result.unsupportedChars.length > 0 && (
+              <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs">
+                <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                <span>
+                  Tanda belum dikenali pada katalog {selectedMeta.name}:{' '}
+                  <strong className="font-mono">{result.unsupportedChars.join(', ')}</strong>
+                </span>
+              </div>
+            )}
+
             {result.normalizedLetters.length > 0 && (
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
-                <SandiVisualOutput id={selectedId} inputText={inputText} result={result} options={options} />
-                <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs font-mono text-slate-700 break-words">
+                <SandiVisualOutput
+                  id={selectedId}
+                  inputText={inputText}
+                  result={result}
+                  options={options}
+                  onRemoveFieldSign={handleRemoveFieldSign}
+                />
+                <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs font-mono text-slate-700 whitespace-pre-wrap break-words">
                   {result.output}
                 </div>
               </div>
@@ -947,29 +1046,31 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
                         options={options}
                       />
                       {/* Also display copyable text representation when visual is shown */}
-                      {selectedId !== 'baca' && selectedId !== 'koordinat' && (
-                        <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <span className="text-[11px] font-semibold text-slate-500 block">
-                              Kode Teks (dapat disalin &amp; diterjemahkan balik)
-                            </span>
-                            <p className="font-mono text-xs text-slate-800 break-words mt-0.5">
-                              {result.output}
-                            </p>
+                      {selectedId !== 'baca' &&
+                        selectedId !== 'koordinat' &&
+                        !(selectedId === 'cermin' && options.cerminMode === 'balik_baris') && (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="text-[11px] font-semibold text-slate-500 block">
+                                Kode Teks (dapat disalin &amp; diterjemahkan balik)
+                              </span>
+                              <p className="font-mono text-xs text-slate-800 whitespace-pre-wrap break-words mt-0.5">
+                                {result.output}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(result.output, 'sub-code')}
+                              aria-label="Salin kode teks"
+                              className="min-w-[38px] min-h-[38px] rounded-lg bg-white border border-slate-200 hover:border-emerald-400 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
+                            >
+                              {copiedId === 'sub-code' ? <Check size={15} className="text-emerald-700" /> : <Copy size={15} />}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(result.output, 'sub-code')}
-                            aria-label="Salin kode teks"
-                            className="min-w-[38px] min-h-[38px] rounded-lg bg-white border border-slate-200 hover:border-emerald-400 flex items-center justify-center text-slate-700 shrink-0 cursor-pointer"
-                          >
-                            {copiedId === 'sub-code' ? <Check size={15} className="text-emerald-700" /> : <Copy size={15} />}
-                          </button>
-                        </div>
-                      )}
+                        )}
                     </>
                   ) : (
-                    <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 sm:p-6 shadow-md min-h-[120px] font-mono text-base sm:text-lg break-words leading-relaxed tracking-wider">
+                    <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-5 sm:p-6 shadow-md min-h-[120px] font-mono text-base sm:text-lg whitespace-pre-wrap break-words leading-relaxed tracking-wider">
                       {result.output || (
                         <span className="opacity-50 italic font-sans text-sm tracking-normal">
                           Tidak ada hasil yang dapat diterjemahkan. Periksa format kode atau ganti arah konversi.
@@ -1047,12 +1148,12 @@ export const SandiKonverterTab: React.FC<SandiKonverterTabProps> = ({
                                   options={options}
                                   compact
                                 />
-                                <div className="font-mono text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 break-all">
+                                <div className="font-mono text-[11px] text-slate-600 bg-slate-50 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap break-all">
                                   {res.output}
                                 </div>
                               </div>
                             ) : (
-                              <div className="bg-slate-900 text-emerald-100 rounded-xl px-3.5 py-3 font-mono text-xs sm:text-sm break-words leading-relaxed">
+                              <div className="bg-slate-900 text-emerald-100 rounded-xl px-3.5 py-3 font-mono text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">
                                 {res.output}
                               </div>
                             )}

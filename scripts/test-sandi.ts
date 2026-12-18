@@ -156,4 +156,79 @@ test('All 22 ciphers provide non-empty reference rows', () => {
   }
 });
 
-console.log(`ALL ${passed} SANDI UNIT TEST SUITES PASSED (22/22 ciphers verified)!`);
+test('Multi-line paragraphs preserve line breaks across alphabet, token, cermin, and baca ciphers', () => {
+  const para = 'SALAM PANDU HW\nSEDIKIT BICARA\nBANYAK BEKERJA!';
+  const linePreservingIds: SandiId[] = [
+    'az',
+    'caesar',
+    'terbalik',
+    'angka',
+    'geser',
+    'nomor',
+    'kotak1',
+    'kotak2',
+    'kotak3',
+    'pigpen',
+    'simbol',
+    'rumput',
+    'gambar',
+    'cermin',
+    'baca',
+    'koordinat',
+    'matematika',
+    'kimia',
+    'peluit',
+    'cahaya',
+  ];
+  for (const id of linePreservingIds) {
+    const enc = convertSandi(id, para, 'encode');
+    const dec = convertSandi(id, enc.output, 'decode');
+    assert.equal(dec.output, para, `Multi-line round-trip failed for ${id}`);
+  }
+});
+
+test('Field builders round-trip cleanly even when fed decoded parenthetical meaning text', () => {
+  const jejakDec = convertSandi('jejak', 'JJ-TERUS → JJ-KANAN → JJ-KUMPUL', 'decode');
+  assert.equal(jejakDec.normalizedLetters.length, 3);
+  const jejakReEnc = convertSandi('jejak', jejakDec.output, 'encode');
+  assert.equal(jejakReEnc.output, 'JJ-TERUS → JJ-KANAN → JJ-KUMPUL');
+  assert.equal(jejakReEnc.unsupportedChars.length, 0);
+
+  const tubuhDec = convertSandi('isyarat_tubuh', 'IT-KUMPUL → IT-BERSAF → IT-STOP', 'decode');
+  const tubuhReEnc = convertSandi('isyarat_tubuh', tubuhDec.output, 'encode');
+  assert.equal(tubuhReEnc.output, 'IT-KUMPUL → IT-BERSAF → IT-STOP');
+  assert.equal(tubuhReEnc.unsupportedChars.length, 0);
+
+  const unknownField = convertSandi('jejak', 'JJ-TERUS → TANDA_TIDAK_ADA', 'decode');
+  assert.equal(unknownField.normalizedLetters.length, 1);
+  assert.deepEqual(unknownField.unsupportedChars, ['TANDA_TIDAK_ADA']);
+});
+
+test('Sandi Koordinat decodes (r,c), r,c, r-c, and compact 2-digit Polybius tokens', () => {
+  assert.equal(convertSandi('koordinat', '(1,1) 1,2 1-3 14', 'decode', { koordinatSize: '5x6' }).output, 'ABCD');
+});
+
+test('Malformed decode inputs never crash and report unsupported tokens', () => {
+  const badAngka = convertSandi('angka', '99-0-XYZ / 1', 'decode');
+  assert.ok(badAngka.unsupportedChars.length >= 3);
+  assert.ok(badAngka.output.endsWith('A'));
+
+  const badKimia = convertSandi('kimia', 'Zz-H', 'decode');
+  assert.deepEqual(badKimia.unsupportedChars, ['Zz']);
+  assert.ok(badKimia.output.endsWith('H'));
+
+  const validAB = convertSandi('simbol', 'AB', 'encode').output;
+  const badSimbol = convertSandi('simbol', `${validAB}§`, 'decode');
+  assert.ok(badSimbol.output.startsWith('AB'));
+  assert.deepEqual(badSimbol.unsupportedChars, ['§']);
+});
+
+test('Sandi Simbol preserves spaces, punctuation, and digits', () => {
+  const sample = 'SALAM, HW! 2026';
+  const enc = convertSandi('simbol', sample, 'encode');
+  const dec = convertSandi('simbol', enc.output, 'decode');
+  assert.equal(dec.output, sample);
+});
+
+console.log(`ALL ${passed} SANDI UNIT TEST SUITES PASSED (22/22 ciphers & edge cases verified)!`);
+
