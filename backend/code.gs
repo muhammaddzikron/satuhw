@@ -4955,7 +4955,9 @@ function mapArticleRow(row) {
   var rawStatus = (getRobustValue(row, ['status', 'Status']) || 'draft').toString().trim().toLowerCase();
   var status = (rawStatus === 'published' || rawStatus === 'publikasi' || rawStatus === 'publish')
     ? 'published'
-    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+    : (rawStatus === 'pending_review' || rawStatus === 'pending' || rawStatus === 'menunggu_review')
+      ? 'pending_review'
+      : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
 
   var thumbUrl = (getRobustValue(row, ['thumbnail_url', 'thumbnailUrl', 'thumbnail']) || '').toString().trim();
   var thumbDriveId = (getRobustValue(row, ['thumbnail_drive_id', 'thumbnailDriveId']) || '').toString().trim();
@@ -5142,10 +5144,16 @@ function handleSaveArticle(data) {
     suffix++;
   }
 
+  var submissionSource = (data.submissionSource || data.actorRole || '').toString().trim().toLowerCase();
+  var isKwardaSubmit = submissionSource === 'kwarda';
   var rawStatus = (data.status || (existing ? existing.status : 'draft')).toString().trim().toLowerCase();
-  var status = (rawStatus === 'published' || rawStatus === 'publish' || rawStatus === 'publikasi')
-    ? 'published'
-    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+  var status = isKwardaSubmit
+    ? 'pending_review'
+    : (rawStatus === 'published' || rawStatus === 'publish' || rawStatus === 'publikasi')
+      ? 'published'
+      : (rawStatus === 'pending_review' || rawStatus === 'pending' || rawStatus === 'menunggu_review')
+        ? 'pending_review'
+        : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
 
   // Upload Base64 thumbnail to Google Drive so Base64 is NEVER stored in Spreadsheet
   var thumbUrl = data.thumbnail_url !== undefined ? (data.thumbnail_url || '').toString().trim() : (existing ? existing.thumbnail_url : '');
@@ -5171,9 +5179,11 @@ function handleSaveArticle(data) {
   }
 
   var tanggalDibuat = existing && existing.tanggal_dibuat ? existing.tanggal_dibuat : (data.tanggal_dibuat || nowIso);
-  var tanggalPublikasi = data.tanggal_publikasi !== undefined
-    ? (data.tanggal_publikasi || '').toString().trim()
-    : (existing ? existing.tanggal_publikasi : '');
+  var tanggalPublikasi = (isKwardaSubmit || status === 'pending_review')
+    ? ''
+    : (data.tanggal_publikasi !== undefined
+      ? (data.tanggal_publikasi || '').toString().trim()
+      : (existing ? existing.tanggal_publikasi : ''));
   if (status === 'published' && !tanggalPublikasi) {
     tanggalPublikasi = nowIso;
   }
@@ -5244,9 +5254,13 @@ function handleToggleArticleStatus(id, nextStatus, publishedAt) {
   var rawStatus = (nextStatus || '').toString().trim().toLowerCase();
   var status = (rawStatus === 'published' || rawStatus === 'publish')
     ? 'published'
-    : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
+    : (rawStatus === 'pending_review' || rawStatus === 'pending' || rawStatus === 'menunggu_review')
+      ? 'pending_review'
+      : (rawStatus === 'archived' || rawStatus === 'arsip' ? 'archived' : 'draft');
   var nowIso = new Date().toISOString();
-  var pubDate = publishedAt || existing.tanggal_publikasi || (status === 'published' ? nowIso : '');
+  var pubDate = status === 'pending_review'
+    ? ''
+    : (publishedAt || existing.tanggal_publikasi || (status === 'published' ? nowIso : ''));
 
   var colStatus = headers.indexOf('status') + 1;
   var colUpdated = headers.indexOf('tanggal_diperbarui') + 1;

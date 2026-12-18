@@ -22,10 +22,14 @@ import {
   ArrowLeft,
   Calendar,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Clock,
+  CheckCircle2,
+  RotateCcw,
+  Send
 } from 'lucide-react';
 import { Article, ArticleStatus } from '../../types';
-import { articleService } from '../../services/articleService';
+import { articleService, isKwardaSubmittedArticle } from '../../services/articleService';
 import {
   buildArticleShareUrl,
   formatArticleDate,
@@ -134,10 +138,11 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
   // Summary metrics
   const stats = useMemo(() => {
     const total = articles.length;
+    const pendingReview = articles.filter((a) => a.status === 'pending_review').length;
     const published = articles.filter((a) => a.status === 'published').length;
     const draft = articles.filter((a) => a.status === 'draft').length;
     const totalViews = articles.reduce((sum, a) => sum + (Number(a.total_views) || 0), 0);
-    return { total, published, draft, totalViews };
+    return { total, pendingReview, published, draft, totalViews };
   }, [articles]);
 
   // Filtered + sorted table list
@@ -149,7 +154,8 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
       return (
         art.judul.toLowerCase().includes(q) ||
         art.slug.toLowerCase().includes(q) ||
-        (art.cuplikan || '').toLowerCase().includes(q)
+        (art.cuplikan || '').toLowerCase().includes(q) ||
+        (art.created_by || '').toLowerCase().includes(q)
       );
     });
 
@@ -159,6 +165,11 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
       }
       if (sortBy === 'title') {
         return a.judul.localeCompare(b.judul, 'id');
+      }
+      // Prioritize pending_review items at top when viewing 'semua' sorted by newest
+      if (statusFilter === 'semua' && a.status !== b.status) {
+        if (a.status === 'pending_review') return -1;
+        if (b.status === 'pending_review') return 1;
       }
       const da = new Date(a.tanggal_publikasi || a.tanggal_dibuat || 0).getTime() || 0;
       const db = new Date(b.tanggal_publikasi || b.tanggal_dibuat || 0).getTime() || 0;
@@ -299,7 +310,53 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     }
   };
 
+  const handleApproveArticle = async (art: Article) => {
+    setTogglingId(art.id);
+    try {
+      const { article, synced } = await articleService.toggleArticleStatus(art.id, 'published');
+      if (article) {
+        setArticles((prev) => prev.map((a) => (a.id === art.id ? article : a)));
+      }
+      if (previewArticle && previewArticle.id === art.id) {
+        setPreviewArticle(null);
+      }
+      showToast(
+        'success',
+        `Berita "${art.judul}" telah disetujui dan tayang di Beranda & halaman Artikel${synced ? ' (tersinkron Spreadsheet)' : ''}.`
+      );
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal menyetujui dan mempublikasikan berita.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleReturnToDraft = async (art: Article) => {
+    setTogglingId(art.id);
+    try {
+      const { article, synced } = await articleService.toggleArticleStatus(art.id, 'draft');
+      if (article) {
+        setArticles((prev) => prev.map((a) => (a.id === art.id ? article : a)));
+      }
+      if (previewArticle && previewArticle.id === art.id) {
+        setPreviewArticle(null);
+      }
+      showToast(
+        'info',
+        `Berita "${art.judul}" dikembalikan ke Draft untuk revisi${synced ? ' dan tersinkron' : ''}.`
+      );
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal mengubah status berita ke Draft.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   const handleTogglePublish = async (art: Article) => {
+    if (art.status === 'pending_review') {
+      await handleApproveArticle(art);
+      return;
+    }
     const nextStatus: ArticleStatus = art.status === 'published' ? 'draft' : 'published';
     setTogglingId(art.id);
     try {
@@ -379,6 +436,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
 
   const statusTextLabel = (status: ArticleStatus) => {
     if (status === 'published') return 'Dipublikasikan';
+    if (status === 'pending_review') return 'Menunggu Review';
     if (status === 'archived') return 'Arsip';
     return 'Draft';
   };
@@ -517,6 +575,16 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-4">
               <h4 className="font-display font-bold text-sm text-slate-900">Pengaturan Publikasi</h4>
 
+              {editingArticle && isKwardaSubmittedArticle(editingArticle) && (
+                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200/80 text-xs text-indigo-900 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <Send size={13} className="text-indigo-600" />
+                    <span>Kiriman Berita Wilayah</span>
+                  </p>
+                  <p className="text-[11px] text-indigo-800/90 leading-snug">{editingArticle.created_by}</p>
+                </div>
+              )}
+
               <div>
                 <label className="text-xs font-semibold text-slate-700 block mb-1.5">Status Artikel</label>
                 <select
@@ -524,6 +592,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                   onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value as ArticleStatus }))}
                   className="w-full px-3.5 py-2.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl outline-none focus:border-teal-500"
                 >
+                  <option value="pending_review">Menunggu Review (Kiriman Kwarda)</option>
                   <option value="draft">Draft (Belum Tayang)</option>
                   <option value="published">Publikasikan (Tayang di Publik)</option>
                   <option value="archived">Arsip (Disembunyikan)</option>
@@ -546,6 +615,19 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-slate-200">
+                {editingArticle?.status === 'pending_review' && formData.status !== 'published' && (
+                  <button
+                    type="button"
+                    disabled={isSaving || uploadingThumb}
+                    onClick={() => {
+                      setFormData((p) => ({ ...p, status: 'published' }));
+                    }}
+                    className="w-full py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Set Status ke Approve &amp; Publikasikan</span>
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={isSaving || uploadingThumb}
@@ -559,7 +641,13 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                   ) : (
                     <>
                       <Check size={15} />
-                      <span>{editingArticle ? 'Simpan Perubahan Artikel' : 'Simpan Artikel'}</span>
+                      <span>
+                        {editingArticle
+                          ? formData.status === 'published' && editingArticle.status === 'pending_review'
+                            ? 'Approve & Publikasikan Berita'
+                            : 'Simpan Perubahan Artikel'
+                          : 'Simpan Artikel'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -757,11 +845,26 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
       </div>
 
       {/* Ringkasan Statistik Artikel */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
           <p className="text-xs font-medium text-slate-500">Total Artikel</p>
           <p className="text-2xl font-display font-bold text-slate-900 mt-1 tabular-nums">{stats.total}</p>
         </div>
+        <button
+          type="button"
+          onClick={() => setStatusFilter('pending_review')}
+          className={`text-left rounded-2xl p-4 border transition-all cursor-pointer ${
+            stats.pendingReview > 0
+              ? 'bg-indigo-50/90 border-indigo-300 hover:bg-indigo-100/70 shadow-2xs'
+              : 'bg-indigo-50/40 border-indigo-200/60 hover:bg-indigo-50'
+          }`}
+        >
+          <p className="text-xs font-semibold text-indigo-800 flex items-center gap-1">
+            <Clock size={13} />
+            <span>Menunggu Review</span>
+          </p>
+          <p className="text-2xl font-display font-bold text-indigo-950 mt-1 tabular-nums">{stats.pendingReview}</p>
+        </button>
         <div className="bg-emerald-50/70 border border-emerald-200/70 rounded-2xl p-4">
           <p className="text-xs font-medium text-emerald-800">Dipublikasikan</p>
           <p className="text-2xl font-display font-bold text-emerald-900 mt-1 tabular-nums">{stats.published}</p>
@@ -770,13 +873,41 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           <p className="text-xs font-medium text-amber-800">Draft</p>
           <p className="text-2xl font-display font-bold text-amber-900 mt-1 tabular-nums">{stats.draft}</p>
         </div>
-        <div className="bg-sky-50/70 border border-sky-200/70 rounded-2xl p-4">
-          <p className="text-xs font-medium text-sky-800">Total Views Seluruh Artikel</p>
+        <div className="col-span-2 sm:col-span-1 bg-sky-50/70 border border-sky-200/70 rounded-2xl p-4">
+          <p className="text-xs font-medium text-sky-800">Total Views</p>
           <p className="text-2xl font-display font-bold text-sky-900 mt-1 tabular-nums">
             {new Intl.NumberFormat('id-ID').format(stats.totalViews)}
           </p>
         </div>
       </div>
+
+      {/* Banner Notifikasi Kiriman Berita Kwarda yang Menunggu Review */}
+      {stats.pendingReview > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-950">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <Send size={16} />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-indigo-950">
+                Ada {stats.pendingReview} kiriman berita dari Kwarda menunggu review &amp; persetujuan Admin
+              </p>
+              <p className="text-xs text-indigo-800/85 mt-0.5">
+                Tinjau isi berita lalu klik <strong>Approve &amp; Publikasikan</strong> agar otomatis tampil di Beranda dan halaman Artikel/Berita.
+              </p>
+            </div>
+          </div>
+          {statusFilter !== 'pending_review' && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('pending_review')}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 self-start sm:self-center"
+            >
+              Tinjau Kiriman ({stats.pendingReview})
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Search, Filter & Sort Toolbar */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
@@ -786,16 +917,17 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari judul artikel atau slug..."
+            placeholder="Cari judul artikel, slug, atau pengirim Kwarda..."
             className="w-full pl-9 pr-4 py-2.5 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-teal-500"
           />
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
             {(
               [
                 { id: 'semua', label: 'Semua' },
+                { id: 'pending_review', label: 'Menunggu Review' },
                 { id: 'published', label: 'Publik' },
                 { id: 'draft', label: 'Draft' },
                 { id: 'archived', label: 'Arsip' }
@@ -805,13 +937,26 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setStatusFilter(opt.id)}
-                className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap text-center ${
+                className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap text-center inline-flex items-center gap-1.5 ${
                   statusFilter === opt.id
-                    ? 'bg-teal-600 text-white shadow-2xs'
+                    ? opt.id === 'pending_review'
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-teal-600 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {opt.label}
+                <span>{opt.label}</span>
+                {opt.id === 'pending_review' && stats.pendingReview > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black leading-none ${
+                      statusFilter === 'pending_review'
+                        ? 'bg-white text-indigo-700'
+                        : 'bg-indigo-100 text-indigo-700'
+                    }`}
+                  >
+                    {stats.pendingReview}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -884,8 +1029,16 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 {paginatedArticles.map((art, idx) => {
                   const rowNum = (currentPage - 1) * ITEMS_PER_PAGE + idx + 1;
                   const thumb = resolveArticleImageUrl(art.thumbnail_url);
+                  const isKwardaSubmission = isKwardaSubmittedArticle(art);
                   return (
-                    <tr key={art.id} className="hover:bg-slate-50/80 transition-colors">
+                    <tr
+                      key={art.id}
+                      className={`transition-colors ${
+                        art.status === 'pending_review'
+                          ? 'bg-indigo-50/35 hover:bg-indigo-50/70'
+                          : 'hover:bg-slate-50/80'
+                      }`}
+                    >
                       <td className="py-3 px-3 text-center font-mono text-slate-500 tabular-nums">{rowNum}</td>
                       <td className="py-3 px-3">
                         <div className="w-20 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
@@ -907,21 +1060,33 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                       <td className="py-3 px-3 max-w-md min-w-0">
                         <p className="font-semibold text-slate-900 line-clamp-1">{art.judul}</p>
                         <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5 font-mono">/{art.slug}</p>
+                        {art.created_by && (
+                          <p
+                            className={`text-[11px] line-clamp-1 mt-0.5 ${
+                              isKwardaSubmission ? 'font-semibold text-indigo-700' : 'text-slate-400'
+                            }`}
+                          >
+                            {art.created_by}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
                         {formatArticleDate(art.tanggal_publikasi || art.tanggal_dibuat)}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-[11px] border ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold text-[11px] border ${
                             art.status === 'published'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                              : art.status === 'archived'
-                                ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200/80'
+                              : art.status === 'pending_review'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : art.status === 'archived'
+                                  ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200/80'
                           }`}
                         >
-                          {statusTextLabel(art.status)}
+                          {art.status === 'pending_review' && <Clock size={11} />}
+                          <span>{statusTextLabel(art.status)}</span>
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap">
@@ -929,6 +1094,22 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex items-center justify-end gap-1 flex-nowrap">
+                          {art.status === 'pending_review' && (
+                            <button
+                              type="button"
+                              disabled={togglingId === art.id}
+                              onClick={() => handleApproveArticle(art)}
+                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer mr-0.5"
+                              title="Approve & Publikasikan ke Beranda dan Artikel"
+                            >
+                              {togglingId === art.id ? (
+                                <Loader2 size={13} className="animate-spin" />
+                              ) : (
+                                <CheckCircle2 size={13} />
+                              )}
+                              <span>Approve</span>
+                            </button>
+                          )}
                           {art.status === 'published' ? (
                             <Link
                               to={`/artikel/${art.slug}`}
@@ -941,8 +1122,8 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => setPreviewArticle(art)}
-                              className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors cursor-pointer"
-                              title="Pratinjau Draft"
+                              className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                              title={art.status === 'pending_review' ? 'Review & Pratinjau Kiriman' : 'Pratinjau Draft'}
                             >
                               <Eye size={15} />
                             </button>
@@ -955,21 +1136,34 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           >
                             <Edit3 size={15} />
                           </button>
-                          <button
-                            type="button"
-                            disabled={togglingId === art.id}
-                            onClick={() => handleTogglePublish(art)}
-                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
-                            title={art.status === 'published' ? 'Ubah ke Draft (Unpublish)' : 'Publikasikan Artikel'}
-                          >
-                            {togglingId === art.id ? (
-                              <Loader2 size={15} className="animate-spin" />
-                            ) : art.status === 'published' ? (
-                              <Archive size={15} />
-                            ) : (
-                              <Globe size={15} />
-                            )}
-                          </button>
+                          {art.status !== 'pending_review' && (
+                            <button
+                              type="button"
+                              disabled={togglingId === art.id}
+                              onClick={() => handleTogglePublish(art)}
+                              className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                              title={art.status === 'published' ? 'Ubah ke Draft (Unpublish)' : 'Publikasikan Artikel'}
+                            >
+                              {togglingId === art.id ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : art.status === 'published' ? (
+                                <Archive size={15} />
+                              ) : (
+                                <Globe size={15} />
+                              )}
+                            </button>
+                          )}
+                          {art.status === 'pending_review' && (
+                            <button
+                              type="button"
+                              disabled={togglingId === art.id}
+                              onClick={() => handleReturnToDraft(art)}
+                              className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                              title="Kembalikan ke Draft"
+                            >
+                              <RotateCcw size={15} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleCopyArticleLink(art)}
@@ -1008,10 +1202,15 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             {paginatedArticles.map((art, idx) => {
               const rowNum = (currentPage - 1) * ITEMS_PER_PAGE + idx + 1;
               const thumb = resolveArticleImageUrl(art.thumbnail_url);
+              const isKwardaSubmission = isKwardaSubmittedArticle(art);
               return (
                 <div
                   key={art.id}
-                  className="bg-white rounded-2xl border border-slate-200/85 shadow-2xs hover:border-teal-300/80 hover:shadow-sm transition-all p-3.5 sm:p-4 flex flex-col justify-between gap-3"
+                  className={`rounded-2xl border shadow-2xs transition-all p-3.5 sm:p-4 flex flex-col justify-between gap-3 ${
+                    art.status === 'pending_review'
+                      ? 'bg-indigo-50/40 border-indigo-200/90 hover:border-indigo-400'
+                      : 'bg-white border-slate-200/85 hover:border-teal-300/80 hover:shadow-sm'
+                  }`}
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-24 sm:w-28 aspect-[16/10] rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
@@ -1035,21 +1234,33 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           #{rowNum}
                         </span>
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md font-bold text-[10px] border ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] border ${
                             art.status === 'published'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                              : art.status === 'archived'
-                                ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200/80'
+                              : art.status === 'pending_review'
+                                ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                : art.status === 'archived'
+                                  ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200/80'
                           }`}
                         >
-                          {statusTextLabel(art.status)}
+                          {art.status === 'pending_review' && <Clock size={10} />}
+                          <span>{statusTextLabel(art.status)}</span>
                         </span>
                       </div>
                       <h4 className="font-display font-bold text-sm text-slate-900 line-clamp-2 leading-snug">
                         {art.judul}
                       </h4>
                       <p className="text-[11px] text-slate-400 font-mono truncate">/{art.slug}</p>
+                      {art.created_by && (
+                        <p
+                          className={`text-[11px] truncate ${
+                            isKwardaSubmission ? 'font-semibold text-indigo-700' : 'text-slate-500'
+                          }`}
+                        >
+                          {art.created_by}
+                        </p>
+                      )}
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 tabular-nums pt-0.5">
                         <span>{formatArticleDate(art.tanggal_publikasi || art.tanggal_dibuat)}</span>
                         <span aria-hidden="true">·</span>
@@ -1060,6 +1271,21 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2.5 border-t border-slate-100">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {art.status === 'pending_review' && (
+                        <button
+                          type="button"
+                          disabled={togglingId === art.id}
+                          onClick={() => handleApproveArticle(art)}
+                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          {togglingId === art.id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <CheckCircle2 size={12} />
+                          )}
+                          <span>Approve</span>
+                        </button>
+                      )}
                       {art.status === 'published' ? (
                         <Link
                           to={`/artikel/${art.slug}`}
@@ -1071,9 +1297,9 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                         <button
                           type="button"
                           onClick={() => setPreviewArticle(art)}
-                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200/70 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <Eye size={12} /> Pratinjau
+                          <Eye size={12} /> {art.status === 'pending_review' ? 'Review' : 'Pratinjau'}
                         </button>
                       )}
                       <button
@@ -1083,21 +1309,32 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                       >
                         <Edit3 size={12} /> Edit
                       </button>
-                      <button
-                        type="button"
-                        disabled={togglingId === art.id}
-                        onClick={() => handleTogglePublish(art)}
-                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
-                      >
-                        {togglingId === art.id ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : art.status === 'published' ? (
-                          <Archive size={12} />
-                        ) : (
-                          <Globe size={12} />
-                        )}
-                        <span>{art.status === 'published' ? 'Draft' : 'Publik'}</span>
-                      </button>
+                      {art.status === 'pending_review' ? (
+                        <button
+                          type="button"
+                          disabled={togglingId === art.id}
+                          onClick={() => handleReturnToDraft(art)}
+                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          <RotateCcw size={12} /> Draft
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={togglingId === art.id}
+                          onClick={() => handleTogglePublish(art)}
+                          className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          {togglingId === art.id ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : art.status === 'published' ? (
+                            <Archive size={12} />
+                          ) : (
+                            <Globe size={12} />
+                          )}
+                          <span>{art.status === 'published' ? 'Draft' : 'Publik'}</span>
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -1161,9 +1398,32 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
         </div>
       )}
 
-      {/* Preview Modal */}
+      {/* Preview / Review Modal */}
       {previewArticle && (
-        <ArticlePreviewModal article={previewArticle} onClose={() => setPreviewArticle(null)} />
+        <ArticlePreviewModal
+          article={previewArticle}
+          onClose={() => setPreviewArticle(null)}
+          isBusy={togglingId === previewArticle.id}
+          onApprove={
+            previewArticle.status === 'pending_review' && previewArticle.id !== 'preview'
+              ? () => handleApproveArticle(previewArticle)
+              : undefined
+          }
+          onReturnToDraft={
+            previewArticle.status === 'pending_review' && previewArticle.id !== 'preview'
+              ? () => handleReturnToDraft(previewArticle)
+              : undefined
+          }
+          onEdit={
+            previewArticle.status === 'pending_review' && previewArticle.id !== 'preview'
+              ? () => {
+                  const target = previewArticle;
+                  setPreviewArticle(null);
+                  openEditForm(target);
+                }
+              : undefined
+          }
+        />
       )}
 
       {/* Share Modal */}
@@ -1192,7 +1452,9 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
 
             {shareArticle.status !== 'published' && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-                Artikel ini masih berstatus Draft. Publikasikan terlebih dahulu agar tautan dapat dibuka oleh pengunjung umum.
+                {shareArticle.status === 'pending_review'
+                  ? 'Berita ini masih Menunggu Review Admin. Approve dan publikasikan terlebih dahulu agar tautan dapat dibuka oleh pengunjung umum.'
+                  : 'Artikel ini masih berstatus Draft. Publikasikan terlebih dahulu agar tautan dapat dibuka oleh pengunjung umum.'}
               </p>
             )}
 
@@ -1256,10 +1518,14 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
   );
 };
 
-const ArticlePreviewModal: React.FC<{ article: Article; onClose: () => void }> = ({
-  article,
-  onClose
-}) => {
+const ArticlePreviewModal: React.FC<{
+  article: Article;
+  onClose: () => void;
+  isBusy?: boolean;
+  onApprove?: () => void;
+  onReturnToDraft?: () => void;
+  onEdit?: () => void;
+}> = ({ article, onClose, isBusy = false, onApprove, onReturnToDraft, onEdit }) => {
   const thumb = resolveArticleImageUrl(article.thumbnail_url);
   const safeHtml = sanitizeArticleHtml(article.isi_artikel);
 
@@ -1275,7 +1541,11 @@ const ArticlePreviewModal: React.FC<{ article: Article; onClose: () => void }> =
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
             <FileText size={15} className="text-teal-700" />
-            <span>Pratinjau Tampilan Artikel</span>
+            <span>
+              {article.status === 'pending_review'
+                ? 'Review Kiriman Berita Kwarda'
+                : 'Pratinjau Tampilan Artikel'}
+            </span>
           </div>
           <button
             type="button"
@@ -1288,6 +1558,11 @@ const ArticlePreviewModal: React.FC<{ article: Article; onClose: () => void }> =
 
         <div className="p-5 sm:p-8 overflow-y-auto flex-1 space-y-5">
           <div className="space-y-2.5">
+            {article.created_by && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                {article.created_by}
+              </span>
+            )}
             <h1 className="font-display font-bold text-2xl sm:text-3xl text-slate-900 leading-tight">
               {article.judul}
             </h1>
@@ -1320,6 +1595,47 @@ const ArticlePreviewModal: React.FC<{ article: Article; onClose: () => void }> =
             dangerouslySetInnerHTML={{ __html: safeHtml || '<p>Belum ada isi artikel.</p>' }}
           />
         </div>
+
+        {(onApprove || onReturnToDraft || onEdit) && (
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              {onReturnToDraft && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={onReturnToDraft}
+                  className="px-3.5 py-2 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw size={14} />
+                  <span>Kembalikan ke Draft</span>
+                </button>
+              )}
+              {onEdit && (
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={onEdit}
+                  className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Edit3 size={14} />
+                  <span>Edit Dulu</span>
+                </button>
+              )}
+            </div>
+
+            {onApprove && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onApprove}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {isBusy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                <span>Approve &amp; Publikasikan ke Beranda</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

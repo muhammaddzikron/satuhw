@@ -18,9 +18,11 @@ import {
   Share2,
   Wallet,
   Award,
-  Landmark
+  Landmark,
+  Send
 } from 'lucide-react';
 import { KwardaPtmaEntity, MateriOrgItem, ProfilOrgItem } from '../../types';
+import { useAuthStore } from '../../store/useAuthStore';
 import { ProfilSejarahPanel } from './ProfilSejarahPanel';
 import { PengurusListPanel } from './PengurusListPanel';
 import { DewanSugliListPanel } from './DewanSugliListPanel';
@@ -29,6 +31,7 @@ import { KegiatanListPanel } from './KegiatanListPanel';
 import { MateriKwardaListPanel } from './MateriKwardaListPanel';
 import { KwardaFinanceSection } from './keuangan/KwardaFinanceSection';
 import { KwardaUktQabilahPanel } from '../skt/KwardaUktQabilahPanel';
+import { KwardaSubmitArticleModal } from '../articles/KwardaSubmitArticleModal';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { getKwardaPtmaByCode } from '../../utils/kwardaPtmaUtils';
 import { formatDate } from '../../lib/utils';
@@ -46,7 +49,9 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   onBack,
   showBack = false
 }) => {
+  const { user } = useAuthStore();
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah'>('dashboard');
+  const [isKirimBeritaOpen, setIsKirimBeritaOpen] = useState(false);
 
   // Stats state
   const [profilData, setProfilData] = useState<ProfilOrgItem | null>(null);
@@ -373,6 +378,18 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           <Award size={16} className="shrink-0" />
           <span className="leading-snug">UKT Qabilah</span>
         </button>
+
+        {/* Tab Kirim Berita (Pop-Up Pengiriman Berita untuk Review Admin - Khusus Akses Kelola Kwarda/PTMA) */}
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setIsKirimBeritaOpen(true)}
+            className="min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] bg-emerald-50/90 text-emerald-800 border-emerald-200 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 shadow-2xs"
+          >
+            <Send size={16} className="shrink-0" />
+            <span className="leading-snug">Kirim Berita</span>
+          </button>
+        )}
       </div>
 
       {/* Main Tab Content */}
@@ -776,6 +793,16 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           <KwardaUktQabilahPanel org={org} />
         )}
       </div>
+
+      {/* Pop-Up Pengiriman Berita Kwarda untuk Review Admin */}
+      {canManage && (
+        <KwardaSubmitArticleModal
+          isOpen={isKirimBeritaOpen}
+          onClose={() => setIsKirimBeritaOpen(false)}
+          org={org}
+          senderName={user?.namaLengkap || user?.email || `Pengurus ${org.type} ${org.name}`}
+        />
+      )}
     </div>
   );
 };

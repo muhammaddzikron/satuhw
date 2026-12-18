@@ -11,9 +11,38 @@ import {
 
 const ARTICLES_STORAGE_KEY = 'satuhw_articles_cache_v1';
 const VIEWED_STORAGE_KEY = 'satuhw_viewed_articles_v1';
+const REVIEWED_DRAFTS_STORAGE_KEY = 'satuhw_reviewed_kwarda_drafts_v1';
 const VIEW_DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000; // 6 hours per browser/session without storing PII
 const ALLOWED_UPLOAD_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function readReviewedDraftIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(REVIEWED_DRAFTS_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map((v) => String(v))) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markReviewedDraftId(id: string, isExplicitDraft: boolean) {
+  try {
+    const ids = readReviewedDraftIds();
+    if (isExplicitDraft) ids.add(id);
+    else ids.delete(id);
+    safeStorageSet(REVIEWED_DRAFTS_STORAGE_KEY, Array.from(ids));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function isKwardaSubmittedArticle(article: Pick<Article, 'id' | 'created_by'>): boolean {
+  const id = String(article?.id || '').trim().toLowerCase();
+  const createdBy = String(article?.created_by || '').trim();
+  return id.startsWith('kwarda-art-') || /^Kiriman\s+(Kwarda|Qabilah)/i.test(createdBy);
+}
 
 let memoryArticles: Article[] | null = null;
 let memoryFetchedAt = 0;
@@ -52,13 +81,25 @@ function writeLocalArticles(articles: Article[]) {
 }
 
 export function normalizeArticleRecord(raw: any): Article {
+  const id = String(raw?.id || '').trim();
   const rawStatus = String(raw?.status || 'draft').trim().toLowerCase();
+  const createdBy = String(raw?.created_by || raw?.createdBy || 'Redaksi SATU HW').trim();
+  const tanggalPublikasi = String(raw?.tanggal_publikasi || raw?.tanggalPublikasi || raw?.publishedAt || '').trim();
+  const reviewedDraftIds = typeof window !== 'undefined' ? readReviewedDraftIds() : new Set<string>();
+  const isLegacyPendingKwarda =
+    rawStatus === 'draft' &&
+    !tanggalPublikasi &&
+    !reviewedDraftIds.has(id) &&
+    (id.toLowerCase().startsWith('kwarda-art-') || /^Kiriman\s+(Kwarda|Qabilah)/i.test(createdBy));
+
   const status: ArticleStatus =
     rawStatus === 'published' || rawStatus === 'publish' || rawStatus === 'publikasi'
       ? 'published'
-      : rawStatus === 'archived' || rawStatus === 'arsip'
-        ? 'archived'
-        : 'draft';
+      : rawStatus === 'pending_review' || rawStatus === 'pending' || rawStatus === 'menunggu_review' || isLegacyPendingKwarda
+        ? 'pending_review'
+        : rawStatus === 'archived' || rawStatus === 'arsip'
+          ? 'archived'
+          : 'draft';
 
   const judul = String(raw?.judul || raw?.title || '').trim();
   const slug = String(raw?.slug || '').trim() || generateArticleSlug(judul);
@@ -70,7 +111,7 @@ export function normalizeArticleRecord(raw: any): Article {
   const views = Math.max(0, Math.floor(Number(raw?.total_views ?? raw?.totalViews ?? raw?.views ?? 0) || 0));
 
   return {
-    id: String(raw?.id || '').trim(),
+    id,
     judul,
     slug,
     cuplikan,
@@ -80,12 +121,12 @@ export function normalizeArticleRecord(raw: any): Article {
     status,
     tanggal_dibuat: String(raw?.tanggal_dibuat || raw?.tanggalDibuat || raw?.createdAt || '').trim(),
     tanggal_diperbarui: String(raw?.tanggal_diperbarui || raw?.tanggalDiperbarui || raw?.updatedAt || '').trim(),
-    tanggal_publikasi: String(raw?.tanggal_publikasi || raw?.tanggalPublikasi || raw?.publishedAt || '').trim(),
+    tanggal_publikasi: tanggalPublikasi,
     total_views: views,
     meta_title: String(raw?.meta_title || raw?.metaTitle || judul).trim(),
     meta_description: String(raw?.meta_description || raw?.metaDescription || cuplikan).trim(),
     meta_image: metaImg,
-    created_by: String(raw?.created_by || raw?.createdBy || 'Redaksi SATU HW').trim()
+    created_by: createdBy
   };
 }
 
@@ -272,11 +313,20 @@ export const articleService = {
     const sanitizedHtml = sanitizeArticleHtml(input.isi_artikel || '');
     const nowIso = new Date().toISOString();
     const status: ArticleStatus =
-      input.status === 'published' || input.status === 'archived' ? input.status : 'draft';
+      input.status === 'published' || input.status === 'archived' || input.status === 'pending_review'
+        ? input.status
+        : 'draft';
 
     const existingList = readLocalArticles();
     const existing = input.id ? existingList.find((a) => a.id === input.id) : undefined;
     const resolvedId = existing?.id || input.id || `art-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+
+    // Track explicit Admin draft decisions so legacy GAS fallback won't revert them to pending_review
+    if (status === 'draft') {
+      markReviewedDraftId(resolvedId, true);
+    } else if (status === 'pending_review') {
+      markReviewedDraftId(resolvedId, false);
+    }
 
     const baseSlug = generateArticleSlug(input.slug || judul) || `artikel-${Date.now()}`;
     let uniqueSlug = baseSlug;
@@ -292,8 +342,10 @@ export const articleService = {
     const metaDesc = String(input.meta_description || '').trim() || cuplikan;
     const metaImage = resolveArticleImageUrl(input.meta_image || '') || thumbUrl;
     const tanggalPublikasi =
-      String(input.tanggal_publikasi || '').trim() ||
-      (status === 'published' ? (existing?.tanggal_publikasi || nowIso) : (existing?.tanggal_publikasi || ''));
+      status === 'pending_review'
+        ? ''
+        : String(input.tanggal_publikasi || '').trim() ||
+          (status === 'published' ? (existing?.tanggal_publikasi || nowIso) : (existing?.tanggal_publikasi || ''));
 
     const payload: Article = {
       id: resolvedId,
@@ -339,14 +391,135 @@ export const articleService = {
     return { article: finalArticle, synced };
   },
 
+  /**
+   * Submits a news/article draft from a Kwarda / Qabilah PTMA workspace for Admin review.
+   * Always forces status to 'pending_review' (never publishes directly).
+   */
+  async submitKwardaArticle(
+    input: {
+      judul: string;
+      slug?: string;
+      isi_artikel: string;
+      cuplikan?: string;
+      thumbnail_url?: string;
+      thumbnail_drive_id?: string;
+      meta_title?: string;
+      meta_description?: string;
+    },
+    meta: {
+      orgType: 'Kwarda' | 'PTMA';
+      orgName: string;
+      senderName: string;
+    }
+  ): Promise<{ article: Article; synced: boolean }> {
+    const judul = String(input.judul || '').trim();
+    if (!judul) {
+      throw new Error('Judul berita wajib diisi.');
+    }
+
+    const sanitizedHtml = sanitizeArticleHtml(input.isi_artikel || '');
+    const plainBody = generateArticleExcerpt(sanitizedHtml, 5000).trim();
+    if (!plainBody) {
+      throw new Error('Isi berita wajib diisi sebelum dikirim untuk review.');
+    }
+
+    const orgLabel = meta.orgType === 'Kwarda' ? `Kwarda ${meta.orgName}` : `Qabilah PTMA ${meta.orgName}`;
+    const cleanSender = String(meta.senderName || 'Pengurus').trim().slice(0, 80);
+    const attribution = `Kiriman ${orgLabel} · ${cleanSender}`;
+
+    const nowIso = new Date().toISOString();
+    const existingList = readLocalArticles();
+    const resolvedId = `kwarda-art-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    markReviewedDraftId(resolvedId, false);
+
+    const baseSlug = generateArticleSlug(input.slug || judul) || `berita-${Date.now()}`;
+    let uniqueSlug = baseSlug;
+    let counter = 2;
+    while (existingList.some((a) => a.slug.toLowerCase() === uniqueSlug.toLowerCase())) {
+      uniqueSlug = `${baseSlug}-${counter}`;
+      counter++;
+    }
+
+    const cuplikan = String(input.cuplikan || '').trim() || generateArticleExcerpt(sanitizedHtml, 175);
+    const thumbUrl = resolveArticleImageUrl(input.thumbnail_url || '');
+    const metaTitle = String(input.meta_title || '').trim() || judul;
+    const metaDesc = String(input.meta_description || '').trim() || cuplikan;
+
+    const payload: Article = {
+      id: resolvedId,
+      judul,
+      slug: uniqueSlug,
+      cuplikan,
+      isi_artikel: sanitizedHtml,
+      thumbnail_url: thumbUrl,
+      thumbnail_drive_id: String(input.thumbnail_drive_id || '').trim(),
+      status: 'pending_review',
+      tanggal_dibuat: nowIso,
+      tanggal_diperbarui: nowIso,
+      tanggal_publikasi: '',
+      total_views: 0,
+      meta_title: metaTitle,
+      meta_description: metaDesc,
+      meta_image: thumbUrl,
+      created_by: attribution
+    };
+
+    updateApiUrlFromStorage();
+    let synced = false;
+    let finalArticle: Article = payload;
+
+    if (IS_API_VALID) {
+      const res = await postSheetsApi(
+        {
+          action: 'saveArticle',
+          ...payload,
+          submissionSource: 'kwarda'
+        },
+        30000
+      );
+      if (res && res.article) {
+        const normalized = normalizeArticleRecord(res.article);
+        finalArticle = {
+          ...normalized,
+          status: 'pending_review',
+          tanggal_publikasi: ''
+        };
+        synced = true;
+      } else if (res && res.success) {
+        synced = true;
+      }
+    }
+
+    const nextList = sortArticlesNewest([
+      finalArticle,
+      ...existingList.filter((a) => a.id !== finalArticle.id)
+    ]);
+    writeLocalArticles(nextList);
+    clearArticlesCache();
+    emitArticlesUpdated();
+
+    return { article: finalArticle, synced };
+  },
+
   async toggleArticleStatus(id: string, nextStatus: ArticleStatus): Promise<{ article: Article | null; synced: boolean }> {
     const cleanId = String(id || '').trim();
     if (!cleanId) throw new Error('ID artikel tidak valid.');
 
+    if (nextStatus === 'draft') {
+      markReviewedDraftId(cleanId, true);
+    } else if (nextStatus === 'pending_review') {
+      markReviewedDraftId(cleanId, false);
+    }
+
     const nowIso = new Date().toISOString();
     const existingList = readLocalArticles();
     const current = existingList.find((a) => a.id === cleanId);
-    const pubDate = nextStatus === 'published' ? (current?.tanggal_publikasi || nowIso) : current?.tanggal_publikasi || '';
+    const pubDate =
+      nextStatus === 'published'
+        ? (current?.tanggal_publikasi || nowIso)
+        : nextStatus === 'pending_review'
+          ? ''
+          : (current?.tanggal_publikasi || '');
 
     updateApiUrlFromStorage();
     let synced = false;

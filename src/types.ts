@@ -338,7 +338,7 @@ export interface KwardaPtmaSummaryItem {
   totalMateri: number;
 }
 
-export type ArticleStatus = 'draft' | 'published' | 'archived';
+export type ArticleStatus = 'draft' | 'pending_review' | 'published' | 'archived';
 
 export interface Article {
   id: string;
