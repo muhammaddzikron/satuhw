@@ -1,5 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { RefreshCw, Copy, Check } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  RefreshCw,
+  Copy,
+  Check,
+  Volume2,
+  Square,
+  BookOpen,
+  Lightbulb,
+  ChevronDown,
+  ChevronUp
+} from 'lucide-react';
 import { copyToClipboard } from '../../lib/utils';
 
 export const MORSE_CHARS: Record<string, string> = {
@@ -85,17 +95,154 @@ interface TranslatorProps {
   initialInput?: string;
 }
 
-export const MorseTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }) => {
-  const [input, setInput] = useState(initialInput);
+export const MORSE_MNEMONICS: Record<string, string> = {
+  A: 'A-no',
+  B: 'Bo-na-par-te',
+  C: 'Co-ca Co-la',
+  D: 'Do-mi-nan',
+  E: 'Eh',
+  F: 'Fi-li-po-na',
+  G: 'Go-lo-ngan',
+  H: 'Hi-ma-la-ya',
+  I: 'Is-lam',
+  J: 'Ja-go Lo-ro',
+  K: 'Ko-man-do',
+  L: 'Li-mo-na-de',
+  M: 'Mo-tor',
+  N: 'No-tes',
+  O: 'O-mo-ngo',
+  P: 'Per-to-lo-ngan',
+  Q: 'Qo-mo-ri-oh',
+  R: 'Ra-so-ne',
+  S: 'Sa-ha-ra',
+  T: 'Ton',
+  U: 'U-ne-sco',
+  V: 'Va-ri-a-to',
+  W: 'Wi-no-to',
+  X: 'Xo-sa-ri-o',
+  Y: 'Yo-ga Ko-to',
+  Z: 'Zo-ro-as-ter'
+};
+
+export const MorseVisualSymbols: React.FC<{ code: string; size?: 'sm' | 'md' }> = ({
+  code,
+  size = 'md'
+}) => {
+  const dotCls = size === 'sm' ? 'w-2 h-2' : 'w-2.5 h-2.5';
+  const dashCls = size === 'sm' ? 'w-5 h-2' : 'w-6 h-2.5';
+
+  return (
+    <span className="inline-flex items-center justify-center gap-1" aria-hidden="true">
+      {Array.from<string>(code).map((sym, i) =>
+        sym === '.' ? (
+          <span
+            key={i}
+            className={`${dotCls} rounded-full bg-teal-600 inline-block shadow-2xs`}
+          />
+        ) : sym === '-' ? (
+          <span
+            key={i}
+            className={`${dashCls} rounded-full bg-amber-500 inline-block shadow-2xs`}
+          />
+        ) : null
+      )}
+    </span>
+  );
+};
+
+export const MorseResultsDisplay: React.FC<{ text: string }> = ({ text }) => {
   const [copied, setCopied] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const stopTimeoutRef = useRef<number | null>(null);
+
+  const output = convertToMorse(text);
+
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const items = Array.from<string>(word.toUpperCase())
+        .map((ch) => ({
+          char: ch,
+          code: MORSE_CHARS[ch] || ''
+        }))
+        .filter((item) => Boolean(item.code));
+      return { raw: word.toUpperCase(), items };
+    })
+    .filter((w) => w.items.length > 0);
+
+  const totalChars = words.reduce((acc, w) => acc + w.items.length, 0);
+
+  const stopAudio = () => {
+    if (stopTimeoutRef.current !== null) {
+      window.clearTimeout(stopTimeoutRef.current);
+      stopTimeoutRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close();
+      } catch {
+        // Ignore AudioContext close issues
+      }
+      audioCtxRef.current = null;
+    }
+    setIsPlaying(false);
+  };
 
   useEffect(() => {
-    if (initialInput) {
-      setInput(initialInput);
-    }
-  }, [initialInput]);
+    stopAudio();
+    return () => stopAudio();
+  }, [text]);
 
-  const output = convertToMorse(input);
+  const handlePlayMorse = () => {
+    if (isPlaying) {
+      stopAudio();
+      return;
+    }
+    if (!output || typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    stopAudio();
+    const ctx = new AudioCtx();
+    audioCtxRef.current = ctx;
+
+    const unit = 0.095; // 1 ketukan ~95ms
+    let t = ctx.currentTime + 0.04;
+    const tokens = output.split(' ');
+
+    tokens.forEach((token) => {
+      if (token === '/') {
+        t += unit * 4;
+        return;
+      }
+      for (const sym of token) {
+        const dur = sym === '-' ? unit * 3 : unit;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(680, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.22, t + 0.01);
+        gain.gain.setValueAtTime(0.22, t + Math.max(0.015, dur - 0.01));
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.01);
+        t += dur + unit;
+      }
+      t += unit * 2;
+    });
+
+    setIsPlaying(true);
+    const totalMs = Math.max(300, Math.ceil((t - ctx.currentTime) * 1000) + 120);
+    stopTimeoutRef.current = window.setTimeout(() => {
+      stopAudio();
+    }, totalMs);
+  };
 
   const handleCopy = async () => {
     if (!output) return;
@@ -104,69 +251,335 @@ export const MorseTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }
     setTimeout(() => setCopied(false), 2000);
   };
 
+  if (!output || words.length === 0) {
+    return (
+      <div className="w-full bg-white border border-dashed border-slate-300 rounded-2xl p-8 min-h-[220px] flex flex-col items-center justify-center text-center gap-2">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="w-2.5 h-2.5 rounded-full bg-teal-500/50" />
+          <span className="w-7 h-2.5 rounded-full bg-amber-400/60" />
+          <span className="w-2.5 h-2.5 rounded-full bg-teal-500/50" />
+        </div>
+        <p className="text-sm font-semibold text-slate-500">
+          Hasil sandi Morse akan tampil jelas per huruf di sini
+        </p>
+        <p className="text-xs text-slate-400">
+          Ketik huruf A–Z atau angka 0–9 pada kolom input untuk memulai konversi.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      <div className="lg:col-span-5 space-y-4">
-        <div className="space-y-2">
-          <label
-            htmlFor="morse-text-input"
-            className="text-xs font-semibold text-slate-600 ml-1 block"
-          >
-            Teks Input
-          </label>
-          <div className="relative">
-            <textarea
-              id="morse-text-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Ketik teks untuk diterjemahkan ke sandi Morse..."
-              rows={5}
-              className="w-full bg-white border border-slate-200 rounded-2xl p-4 pr-12 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none shadow-xs text-sm text-slate-900 placeholder:text-slate-400"
-            />
-            <button
-              type="button"
-              onClick={() => setInput('')}
-              aria-label="Hapus teks input Morse"
-              title="Hapus"
-              className="absolute right-3 bottom-3 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              <RefreshCw size={16} />
-            </button>
-          </div>
+    <div className="w-full bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+      {/* Header Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-teal-800 bg-teal-50 border border-teal-100 px-2.5 py-1 rounded-lg tabular-nums">
+            {words.length} Kata · {totalChars} Karakter
+          </span>
         </div>
 
-        <div className="bg-gradient-to-br from-emerald-50 to-sky-50/70 p-5 rounded-2xl border border-teal-100">
-          <h4 className="text-xs font-bold text-teal-900 mb-1.5">Panduan Cepat</h4>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Gunakan spasi untuk memisahkan karakter dan garis miring (/) untuk memisahkan kata.
-            Titik (.) melambangkan bunyi pendek, Garis (-) melambangkan bunyi panjang.
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handlePlayMorse}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              isPlaying
+                ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                : 'bg-teal-50 text-teal-800 border border-teal-200/80 hover:bg-teal-100'
+            }`}
+          >
+            {isPlaying ? <Square size={12} className="fill-current" /> : <Volume2 size={14} />}
+            <span>{isPlaying ? 'Hentikan' : 'Putar Bunyi'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+            <span>{copied ? 'Tersalin' : 'Salin Kode'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Legend Bar */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-semibold text-slate-600 bg-slate-50 border border-slate-200/70 rounded-xl px-3.5 py-2">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-teal-600 inline-block" />
+          <span>Titik ( . ) = Bunyi Pendek (1 ketukan)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-6 h-2.5 rounded-full bg-amber-500 inline-block" />
+          <span>Garis ( - ) = Bunyi Panjang (3 ketukan)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-slate-500">
+          <span className="font-mono font-black text-slate-700">/</span>
+          <span>= Pemisah Kata</span>
+        </span>
+      </div>
+
+      {/* Visual Per-Word Breakdown Cards */}
+      <div className="space-y-3.5">
+        {words.map((wordObj, wIdx) => (
+          <div
+            key={`${wIdx}-${wordObj.raw}`}
+            className="rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3 sm:p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
+                Kata {wIdx + 1}
+              </span>
+              <span className="text-xs font-black tracking-wide text-slate-700">
+                {wordObj.raw}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {wordObj.items.map((item, cIdx) => (
+                <div
+                  key={`${wIdx}-${cIdx}-${item.char}`}
+                  className="min-w-[78px] sm:min-w-[88px] flex-1 sm:flex-none bg-white border border-slate-200/90 hover:border-teal-300 rounded-xl px-2.5 py-2.5 flex flex-col items-center justify-between gap-2 shadow-2xs transition-colors"
+                >
+                  <span className="text-lg font-black text-slate-900 leading-none">
+                    {item.char}
+                  </span>
+                  <div className="min-h-[14px] flex items-center justify-center">
+                    <MorseVisualSymbols code={item.code} size="md" />
+                  </div>
+                  <span className="text-xs font-mono font-bold text-slate-500 tracking-widest leading-none">
+                    {item.code}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Copy-Ready Plain Morse Strip */}
+      <div className="rounded-xl bg-slate-900 text-white p-3.5 sm:p-4 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
+          <span>Format Teks Morse Lengkap</span>
+          <span className="font-mono text-emerald-300">Siap Salin</span>
+        </div>
+        <p className="font-mono text-sm sm:text-base font-bold tracking-[0.2em] leading-relaxed text-emerald-50 break-words">
+          {output}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export const MorseGuideSection: React.FC = () => {
+  const [showTable, setShowTable] = useState(false);
+
+  const letters = Object.keys(MORSE_MNEMONICS);
+  const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+
+  return (
+    <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
+      {/* Tentang Sandi Morse */}
+      <div className="flex items-start gap-3">
+        <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+          <BookOpen size={18} />
+        </div>
+        <div className="space-y-1">
+          <h4 className="font-display font-bold text-sm sm:text-base text-slate-900">
+            Mengenal Singkat Sandi Morse
+          </h4>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            <strong>Sandi Morse</strong> diciptakan oleh Samuel F. B. Morse pada tahun 1837 untuk
+            menyampaikan pesan menggunakan kombinasi dua sinyal: <strong>titik ( . )</strong>{' '}
+            sebagai sinyal pendek (1 ketukan) dan <strong>garis ( - )</strong> sebagai sinyal
+            panjang (3 ketukan). Dalam Gerakan Kepanduan Hizbul Wathan, sandi Morse biasa
+            dikirimkan melalui <strong>peluit, senter/cahaya, bendera, asap, maupun ketukan</strong>{' '}
+            untuk komunikasi lapangan.
           </p>
         </div>
       </div>
 
-      <div className="lg:col-span-7 space-y-2">
-        <span className="text-xs font-semibold text-slate-600 ml-1 block">Hasil Morse</span>
-        <div className="relative">
-          <div className="w-full bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-6 sm:p-8 shadow-lg min-h-[220px] font-mono text-base sm:text-lg break-all leading-relaxed tracking-widest relative overflow-hidden">
-            {output || (
-              <span className="opacity-50 italic font-sans text-sm tracking-normal">
-                Hasil sandi Morse akan muncul di sini...
+      {/* Cara Mudah Menghafal Morse */}
+      <div className="space-y-3 pt-4 border-t border-slate-100">
+        <div className="flex items-center gap-2">
+          <Lightbulb size={16} className="text-teal-600 shrink-0" />
+          <h4 className="font-display font-bold text-sm sm:text-base text-slate-900">
+            4 Cara Mudah Menghafal Sandi Morse
+          </h4>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-xl bg-teal-50/60 border border-teal-100 p-3.5 space-y-1.5">
+            <p className="text-xs font-bold text-teal-900">
+              1. Kelompok Pola Sejenis (Titik Saja &amp; Garis Saja)
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Hafalkan huruf dengan satu jenis simbol terlebih dahulu:
+            </p>
+            <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px] font-mono font-bold">
+              <span className="px-2 py-0.5 rounded-md bg-white border border-teal-200 text-teal-800">
+                E . | I .. | S ... | H ....
               </span>
-            )}
+              <span className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-800">
+                T - | M -- | O ---
+              </span>
+            </div>
           </div>
-          {output && (
-            <button
-              type="button"
-              onClick={handleCopy}
-              aria-label="Salin hasil Morse"
-              title="Salin Hasil"
-              className="absolute right-4 bottom-4 min-w-[44px] min-h-[44px] flex items-center justify-center bg-white/15 hover:bg-white/25 rounded-xl text-white transition-all backdrop-blur-sm cursor-pointer"
-            >
-              {copied ? <Check size={18} className="text-emerald-400" /> : <Copy size={18} />}
-            </button>
-          )}
+
+          <div className="rounded-xl bg-amber-50/60 border border-amber-100 p-3.5 space-y-1.5">
+            <p className="text-xs font-bold text-amber-900">
+              2. Metode Kata Kunci Vokal (O = Garis, Lainnya = Titik)
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Suku kata bervokal <strong>O</strong> dibaca <strong>garis (-)</strong>, sedangkan
+              vokal <strong>A, I, U, E</strong> dibaca <strong>titik (.)</strong>. Contoh:{' '}
+              <strong>A</strong> = <em>A-no</em> (<span className="font-mono font-bold">.-</span>),{' '}
+              <strong>C</strong> = <em>Co-ca Co-la</em> (
+              <span className="font-mono font-bold">-.-.</span>), <strong>M</strong> ={' '}
+              <em>Mo-tor</em> (<span className="font-mono font-bold">--</span>).
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-sky-50/60 border border-sky-100 p-3.5 space-y-1.5">
+            <p className="text-xs font-bold text-sky-900">
+              3. Pasangan Berkebalikan (Pola Cermin)
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Banyak huruf memiliki kode yang saling berlawanan sehingga cukup hafal separuhnya:
+            </p>
+            <p className="text-[11px] font-mono font-bold text-sky-900">
+              A(.-) ↔ N(-.) · U(..-) ↔ D(-..) · V(...-) ↔ B(-...) · W(.--) ↔ G(--.) · F(..-.) ↔ L(.-..)
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-emerald-50/60 border border-emerald-100 p-3.5 space-y-1.5">
+            <p className="text-xs font-bold text-emerald-900">
+              4. Pola Angka 0–9 (Selalu 5 Sinyal)
+            </p>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Angka <strong>1–5</strong> diawali titik sebanyak angkanya (
+              <span className="font-mono font-bold">1=.----</span> sampai{' '}
+              <span className="font-mono font-bold">5=.....</span>). Angka <strong>6–0</strong>{' '}
+              diawali garis lalu dilanjutkan titik (
+              <span className="font-mono font-bold">6=-....</span> sampai{' '}
+              <span className="font-mono font-bold">0=-----</span>).
+            </p>
+          </div>
         </div>
       </div>
+
+      {/* Toggleable Kamus Hafalan A-Z & 0-9 */}
+      <div className="pt-2 border-t border-slate-100">
+        <button
+          type="button"
+          onClick={() => setShowTable((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-xs font-bold text-slate-800 transition-colors cursor-pointer"
+        >
+          <span>Lihat Kamus Cepat &amp; Kata Kunci Hafalan Morse (A–Z &amp; 0–9)</span>
+          {showTable ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+
+        {showTable && (
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+              {letters.map((ch) => (
+                <div
+                  key={ch}
+                  className="rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 flex flex-col items-center gap-1 text-center"
+                >
+                  <span className="text-sm font-black text-slate-900">{ch}</span>
+                  <MorseVisualSymbols code={MORSE_CHARS[ch]} size="sm" />
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    {MORSE_CHARS[ch]}
+                  </span>
+                  <span className="text-[10px] text-teal-700 font-medium">
+                    {MORSE_MNEMONICS[ch]}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {digits.map((d) => (
+                <div
+                  key={d}
+                  className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-2 flex flex-col items-center gap-1 text-center"
+                >
+                  <span className="text-sm font-black text-slate-900">{d}</span>
+                  <MorseVisualSymbols code={MORSE_CHARS[d]} size="sm" />
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    {MORSE_CHARS[d]}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const MorseTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }) => {
+  const [input, setInput] = useState(initialInput);
+
+  useEffect(() => {
+    if (initialInput) {
+      setInput(initialInput);
+    }
+  }, [initialInput]);
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-5 space-y-4">
+          <div className="space-y-2">
+            <label
+              htmlFor="morse-text-input"
+              className="text-xs font-semibold text-slate-600 ml-1 block"
+            >
+              Teks Input
+            </label>
+            <div className="relative">
+              <textarea
+                id="morse-text-input"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Ketik teks untuk diterjemahkan ke sandi Morse..."
+                rows={5}
+                className="w-full bg-white border border-slate-200 rounded-2xl p-4 pr-12 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none shadow-xs text-sm text-slate-900 placeholder:text-slate-400"
+              />
+              <button
+                type="button"
+                onClick={() => setInput('')}
+                aria-label="Hapus teks input Morse"
+                title="Hapus"
+                className="absolute right-3 bottom-3 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-br from-emerald-50 to-sky-50/70 p-5 rounded-2xl border border-teal-100">
+            <h4 className="text-xs font-bold text-teal-900 mb-1.5">Panduan Cepat</h4>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Setiap huruf langsung ditampilkan lengkap dengan visual titik (●) dan garis (▬),
+              beserta tombol <strong>Putar Bunyi</strong> untuk mendengar irama ketukan Morse secara
+              langsung.
+            </p>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 space-y-2">
+          <span className="text-xs font-semibold text-slate-600 ml-1 block">Hasil Morse</span>
+          <MorseResultsDisplay text={input} />
+        </div>
+      </div>
+
+      {/* Deskripsi Singkat Tentang Morse & Cara Menghafalnya */}
+      <MorseGuideSection />
     </div>
   );
 };

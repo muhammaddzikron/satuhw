@@ -3,7 +3,11 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Zap, Share2, RefreshCw, Copy, Check, ArrowLeft, Languages, ArrowLeftRight } from 'lucide-react';
 import { cn, copyToClipboard } from '../lib/utils';
 import { GoogleGenAI } from "@google/genai";
-import { SemaforResultsGrid } from '../components/tools/PanduSignalTranslators';
+import {
+  MorseGuideSection,
+  MorseResultsDisplay,
+  SemaforResultsGrid
+} from '../components/tools/PanduSignalTranslators';
 
 let ai: GoogleGenAI | null = null;
 const model = "gemini-3.5-flash";
@@ -256,6 +260,8 @@ export default function ToolsPage() {
           <div className="relative">
             {type === 'semafor' && input.length > 0 ? (
               <SemaforResultsGrid text={input} />
+            ) : type === 'morse' ? (
+              <MorseResultsDisplay text={input} />
             ) : (
               <div className="w-full bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl min-h-[220px] font-mono break-all leading-relaxed tracking-widest relative overflow-hidden">
                 {loading && (
@@ -266,7 +272,7 @@ export default function ToolsPage() {
                 {output || <span className="opacity-40 italic font-sans text-sm">Hasil akan muncul di sini...</span>}
               </div>
             )}
-            {output && (type === 'morse' || type === 'translate') && (
+            {output && type === 'translate' && (
               <button 
                 onClick={handleCopy}
                 className="absolute right-4 bottom-4 p-3 bg-white/15 hover:bg-white/25 rounded-xl text-white transition-all backdrop-blur-sm cursor-pointer"
@@ -278,6 +284,8 @@ export default function ToolsPage() {
           </div>
         </div>
       </div>
+
+      {type === 'morse' && <MorseGuideSection />}
     </div>
   );
 }
