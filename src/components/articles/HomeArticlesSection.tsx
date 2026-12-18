@@ -12,7 +12,8 @@ import {
   resolveArticleImageUrl
 } from '../../utils/articleUtils';
 
-const MAX_HOME_ARTICLES = 3;
+const MAX_HOME_ARTICLES_DESKTOP = 3;
+const MAX_HOME_ARTICLES_COMPACT = 2;
 
 const ArticleCardThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
   const [failed, setFailed] = useState(false);
@@ -81,23 +82,25 @@ export const HomeArticlesSection: React.FC = () => {
     return (
       <section
         aria-label="Artikel dan Berita Terkini"
-        className="pt-8 border-t border-slate-200/80 space-y-6"
+        className="pt-8 border-t border-slate-200/80 space-y-5 sm:space-y-6"
       >
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
           <div className="space-y-2">
             <div className="h-5 w-48 rounded bg-slate-200/80 animate-pulse" />
-            <div className="h-3.5 w-72 rounded bg-slate-100 animate-pulse" />
+            <div className="h-3.5 w-64 sm:w-72 rounded bg-slate-100 animate-pulse" />
           </div>
           <div className="h-4 w-28 rounded bg-slate-100 animate-pulse" />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 lg:gap-6">
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden"
+              className={`rounded-2xl border border-slate-200/80 bg-white overflow-hidden ${
+                i > MAX_HOME_ARTICLES_COMPACT ? 'hidden lg:block' : ''
+              }`}
             >
               <div className="aspect-video w-full bg-slate-100 animate-pulse" />
-              <div className="p-5 space-y-3">
+              <div className="p-4 sm:p-5 space-y-3">
                 <div className="h-3 w-36 rounded bg-slate-100 animate-pulse" />
                 <div className="h-5 w-full rounded bg-slate-200/70 animate-pulse" />
                 <div className="h-4 w-4/5 rounded bg-slate-100 animate-pulse" />
@@ -143,23 +146,24 @@ export const HomeArticlesSection: React.FC = () => {
     );
   }
 
-  const displayedArticles = articles.slice(0, MAX_HOME_ARTICLES);
-  const hasMoreArticles = articles.length > MAX_HOME_ARTICLES;
+  const displayedArticles = articles.slice(0, MAX_HOME_ARTICLES_DESKTOP);
+  const hasMoreDesktop = articles.length > MAX_HOME_ARTICLES_DESKTOP;
+  const hasMoreCompact = articles.length > MAX_HOME_ARTICLES_COMPACT;
   const gridColsClass =
     displayedArticles.length === 1
       ? 'grid-cols-1'
       : displayedArticles.length === 2
-        ? 'grid-cols-1 md:grid-cols-2'
-        : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
 
   return (
     <section
       aria-labelledby="home-articles-heading"
-      className="pt-8 border-t border-slate-200/80 space-y-6"
+      className="pt-8 border-t border-slate-200/80 space-y-5 sm:space-y-6"
     >
       {/* Editorial Section Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="space-y-1">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
+        <div className="space-y-1 max-w-2xl">
           <div className="flex items-center gap-2.5">
             <span
               className="w-1.5 h-5 rounded-full bg-gradient-to-b from-emerald-600 to-sky-600 shrink-0"
@@ -172,14 +176,14 @@ export const HomeArticlesSection: React.FC = () => {
               Artikel & Berita Terkini
             </h2>
           </div>
-          <p className="text-xs sm:text-sm text-slate-500">
+          <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
             Kabar terbaru, liputan kegiatan, dan informasi resmi Gerakan Kepanduan Hizbul Wathan Jawa Tengah
           </p>
         </div>
 
         <Link
           to="/artikel"
-          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-teal-700 hover:text-sky-700 group whitespace-nowrap transition-colors self-start sm:self-auto"
+          className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-teal-700 hover:text-sky-700 group whitespace-nowrap transition-colors self-start sm:self-auto shrink-0"
         >
           <span>Lihat Semua Artikel</span>
           <ChevronRight
@@ -189,22 +193,23 @@ export const HomeArticlesSection: React.FC = () => {
         </Link>
       </div>
 
-      {/* Responsive News Card Grid */}
-      <div className={`grid ${gridColsClass} gap-5 sm:gap-6`}>
-        {displayedArticles.map((article) => {
+      {/* Responsive News Card Grid: max 2 on mobile & tablet (< lg), max 3 on desktop (lg+) */}
+      <div className={`grid ${gridColsClass} gap-4 sm:gap-5 lg:gap-6`}>
+        {displayedArticles.map((article, idx) => {
           const excerpt =
             article.cuplikan?.trim() || generateArticleExcerpt(article.isi_artikel, 155);
           const publishedDate = formatArticleDate(
             article.tanggal_publikasi || article.tanggal_dibuat
           );
           const isSingleCard = displayedArticles.length === 1;
+          const hideOnCompact = idx >= MAX_HOME_ARTICLES_COMPACT;
 
           return (
             <article
               key={article.id}
-              className={`group bg-white rounded-2xl border border-slate-200/85 overflow-hidden shadow-xs hover:shadow-md hover:border-teal-300/80 transition-all duration-200 flex ${
-                isSingleCard ? 'flex-col md:flex-row' : 'flex-col'
-              }`}
+              className={`group bg-white rounded-2xl border border-slate-200/85 overflow-hidden shadow-xs hover:shadow-md hover:border-teal-300/80 transition-all duration-200 ${
+                hideOnCompact ? 'hidden lg:flex' : 'flex'
+              } ${isSingleCard ? 'flex-col md:flex-row' : 'flex-col'}`}
             >
               <Link
                 to={`/artikel/${encodeURIComponent(article.slug)}`}
@@ -220,8 +225,8 @@ export const HomeArticlesSection: React.FC = () => {
                 />
               </Link>
 
-              <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                <div className="space-y-2.5">
+              <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5 sm:gap-4">
+                <div className="space-y-2 sm:space-y-2.5">
                   {/* Clean Editorial Metadata Line */}
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 font-medium">
                     <time dateTime={article.tanggal_publikasi || article.tanggal_dibuat}>
@@ -270,12 +275,12 @@ export const HomeArticlesSection: React.FC = () => {
         })}
       </div>
 
-      {/* Explicit "Lihat Semua Artikel" CTA Button when > 3 published articles */}
-      {hasMoreArticles && (
-        <div className="pt-2 flex justify-center">
+      {/* Explicit "Lihat Semua Artikel" CTA Button when more published articles exist than displayed */}
+      {hasMoreCompact && (
+        <div className={`pt-1 sm:pt-2 justify-center ${hasMoreDesktop ? 'flex' : 'flex lg:hidden'}`}>
           <Link
             to="/artikel"
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 hover:border-emerald-300 text-sm font-semibold shadow-xs transition-all"
+            className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 hover:border-emerald-300 text-sm font-semibold shadow-xs transition-all"
           >
             <span>Lihat Semua Artikel ({articles.length})</span>
             <ArrowRight size={15} />
