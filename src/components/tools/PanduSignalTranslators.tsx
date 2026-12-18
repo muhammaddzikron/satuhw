@@ -171,13 +171,481 @@ export const MorseTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }
   );
 };
 
-const SEMAFOR_COMPASS_ANGLES = [0, 45, 90, 135];
+const SEMAFOR_COMPASS_DEGREES = [0, 45, 90, 135, 180, 225, 270, 315];
+
+function assignSemaphoreArms(angleA: number, angleB: number): {
+  leftAngle: number;
+  rightAngle: number;
+  leftCrosses: boolean;
+  rightCrosses: boolean;
+} {
+  const isLeftSide = (deg: number) => deg === 225 || deg === 270 || deg === 315;
+  const isRightSide = (deg: number) => deg === 45 || deg === 90 || deg === 135;
+
+  // Both on viewer-left (e.g. H: 270/225, I: 315/225, O: 315/270)
+  if (isLeftSide(angleA) && isLeftSide(angleB)) {
+    const high = Math.max(angleA, angleB);
+    const low = Math.min(angleA, angleB);
+    return { leftAngle: high, rightAngle: low, leftCrosses: false, rightCrosses: true };
+  }
+
+  // Both on viewer-right (e.g. W: 45/90, Z: 90/135)
+  if (isRightSide(angleA) && isRightSide(angleB)) {
+    const high = Math.min(angleA, angleB);
+    const low = Math.max(angleA, angleB);
+    return { leftAngle: high, rightAngle: low, leftCrosses: true, rightCrosses: false };
+  }
+
+  // One on viewer-left, other vertical or viewer-right
+  if (isLeftSide(angleA) && !isLeftSide(angleB)) {
+    return { leftAngle: angleA, rightAngle: angleB, leftCrosses: false, rightCrosses: false };
+  }
+  if (isLeftSide(angleB) && !isLeftSide(angleA)) {
+    return { leftAngle: angleB, rightAngle: angleA, leftCrosses: false, rightCrosses: false };
+  }
+
+  // One on viewer-right, other vertical
+  if (isRightSide(angleA) && !isRightSide(angleB)) {
+    return { leftAngle: angleB, rightAngle: angleA, leftCrosses: false, rightCrosses: false };
+  }
+  if (isRightSide(angleB) && !isRightSide(angleA)) {
+    return { leftAngle: angleA, rightAngle: angleB, leftCrosses: false, rightCrosses: false };
+  }
+
+  // Both vertical (D: 0/180 or Space: 180/180)
+  if (angleA === 0 && angleB === 180) {
+    return { leftAngle: 180, rightAngle: 0, leftCrosses: false, rightCrosses: false };
+  }
+  if (angleA === 180 && angleB === 0) {
+    return { leftAngle: 180, rightAngle: 0, leftCrosses: false, rightCrosses: false };
+  }
+
+  return { leftAngle: angleA, rightAngle: angleB, leftCrosses: false, rightCrosses: false };
+}
+
+function getFlagSideSign(angle: number, armSide: 'left' | 'right'): -1 | 1 {
+  if (angle === 225 || angle === 270 || angle === 315) return -1;
+  if (angle === 45 || angle === 90 || angle === 135) return 1;
+  if (angle === 0) return armSide === 'left' ? -1 : 1;
+  // For 180 deg, +x rotates to viewer-left (-x), -x rotates to viewer-right (+x)
+  return armSide === 'left' ? 1 : -1;
+}
+
+const SemaphoreArm: React.FC<{
+  pivotX: number;
+  pivotY: number;
+  angle: number;
+  armSide: 'left' | 'right';
+  isCrossing: boolean;
+}> = ({ pivotX, pivotY, angle, armSide, isCrossing }) => {
+  const flagSide = getFlagSideSign(angle, armSide);
+  const armLen = isCrossing ? 42 : 38;
+  const handY = pivotY - armLen;
+  const stickBaseY = handY + 5;
+  const stickTipY = handY - 38;
+  const flagAttachY = handY - 9;
+  const flagSize = 27;
+  const flagOuterX = pivotX + flagSide * flagSize;
+
+  return (
+    <g transform={`rotate(${angle} ${pivotX} ${pivotY})`}>
+      {/* Khaki-olive long sleeve */}
+      <path
+        d={`M ${pivotX - 5.2} ${pivotY + 2} L ${pivotX - 4.2} ${handY + 4} Q ${pivotX} ${handY + 1} ${pivotX + 4.2} ${handY + 4} L ${pivotX + 5.2} ${pivotY + 2} Z`}
+        fill="#85834B"
+        stroke="#27291A"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Sleeve cuff */}
+      <rect
+        x={pivotX - 4.4}
+        y={handY + 1.5}
+        width="8.8"
+        height="3.2"
+        rx="1.2"
+        fill="#75733F"
+        stroke="#27291A"
+        strokeWidth="1.2"
+      />
+
+      {/* Wooden Flag Stick */}
+      <line
+        x1={pivotX}
+        y1={stickBaseY}
+        x2={pivotX}
+        y2={stickTipY}
+        stroke="#6B4F2B"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+      <line
+        x1={pivotX}
+        y1={stickBaseY}
+        x2={pivotX}
+        y2={stickTipY}
+        stroke="#E9CFA3"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      {/* Green stick tip cap */}
+      <circle cx={pivotX} cy={stickTipY} r="2.2" fill="#008E46" stroke="#1B241E" strokeWidth="1" />
+
+      {/* Hizbul Wathan Diagonal Green & Yellow Semaphore Flag (diagonal from ribbon knot to opposite corner) */}
+      {/* Green triangle along the entire wooden stick */}
+      <polygon
+        points={`${pivotX},${flagAttachY} ${pivotX},${stickTipY + 1.5} ${flagOuterX},${stickTipY + 1.5}`}
+        fill="#00994D"
+      />
+      {/* Bright Yellow triangle on the outer hanging edge */}
+      <polygon
+        points={`${pivotX},${flagAttachY} ${flagOuterX},${stickTipY + 1.5} ${flagOuterX},${flagAttachY}`}
+        fill="#FFE100"
+      />
+      {/* Crisp flag border & subtle diagonal seam */}
+      <polygon
+        points={`${pivotX},${flagAttachY} ${pivotX},${stickTipY + 1.5} ${flagOuterX},${stickTipY + 1.5} ${flagOuterX},${flagAttachY}`}
+        fill="none"
+        stroke="#1C241E"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      {/* Small green tie ribbon at flag base */}
+      <path
+        d={`M ${pivotX - 2.5} ${flagAttachY + 1.5} Q ${pivotX} ${flagAttachY - 1.5} ${pivotX + 2.5} ${flagAttachY + 1.5} L ${pivotX + 1.5} ${flagAttachY + 4} L ${pivotX} ${flagAttachY + 2} L ${pivotX - 1.5} ${flagAttachY + 4} Z`}
+        fill="#15803D"
+        stroke="#143520"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+
+      {/* Scout Hand gripping stick */}
+      <circle
+        cx={pivotX}
+        cy={handY}
+        r="4.2"
+        fill="#F8D2B5"
+        stroke="#27291A"
+        strokeWidth="1.3"
+      />
+    </g>
+  );
+};
+
+const PanduHwSemaforFigure: React.FC<{
+  angles: [number, number];
+  ariaLabel: string;
+  isSpace: boolean;
+}> = ({ angles, ariaLabel, isSpace }) => {
+  const { leftAngle, rightAngle, leftCrosses, rightCrosses } = assignSemaphoreArms(
+    angles[0],
+    angles[1]
+  );
+
+  // Subtle natural separation for rest/space position (180, 180) so both flags are visible
+  const renderLeftAngle = isSpace ? 186 : leftAngle;
+  const renderRightAngle = isSpace ? 174 : rightAngle;
+
+  // Pivot coordinates at left & right shoulders (slightly shifted inward when arm crosses chest)
+  const leftPivotX = leftCrosses ? 115 : 107;
+  const rightPivotX = rightCrosses ? 125 : 133;
+  const shoulderPivotY = 113;
+
+  return (
+    <svg
+      viewBox="0 0 240 240"
+      className="w-full h-full overflow-visible select-none"
+      role="img"
+      aria-label={ariaLabel}
+    >
+      {/* Compass Outer Dashed Ring & Degree Ticks */}
+      <circle
+        cx="120"
+        cy="120"
+        r="92"
+        fill="#ffffff"
+        stroke="#cbd5e1"
+        strokeWidth="1.2"
+        strokeDasharray="3.5 3.5"
+      />
+
+      {SEMAFOR_COMPASS_DEGREES.map((deg) => {
+        const rad = ((deg - 90) * Math.PI) / 180;
+        const innerR = 88;
+        const outerR = 95;
+        const labelR = 107;
+        const x1 = 120 + innerR * Math.cos(rad);
+        const y1 = 120 + innerR * Math.sin(rad);
+        const x2 = 120 + outerR * Math.cos(rad);
+        const y2 = 120 + outerR * Math.sin(rad);
+        const lx = 120 + labelR * Math.cos(rad);
+        const ly = 120 + labelR * Math.sin(rad);
+
+        return (
+          <g key={deg}>
+            <line
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke="#94a3b8"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+            />
+            <text
+              x={lx}
+              y={ly}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize="8.5"
+              fontWeight="700"
+              fill="#64748b"
+              fontFamily="system-ui, -apple-system, sans-serif"
+            >
+              {deg}°
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Subtle floor shadow beneath shoes */}
+      <ellipse cx="120" cy="189" rx="22" ry="4" fill="#e2e8f0" />
+
+      {/* Non-crossing arm(s) behind hijab front cape if needed, or clean shoulder layer */}
+      {!leftCrosses && (
+        <SemaphoreArm
+          pivotX={leftPivotX}
+          pivotY={shoulderPivotY}
+          angle={renderLeftAngle}
+          armSide="left"
+          isCrossing={false}
+        />
+      )}
+      {!rightCrosses && (
+        <SemaphoreArm
+          pivotX={rightPivotX}
+          pivotY={shoulderPivotY}
+          angle={renderRightAngle}
+          armSide="right"
+          isCrossing={false}
+        />
+      )}
+
+      {/* === PANDU PUTRI HIZBUL WATHAN CHARACTER (ATTACHMENT 3) === */}
+      {/* Black/Dark Charcoal Shoes */}
+      <path
+        d="M 105 182 L 118 182 L 118 187.5 Q 118 190 112 190 L 106 190 Q 103 190 103.5 186.5 Z"
+        fill="#272C36"
+        stroke="#111827"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 122 182 L 135 182 L 136.5 186.5 Q 137 190 134 190 L 128 190 Q 122 190 122 187.5 Z"
+        fill="#272C36"
+        stroke="#111827"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <line x1="106" y1="186" x2="115" y2="186" stroke="#475569" strokeWidth="1" strokeLinecap="round" />
+      <line x1="125" y1="186" x2="134" y2="186" stroke="#475569" strokeWidth="1" strokeLinecap="round" />
+
+      {/* Dark Navy Cargo Trousers */}
+      <path
+        d="M 107 143 L 133 143 L 134 183 L 122 183 L 120 156 L 118 183 L 106 183 Z"
+        fill="#1E294B"
+        stroke="#111827"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Left & Right Side Cargo Pockets */}
+      <path
+        d="M 106.5 147 L 103.5 148.5 L 103.5 159.5 L 106.5 160.5 Z"
+        fill="#182240"
+        stroke="#111827"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 133.5 147 L 136.5 148.5 L 136.5 159.5 L 133.5 160.5 Z"
+        fill="#182240"
+        stroke="#111827"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      {/* Center leg crease */}
+      <line x1="120" y1="144" x2="120" y2="156" stroke="#111827" strokeWidth="1.2" />
+
+      {/* Khaki-Olive HW Tunic / Uniform Body */}
+      <path
+        d="M 106 111 L 134 111 L 136.5 144 Q 120 146.5 103.5 144 Z"
+        fill="#85834B"
+        stroke="#27291A"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Center button line */}
+      <line x1="120" y1="126" x2="120" y2="145" stroke="#4A4929" strokeWidth="1.1" />
+      <circle cx="120" cy="139" r="1.1" fill="#4A4929" />
+
+      {/* Two Front Tunic Flap Pockets */}
+      <g>
+        <rect
+          x="106.5"
+          y="129"
+          width="10.5"
+          height="10.5"
+          rx="2"
+          fill="#7C7A45"
+          stroke="#27291A"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M 106.5 131.5 L 111.75 133.8 L 117 131.5"
+          fill="none"
+          stroke="#27291A"
+          strokeWidth="1.1"
+        />
+        <circle cx="111.75" cy="132" r="0.85" fill="#27291A" />
+
+        <rect
+          x="123"
+          y="129"
+          width="10.5"
+          height="10.5"
+          rx="2"
+          fill="#7C7A45"
+          stroke="#27291A"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M 123 131.5 L 128.25 133.8 L 133.5 131.5"
+          fill="none"
+          stroke="#27291A"
+          strokeWidth="1.1"
+        />
+        <circle cx="128.25" cy="132" r="0.85" fill="#27291A" />
+      </g>
+
+      {/* Khaki-Olive Hijab Shoulder Cape (Pointed Front Drape) */}
+      <path
+        d="M 107 104 Q 100 107 98 115 L 114 130 L 120 134 L 126 130 L 142 115 Q 140 107 133 104 Z"
+        fill="#8E8C52"
+        stroke="#27291A"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Hijab Head Hood */}
+      <path
+        d="M 106.5 92 C 106.5 76, 133.5 76, 133.5 92 C 133.5 101, 130 106, 120 106 C 110 106, 106.5 101, 106.5 92 Z"
+        fill="#85834B"
+        stroke="#27291A"
+        strokeWidth="1.5"
+      />
+      {/* Inner Hijab Shadow */}
+      <ellipse cx="120" cy="93.5" rx="10.8" ry="11.2" fill="#6F6D3C" stroke="#27291A" strokeWidth="1.2" />
+
+      {/* Smiling Scout Face */}
+      <ellipse cx="120" cy="94" rx="9.2" ry="9.8" fill="#FBD8BC" stroke="#3F2E21" strokeWidth="1.1" />
+      {/* Eyebrows */}
+      <path d="M 114 90.2 Q 116 89 118 90" fill="none" stroke="#1E1B18" strokeWidth="1.1" strokeLinecap="round" />
+      <path d="M 122 90 Q 124 89 126 90.2" fill="none" stroke="#1E1B18" strokeWidth="1.1" strokeLinecap="round" />
+      {/* Eyes */}
+      <circle cx="116.2" cy="92.8" r="1.25" fill="#18181B" />
+      <circle cx="123.8" cy="92.8" r="1.25" fill="#18181B" />
+      {/* Subtle rosy cheeks */}
+      <ellipse cx="114.3" cy="95.4" rx="1.6" ry="0.9" fill="#F9A8A8" fillOpacity="0.5" />
+      <ellipse cx="125.7" cy="95.4" rx="1.6" ry="0.9" fill="#F9A8A8" fillOpacity="0.5" />
+      {/* Gentle smile */}
+      <path d="M 117.2 97.6 Q 120 99.8 122.8 97.6" fill="none" stroke="#8C4A3B" strokeWidth="1.2" strokeLinecap="round" />
+
+      {/* Green-and-White Striped HW Kacu / Hasduk Neckerchief */}
+      {/* Collar Wrap */}
+      <path
+        d="M 109.5 104.5 Q 120 111.5 130.5 104.5 L 128 108.5 Q 120 113 112 108.5 Z"
+        fill="#008E46"
+        stroke="#18291E"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 112 106.2 Q 120 110.8 128 106.2"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="1.4"
+        strokeDasharray="2.5 2.5"
+      />
+      {/* Left & Right Striped Tails */}
+      <path
+        d="M 118.2 110 L 114.2 135 L 116.8 139 L 119.5 134.5 L 120 110 Z"
+        fill="#008E46"
+        stroke="#18291E"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 120 110 L 120.5 134.5 L 123.2 139 L 125.8 135 L 121.8 110 Z"
+        fill="#008E46"
+        stroke="#18291E"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      {/* White diagonal stripes on Kacu tails */}
+      <line x1="117.2" y1="115" x2="119.3" y2="117.5" stroke="#FFFFFF" strokeWidth="1.7" />
+      <line x1="116.3" y1="121.5" x2="119.2" y2="124.5" stroke="#FFFFFF" strokeWidth="1.7" />
+      <line x1="115.4" y1="128.5" x2="119.1" y2="131.5" stroke="#FFFFFF" strokeWidth="1.7" />
+      <line x1="120.7" y1="117.5" x2="122.8" y2="115" stroke="#FFFFFF" strokeWidth="1.7" />
+      <line x1="120.8" y1="124.5" x2="123.7" y2="121.5" stroke="#FFFFFF" strokeWidth="1.7" />
+      <line x1="120.9" y1="131.5" x2="124.6" y2="128.5" stroke="#FFFFFF" strokeWidth="1.7" />
+
+      {/* Golden Ring Kacu + Cute Pink-Purple Flower Pin */}
+      <rect
+        x="117.3"
+        y="107.2"
+        width="5.4"
+        height="3.4"
+        rx="1.5"
+        fill="#FACC15"
+        stroke="#854D0E"
+        strokeWidth="1"
+      />
+      <g transform="translate(124.8, 109.2)">
+        <circle cx="0" cy="-1.6" r="1.2" fill="#E879F9" />
+        <circle cx="1.5" cy="-0.3" r="1.2" fill="#E879F9" />
+        <circle cx="0.9" cy="1.4" r="1.2" fill="#E879F9" />
+        <circle cx="-0.9" cy="1.4" r="1.2" fill="#E879F9" />
+        <circle cx="-1.5" cy="-0.3" r="1.2" fill="#E879F9" />
+        <circle cx="0" cy="0" r="0.9" fill="#FDE047" />
+      </g>
+
+      {/* Crossing arm(s) rendered neatly in front of torso */}
+      {leftCrosses && (
+        <SemaphoreArm
+          pivotX={leftPivotX}
+          pivotY={shoulderPivotY}
+          angle={renderLeftAngle}
+          armSide="left"
+          isCrossing={true}
+        />
+      )}
+      {rightCrosses && (
+        <SemaphoreArm
+          pivotX={rightPivotX}
+          pivotY={shoulderPivotY}
+          angle={renderRightAngle}
+          armSide="right"
+          isCrossing={true}
+        />
+      )}
+    </svg>
+  );
+};
 
 export const SemaforResultsGrid: React.FC<{ text: string }> = ({ text }) => {
   const chars: string[] = Array.from<string>(text).filter((ch) => ch !== '\r' && ch !== '\n');
 
   return (
-    <div className="w-full bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+    <div className="w-full bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <span className="text-xs font-semibold text-slate-500">
           Menampilkan seluruh karakter secara langsung
@@ -187,24 +655,24 @@ export const SemaforResultsGrid: React.FC<{ text: string }> = ({ text }) => {
         </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 gap-3 sm:gap-4">
         {chars.map((rawChar, idx) => {
           const upper = rawChar.toUpperCase();
           const isSpace = rawChar === ' ';
           const hasMapping = Object.prototype.hasOwnProperty.call(SEMAFOR_ANGLES, upper);
-          const angles = hasMapping ? SEMAFOR_ANGLES[upper] : [180, 180];
-          const gradId = `semafor-flag-grad-${idx}`;
+          const angles: [number, number] = hasMapping ? SEMAFOR_ANGLES[upper] : [180, 180];
+          const { leftAngle, rightAngle } = assignSemaphoreArms(angles[0], angles[1]);
 
           return (
             <div
               key={`${idx}-${upper}`}
-              className={`rounded-2xl border p-3 flex flex-col items-center justify-between gap-2.5 transition-colors ${
+              className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-colors ${
                 isSpace
                   ? 'bg-slate-50/70 border-dashed border-slate-200'
-                  : 'bg-slate-50/40 border-slate-200/80 hover:border-teal-300 hover:bg-teal-50/20'
+                  : 'bg-white border-slate-200/90 hover:border-emerald-300 shadow-2xs'
               }`}
             >
-              <div className="w-full flex items-center justify-between text-[10px] font-bold text-slate-400 tabular-nums">
+              <div className="px-3 pt-2.5 flex items-center justify-between text-[10px] font-bold text-slate-400 tabular-nums">
                 <span>#{idx + 1}</span>
                 {isSpace ? (
                   <span className="text-slate-400 uppercase tracking-wider">Spasi</span>
@@ -213,93 +681,35 @@ export const SemaforResultsGrid: React.FC<{ text: string }> = ({ text }) => {
                 ) : null}
               </div>
 
-              <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0">
-                <svg
-                  viewBox="0 0 224 224"
-                  className="w-full h-full overflow-visible"
-                  role="img"
-                  aria-label={isSpace ? 'Posisi istirahat spasi semafor' : `Semafor huruf ${upper}`}
-                >
-                  <defs>
-                    <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#ef4444" />
-                      <stop offset="100%" stopColor="#facc15" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Circular Background */}
-                  <circle
-                    cx="112"
-                    cy="112"
-                    r="109"
-                    fill="#f8fafc"
-                    stroke="#e2e8f0"
-                    strokeWidth="2"
+              <div className="px-2 py-1 flex items-center justify-center">
+                <div className="w-36 h-36 sm:w-40 sm:h-40 shrink-0">
+                  <PanduHwSemaforFigure
+                    angles={angles}
+                    isSpace={isSpace}
+                    ariaLabel={
+                      isSpace
+                        ? 'Posisi istirahat spasi semafor Pandu HW'
+                        : `Semafor Pandu HW huruf ${upper}`
+                    }
                   />
-
-                  {/* Compass Guide Lines */}
-                  {SEMAFOR_COMPASS_ANGLES.map((angle) => (
-                    <line
-                      key={angle}
-                      x1="3"
-                      y1="112"
-                      x2="221"
-                      y2="112"
-                      stroke="#e2e8f0"
-                      strokeOpacity="0.7"
-                      strokeWidth="1.2"
-                      transform={`rotate(${angle} 112 112)`}
-                    />
-                  ))}
-
-                  {/* Person Body */}
-                  <rect x="104" y="28" width="16" height="96" rx="8" fill="#cbd5e1" />
-
-                  {/* Person Head */}
-                  <circle
-                    cx="112"
-                    cy="60"
-                    r="18"
-                    fill="#94a3b8"
-                    stroke="#ffffff"
-                    strokeWidth="4"
-                  />
-
-                  {/* Left Arm & Flag */}
-                  <g transform={`rotate(${angles[0]} 112 120)`}>
-                    <rect x="108" y="24" width="8" height="96" rx="4" fill="#94a3b8" />
-                    <rect
-                      x="88"
-                      y="24"
-                      width="48"
-                      height="48"
-                      rx="4"
-                      fill={`url(#${gradId})`}
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                  </g>
-
-                  {/* Right Arm & Flag */}
-                  <g transform={`rotate(${angles[1]} 112 120)`}>
-                    <rect x="108" y="24" width="8" height="96" rx="4" fill="#94a3b8" />
-                    <rect
-                      x="88"
-                      y="24"
-                      width="48"
-                      height="48"
-                      rx="4"
-                      fill={`url(#${gradId})`}
-                      stroke="#ffffff"
-                      strokeWidth="2"
-                    />
-                  </g>
-                </svg>
+                </div>
               </div>
 
-              <span className="text-2xl sm:text-3xl font-black text-teal-700 leading-none tracking-tight">
-                {isSpace ? '␣' : upper}
-              </span>
+              <div className="border-t border-slate-100 text-[11px] divide-y divide-slate-100">
+                <div className="px-3 py-1 flex items-center justify-between text-slate-500">
+                  <span>Tangan Kiri</span>
+                  <span className="font-bold text-slate-800 tabular-nums">{leftAngle}°</span>
+                </div>
+                <div className="px-3 py-1 flex items-center justify-between text-slate-500">
+                  <span>Tangan Kanan</span>
+                  <span className="font-bold text-slate-800 tabular-nums">{rightAngle}°</span>
+                </div>
+                <div className="bg-slate-50/90 py-1.5 text-center">
+                  <span className="text-xl sm:text-2xl font-black text-teal-800 leading-none tracking-tight">
+                    {isSpace ? '␣' : upper}
+                  </span>
+                </div>
+              </div>
             </div>
           );
         })}
