@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -8,6 +9,9 @@ const MAGAZINE_ID_RE = /^[a-zA-Z0-9_-]{3,120}$/;
 const READER_KEY_RE = /^[a-zA-Z0-9_-]{4,120}$/;
 const RANGE_HEADER_RE = /^bytes=\d*-\d*(,\s*\d*-\d*)*$/i;
 
+const DRIVE_FETCH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 const ALLOWED_DRIVE_HOSTS = new Set([
   'drive.google.com',
   'drive.usercontent.google.com',
@@ -15,9 +19,39 @@ const ALLOWED_DRIVE_HOSTS = new Set([
   'www.googleapis.com',
 ]);
 
+function verifyAdminSessionBearer(req: any): boolean {
+  try {
+    const auth = String(req?.headers?.authorization || '').trim();
+    const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+    if (!token) return false;
+    const configured = (process.env.GPT_HW_SESSION_SECRET || '').trim();
+    const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const secret = configured
+      || (geminiKey ? crypto.createHash('sha256').update(`satuhw-gpt-session:${geminiKey}`).digest('hex') : '');
+    if (!secret) return false;
+    const parts = token.split('.');
+    if (parts.length !== 2) return false;
+    const [payloadB64, sigB64] = parts;
+    const expected = crypto.createHmac('sha256', secret).update(payloadB64).digest('base64url');
+    const a = Buffer.from(sigB64);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      exp?: number;
+      isAdmin?: boolean;
+    };
+    if (!payload?.isAdmin) return false;
+    if (typeof payload.exp === 'number' && payload.exp < Math.floor(Date.now() / 1000)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface FirebaseAppletConfig {
   projectId?: string;
   firestoreDatabaseId?: string;
+  apiKey?: string;
 }
 
 let cachedFirebaseConfig: FirebaseAppletConfig | null | undefined;
@@ -162,11 +196,13 @@ function getSetCookieArray(headers: Headers): string[] {
 async function verifyFirestoreMagazineAccess(
   magazineId: string,
   fileId: string,
+  allowUnpublished: boolean,
 ): Promise<{ ok: true } | { ok: false; status: number; error: string; message: string }> {
   const fb = await getFirebaseConfig();
   if (!fb?.projectId) return { ok: true };
   const dbId = fb.firestoreDatabaseId || '(default)';
-  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(fb.projectId)}/databases/${encodeURIComponent(dbId)}/documents/e_magazines/${encodeURIComponent(magazineId)}`;
+  const apiKeyParam = fb.apiKey ? `?key=${encodeURIComponent(fb.apiKey)}` : '';
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(fb.projectId)}/databases/${encodeURIComponent(dbId)}/documents/e_magazines/${encodeURIComponent(magazineId)}${apiKeyParam}`;
 
   try {
     const ctrl = new AbortController();
@@ -192,7 +228,7 @@ async function verifyFirestoreMagazineAccess(
     }
 
     const isPublished = f.is_published?.booleanValue;
-    if (isPublished === false) {
+    if (isPublished === false && !allowUnpublished) {
       return {
         ok: false,
         status: 403,
@@ -223,17 +259,19 @@ async function fetchDriveCandidate(
   let redirects = 0;
   let confirmAttempted = false;
 
-  while (redirects <= 6) {
+  let activeRangeHeader = rangeHeader;
+
+  while (redirects <= 8) {
     if (!isAllowedDriveUrl(currentUrl)) {
       return { ok: false, status: 403, errorCode: 'UNSAFE_REDIRECT' };
     }
 
     const reqHeaders: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (compatible; SatuHW-Emagazine/1.0)',
+      'User-Agent': DRIVE_FETCH_UA,
       Accept: 'application/pdf,application/octet-stream,*/*;q=0.8',
     };
-    if (rangeHeader) {
-      reqHeaders.Range = rangeHeader;
+    if (activeRangeHeader) {
+      reqHeaders.Range = activeRangeHeader;
     }
     if (cookies.size > 0) {
       reqHeaders.Cookie = formatCookies(cookies);
@@ -247,6 +285,12 @@ async function fetchDriveCandidate(
     });
 
     mergeCookies(cookies, getSetCookieArray(resp.headers));
+
+    if (resp.status === 416 && activeRangeHeader) {
+      activeRangeHeader = undefined;
+      redirects += 1;
+      continue;
+    }
 
     if (resp.status >= 300 && resp.status < 400) {
       const location = resp.headers.get('location');
@@ -293,6 +337,7 @@ async function fetchDriveCandidate(
         if (confirmUrl) {
           confirmAttempted = true;
           currentUrl = confirmUrl;
+          activeRangeHeader = rangeHeader;
           redirects += 1;
           continue;
         }
@@ -300,19 +345,19 @@ async function fetchDriveCandidate(
       return { ok: false, status: 422, errorCode: 'NOT_A_PDF' };
     }
 
-    const needsMagicCheck = !rangeHeader || /^bytes=0-/i.test(rangeHeader);
+    const needsMagicCheck = !activeRangeHeader || /^bytes=0-/i.test(activeRangeHeader);
     if (needsMagicCheck && resp.body) {
       const reader = resp.body.getReader();
       const chunks: Uint8Array[] = [];
       let total = 0;
-      while (total < 64) {
+      while (total < 1024) {
         const { value, done } = await reader.read();
         if (done || !value) break;
         chunks.push(value);
         total += value.byteLength;
       }
       const head = Buffer.concat(chunks);
-      const hasPdfMagic = head.subarray(0, Math.min(head.byteLength, 64)).includes(Buffer.from('%PDF-'));
+      const hasPdfMagic = head.subarray(0, Math.min(head.byteLength, 1024)).includes(Buffer.from('%PDF-'));
       if (!hasPdfMagic) {
         try {
           await reader.cancel();
@@ -395,8 +440,9 @@ export default async function handler(req: any, res: any) {
   }
 
   if (magazineId) {
-    const accessCheck = await verifyFirestoreMagazineAccess(magazineId, fileId);
-    if (!accessCheck.ok) {
+    const isAdminPreview = preview === '1' && verifyAdminSessionBearer(req);
+    const accessCheck = await verifyFirestoreMagazineAccess(magazineId, fileId, isAdminPreview);
+    if ('status' in accessCheck) {
       return sendJson(res, accessCheck.status, {
         code: accessCheck.error,
         error: accessCheck.message,
@@ -405,8 +451,13 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  const isMetaProbe = getQueryParam(req, 'meta') === '1';
   const rawRange = typeof req.headers?.range === 'string' ? req.headers.range.trim() : '';
-  const rangeHeader = rawRange && RANGE_HEADER_RE.test(rawRange) ? rawRange : undefined;
+  const rangeHeader = isMetaProbe
+    ? 'bytes=0-65535'
+    : rawRange && RANGE_HEADER_RE.test(rawRange)
+      ? rawRange
+      : undefined;
 
   const rkParam = rk ? `&resourcekey=${encodeURIComponent(rk)}` : '';
   const candidates: string[] = [];
@@ -437,20 +488,51 @@ export default async function handler(req: any, res: any) {
         if (result.ok && result.response) {
           clearTimeout(timeoutId);
           const upstream = result.response;
+          const contentLength = upstream.headers.get('content-length');
+          const contentRange = upstream.headers.get('content-range');
+
+          if (isMetaProbe && upstream.body) {
+            const reader = upstream.body.getReader();
+            const chunks: Uint8Array[] = [];
+            let total = 0;
+            try {
+              while (total < 65536) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (value) {
+                  chunks.push(value);
+                  total += value.byteLength;
+                }
+              }
+            } finally {
+              await reader.cancel().catch(() => {});
+              reader.releaseLock();
+            }
+            const headBuf = Buffer.concat(chunks).subarray(0, 65536);
+            const rangeTotalMatch = contentRange?.match(/\/(\d+)\s*$/);
+            const totalSize = rangeTotalMatch ? Number(rangeTotalMatch[1]) : Number(contentLength || 0);
+            const acceptsRanges = upstream.status === 206 || Boolean(rangeTotalMatch);
+            return sendJson(res, 200, {
+              ok: true,
+              size: Number.isFinite(totalSize) && totalSize > 0 ? totalSize : 0,
+              acceptsRanges,
+              headBase64: headBuf.toString('base64'),
+            });
+          }
+
           res.statusCode = upstream.status === 206 ? 206 : 200;
           res.setHeader('Content-Type', 'application/pdf');
           res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
           res.setHeader('X-Content-Type-Options', 'nosniff');
           res.setHeader(
             'Cache-Control',
             preview === '1' ? 'private, no-store' : 'public, max-age=300, stale-while-revalidate=600',
           );
 
-          const contentLength = upstream.headers.get('content-length');
           if (contentLength) {
             res.setHeader('Content-Length', contentLength);
           }
-          const contentRange = upstream.headers.get('content-range');
           if (contentRange && upstream.status === 206) {
             res.setHeader('Content-Range', contentRange);
           }

@@ -141,11 +141,22 @@ export function parseGoogleDrivePdfUrl(rawInput: string): { ok: true; data: Pars
     };
   }
 
+  if (/\/folders\//i.test(parsed.pathname)) {
+    return {
+      ok: false,
+      error: {
+        code: 'DRIVE_INVALID_LINK',
+        title: 'Link Mengarah ke Folder Google Drive',
+        message: 'Masukkan link langsung ke file PDF (contoh: drive.google.com/file/d/ID_FILE/view), bukan link folder.'
+      }
+    };
+  }
+
   const rkRaw = (parsed.searchParams.get('resourcekey') || '').trim();
   const resourceKey = rkRaw && RESOURCE_KEY_RE.test(rkRaw) ? rkRaw : undefined;
 
   let fileId = '';
-  const queryId = (parsed.searchParams.get('id') || '').trim();
+  const queryId = (parsed.searchParams.get('id') || parsed.searchParams.get('srcid') || '').trim();
   if (queryId && DRIVE_FILE_ID_RE.test(queryId)) {
     fileId = queryId;
   } else {
@@ -415,6 +426,311 @@ export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise
   throw lastError || classifyEmagazineError(new Error('Gagal mengunduh file PDF Google Drive.'));
 }
 
+const SERVERLESS_DIRECT_MAX_BYTES = 3_200_000;
+const RANGE_CHUNK_SIZE = 524_288; // 512 KB per request (safe under Vercel 4.5MB limit)
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+interface DrivePdfMetaResult {
+  size: number;
+  acceptsRanges: boolean;
+  initialBytes: Uint8Array | null;
+  primaryUrl: string;
+  primaryHeaders: Record<string, string>;
+  fallbackUrl: string;
+  fallbackHeaders: Record<string, string>;
+}
+
+async function probeDrivePdfMeta(
+  options: DrivePdfFetchOptions
+): Promise<{ ok: true; meta: DrivePdfMetaResult } | { ok: false; definitiveError?: EMagazineFriendlyError }> {
+  const headers: Record<string, string> = {};
+  if (options.sessionToken) {
+    headers.Authorization = `Bearer ${options.sessionToken}`;
+  }
+
+  const primaryUrl = buildEmagazineProxyUrl(options);
+  const fallbackUrl = buildDrivePdfFallbackUrl(options);
+  const endpoints = [
+    { baseUrl: primaryUrl, metaUrl: `${primaryUrl}&meta=1`, headers },
+    { baseUrl: fallbackUrl, metaUrl: `${fallbackUrl}&meta=1`, headers }
+  ];
+
+  let lastDefinitive: EMagazineFriendlyError | undefined;
+
+  for (let i = 0; i < endpoints.length; i++) {
+    const ep = endpoints[i];
+    let response: globalThis.Response;
+    try {
+      response = await fetch(ep.metaUrl, {
+        method: 'GET',
+        headers: ep.headers,
+        signal: options.signal
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      continue;
+    }
+
+    if (!response.ok) {
+      let payload: { error?: string; code?: string; message?: string } = {};
+      let hasJson = false;
+      try {
+        payload = await response.json();
+        hasJson = Boolean(payload && (payload.error || payload.code || payload.message));
+      } catch {
+        // non-json error
+      }
+      const inferredCode =
+        payload.code ||
+        (payload.error && /^[A-Z0-9_]{3,64}$/.test(payload.error) ? payload.error : undefined);
+      const inferredMessage = payload.message || payload.error || `HTTP ${response.status}`;
+      const friendly = classifyEmagazineError(new Error(inferredMessage), inferredCode, response.status);
+
+      const isDefinitiveDriveError =
+        hasJson &&
+        (friendly.code === 'DRIVE_PERMISSION_DENIED' ||
+          friendly.code === 'UNPUBLISHED_ACCESS' ||
+          friendly.code === 'DRIVE_NOT_FOUND' ||
+          friendly.code === 'NOT_A_PDF' ||
+          friendly.code === 'DRIVE_RATE_LIMIT' ||
+          friendly.code === 'DRIVE_INVALID_LINK');
+
+      if (i === 0 && (!hasJson || inferredCode === 'UNAUTHORIZED_ACCESS' || response.status === 404 || response.status === 403 || response.status >= 500)) {
+        if (isDefinitiveDriveError && inferredCode !== 'UNAUTHORIZED_ACCESS') {
+          lastDefinitive = friendly;
+        }
+        continue;
+      }
+
+      if (isDefinitiveDriveError) {
+        return { ok: false, definitiveError: friendly };
+      }
+      continue;
+    }
+
+    const ct = String(response.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) {
+      // Fallback for older proxy deployments that ignore meta=1 and return PDF directly:
+      // cancel body and probe with a lightweight 64KB Range request.
+      try {
+        await response.body?.cancel();
+      } catch {
+        // ignore cancel error
+      }
+      try {
+        const rangeResp = await fetch(ep.baseUrl, {
+          method: 'GET',
+          headers: { ...ep.headers, Range: 'bytes=0-65535' },
+          signal: options.signal
+        });
+        const rangeCt = String(rangeResp.headers.get('content-type') || '').toLowerCase();
+        if ((rangeResp.status === 206 || rangeResp.ok) && !rangeCt.includes('text/html') && !rangeCt.includes('application/json')) {
+          const cr = rangeResp.headers.get('content-range');
+          const cl = rangeResp.headers.get('content-length');
+          const totalMatch = cr?.match(/\/(\d+)\s*$/);
+          const totalSize = totalMatch ? Number(totalMatch[1]) : Number(cl || 0);
+          const acceptsRanges = rangeResp.status === 206 || Boolean(totalMatch);
+          let initialBytes: Uint8Array | null = null;
+          if (rangeResp.status === 206) {
+            initialBytes = new Uint8Array(await rangeResp.arrayBuffer());
+          } else {
+            await rangeResp.body?.cancel().catch(() => {});
+          }
+          if (Number.isFinite(totalSize) && totalSize > 0) {
+            const otherIdx = i === 0 ? 1 : 0;
+            return {
+              ok: true,
+              meta: {
+                size: totalSize,
+                acceptsRanges,
+                initialBytes,
+                primaryUrl: ep.baseUrl,
+                primaryHeaders: ep.headers,
+                fallbackUrl: endpoints[otherIdx].baseUrl,
+                fallbackHeaders: endpoints[otherIdx].headers
+              }
+            };
+          }
+        }
+      } catch (rangeProbeErr: any) {
+        if (rangeProbeErr?.name === 'AbortError') throw rangeProbeErr;
+      }
+      continue;
+    }
+
+    try {
+      const data = (await response.json()) as {
+        ok?: boolean;
+        size?: number;
+        acceptsRanges?: boolean;
+        headBase64?: string;
+      };
+      if (!data?.ok) continue;
+      const size = Number(data.size || 0);
+      const initialBytes =
+        typeof data.headBase64 === 'string' && data.headBase64.length > 0
+          ? decodeBase64ToBytes(data.headBase64)
+          : null;
+      const otherIdx = i === 0 ? 1 : 0;
+      return {
+        ok: true,
+        meta: {
+          size: Number.isFinite(size) && size > 0 ? size : 0,
+          acceptsRanges: Boolean(data.acceptsRanges),
+          initialBytes,
+          primaryUrl: ep.baseUrl,
+          primaryHeaders: ep.headers,
+          fallbackUrl: endpoints[otherIdx].baseUrl,
+          fallbackHeaders: endpoints[otherIdx].headers
+        }
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return { ok: false, definitiveError: lastDefinitive };
+}
+
+class DrivePdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
+  private readonly primaryUrl: string;
+  private readonly primaryHeaders: Record<string, string>;
+  private readonly fallbackUrl: string;
+  private readonly fallbackHeaders: Record<string, string>;
+  private readonly signal?: AbortSignal;
+  private readonly onProgress?: (percent: number) => void;
+  private readonly totalLength: number;
+  private loadedBytes: number;
+  private activeControllers = new Set<AbortController>();
+  private inFlightRanges = new Set<string>();
+  private aborted = false;
+
+  constructor(meta: DrivePdfMetaResult, signal?: AbortSignal, onProgress?: (percent: number) => void) {
+    super(meta.size, meta.initialBytes);
+    this.primaryUrl = meta.primaryUrl;
+    this.primaryHeaders = meta.primaryHeaders;
+    this.fallbackUrl = meta.fallbackUrl;
+    this.fallbackHeaders = meta.fallbackHeaders;
+    this.signal = signal;
+    this.onProgress = onProgress;
+    this.totalLength = meta.size;
+    this.loadedBytes = meta.initialBytes?.byteLength || 0;
+    if (this.onProgress && this.totalLength > 0 && this.loadedBytes > 0) {
+      this.onProgress(Math.max(5, Math.min(95, Math.round((this.loadedBytes / this.totalLength) * 100))));
+    }
+  }
+
+  override requestDataRange(begin: number, end: number): void {
+    if (this.aborted) return;
+    const safeEnd = Math.min(end, this.totalLength);
+    if (begin >= safeEnd) {
+      this.onDataRange(begin, new Uint8Array(0));
+      return;
+    }
+
+    const rangeKey = `${begin}-${safeEnd}`;
+    if (this.inFlightRanges.has(rangeKey)) return;
+    this.inFlightRanges.add(rangeKey);
+
+    const rangeHeader = `bytes=${begin}-${safeEnd - 1}`;
+    const expectedLen = safeEnd - begin;
+    const localCtrl = new AbortController();
+    this.activeControllers.add(localCtrl);
+
+    const onOuterAbort = () => localCtrl.abort();
+    if (this.signal) {
+      if (this.signal.aborted) {
+        localCtrl.abort();
+      } else {
+        this.signal.addEventListener('abort', onOuterAbort, { once: true });
+      }
+    }
+
+    const fetchSlice = async () => {
+      const targets = [
+        { url: this.primaryUrl, headers: this.primaryHeaders },
+        { url: this.fallbackUrl, headers: this.fallbackHeaders }
+      ];
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        for (const target of targets) {
+          if (localCtrl.signal.aborted || this.aborted) return;
+          try {
+            const resp = await fetch(target.url, {
+              method: 'GET',
+              headers: {
+                ...target.headers,
+                Range: rangeHeader
+              },
+              signal: localCtrl.signal
+            });
+            if (!resp.ok && resp.status !== 206) continue;
+            const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('text/html') || ct.includes('application/json')) continue;
+            const buf = await resp.arrayBuffer();
+            const chunk = new Uint8Array(buf);
+            if (chunk.byteLength === 0) continue;
+            const slice =
+              resp.status === 200 && chunk.byteLength >= safeEnd
+                ? chunk.subarray(begin, safeEnd)
+                : chunk.byteLength > expectedLen
+                  ? chunk.subarray(0, expectedLen)
+                  : chunk;
+            this.loadedBytes = Math.min(this.totalLength, this.loadedBytes + slice.byteLength);
+            if (this.onProgress && this.totalLength > 0) {
+              this.onProgress(Math.max(10, Math.min(99, Math.round((this.loadedBytes / this.totalLength) * 100))));
+            }
+            this.onDataRange(begin, slice);
+            return;
+          } catch (err: any) {
+            if (err?.name === 'AbortError') return;
+          }
+        }
+        if (attempt === 0 && !localCtrl.signal.aborted && !this.aborted) {
+          await new Promise((r) => window.setTimeout(r, 350));
+        }
+      }
+
+      // Prevent infinite PDF.js stall if every endpoint & retry fails
+      if (!localCtrl.signal.aborted && !this.aborted) {
+        this.abort();
+      }
+    };
+
+    void fetchSlice().finally(() => {
+      this.inFlightRanges.delete(rangeKey);
+      this.activeControllers.delete(localCtrl);
+      this.signal?.removeEventListener('abort', onOuterAbort);
+    });
+  }
+
+  override abort(): void {
+    this.aborted = true;
+    for (const ctrl of this.activeControllers) {
+      try {
+        ctrl.abort();
+      } catch {
+        // ignore
+      }
+    }
+    this.activeControllers.clear();
+    this.inFlightRanges.clear();
+    try {
+      super.abort();
+    } catch {
+      // ignore if base abort throws on double-call
+    }
+  }
+}
+
 export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promise<{
   loadingTask: pdfjsLib.PDFDocumentLoadingTask;
   pdfDoc: pdfjsLib.PDFDocumentProxy;
@@ -461,22 +777,67 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
     }
   }
 
+  // Reconcile Drive File ID & resourceKey from pdfUrl when needed
+  let effectiveOptions = options;
+  if (options.pdfUrl) {
+    const parsedFromUrl = parseGoogleDrivePdfUrl(options.pdfUrl);
+    if (parsedFromUrl.ok) {
+      const nextFileId = DRIVE_FILE_ID_RE.test(options.fileId)
+        ? options.fileId
+        : parsedFromUrl.data.fileId;
+      const nextRk = options.resourceKey || parsedFromUrl.data.resourceKey;
+      if (nextFileId !== options.fileId || nextRk !== options.resourceKey) {
+        effectiveOptions = {
+          ...options,
+          fileId: nextFileId,
+          resourceKey: nextRk
+        };
+      }
+    }
+  }
+
+  // 1. Lightweight 64KB metadata probe to decide between direct download (<3.2MB) or 512KB Range streaming
+  const probe = await probeDrivePdfMeta(effectiveOptions);
+  if (probe.ok === false && probe.definitiveError) {
+    throw probe.definitiveError;
+  }
+
+  if (probe.ok && probe.meta.acceptsRanges && probe.meta.size > SERVERLESS_DIRECT_MAX_BYTES) {
+    const transport = new DrivePdfRangeTransport(probe.meta, effectiveOptions.signal, effectiveOptions.onProgress);
+    const rangeTask = pdfjsLib.getDocument({
+      range: transport,
+      rangeChunkSize: RANGE_CHUNK_SIZE,
+      disableAutoFetch: true,
+      disableStream: true,
+      disableFontFace: false
+    });
+    try {
+      const pdfDoc = await rangeTask.promise;
+      effectiveOptions.onProgress?.(100);
+      return { loadingTask: rangeTask, pdfDoc };
+    } catch (rangeErr: any) {
+      await rangeTask.destroy().catch(() => {});
+      if (effectiveOptions.signal?.aborted || rangeErr?.name === 'AbortError') {
+        throw rangeErr;
+      }
+    }
+  }
+
   try {
-    const pdfBytes = await fetchDrivePdfBytes(options);
+    const pdfBytes = await fetchDrivePdfBytes(effectiveOptions);
     const loadingTask = pdfjsLib.getDocument({
       data: pdfBytes,
       disableFontFace: false
     });
     const pdfDoc = await loadingTask.promise;
-    options.onProgress?.(100);
+    effectiveOptions.onProgress?.(100);
     return { loadingTask, pdfDoc };
   } catch (primaryErr: any) {
-    if (options.signal?.aborted || primaryErr?.name === 'AbortError') {
+    if (effectiveOptions.signal?.aborted || primaryErr?.name === 'AbortError') {
       throw primaryErr;
     }
 
     const code = String(primaryErr?.code || '');
-    // Do not retry Range streaming if Google Drive explicitly says file is private, unpublished, missing, invalid link, or non-PDF
     if (
       code === 'DRIVE_PERMISSION_DENIED' ||
       code === 'UNPUBLISHED_ACCESS' ||
@@ -487,32 +848,21 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       throw primaryErr;
     }
 
-    // Fallback to HTTP Range streaming via proxy (handles large PDFs > 4.5MB cleanly on serverless hosts)
-    const httpHeaders: Record<string, string> = {};
-    if (options.sessionToken) {
-      httpHeaders.Authorization = `Bearer ${options.sessionToken}`;
-    }
-    const rangeCandidates = [
-      buildEmagazineProxyUrl(options),
-      buildDrivePdfFallbackUrl(options)
-    ];
-
-    for (const rangeUrl of rangeCandidates) {
-      const rangeTask = pdfjsLib.getDocument({
-        url: rangeUrl,
-        httpHeaders,
-        rangeChunkSize: 262144,
+    if (probe.ok && probe.meta.acceptsRanges && probe.meta.size > 0) {
+      const transport = new DrivePdfRangeTransport(probe.meta, effectiveOptions.signal, effectiveOptions.onProgress);
+      const fallbackTask = pdfjsLib.getDocument({
+        range: transport,
+        rangeChunkSize: RANGE_CHUNK_SIZE,
         disableAutoFetch: true,
         disableStream: true,
         disableFontFace: false
       });
-      attachLoadingProgress(rangeTask, options.onProgress);
       try {
-        const pdfDoc = await rangeTask.promise;
-        options.onProgress?.(100);
-        return { loadingTask: rangeTask, pdfDoc };
+        const pdfDoc = await fallbackTask.promise;
+        effectiveOptions.onProgress?.(100);
+        return { loadingTask: fallbackTask, pdfDoc };
       } catch {
-        await rangeTask.destroy().catch(() => {});
+        await fallbackTask.destroy().catch(() => {});
       }
     }
 

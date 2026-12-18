@@ -25,35 +25,61 @@ import {
   type EMagazineServerRecord
 } from './store.ts';
 
+function decodeHtmlAttr(val: string): string {
+  return val
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
 function extractDriveConfirmUrl(html: string, fallbackFileId: string, resourceKey?: string): string | null {
   try {
-    const formMatch = html.match(/<form[^>]+id=["']download-form["'][^>]+action=["']([^"']+)["'][^>]*>([\s\S]*?)<\/form>/i);
-    if (formMatch && formMatch[1]) {
-      const actionUrl = new URL(formMatch[1].replace(/&amp;/g, '&'), 'https://drive.usercontent.google.com');
-      if (actionUrl.protocol === 'https:' && isAllowedGoogleDriveHost(actionUrl.hostname)) {
-        const inputRegex = /<input[^>]+type=["']hidden["'][^>]*>/gi;
-        const formBody = formMatch[2] || '';
-        const inputs = formBody.match(inputRegex) || [];
-        for (const tag of inputs) {
-          const nameM = tag.match(/name=["']([^"']+)["']/i);
-          const valM = tag.match(/value=["']([^"']*)["']/i);
-          if (nameM && nameM[1]) {
-            actionUrl.searchParams.set(nameM[1], (valM?.[1] || '').replace(/&amp;/g, '&'));
+    const formMatch =
+      html.match(/<form[^>]*id=["']?download-form["']?[^>]*>([\s\S]*?)<\/form>/i) ||
+      html.match(/<form[^>]*action=["'][^"']*download[^"']*["'][^>]*>([\s\S]*?)<\/form>/i);
+
+    if (formMatch) {
+      const openTagEnd = formMatch[0].indexOf('>');
+      const openTag = openTagEnd > 0 ? formMatch[0].slice(0, openTagEnd + 1) : '';
+      const actionMatch = openTag.match(/action=["']([^"']+)["']/i);
+      if (actionMatch?.[1]) {
+        const actionUrl = new URL(decodeHtmlAttr(actionMatch[1]), 'https://drive.usercontent.google.com');
+        if (actionUrl.protocol === 'https:' && isAllowedGoogleDriveHost(actionUrl.hostname)) {
+          const inputRegex = /<input[^>]+>/gi;
+          const formBody = formMatch[1] || '';
+          let inputMatch: RegExpExecArray | null;
+          while ((inputMatch = inputRegex.exec(formBody)) !== null) {
+            const tag = inputMatch[0];
+            const nameM = tag.match(/name=["']([^"']+)["']/i);
+            const valM = tag.match(/value=["']([^"']*)["']/i);
+            if (nameM && nameM[1]) {
+              actionUrl.searchParams.set(nameM[1], decodeHtmlAttr(valM?.[1] || ''));
+            }
           }
+          if (!actionUrl.searchParams.get('id')) actionUrl.searchParams.set('id', fallbackFileId);
+          if (!actionUrl.searchParams.get('export')) actionUrl.searchParams.set('export', 'download');
+          if (resourceKey && !actionUrl.searchParams.get('resourcekey')) {
+            actionUrl.searchParams.set('resourcekey', resourceKey);
+          }
+          return actionUrl.toString();
         }
-        if (!actionUrl.searchParams.get('id')) actionUrl.searchParams.set('id', fallbackFileId);
-        if (!actionUrl.searchParams.get('export')) actionUrl.searchParams.set('export', 'download');
-        if (resourceKey && !actionUrl.searchParams.get('resourcekey')) {
-          actionUrl.searchParams.set('resourcekey', resourceKey);
-        }
-        return actionUrl.toString();
+      }
+    }
+
+    const hrefMatch = html.match(/href=["']([^"']*confirm=[^"']+)["']/i);
+    if (hrefMatch?.[1]) {
+      const target = new URL(decodeHtmlAttr(hrefMatch[1]), 'https://drive.usercontent.google.com');
+      if (target.protocol === 'https:' && isAllowedGoogleDriveHost(target.hostname)) {
+        return target.toString();
       }
     }
 
     const confirmMatch =
       html.match(/confirm=([a-zA-Z0-9_-]+)/i) ||
-      html.match(/name=["']confirm["']\s+value=["']([a-zA-Z0-9_-]+)["']/i);
-    const uuidMatch = html.match(/name=["']uuid["']\s+value=["']([a-zA-Z0-9_-]+)["']/i);
+      html.match(/name=["']confirm["'][^>]*value=["']([a-zA-Z0-9_-]+)["']/i);
+    const uuidMatch = html.match(/name=["']uuid["'][^>]*value=["']([a-zA-Z0-9_-]+)["']/i);
     if (confirmMatch && confirmMatch[1]) {
       const u = new URL('https://drive.usercontent.google.com/download');
       u.searchParams.set('id', fallbackFileId);
@@ -69,6 +95,27 @@ function extractDriveConfirmUrl(html: string, fallbackFileId: string, resourceKe
   return null;
 }
 
+function mergeCookiesIntoMap(jar: Map<string, string>, rawSetCookies: string[]): void {
+  for (const sc of rawSetCookies) {
+    const firstPart = sc.split(';')[0] || '';
+    const eqIdx = firstPart.indexOf('=');
+    if (eqIdx > 0) {
+      const name = firstPart.slice(0, eqIdx).trim();
+      const val = firstPart.slice(eqIdx + 1).trim();
+      if (name) jar.set(name, val);
+    }
+  }
+}
+
+function formatCookieMap(jar: Map<string, string>): string {
+  return Array.from(jar.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
+const DRIVE_FETCH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
 async function fetchWithSafeDriveRedirects(
   initialUrl: string,
   extraHeaders: Record<string, string>,
@@ -82,9 +129,19 @@ async function fetchWithSafeDriveRedirects(
   cookieJar: string;
 }> {
   let currentUrl = initialUrl;
-  const cookies: string[] = [];
+  const cookies = new Map<string, string>();
+  if (extraHeaders.Cookie) {
+    for (const part of extraHeaders.Cookie.split(';')) {
+      const eqIdx = part.indexOf('=');
+      if (eqIdx > 0) {
+        const k = part.slice(0, eqIdx).trim();
+        const v = part.slice(eqIdx + 1).trim();
+        if (k) cookies.set(k, v);
+      }
+    }
+  }
 
-  for (let hop = 0; hop < 6; hop++) {
+  for (let hop = 0; hop < 8; hop++) {
     const parsed = new URL(currentUrl);
     if (parsed.protocol !== 'https:' || !isAllowedGoogleDriveHost(parsed.hostname)) {
       if (parsed.hostname.toLowerCase() === 'accounts.google.com') {
@@ -94,12 +151,12 @@ async function fetchWithSafeDriveRedirects(
     }
 
     const headers: Record<string, string> = {
-      'User-Agent': 'Mozilla/5.0 (compatible; SatuHW-EMagazineProxy/1.0)',
+      'User-Agent': DRIVE_FETCH_UA,
       Accept: 'application/pdf,application/octet-stream;q=0.9,*/*;q=0.8',
       ...extraHeaders
     };
     if (rangeHeader) headers.Range = rangeHeader;
-    if (cookies.length > 0) headers.Cookie = cookies.join('; ');
+    if (cookies.size > 0) headers.Cookie = formatCookieMap(cookies);
 
     const res = await fetch(currentUrl, {
       method: 'GET',
@@ -110,21 +167,20 @@ async function fetchWithSafeDriveRedirects(
 
     const rawSetCookie = typeof (res.headers as any).getSetCookie === 'function'
       ? ((res.headers as any).getSetCookie() as string[])
-      : [];
-    for (const sc of rawSetCookie) {
-      const nv = sc.split(';')[0]?.trim();
-      if (nv) cookies.push(nv);
-    }
+      : res.headers.get('set-cookie')
+        ? [res.headers.get('set-cookie') as string]
+        : [];
+    mergeCookiesIntoMap(cookies, rawSetCookie);
 
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
-      if (!loc) return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: cookies.join('; ') };
+      if (!loc) return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: formatCookieMap(cookies) };
       const nextParsed = new URL(loc, currentUrl);
       if (nextParsed.hostname.toLowerCase() === 'accounts.google.com') {
-        return { response: null, isPrivate: true, isNotFound: false, isRateLimited: false, cookieJar: cookies.join('; ') };
+        return { response: null, isPrivate: true, isNotFound: false, isRateLimited: false, cookieJar: formatCookieMap(cookies) };
       }
       if (nextParsed.protocol !== 'https:' || !isAllowedGoogleDriveHost(nextParsed.hostname)) {
-        return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: cookies.join('; ') };
+        return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: formatCookieMap(cookies) };
       }
       currentUrl = nextParsed.toString();
       continue;
@@ -135,16 +191,16 @@ async function fetchWithSafeDriveRedirects(
       isPrivate: res.status === 401 || res.status === 403,
       isNotFound: res.status === 404,
       isRateLimited: res.status === 429,
-      cookieJar: cookies.join('; ')
+      cookieJar: formatCookieMap(cookies)
     };
   }
 
-  return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: cookies.join('; ') };
+  return { response: null, isPrivate: false, isNotFound: false, isRateLimited: false, cookieJar: formatCookieMap(cookies) };
 }
 
 function hasPdfMagicHeader(chunk: Uint8Array): boolean {
   if (chunk.byteLength < 5) return false;
-  const searchLimit = Math.min(chunk.byteLength - 4, 64);
+  const searchLimit = Math.min(chunk.byteLength - 4, 1024);
   for (let i = 0; i <= searchLimit; i++) {
     if (
       chunk[i] === 0x25 &&
@@ -340,8 +396,10 @@ export function createEmagazineRouter() {
       }
     }
 
-    const rangeHeader =
-      typeof req.headers.range === 'string' && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/i.test(req.headers.range.trim())
+    const isMetaProbe = String(req.query.meta || '') === '1';
+    const rangeHeader = isMetaProbe
+      ? 'bytes=0-65535'
+      : typeof req.headers.range === 'string' && /^bytes=\d*-\d*(,\s*\d*-\d*)*$/i.test(req.headers.range.trim())
         ? req.headers.range.trim()
         : undefined;
 
@@ -383,7 +441,10 @@ export function createEmagazineRouter() {
 
     try {
       for (const candidate of candidateRequests) {
-        const fetched = await fetchWithSafeDriveRedirects(candidate.url, candidate.headers, rangeHeader, controller.signal);
+        let fetched = await fetchWithSafeDriveRedirects(candidate.url, candidate.headers, rangeHeader, controller.signal);
+        if (rangeHeader && fetched.response?.status === 416) {
+          fetched = await fetchWithSafeDriveRedirects(candidate.url, candidate.headers, undefined, controller.signal);
+        }
         if (fetched.isPrivate) {
           sawPrivate = true;
           continue;
@@ -401,7 +462,7 @@ export function createEmagazineRouter() {
         if (!upstream) continue;
 
         const ct = String(upstream.headers.get('content-type') || '').toLowerCase();
-        if (upstream.ok && ct.includes('text/html')) {
+        if ((upstream.ok || upstream.status === 206) && ct.includes('text/html')) {
           const htmlText = (await upstream.text()).slice(0, 200_000);
           if (/accounts\.google\.com|ServiceLogin|Request access|You need access|Minta akses/i.test(htmlText)) {
             sawPrivate = true;
@@ -458,24 +519,37 @@ export function createEmagazineRouter() {
         if (!upstream.body) continue;
 
         const reader = upstream.body.getReader();
-        const firstRead = await reader.read();
-        if (firstRead.done || !firstRead.value || firstRead.value.byteLength === 0) {
+        const isStartRange = !rangeHeader || /^bytes=0-/i.test(rangeHeader);
+        const minProbeBytes = isStartRange ? 1024 : 1;
+        const headChunks: Uint8Array[] = [];
+        let headLen = 0;
+
+        while (headLen < minProbeBytes) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            headChunks.push(value);
+            headLen += value.byteLength;
+          }
+        }
+
+        if (headLen === 0) {
           reader.releaseLock();
           continue;
         }
 
-        const firstChunk = firstRead.value;
-        const isStartRange = !rangeHeader || /^bytes=0-/i.test(rangeHeader);
-        if (isStartRange && !hasPdfMagicHeader(firstChunk)) {
-          const snippet = new TextDecoder('utf-8', { fatal: false }).decode(firstChunk.slice(0, 512));
-          if (/ServiceLogin|accounts\.google\.com|Request access/i.test(snippet)) {
+        const initialChunk = headChunks.length === 1 ? headChunks[0] : Buffer.concat(headChunks);
+        if (isStartRange && !hasPdfMagicHeader(initialChunk)) {
+          const snippet = new TextDecoder('utf-8', { fatal: false }).decode(initialChunk.slice(0, 512));
+          if (/ServiceLogin|accounts\.google\.com|Request access|Minta akses/i.test(snippet)) {
             sawPrivate = true;
-          } else if (/quota exceeded|rate limit/i.test(snippet)) {
+          } else if (/quota exceeded|rate limit|too many users/i.test(snippet)) {
             sawRateLimit = true;
           } else {
             sawNonPdf = true;
           }
           await reader.cancel().catch(() => {});
+          reader.releaseLock();
           continue;
         }
 
@@ -484,9 +558,43 @@ export function createEmagazineRouter() {
         const contentLength = upstream.headers.get('content-length');
         const contentRange = upstream.headers.get('content-range');
 
+        if (isMetaProbe) {
+          const collected: Uint8Array[] = [initialChunk];
+          let collectedLen = initialChunk.byteLength;
+          try {
+            while (collectedLen < 65536) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength > 0) {
+                collected.push(value);
+                collectedLen += value.byteLength;
+              }
+            }
+          } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
+          }
+
+          const headBuf = Buffer.concat(collected).subarray(0, 65536);
+          const rangeTotalMatch = contentRange?.match(/\/(\d+)\s*$/);
+          const totalSize = rangeTotalMatch
+            ? Number(rangeTotalMatch[1])
+            : Number(contentLength || 0);
+          const acceptsRanges = upstream.status === 206 || Boolean(rangeTotalMatch);
+
+          res.status(200).json({
+            ok: true,
+            size: Number.isFinite(totalSize) && totalSize > 0 ? totalSize : 0,
+            acceptsRanges,
+            headBase64: headBuf.toString('base64')
+          });
+          return;
+        }
+
         res.status(upstream.status === 206 ? 206 : 200);
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader(
           'Cache-Control',
@@ -497,12 +605,13 @@ export function createEmagazineRouter() {
 
         if (req.method === 'HEAD') {
           await reader.cancel().catch(() => {});
+          reader.releaseLock();
           res.end();
           return;
         }
 
-        async function* streamWithFirstChunk() {
-          yield firstChunk;
+        async function* streamWithInitialChunk() {
+          yield initialChunk;
           try {
             while (true) {
               const { done, value } = await reader.read();
@@ -514,7 +623,7 @@ export function createEmagazineRouter() {
           }
         }
 
-        const nodeStream = Readable.from(streamWithFirstChunk());
+        const nodeStream = Readable.from(streamWithInitialChunk());
         await pipeline(nodeStream, res);
         return;
       }

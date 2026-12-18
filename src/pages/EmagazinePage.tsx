@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, FileText, RefreshCw, Search, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft, BookOpen, FileText, RefreshCw, Search, X } from 'lucide-react';
 import type { EMagazine } from '../types';
 import { emagazineService } from '../services/emagazineService';
 import { formatMagazineDate } from '../utils/emagazineUtils';
@@ -61,7 +62,22 @@ export default function EmagazinePage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex items-center justify-between gap-3">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200/80 bg-white hover:bg-emerald-50 hover:border-emerald-200 hover:text-emerald-800 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs transition-colors"
+        >
+          <ArrowLeft size={16} />
+          <span>Kembali ke Beranda</span>
+        </Link>
+        {!loading && (
+          <span className="text-xs font-medium text-slate-500 tabular-nums">
+            {magazines.length} E-Majalah Tersedia
+          </span>
+        )}
+      </div>
+
       <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-7">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5">

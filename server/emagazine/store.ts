@@ -186,7 +186,8 @@ export async function lookupEmagazineById(magazineId: string): Promise<EMagazine
   try {
     const projectId = firebaseConfig.projectId;
     const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/e_magazines/${encodeURIComponent(cleanId)}`;
+    const apiKeyParam = firebaseConfig.apiKey ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/e_magazines/${encodeURIComponent(cleanId)}${apiKeyParam}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {

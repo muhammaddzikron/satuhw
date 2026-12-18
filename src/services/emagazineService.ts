@@ -28,24 +28,17 @@ const DELETED_SEEDS_KEY = 'satuhw_emagazines_deleted_seeds_v1';
 const VIEWED_SESSION_KEY = 'satuhw_viewed_emagazines_v1';
 const VIEW_DEDUP_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-export const DEFAULT_SAMPLE_EMAGAZINES: EMagazine[] = [
-  {
-    id: 'emag-selamanya-memandu-hw',
-    title: 'Selamanya Memandu — Novel Kepanduan Hizbul Wathan',
-    google_drive_url: '/assets/aistudio/Buku_Novel_HW_967b4677.pdf',
-    google_drive_file_id: 'local-aistudio-buku-novel-hw-967b4677',
-    cover_url: '/assets/emagazine-selamanya-memandu-cover.jpg',
-    cover_aspect_ratio: 0.70445,
-    total_pages: 297,
-    is_published: true,
-    view_count: 0,
-    created_by: 'super-admin',
-    created_by_name: 'Admin SATU HW',
-    created_at: '2025-10-01T00:00:00.000Z',
-    updated_at: '2025-10-01T00:00:00.000Z',
-    published_at: '2025-10-01T00:00:00.000Z'
-  }
-];
+const DEAD_LOCAL_ASSET_IDS = new Set(['local-aistudio-buku-novel-hw-967b4677']);
+const DEAD_LOCAL_ASSET_URLS = new Set(['/assets/aistudio/Buku_Novel_HW_967b4677.pdf']);
+
+function isDeadLocalAssetRecord(item: EMagazine): boolean {
+  return (
+    DEAD_LOCAL_ASSET_IDS.has(item.google_drive_file_id) ||
+    DEAD_LOCAL_ASSET_URLS.has(item.google_drive_url)
+  );
+}
+
+export const DEFAULT_SAMPLE_EMAGAZINES: EMagazine[] = [];
 
 let cachedSessionToken: string | null = null;
 let cachedSessionUserKey: string | null = null;
@@ -67,14 +60,50 @@ function stripUndefined<T extends Record<string, any>>(obj: T): Record<string, a
   return out;
 }
 
+let memoryMagazinesCache: EMagazine[] | null = null;
+
+function extractDriveIdFromUrlLoose(rawUrl: string): { fileId?: string; resourceKey?: string } {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.startsWith('/assets/')) return {};
+  try {
+    const parsed = new URL(trimmed.startsWith('http://') || trimmed.startsWith('https://') ? trimmed : `https://${trimmed}`);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'drive.google.com' && host !== 'docs.google.com' && host !== 'drive.usercontent.google.com') {
+      return {};
+    }
+    const rk = (parsed.searchParams.get('resourcekey') || '').trim() || undefined;
+    const qId = (parsed.searchParams.get('id') || parsed.searchParams.get('srcid') || '').trim();
+    if (/^[a-zA-Z0-9_-]{10,120}$/.test(qId)) {
+      return { fileId: qId, resourceKey: rk };
+    }
+    const pathMatch =
+      parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,120})/i) ||
+      parsed.pathname.match(/\/d\/([a-zA-Z0-9_-]{10,120})/i);
+    if (pathMatch?.[1]) {
+      return { fileId: pathMatch[1], resourceKey: rk };
+    }
+  } catch {
+    // ignore invalid url
+  }
+  return {};
+}
+
 export function normalizeEmagazineRecord(raw: any): EMagazine {
   const now = new Date().toISOString();
+  const rawUrl = String(raw?.google_drive_url || '').trim();
+  const rawFileId = String(raw?.google_drive_file_id || '').trim();
+  const extracted = extractDriveIdFromUrlLoose(rawUrl);
+  const resolvedFileId = extracted.fileId || rawFileId;
+  const resolvedResourceKey = raw?.resource_key
+    ? String(raw.resource_key).trim()
+    : extracted.resourceKey;
+
   return {
     id: String(raw?.id || '').trim(),
     title: String(raw?.title || '').trim(),
-    google_drive_url: String(raw?.google_drive_url || '').trim(),
-    google_drive_file_id: String(raw?.google_drive_file_id || '').trim(),
-    resource_key: raw?.resource_key ? String(raw.resource_key).trim() : undefined,
+    google_drive_url: rawUrl,
+    google_drive_file_id: resolvedFileId,
+    resource_key: resolvedResourceKey || undefined,
     cover_url: String(raw?.cover_url || '').trim(),
     cover_aspect_ratio: Number(raw?.cover_aspect_ratio || 0) > 0 ? Number(raw.cover_aspect_ratio) : 0.707,
     total_pages: Math.max(1, Math.floor(Number(raw?.total_pages || 1) || 1)),
@@ -97,12 +126,19 @@ function sortMagazinesNewest(list: EMagazine[]): EMagazine[] {
 }
 
 function readLocalMagazines(): EMagazine[] {
+  if (memoryMagazinesCache) {
+    return memoryMagazinesCache.filter((m) => Boolean(m.id && m.google_drive_file_id) && !isDeadLocalAssetRecord(m));
+  }
   try {
     const raw = localStorage.getItem(LOCAL_CACHE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? sortMagazinesNewest(parsed.map(normalizeEmagazineRecord).filter((m) => Boolean(m.id && m.google_drive_file_id)))
+      ? sortMagazinesNewest(
+          parsed
+            .map(normalizeEmagazineRecord)
+            .filter((m) => Boolean(m.id && m.google_drive_file_id) && !isDeadLocalAssetRecord(m))
+        )
       : [];
   } catch {
     return [];
@@ -110,8 +146,10 @@ function readLocalMagazines(): EMagazine[] {
 }
 
 function writeLocalMagazines(items: EMagazine[]): void {
+  const sorted = sortMagazinesNewest(items);
+  memoryMagazinesCache = sorted;
   try {
-    safeStorageSet(LOCAL_CACHE_KEY, sortMagazinesNewest(items));
+    safeStorageSet(LOCAL_CACHE_KEY, sorted);
   } catch {
     // ignore storage quota errors
   }
@@ -152,7 +190,7 @@ function unmarkSeedDeleted(id: string): void {
 
 function withActiveSampleSeeds(items: EMagazine[]): EMagazine[] {
   const deletedIds = readDeletedSeedIds();
-  const filtered = items.filter((item) => !deletedIds.has(item.id));
+  const filtered = items.filter((item) => !deletedIds.has(item.id) && !isDeadLocalAssetRecord(item));
   const existingIds = new Set(filtered.map((item) => item.id));
   const missingSeeds = DEFAULT_SAMPLE_EMAGAZINES.filter(
     (seed) => !deletedIds.has(seed.id) && !existingIds.has(seed.id)
@@ -184,7 +222,13 @@ function mergeMagazines(a: EMagazine[], b: EMagazine[]): EMagazine[] {
     if (nextTime >= prevTime) {
       map.set(normalized.id, {
         ...normalized,
+        cover_url: normalized.cover_url || prev.cover_url,
         view_count: Math.max(prev.view_count, normalized.view_count)
+      });
+    } else if (!prev.cover_url && normalized.cover_url) {
+      map.set(normalized.id, {
+        ...prev,
+        cover_url: normalized.cover_url
       });
     }
   }

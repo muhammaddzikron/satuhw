@@ -158,7 +158,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
     setFormError(null);
 
     try {
-      const token = await emagazineService.ensureSessionToken();
+      const token = (await emagazineService.ensureSessionToken(false)) || (await emagazineService.ensureSessionToken(true));
       const result = await inspectAndExtractDrivePdfCover(trimmedUrl, {
         sessionToken: token,
         signal: ctrl.signal
@@ -328,27 +328,27 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
-        <div className="flex items-center gap-3.5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-800 text-white flex items-center justify-center shadow-sm shrink-0">
             <BookOpen size={22} />
           </div>
-          <div>
-            <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900">
+          <div className="min-w-0">
+            <h3 className="text-lg sm:text-xl font-display font-bold text-slate-900 leading-tight">
               Manajemen E-Majalah
             </h3>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-relaxed">
               Kelola majalah, buku, buletin, dan modul PDF dari Google Drive untuk pembaca Flipbook.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 self-stretch sm:self-end md:self-center">
           <button
             type="button"
             onClick={handleManualRefresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
             <span>Segarkan</span>
@@ -356,7 +356,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus size={16} />
             <span>Tambah E-Majalah</span>
@@ -366,29 +366,29 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
 
       {/* Compact Stats Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-4 py-3">
+        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 px-4 py-3.5">
           <span className="text-xs font-medium text-slate-500 block">Total E-Majalah</span>
-          <span className="text-xl font-bold text-slate-900 tabular-nums mt-0.5 block">{stats.total}</span>
+          <span className="text-xl sm:text-2xl font-bold text-slate-900 tabular-nums mt-1 block">{stats.total}</span>
         </div>
-        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3">
+        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 px-4 py-3.5">
           <span className="text-xs font-medium text-emerald-700 block">Dipublikasikan</span>
-          <span className="text-xl font-bold text-emerald-900 tabular-nums mt-0.5 block">{stats.published}</span>
+          <span className="text-xl sm:text-2xl font-bold text-emerald-900 tabular-nums mt-1 block">{stats.published}</span>
         </div>
-        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 px-4 py-3">
+        <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 px-4 py-3.5">
           <span className="text-xs font-medium text-amber-700 block">Disembunyikan / Draf</span>
-          <span className="text-xl font-bold text-amber-900 tabular-nums mt-0.5 block">{stats.hidden}</span>
+          <span className="text-xl sm:text-2xl font-bold text-amber-900 tabular-nums mt-1 block">{stats.hidden}</span>
         </div>
-        <div className="rounded-2xl border border-sky-200/80 bg-sky-50/60 px-4 py-3">
+        <div className="rounded-2xl border border-sky-200/80 bg-sky-50/60 px-4 py-3.5">
           <span className="text-xs font-medium text-sky-700 block">Total Pembaca</span>
-          <span className="text-xl font-bold text-sky-900 tabular-nums mt-0.5 block">
+          <span className="text-xl sm:text-2xl font-bold text-sky-900 tabular-nums mt-1 block">
             {stats.views.toLocaleString('id-ID')}
           </span>
         </div>
       </div>
 
       {/* Search & Status Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="relative flex-1 md:max-w-md">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
@@ -409,7 +409,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
           )}
         </div>
 
-        <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70 self-start sm:self-auto">
+        <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/70 self-start md:self-auto max-w-full overflow-x-auto">
           {(
             [
               { key: 'all', label: `Semua (${stats.total})` },
@@ -434,7 +434,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
         </div>
       </div>
 
-      {/* Data Table / Mobile Cards */}
+      {/* Data Table (Desktop xl+) & Responsive Cards (Mobile / Tablet < xl) */}
       {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -474,7 +474,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
         </div>
       ) : (
         <>
-          <div className="hidden md:block rounded-2xl border border-slate-200/80 overflow-hidden bg-white">
+          <div className="hidden xl:block rounded-2xl border border-slate-200/80 overflow-hidden bg-white">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -490,7 +490,7 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredMagazines.map((item) => (
                     <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3.5 min-w-0">
                           <button
                             type="button"
@@ -515,24 +515,24 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                             <div className="font-bold text-slate-900 line-clamp-2 leading-snug">
                               {item.title}
                             </div>
-                            <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5 max-w-[300px]">
+                            <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5 max-w-[260px]">
                               Drive ID: {item.google_drive_file_id}
                             </div>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
                         {item.total_pages} hal
                       </td>
 
-                      <td className="py-3 px-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">
                         {item.is_published
                           ? formatMagazineDate(item.published_at || item.updated_at)
                           : <span className="text-slate-400 italic">Belum terbit</span>}
                       </td>
 
-                      <td className="py-3 px-3 whitespace-nowrap">
+                      <td className="py-3.5 px-3 whitespace-nowrap">
                         {item.is_published ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
                             <Globe size={12} />
@@ -546,11 +546,11 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                         )}
                       </td>
 
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-right font-mono tabular-nums text-slate-700 font-semibold whitespace-nowrap">
                         {Number(item.view_count || 0).toLocaleString('id-ID')}
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                           <button
                             type="button"
@@ -610,83 +610,111 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 xl:hidden">
             {filteredMagazines.map((item) => (
               <div
                 key={item.id}
-                className="rounded-2xl border border-slate-200/80 bg-white p-3.5 space-y-3"
+                className="rounded-2xl border border-slate-200/80 bg-white p-4 flex flex-col justify-between gap-3.5 shadow-2xs hover:border-emerald-200 transition-colors"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setPreviewItem(item)}
-                    className="w-16 shrink-0 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden"
+                    title="Klik untuk Preview Flipbook"
+                    className="w-16 sm:w-20 shrink-0 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shadow-2xs hover:ring-2 hover:ring-emerald-500/40 transition-all cursor-pointer"
                     style={{ aspectRatio: String(item.cover_aspect_ratio || 0.707) }}
                   >
                     {item.cover_url ? (
                       <img src={item.cover_url} alt={item.title} className="w-full h-full object-contain bg-white" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-slate-400">
-                        <FileText size={20} />
+                        <FileText size={22} />
                       </div>
                     )}
                   </button>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <h4 className="font-bold text-sm text-slate-900 line-clamp-2">{item.title}</h4>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 font-mono tabular-nums">
-                      <span>{item.total_pages} hal</span>
-                      <span>·</span>
-                      <span>{Number(item.view_count || 0)} pembaca</span>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-bold text-sm sm:text-[15px] text-slate-900 line-clamp-2 leading-snug">
+                        {item.title}
+                      </h4>
                     </div>
-                    <div>
+
+                    <p className="text-[11px] font-mono text-slate-400 truncate">
+                      Drive ID: {item.google_drive_file_id}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-mono tabular-nums">
+                      <span className="font-semibold text-slate-700">{item.total_pages} hal</span>
+                      <span className="text-slate-300">·</span>
+                      <span>{Number(item.view_count || 0).toLocaleString('id-ID')} pembaca</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       {item.is_published ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                          Dipublikasikan · {formatMagazineDate(item.published_at || item.updated_at)}
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                          <Globe size={11} />
+                          Dipublikasikan
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-semibold">
+                          <EyeOff size={11} />
                           Disembunyikan
                         </span>
                       )}
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {item.is_published
+                          ? formatMagazineDate(item.published_at || item.updated_at)
+                          : 'Belum terbit'}
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setPreviewItem(item)}
-                    className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 text-xs font-semibold cursor-pointer"
+                    className="flex-1 min-w-[96px] h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Eye size={13} />
-                    Preview
+                    <Eye size={14} />
+                    <span>Preview</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleTogglePublish(item)}
                     disabled={togglingId === item.id}
                     className={cn(
-                      'flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer',
+                      'flex-1 min-w-[116px] h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50',
                       item.is_published
-                        ? 'bg-amber-50 border-amber-200 text-amber-800'
-                        : 'bg-emerald-600 border-emerald-600 text-white'
+                        ? 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800'
+                        : 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white'
                     )}
                   >
-                    {item.is_published ? 'Sembunyikan' : 'Publikasikan'}
+                    {togglingId === item.id ? (
+                      <Loader2 size={13} className="animate-spin" />
+                    ) : item.is_published ? (
+                      <EyeOff size={13} />
+                    ) : (
+                      <Globe size={13} />
+                    )}
+                    <span>{item.is_published ? 'Sembunyikan' : 'Publikasikan'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openEditModal(item)}
-                    aria-label="Edit"
-                    className="p-2 rounded-xl bg-slate-100 text-slate-700 cursor-pointer"
+                    aria-label="Edit E-Majalah"
+                    title="Edit E-Majalah"
+                    className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer shrink-0"
                   >
                     <Edit3 size={15} />
                   </button>
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(item)}
-                    aria-label="Hapus"
-                    className="p-2 rounded-xl bg-rose-50 text-rose-600 cursor-pointer"
+                    aria-label="Hapus E-Majalah"
+                    title="Hapus E-Majalah"
+                    className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 size={15} />
                   </button>
