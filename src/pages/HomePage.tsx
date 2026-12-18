@@ -1844,7 +1844,7 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Main Services Grid (11 modules) */}
+      {/* Main Services Grid (12 modules - public access) */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4">
           <div className="flex items-center gap-2.5">
@@ -1854,7 +1854,7 @@ export default function HomePage() {
           <span className="text-xs text-slate-500 pl-4 sm:pl-0">Akses cepat modul organisasi &amp; kepanduan</span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12 gap-2.5 sm:gap-3">
           <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-800 to-teal-900 text-amber-200" />
           <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-slate-800 to-slate-950 text-amber-300" />
           <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-amber-500 to-amber-700 text-white" />
@@ -1862,6 +1862,7 @@ export default function HomePage() {
           <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-slate-900 text-amber-300" />
           <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-amber-600 to-yellow-700 text-white" />
           <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-700 to-teal-800 text-white" />
+          <MenuCard to="/e-majalah" icon={Book} label="E-Majalah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
           <MenuCard to="/bahasa-isyarat" icon={Hand} label="Bahasa Isyarat" gradient="from-teal-700 to-emerald-900 text-amber-200" />
           <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-slate-800 to-emerald-950 text-emerald-200" />
           <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-amber-500 to-orange-600 text-white" />
@@ -1898,14 +1899,13 @@ export default function HomePage() {
                   <ChevronRight size={14} className="text-emerald-300" />
                 </Link>
               </div>
-              <div className={cn("grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3", isSuperAdmin ? "lg:grid-cols-6 xl:grid-cols-11" : "lg:grid-cols-9")}>
+              <div className={cn("grid grid-cols-3 sm:grid-cols-4 gap-2.5 sm:gap-3", isSuperAdmin ? "lg:grid-cols-5 xl:grid-cols-10" : "lg:grid-cols-4 xl:grid-cols-8")}>
                 <MenuCard to="/admin" icon={Shield} label="Dasbor Admin" gradient="from-slate-900 to-emerald-950 text-amber-300" />
                 <MenuCard to="/admin?tab=kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-amber-700 text-white" />
                 <MenuCard to="/admin?tab=pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-teal-900 text-amber-200" />
                 <MenuCard to="/admin?tab=kwarda-ptma" icon={Building2} label="Kwarda / PTMA" gradient="from-slate-800 to-slate-950 text-emerald-300" />
                 <MenuCard to="/admin?tab=skt-hw" icon={Award} label="SKT HW" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard to="/admin?tab=materi" icon={BookOpen} label="Materi" gradient="from-emerald-700 to-teal-800 text-white" />
-                <MenuCard to="/e-majalah" icon={BookOpen} label="E-Majalah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard to="/admin?tab=konten" icon={Layers} label="Konten" gradient="from-amber-600 to-yellow-700 text-white" />
                 {isSuperAdmin && (
                   <MenuCard to="/admin?tab=admin" icon={Users} label="Staff Admin" gradient="from-slate-800 to-slate-900 text-amber-300" />
@@ -1979,7 +1979,7 @@ export default function HomePage() {
           : 'Asisten Pelatih';
 
         const memberMenuCount =
-          7 +
+          6 +
           (hasKwardaPtmaRole ? 1 : 0) +
           (hasPelatihQabilahRole ? 1 : 0) +
           (isStaffMemberAdmin ? 1 : 0) +
@@ -2085,7 +2085,6 @@ export default function HomePage() {
 
               <div className={cn("relative grid gap-2.5 sm:gap-3.5", memberGridCols)}>
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-800 to-teal-900 text-amber-200" />
-                <MenuCard surface="onDark" to="/e-majalah" icon={BookOpen} label="E-Majalah" gradient="from-teal-700 to-emerald-900 text-amber-200" />
                 <MenuCard
                   surface="onDark"
                   icon={BookPlus}
@@ -2243,6 +2242,7 @@ export default function HomePage() {
             <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
               <Link to="/about" className="text-slate-300/85 hover:text-amber-200 transition-colors">Profil Organisasi</Link>
               <Link to="/materi" className="text-slate-300/85 hover:text-amber-200 transition-colors">Materi Pandu</Link>
+              <Link to="/e-majalah" className="text-slate-300/85 hover:text-amber-200 transition-colors">E-Majalah HW</Link>
               <Link to="/kegiatan" className="text-slate-300/85 hover:text-amber-200 transition-colors">Agenda Kegiatan</Link>
               <Link to="/pelatihan" className="text-slate-300/85 hover:text-amber-200 transition-colors">Pelatihan HW</Link>
               <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-amber-200 transition-colors">Direktori Pelatih</Link>

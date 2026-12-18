@@ -20,6 +20,7 @@ import { createDriveAudioRouter } from './server/driveAudio.ts';
 import { createDriveImageRouter } from './server/driveImage.ts';
 import { createMaterialSubmissionsRouter } from './server/materialSubmissions/router.ts';
 import { createEmagazineRouter } from './server/emagazine/router.ts';
+import drivePdfHandler from './api/drive-pdf.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -156,6 +157,9 @@ async function startServer() {
 
   // E-Majalah Google Drive PDF Proxy & Sync routes
   app.use('/api/emagazine', createEmagazineRouter());
+  app.get('/api/drive-pdf', (req: Request, res: Response) => {
+    void drivePdfHandler(req, res);
+  });
 
   // Mount Vite middleware in dev or static built assets in production
   if (!IS_PROD && viteServer) {

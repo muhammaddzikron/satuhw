@@ -227,57 +227,153 @@ export function classifyEmagazineError(err: unknown, serverCode?: string, status
   };
 }
 
-export async function fetchDrivePdfBytes(options: {
+export interface DrivePdfFetchOptions {
   fileId: string;
   resourceKey?: string;
   magazineId?: string;
   preview?: boolean;
   sessionToken?: string | null;
   signal?: AbortSignal;
-}): Promise<Uint8Array> {
+}
+
+function buildDrivePdfFallbackUrl(options: DrivePdfFetchOptions): string {
   const params = new URLSearchParams();
-  params.set('fileId', options.fileId);
+  params.set('id', options.fileId);
   if (options.resourceKey) params.set('rk', options.resourceKey);
   if (options.magazineId) params.set('magazineId', options.magazineId);
   if (options.preview) params.set('preview', '1');
+  return `/api/drive-pdf?${params.toString()}`;
+}
+
+export async function fetchDrivePdfBytes(options: DrivePdfFetchOptions): Promise<Uint8Array> {
+  const emagParams = new URLSearchParams();
+  emagParams.set('fileId', options.fileId);
+  if (options.resourceKey) emagParams.set('rk', options.resourceKey);
+  if (options.magazineId) emagParams.set('magazineId', options.magazineId);
+  if (options.preview) emagParams.set('preview', '1');
 
   const headers: Record<string, string> = {};
   if (options.sessionToken) {
     headers.Authorization = `Bearer ${options.sessionToken}`;
   }
 
-  let response: globalThis.Response;
-  try {
-    response = await fetch(`/api/emagazine/pdf?${params.toString()}`, {
-      method: 'GET',
-      headers,
-      signal: options.signal
-    });
-  } catch (err) {
-    if ((err as any)?.name === 'AbortError') throw err;
-    throw classifyEmagazineError(err);
-  }
+  const endpoints = [
+    { url: `/api/emagazine/pdf?${emagParams.toString()}`, headers },
+    { url: buildDrivePdfFallbackUrl(options), headers: {} as Record<string, string> }
+  ];
 
-  if (!response.ok) {
-    let payload: { error?: string; code?: string } = {};
+  let lastError: EMagazineFriendlyError | null = null;
+
+  for (let i = 0; i < endpoints.length; i++) {
+    const endpoint = endpoints[i];
+    let response: globalThis.Response;
     try {
-      payload = await response.json();
-    } catch {
-      // ignore non-json body
+      response = await fetch(endpoint.url, {
+        method: 'GET',
+        headers: endpoint.headers,
+        signal: options.signal
+      });
+    } catch (err) {
+      if ((err as any)?.name === 'AbortError') throw err;
+      lastError = classifyEmagazineError(err);
+      continue;
     }
-    throw classifyEmagazineError(
-      new Error(payload.error || `HTTP ${response.status}`),
-      payload.code,
-      response.status
-    );
+
+    if (!response.ok) {
+      let payload: { error?: string; code?: string } = {};
+      let hasJson = false;
+      try {
+        payload = await response.json();
+        hasJson = Boolean(payload && (payload.error || payload.code));
+      } catch {
+        // non-json response (e.g. host 404 or 413 payload limit)
+      }
+
+      const friendly = classifyEmagazineError(
+        new Error(payload.error || `HTTP ${response.status}`),
+        payload.code,
+        response.status
+      );
+      lastError = friendly;
+
+      // Definitive non-route client errors (private file, unpublished, non-PDF, rate-limit) can stop unless /api/emagazine route returned non-JSON 404/auth fallback
+      const shouldTryNextEndpoint =
+        i === 0 &&
+        (!hasJson || response.status === 404 || response.status === 403 || response.status >= 500 || response.status === 413);
+      if (shouldTryNextEndpoint) {
+        continue;
+      }
+      throw friendly;
+    }
+
+    const ct = String(response.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) {
+      lastError = classifyEmagazineError(new Error('Endpoint mengembalikan HTML alih-alih PDF.'), 'NOT_A_PDF', 422);
+      if (i === 0) continue;
+      throw lastError;
+    }
+
+    const buffer = await response.arrayBuffer();
+    if (!buffer || buffer.byteLength < 5) {
+      lastError = classifyEmagazineError(new Error('File PDF kosong atau gagal diunduh penuh.'), 'NOT_A_PDF', 422);
+      if (i === 0) continue;
+      throw lastError;
+    }
+
+    return new Uint8Array(buffer);
   }
 
-  const buffer = await response.arrayBuffer();
-  if (!buffer || buffer.byteLength < 5) {
-    throw classifyEmagazineError(new Error('File PDF kosong atau gagal diunduh penuh.'), 'NOT_A_PDF', 422);
-  }
+  throw lastError || classifyEmagazineError(new Error('Gagal mengunduh file PDF Google Drive.'));
+}
 
-  return new Uint8Array(buffer);
+export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promise<{
+  loadingTask: pdfjsLib.PDFDocumentLoadingTask;
+  pdfDoc: pdfjsLib.PDFDocumentProxy;
+}> {
+  ensurePdfWorker();
+
+  try {
+    const pdfBytes = await fetchDrivePdfBytes(options);
+    const loadingTask = pdfjsLib.getDocument({
+      data: pdfBytes,
+      disableFontFace: false
+    });
+    const pdfDoc = await loadingTask.promise;
+    return { loadingTask, pdfDoc };
+  } catch (primaryErr: any) {
+    if (options.signal?.aborted || primaryErr?.name === 'AbortError') {
+      throw primaryErr;
+    }
+
+    const code = String(primaryErr?.code || '');
+    // Do not retry Range streaming if Google Drive explicitly says file is private, unpublished, missing, invalid link, or non-PDF
+    if (
+      code === 'DRIVE_PERMISSION_DENIED' ||
+      code === 'UNPUBLISHED_ACCESS' ||
+      code === 'GOOGLE_DOC_NOT_PDF' ||
+      code === 'DRIVE_INVALID_LINK' ||
+      code === 'NOT_A_PDF'
+    ) {
+      throw primaryErr;
+    }
+
+    // Fallback to HTTP Range streaming via /api/drive-pdf (handles large PDFs > 4.5MB cleanly on serverless hosts)
+    const rangeUrl = buildDrivePdfFallbackUrl(options);
+    const rangeTask = pdfjsLib.getDocument({
+      url: rangeUrl,
+      rangeChunkSize: 262144,
+      disableAutoFetch: true,
+      disableStream: true,
+      disableFontFace: false
+    });
+    try {
+      const pdfDoc = await rangeTask.promise;
+      return { loadingTask: rangeTask, pdfDoc };
+    } catch {
+      await rangeTask.destroy().catch(() => {});
+      throw primaryErr;
+    }
+  }
 }
 
 export interface InspectedDrivePdfResult {
@@ -302,26 +398,21 @@ export async function inspectAndExtractDrivePdfCover(
     throw parsed.error;
   }
 
-  ensurePdfWorker();
-
-  const pdfBytes = await fetchDrivePdfBytes({
-    fileId: parsed.data.fileId,
-    resourceKey: parsed.data.resourceKey,
-    preview: true,
-    sessionToken: options.sessionToken,
-    signal: options.signal
-  });
-
-  const loadingTask = pdfjsLib.getDocument({
-    data: pdfBytes,
-    disableFontFace: false
-  });
-
-  let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
   const canvas = document.createElement('canvas');
+  let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+  let pdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 
   try {
-    pdfDoc = await loadingTask.promise;
+    const opened = await openDrivePdfDocument({
+      fileId: parsed.data.fileId,
+      resourceKey: parsed.data.resourceKey,
+      preview: true,
+      sessionToken: options.sessionToken,
+      signal: options.signal
+    });
+    loadingTask = opened.loadingTask;
+    pdfDoc = opened.pdfDoc;
+
     const totalPages = Math.max(1, Number(pdfDoc.numPages || 1));
     const page1 = await pdfDoc.getPage(1);
 
@@ -380,7 +471,9 @@ export async function inspectAndExtractDrivePdfCover(
     if (pdfDoc) {
       await pdfDoc.cleanup().catch(() => {});
     }
-    await loadingTask.destroy().catch(() => {});
+    if (loadingTask) {
+      await loadingTask.destroy().catch(() => {});
+    }
   }
 }
 

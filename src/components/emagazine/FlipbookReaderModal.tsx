@@ -22,9 +22,7 @@ import type { EMagazine } from '../../types';
 import { emagazineService } from '../../services/emagazineService';
 import {
   classifyEmagazineError,
-  ensurePdfWorker,
-  fetchDrivePdfBytes,
-  pdfjsLib,
+  openDrivePdfDocument,
   type EMagazineFriendlyError
 } from '../../utils/emagazineUtils';
 import { cn } from '../../lib/utils';
@@ -389,9 +387,8 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       if (cancelled) return;
 
       try {
-        ensurePdfWorker();
         const sessionToken = await emagazineService.ensureSessionToken();
-        const pdfBytes = await fetchDrivePdfBytes({
+        const { loadingTask, pdfDoc } = await openDrivePdfDocument({
           fileId: magazine.google_drive_file_id,
           resourceKey: magazine.resource_key,
           magazineId: magazine.id,
@@ -400,15 +397,9 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
           signal: abortCtrl.signal
         });
 
-        if (cancelled) return;
-
-        const loadingTask = pdfjsLib.getDocument({
-          data: pdfBytes,
-          disableFontFace: false
-        });
         loadingTaskRef.current = loadingTask;
-        const pdfDoc = await loadingTask.promise;
         if (cancelled) {
+          await pdfDoc.cleanup().catch(() => {});
           await loadingTask.destroy().catch(() => {});
           return;
         }

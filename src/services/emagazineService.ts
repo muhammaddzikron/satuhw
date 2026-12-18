@@ -130,7 +130,8 @@ function readViewedTracker(): Record<string, number> {
 
 export const emagazineService = {
   async ensureSessionToken(forceRefresh = false): Promise<string | null> {
-    const { user, isAuthenticated } = useAuthStore.getState();
+    const authState = useAuthStore.getState();
+    const { user, isAuthenticated, token: authToken } = authState;
     if (!isAuthenticated || !user) {
       clearEmagazineSession();
       return null;
@@ -155,7 +156,8 @@ export const emagazineService = {
             activeRole: user.activeRole,
             roles: user.roles,
             adminType: (user as any).adminType
-          }
+          },
+          authToken: authToken || null
         })
       });
       if (!resp.ok) return null;
