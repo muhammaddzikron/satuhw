@@ -2297,6 +2297,59 @@ function createQrAttendanceRouter() {
       res.status(500).json({ error: err?.message || "Gagal memuat log presensi." });
     }
   });
+  router.get("/admin/backup", requireGptAuth, requireGptAdmin, async (req, res) => {
+    try {
+      if (!req.gptUser?.isSuperAdmin) {
+        res.status(403).json({ error: "Hanya Super Admin yang dapat membackup data QR Presensi." });
+        return;
+      }
+      const state = await getQrAttendanceState(true);
+      res.json({
+        success: true,
+        state: {
+          memberQrs: Array.isArray(state.memberQrs) ? state.memberQrs : [],
+          attendances: Array.isArray(state.attendances) ? state.attendances : [],
+          notifications: Array.isArray(state.notifications) ? state.notifications : [],
+          logs: Array.isArray(state.logs) ? state.logs : []
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ error: err?.message || "Gagal mengambil backup data QR Presensi." });
+    }
+  });
+  router.post("/admin/restore", requireGptAuth, requireGptAdmin, async (req, res) => {
+    try {
+      if (!req.gptUser?.isSuperAdmin) {
+        res.status(403).json({ error: "Hanya Super Admin yang dapat merestore data QR Presensi." });
+        return;
+      }
+      const raw = req.body?.state ?? req.body;
+      if (!raw || typeof raw !== "object") {
+        res.status(400).json({ error: "Payload state QR Presensi tidak valid." });
+        return;
+      }
+      const nextState = {
+        memberQrs: Array.isArray(raw.memberQrs) ? raw.memberQrs : [],
+        attendances: Array.isArray(raw.attendances) ? raw.attendances : [],
+        notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
+        logs: Array.isArray(raw.logs) ? raw.logs : []
+      };
+      await withAtomicLock("qr_attendance_full_restore", async () => {
+        await saveQrAttendanceState(nextState);
+      });
+      res.json({
+        success: true,
+        counts: {
+          memberQrs: nextState.memberQrs.length,
+          attendances: nextState.attendances.length,
+          notifications: nextState.notifications.length,
+          logs: nextState.logs.length
+        }
+      });
+    } catch (err) {
+      res.status(500).json({ error: err?.message || "Gagal merestore data QR Presensi." });
+    }
+  });
   return router;
 }
 

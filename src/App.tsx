@@ -107,6 +107,7 @@ const ProfilePage = lazyWithRetry(() => import('./pages/ProfilePage'));
 const MateriPage = lazyWithRetry(() => import('./pages/MateriPage'));
 const QuranPage = lazyWithRetry(() => import('./pages/QuranPage'));
 const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'));
+const BahasaIsyaratPage = lazyWithRetry(() => import('./pages/BahasaIsyaratPage'));
 const ContactPage = lazyWithRetry(() => import('./pages/ContactPage'));
 const AdminDashboard = lazyWithRetry(() => import('./pages/AdminDashboard'));
 const DoaPage = lazyWithRetry(() => import('./pages/DoaPage'));
@@ -737,6 +738,7 @@ const AnimatedRoutes = () => {
           <Route path="/materi" element={<PageTransition><MateriPage /></PageTransition>} />
           <Route path="/quran" element={<PageTransition><QuranPage /></PageTransition>} />
           <Route path="/tools" element={<PageTransition><ToolsPage /></PageTransition>} />
+          <Route path="/bahasa-isyarat" element={<PageTransition><BahasaIsyaratPage /></PageTransition>} />
           <Route path="/contact" element={<PageTransition><ContactPage /></PageTransition>} />
           <Route path="/doa" element={<PageTransition><DoaPage /></PageTransition>} />
           <Route path="/gallery" element={<PageTransition homeWidth><GalleryPage /></PageTransition>} />

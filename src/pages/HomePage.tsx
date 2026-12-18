@@ -62,7 +62,8 @@ import {
   Send,
   Store,
   IdCard,
-  BookPlus
+  BookPlus,
+  Hand
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -1843,7 +1844,7 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Main Services Grid (10 modules) */}
+      {/* Main Services Grid (11 modules) */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4">
           <div className="flex items-center gap-2.5">
@@ -1853,7 +1854,7 @@ export default function HomePage() {
           <span className="text-xs text-slate-500 pl-4 sm:pl-0">Akses cepat modul organisasi &amp; kepanduan</span>
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-2.5 sm:gap-3">
           <MenuCard to="/about" icon={UserIcon} label="Profil HW" gradient="from-emerald-800 to-teal-900 text-amber-200" />
           <MenuCard to="/gallery" icon={ImageIcon} label="Galeri" gradient="from-slate-800 to-slate-950 text-amber-300" />
           <MenuCard to="/playlist" icon={Music} label="Musik HW" gradient="from-amber-500 to-amber-700 text-white" />
@@ -1861,6 +1862,7 @@ export default function HomePage() {
           <MenuCard onClick={() => setShowTrainingModal(true)} icon={GraduationCap} label="Pelatihan" gradient="from-emerald-800 to-slate-900 text-amber-300" />
           <MenuCard href="https://kta.hwjateng.org/" target="_blank" icon={CreditCard} label="KTA" gradient="from-amber-600 to-yellow-700 text-white" />
           <MenuCard to="/materi" icon={BookOpen} label="Materi HW" gradient="from-emerald-700 to-teal-800 text-white" />
+          <MenuCard to="/bahasa-isyarat" icon={Hand} label="Bahasa Isyarat" gradient="from-teal-700 to-emerald-900 text-amber-200" />
           <MenuCard onClick={() => setShowSosmedModal(true)} icon={Share2} label="Media Sosial" gradient="from-slate-800 to-emerald-950 text-emerald-200" />
           <MenuCard onClick={() => setShowContactModal(true)} icon={Phone} label="Kontak" gradient="from-amber-500 to-orange-600 text-white" />
           <MenuCard href="https://kedaihw.com" target="_blank" icon={Store} label="Kedai HW" gradient="from-slate-900 to-slate-800 text-amber-300" />
@@ -2244,6 +2246,7 @@ export default function HomePage() {
               <Link to="/pelatih-nasional" className="text-slate-300/85 hover:text-amber-200 transition-colors">Direktori Pelatih</Link>
               <Link to="/gallery" className="text-slate-300/85 hover:text-amber-200 transition-colors">Galeri Video</Link>
               <Link to="/playlist" className="text-slate-300/85 hover:text-amber-200 transition-colors">Musik & Mars HW</Link>
+              <Link to="/bahasa-isyarat" className="text-slate-300/85 hover:text-amber-200 transition-colors">Bahasa Isyarat</Link>
               <Link to={isAuthenticated ? "/profile" : "/register"} className="text-slate-300/85 hover:text-amber-200 transition-colors">{isAuthenticated ? 'Akun Saya' : 'Daftar Anggota'}</Link>
             </div>
           </div>
