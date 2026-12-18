@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { motion } from 'motion/react';
-import { Zap, Share2, Compass, RefreshCw, Copy, Check, ArrowLeft, ChevronLeft, ChevronRight, Languages, ArrowLeftRight } from 'lucide-react';
+import { Zap, Share2, RefreshCw, Copy, Check, ArrowLeft, Languages, ArrowLeftRight } from 'lucide-react';
 import { cn, copyToClipboard } from '../lib/utils';
 import { GoogleGenAI } from "@google/genai";
+import { SemaforResultsGrid } from '../components/tools/PanduSignalTranslators';
 
 let ai: GoogleGenAI | null = null;
 const model = "gemini-3.5-flash";
@@ -47,7 +47,6 @@ export default function ToolsPage() {
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
   const [copied, setCopied] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState(false);
 
   // Translation State
@@ -84,7 +83,6 @@ export default function ToolsPage() {
       setOutput(convertToMorse(input));
     } else if (type === 'semafor') {
       setOutput(input.toUpperCase());
-      setActiveIndex(0);
     }
   }, [input, type]);
 
@@ -245,7 +243,7 @@ export default function ToolsPage() {
               {type === 'morse' 
                 ? 'Gunakan spasi untuk memisahkan karakter dan garis miring (/) untuk memisahkan kata. Titik (.) melambangkan bunyi pendek, Garis (-) melambangkan bunyi panjang.' 
                 : type === 'semafor'
-                ? 'Semafor menggunakan posisi kedua lengan dengan bendera untuk menyampaikan karakter. Gunakan navigasi di panel kanan untuk melihat visualisasi setiap karakter.'
+                ? 'Semafor menggunakan posisi kedua lengan dengan bendera untuk menyampaikan karakter. Seluruh visualisasi posisi bendera untuk setiap karakter langsung tampil bersamaan di panel hasil.'
                 : 'Ketik teks dalam bahasa sumber, pilih bahasa tujuan, lalu tekan tombol terjemahkan untuk melihat hasilnya.'}
             </p>
           </div>
@@ -257,74 +255,7 @@ export default function ToolsPage() {
           </label>
           <div className="relative">
             {type === 'semafor' && input.length > 0 ? (
-              <div className="w-full bg-white border border-slate-200 rounded-3xl p-8 shadow-xs flex flex-col items-center gap-6">
-                {/* Semafor Visualizer */}
-                <div className="relative w-56 h-56 bg-slate-50/80 rounded-full flex items-center justify-center border border-slate-200">
-                  {/* Compass Guide */}
-                  {[0, 45, 90, 135, 180, 225, 270, 315].map(angle => (
-                    <div key={angle} className="absolute w-full h-px bg-slate-200/60" style={{ transform: `rotate(${angle}deg)` }} />
-                  ))}
-
-                  <div className="relative w-full h-full flex items-center justify-center">
-                    {/* Person Body */}
-                    <div className="w-4 h-24 bg-slate-300 rounded-lg absolute bottom-[50%] mb-[-12px] z-10" /> 
-                    <div className="w-10 h-10 bg-slate-400 rounded-full absolute top-[18%] z-10 border-4 border-white shadow-sm" /> 
-                    
-                    {/* Left Arm */}
-                    <motion.div 
-                      className="absolute w-2 h-24 bg-slate-400 origin-bottom bottom-[50%] mb-[-8px] z-20 rounded-full"
-                      initial={{ rotate: 180 }}
-                      animate={{ rotate: SEMAFOR_ANGLES[input[activeIndex]?.toUpperCase()]?.[0] ?? 180 }}
-                      transition={{ type: 'spring', stiffness: 80, damping: 15 }}
-                    >
-                      <div className="absolute top-0 w-12 h-12 bg-gradient-to-br from-red-500 to-yellow-400 rounded-sm -left-5 border border-white shadow-sm" /> 
-                    </motion.div>
-
-                    {/* Right Arm */}
-                    <motion.div 
-                      className="absolute w-2 h-24 bg-slate-400 origin-bottom bottom-[50%] mb-[-8px] z-20 rounded-full"
-                      initial={{ rotate: 180 }}
-                      animate={{ rotate: SEMAFOR_ANGLES[input[activeIndex]?.toUpperCase()]?.[1] ?? 180 }}
-                      transition={{ type: 'spring', stiffness: 80, damping: 15 }}
-                    >
-                      <div className="absolute top-0 w-12 h-12 bg-gradient-to-br from-red-500 to-yellow-400 rounded-sm -left-5 border border-white shadow-sm" /> 
-                    </motion.div>
-                  </div>
-                </div>
-
-                <div className="flex flex-col items-center gap-4 w-full">
-                  <div className="flex items-center gap-6">
-                    <span className="text-6xl font-black text-teal-700 drop-shadow-sm">
-                      {input[activeIndex]?.toUpperCase() === ' ' ? '␣' : input[activeIndex]?.toUpperCase()}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between w-full max-w-xs bg-slate-50 p-2 rounded-2xl border border-slate-200">
-                    <button 
-                      disabled={activeIndex === 0}
-                      onClick={() => setActiveIndex(Math.max(0, activeIndex - 1))}
-                      className="p-3 bg-white shadow-xs rounded-xl text-slate-600 disabled:opacity-30 hover:text-teal-700 transition-all cursor-pointer"
-                    >
-                      <ChevronLeft size={20} />
-                    </button>
-                    
-                    <div className="flex flex-col items-center">
-                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Karakter</span>
-                      <span className="text-sm font-bold text-slate-800">
-                        {activeIndex + 1} / {input.length}
-                      </span>
-                    </div>
-
-                    <button 
-                      disabled={activeIndex === input.length - 1}
-                      onClick={() => setActiveIndex(Math.min(input.length - 1, activeIndex + 1))}
-                      className="p-3 bg-teal-600 shadow-xs rounded-xl text-white disabled:opacity-30 hover:bg-teal-700 transition-all cursor-pointer"
-                    >
-                      <ChevronRight size={20} />
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <SemaforResultsGrid text={input} />
             ) : (
               <div className="w-full bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl min-h-[220px] font-mono break-all leading-relaxed tracking-widest relative overflow-hidden">
                 {loading && (

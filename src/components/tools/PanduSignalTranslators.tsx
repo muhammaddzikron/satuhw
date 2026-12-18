@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import { RefreshCw, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { RefreshCw, Copy, Check } from 'lucide-react';
 import { copyToClipboard } from '../../lib/utils';
 
 export const MORSE_CHARS: Record<string, string> = {
@@ -172,24 +171,151 @@ export const MorseTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }
   );
 };
 
+const SEMAFOR_COMPASS_ANGLES = [0, 45, 90, 135];
+
+export const SemaforResultsGrid: React.FC<{ text: string }> = ({ text }) => {
+  const chars: string[] = Array.from<string>(text).filter((ch) => ch !== '\r' && ch !== '\n');
+
+  return (
+    <div className="w-full bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+        <span className="text-xs font-semibold text-slate-500">
+          Menampilkan seluruh karakter secara langsung
+        </span>
+        <span className="text-xs font-bold text-teal-700 bg-teal-50 border border-teal-100 px-2.5 py-1 rounded-lg tabular-nums">
+          {chars.length} Karakter
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
+        {chars.map((rawChar, idx) => {
+          const upper = rawChar.toUpperCase();
+          const isSpace = rawChar === ' ';
+          const hasMapping = Object.prototype.hasOwnProperty.call(SEMAFOR_ANGLES, upper);
+          const angles = hasMapping ? SEMAFOR_ANGLES[upper] : [180, 180];
+          const gradId = `semafor-flag-grad-${idx}`;
+
+          return (
+            <div
+              key={`${idx}-${upper}`}
+              className={`rounded-2xl border p-3 flex flex-col items-center justify-between gap-2.5 transition-colors ${
+                isSpace
+                  ? 'bg-slate-50/70 border-dashed border-slate-200'
+                  : 'bg-slate-50/40 border-slate-200/80 hover:border-teal-300 hover:bg-teal-50/20'
+              }`}
+            >
+              <div className="w-full flex items-center justify-between text-[10px] font-bold text-slate-400 tabular-nums">
+                <span>#{idx + 1}</span>
+                {isSpace ? (
+                  <span className="text-slate-400 uppercase tracking-wider">Spasi</span>
+                ) : !hasMapping ? (
+                  <span className="text-amber-600">Simbol</span>
+                ) : null}
+              </div>
+
+              <div className="w-28 h-28 sm:w-32 sm:h-32 shrink-0">
+                <svg
+                  viewBox="0 0 224 224"
+                  className="w-full h-full overflow-visible"
+                  role="img"
+                  aria-label={isSpace ? 'Posisi istirahat spasi semafor' : `Semafor huruf ${upper}`}
+                >
+                  <defs>
+                    <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#ef4444" />
+                      <stop offset="100%" stopColor="#facc15" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Circular Background */}
+                  <circle
+                    cx="112"
+                    cy="112"
+                    r="109"
+                    fill="#f8fafc"
+                    stroke="#e2e8f0"
+                    strokeWidth="2"
+                  />
+
+                  {/* Compass Guide Lines */}
+                  {SEMAFOR_COMPASS_ANGLES.map((angle) => (
+                    <line
+                      key={angle}
+                      x1="3"
+                      y1="112"
+                      x2="221"
+                      y2="112"
+                      stroke="#e2e8f0"
+                      strokeOpacity="0.7"
+                      strokeWidth="1.2"
+                      transform={`rotate(${angle} 112 112)`}
+                    />
+                  ))}
+
+                  {/* Person Body */}
+                  <rect x="104" y="28" width="16" height="96" rx="8" fill="#cbd5e1" />
+
+                  {/* Person Head */}
+                  <circle
+                    cx="112"
+                    cy="60"
+                    r="18"
+                    fill="#94a3b8"
+                    stroke="#ffffff"
+                    strokeWidth="4"
+                  />
+
+                  {/* Left Arm & Flag */}
+                  <g transform={`rotate(${angles[0]} 112 120)`}>
+                    <rect x="108" y="24" width="8" height="96" rx="4" fill="#94a3b8" />
+                    <rect
+                      x="88"
+                      y="24"
+                      width="48"
+                      height="48"
+                      rx="4"
+                      fill={`url(#${gradId})`}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                  </g>
+
+                  {/* Right Arm & Flag */}
+                  <g transform={`rotate(${angles[1]} 112 120)`}>
+                    <rect x="108" y="24" width="8" height="96" rx="4" fill="#94a3b8" />
+                    <rect
+                      x="88"
+                      y="24"
+                      width="48"
+                      height="48"
+                      rx="4"
+                      fill={`url(#${gradId})`}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                  </g>
+                </svg>
+              </div>
+
+              <span className="text-2xl sm:text-3xl font-black text-teal-700 leading-none tracking-tight">
+                {isSpace ? '␣' : upper}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const SemaforTranslator: React.FC<TranslatorProps> = ({ initialInput = '' }) => {
   const [input, setInput] = useState(initialInput);
-  const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     if (initialInput) {
       setInput(initialInput);
-      setActiveIndex(0);
     }
   }, [initialInput]);
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [input]);
-
-  const safeIndex = input.length > 0 ? Math.min(activeIndex, input.length - 1) : 0;
-  const activeChar = input[safeIndex]?.toUpperCase() || '';
-  const angles = SEMAFOR_ANGLES[activeChar] ?? [180, 180];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -226,7 +352,7 @@ export const SemaforTranslator: React.FC<TranslatorProps> = ({ initialInput = ''
           <h4 className="text-xs font-bold text-teal-900 mb-1.5">Panduan Cepat</h4>
           <p className="text-xs text-slate-600 leading-relaxed">
             Semafor menggunakan posisi kedua lengan dengan bendera untuk menyampaikan karakter.
-            Gunakan navigasi di panel kanan untuk melihat visualisasi setiap karakter.
+            Seluruh visualisasi posisi bendera untuk setiap karakter langsung tampil bersamaan di panel hasil.
           </p>
         </div>
       </div>
@@ -234,82 +360,7 @@ export const SemaforTranslator: React.FC<TranslatorProps> = ({ initialInput = ''
       <div className="lg:col-span-7 space-y-2">
         <span className="text-xs font-semibold text-slate-600 ml-1 block">Hasil Semafor</span>
         {input.length > 0 ? (
-          <div className="w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-xs flex flex-col items-center gap-6">
-            {/* Semafor Visualizer */}
-            <div className="relative w-56 h-56 bg-slate-50/80 rounded-full flex items-center justify-center border border-slate-200">
-              {/* Compass Guide */}
-              {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
-                <div
-                  key={angle}
-                  className="absolute w-full h-px bg-slate-200/60"
-                  style={{ transform: `rotate(${angle}deg)` }}
-                />
-              ))}
-
-              <div className="relative w-full h-full flex items-center justify-center">
-                {/* Person Body */}
-                <div className="w-4 h-24 bg-slate-300 rounded-lg absolute bottom-[50%] mb-[-12px] z-10" />
-                <div className="w-10 h-10 bg-slate-400 rounded-full absolute top-[18%] z-10 border-4 border-white shadow-sm" />
-
-                {/* Left Arm */}
-                <motion.div
-                  className="absolute w-2 h-24 bg-slate-400 origin-bottom bottom-[50%] mb-[-8px] z-20 rounded-full"
-                  initial={{ rotate: 180 }}
-                  animate={{ rotate: angles[0] }}
-                  transition={{ type: 'spring', stiffness: 80, damping: 15 }}
-                >
-                  <div className="absolute top-0 w-12 h-12 bg-gradient-to-br from-red-500 to-yellow-400 rounded-sm -left-5 border border-white shadow-sm" />
-                </motion.div>
-
-                {/* Right Arm */}
-                <motion.div
-                  className="absolute w-2 h-24 bg-slate-400 origin-bottom bottom-[50%] mb-[-8px] z-20 rounded-full"
-                  initial={{ rotate: 180 }}
-                  animate={{ rotate: angles[1] }}
-                  transition={{ type: 'spring', stiffness: 80, damping: 15 }}
-                >
-                  <div className="absolute top-0 w-12 h-12 bg-gradient-to-br from-red-500 to-yellow-400 rounded-sm -left-5 border border-white shadow-sm" />
-                </motion.div>
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center gap-4 w-full">
-              <div className="flex items-center gap-6">
-                <span className="text-6xl font-black text-teal-700 drop-shadow-sm">
-                  {activeChar === ' ' ? '␣' : activeChar}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between w-full max-w-xs bg-slate-50 p-2 rounded-2xl border border-slate-200">
-                <button
-                  type="button"
-                  disabled={safeIndex === 0}
-                  onClick={() => setActiveIndex(Math.max(0, safeIndex - 1))}
-                  aria-label="Karakter sebelumnya"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-white shadow-xs rounded-xl text-slate-600 disabled:opacity-30 hover:text-teal-700 transition-all cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-
-                <div className="flex flex-col items-center">
-                  <span className="text-[11px] font-semibold text-slate-500">Karakter</span>
-                  <span className="text-sm font-bold text-slate-800 tabular-nums">
-                    {safeIndex + 1} / {input.length}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={safeIndex === input.length - 1}
-                  onClick={() => setActiveIndex(Math.min(input.length - 1, safeIndex + 1))}
-                  aria-label="Karakter berikutnya"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-teal-600 shadow-xs rounded-xl text-white disabled:opacity-30 hover:bg-teal-700 transition-all cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <ChevronRight size={20} />
-                </button>
-              </div>
-            </div>
-          </div>
+          <SemaforResultsGrid text={input} />
         ) : (
           <div className="w-full bg-gradient-to-br from-slate-900 via-teal-950 to-sky-950 text-white rounded-2xl p-6 sm:p-8 shadow-lg min-h-[220px] flex items-center justify-center">
             <span className="opacity-55 italic text-sm text-center">
