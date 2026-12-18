@@ -439,6 +439,40 @@
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "entityType", "entityId", "action", "createdAt"]
+    },
+    "material_submissions": {
+      "title": "Material Submissions",
+      "description": "Member-contributed learning materials pending Admin review before catalog publication",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 120 },
+        "judul": { "type": "string", "maxLength": 200 },
+        "kategori": { "type": "string", "enum": ["umum", "umum_pandu", "jati1", "jati2", "jari1", "jawi", "sugli", "kwarda"] },
+        "driveUrl": { "type": "string", "maxLength": 2000 },
+        "uploadedFileUrl": { "type": "string" },
+        "uploadedFileName": { "type": "string", "maxLength": 200 },
+        "uploadedFileMime": { "type": "string", "maxLength": 120 },
+        "konten": { "type": "string", "maxLength": 10000 },
+        "coverImage": { "type": "string" },
+        "linkExternal": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "NEEDS_REVISION", "REJECTED"] },
+        "submittedById": { "type": "string", "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 160 },
+        "submittedByEmail": { "type": "string", "maxLength": 160 },
+        "submittedByNoKta": { "type": "string", "maxLength": 80 },
+        "submittedByKwarda": { "type": "string", "maxLength": 160 },
+        "submittedByQabilah": { "type": "string", "maxLength": 160 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "reviewedById": { "type": "string", "maxLength": 128 },
+        "reviewedByName": { "type": "string", "maxLength": 160 },
+        "reviewedAt": { "type": "string", "maxLength": 64 },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "publishedMateriId": { "type": "string", "maxLength": 160 },
+        "clientRequestId": { "type": "string", "maxLength": 120 },
+        "statusHistory": { "type": "array" }
+      },
+      "required": ["id", "judul", "kategori", "status", "submittedById", "submittedByName", "submittedAt"]
     }
   },
   "firestore": {
@@ -461,6 +495,10 @@
     "/kwarda_keuangan_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/kwarda_keuangan_audit_logs" },
       "description": "Log audit aktivitas perubahan data keuangan Kwarda & Qabilah PTMA"
+    },
+    "/material_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/material_submissions" },
+      "description": "Pengiriman materi anggota SATU HW JATENG menunggu review Admin"
     }
   }
 }

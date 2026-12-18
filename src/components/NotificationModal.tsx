@@ -27,6 +27,7 @@ import {
 } from '../utils/notificationUtils';
 import { isAdminPortalUser } from '../utils/authRoles';
 import { qrAttendanceService } from '../services/qrAttendanceService';
+import { materialSubmissionService } from '../services/materialSubmissionService';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -78,6 +79,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     refreshItems();
     if (user) {
       void qrAttendanceService.getMyAttendanceNotifications(false).then(() => refreshItems());
+      if (isAdmin) {
+        void materialSubmissionService.fetchAdminSubmissions().then(() => refreshItems()).catch(() => {});
+      } else {
+        void materialSubmissionService.fetchMySubmissions().then(() => refreshItems()).catch(() => {});
+      }
     }
 
     const handleReadUpdate = () => refreshItems();
@@ -85,6 +91,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     window.addEventListener('training_applications_updated', handleReadUpdate);
     window.addEventListener('qr_attendance_notifications_updated', handleReadUpdate);
     window.addEventListener('qr_attendance_updated', handleReadUpdate);
+    window.addEventListener('material_submissions_updated', handleReadUpdate);
     window.addEventListener('member_updated', handleReadUpdate);
     window.addEventListener('storage', handleReadUpdate);
     return () => {
@@ -92,10 +99,11 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       window.removeEventListener('training_applications_updated', handleReadUpdate);
       window.removeEventListener('qr_attendance_notifications_updated', handleReadUpdate);
       window.removeEventListener('qr_attendance_updated', handleReadUpdate);
+      window.removeEventListener('material_submissions_updated', handleReadUpdate);
       window.removeEventListener('member_updated', handleReadUpdate);
       window.removeEventListener('storage', handleReadUpdate);
     };
-  }, [isOpen, adminData, user]);
+  }, [isOpen, adminData, user, isAdmin]);
 
   const userKey = user?.email || user?.id || '';
 

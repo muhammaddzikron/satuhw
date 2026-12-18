@@ -1,5 +1,6 @@
 import { isAdminPortalUser } from './authRoles';
 import { getCachedAttendanceNotifications } from '../services/qrAttendanceService';
+import { getCachedMaterialSubmissions } from '../services/materialSubmissionService';
 
 export interface NotificationItem {
   id: string;
@@ -262,6 +263,20 @@ export function buildAllNotifications(options: {
         actionType: 'kegiatan'
       });
     });
+
+    // 7. Pending Member Material Submissions (Kirim Materi)
+    const pendingMaterialSubs = getCachedMaterialSubmissions().filter((s) => s.status === 'PENDING');
+    pendingMaterialSubs.slice(0, 15).forEach((sub) => {
+      items.push({
+        id: `admin-material-sub-${sub.id}`,
+        type: 'general',
+        title: `Materi Baru Menunggu Review: ${sub.judul}`,
+        message: `Ada materi baru yang dikirim anggota (${sub.submittedByName}) dan menunggu review.`,
+        timestamp: 'Kirim Materi',
+        link: '/admin?tab=materi',
+        actionType: 'materi'
+      });
+    });
   }
 
   // 2. Member / Personal Notifications (Only genuinely new status updates)
@@ -319,6 +334,58 @@ export function buildAllNotifications(options: {
         read: attNotif.notificationStatus === 'read',
         link: '/profile#riwayat-presensi'
       });
+    });
+
+    // Personal Kirim Materi status notifications (strictly scoped to this member only)
+    const myMaterialSubs = getCachedMaterialSubmissions().filter(
+      (sub) =>
+        (userId && String(sub.submittedById || '').trim() === String(userId).trim()) ||
+        (userEmail && String(sub.submittedByEmail || '').toLowerCase().trim() === userEmail)
+    );
+    myMaterialSubs.slice(0, 15).forEach((sub) => {
+      if (sub.status === 'APPROVED') {
+        items.push({
+          id: `user-material-sub-${sub.id}-APPROVED`,
+          type: 'general',
+          title: `Materi Disetujui: ${sub.judul}`,
+          message:
+            'Selamat! Materi Anda telah disetujui oleh Admin dan sekarang sudah tersedia di perpustakaan materi SATU HW JATENG.',
+          timestamp: 'Disetujui',
+          link: '/materi'
+        });
+      } else if (sub.status === 'NEEDS_REVISION') {
+        items.push({
+          id: `user-material-sub-${sub.id}-NEEDS_REVISION-${sub.updatedAt || ''}`,
+          type: 'general',
+          title: `Perlu Perbaikan: ${sub.judul}`,
+          message: sub.adminNotes
+            ? `Admin meminta perbaikan untuk materi Anda: ${sub.adminNotes}`
+            : 'Materi Anda memerlukan perbaikan dari Admin. Silakan buka Riwayat Kiriman untuk memperbaiki.',
+          timestamp: 'Perlu Perbaikan',
+          link: '/?kirimMateri=history'
+        });
+      } else if (sub.status === 'REJECTED') {
+        items.push({
+          id: `user-material-sub-${sub.id}-REJECTED`,
+          type: 'general',
+          title: `Materi Ditolak: ${sub.judul}`,
+          message: sub.adminNotes
+            ? `Materi Anda belum dapat disetujui. Alasan Admin: ${sub.adminNotes}`
+            : 'Mohon maaf, materi Anda belum dapat disetujui oleh Admin.',
+          timestamp: 'Ditolak',
+          link: '/?kirimMateri=history'
+        });
+      } else if (sub.status === 'PENDING') {
+        items.push({
+          id: `user-material-sub-${sub.id}-PENDING`,
+          type: 'general',
+          title: `Materi Terkirim: ${sub.judul}`,
+          message:
+            'Terima kasih! Materi Anda berhasil dikirim dan sedang menunggu persetujuan Admin.',
+          timestamp: 'Menunggu Review',
+          link: '/?kirimMateri=history'
+        });
+      }
     });
   }
 

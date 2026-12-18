@@ -292,6 +292,8 @@ import { Navigate, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { sheetsService, isMatchedInPanduAdminList, readLocalPanduAdminAccounts, isMatchedInBendaharaAdminList, readLocalBendaharaAdminAccounts } from '../services/sheetsService';
 import { kwardaPtmaService } from '../services/kwardaPtmaService';
 import { AdminBankMateriKwardaSection } from '../components/kwarda/AdminBankMateriKwardaSection';
+import { AdminMaterialReviewSection } from '../components/materi/AdminMaterialReviewSection';
+import { materialSubmissionService } from '../services/materialSubmissionService';
 import { parseRolesField } from '../utils/memberUtils';
 import { invalidateMasterMembersCache } from '../services/masterMembersService';
 import { User, Materi, Content, MateriOrgItem } from '../types';
@@ -747,6 +749,7 @@ export default function AdminDashboard() {
   const [isAppointingAdmin, setIsAppointingAdmin] = useState(false);
 
   const [materiList, setMateriList] = useState<Materi[]>([]);
+  const [pendingMemberMateriCount, setPendingMemberMateriCount] = useState<number>(0);
   const [kwardaMateriBank, setKwardaMateriBank] = useState<MateriOrgItem[]>([]);
   const [loadingKwardaMateriBank, setLoadingKwardaMateriBank] = useState(false);
   const [materiFilter, setMateriFilter] = useState('semua');
@@ -3208,6 +3211,15 @@ export default function AdminDashboard() {
 
     // Purge legacy "Pelatihan Jaya Melati 1 Solo" & plain "Jaya Melati 1" cache, Firestore, and Sheets before live sync
     sheetsService.purgeLegacySoloAndPlainJm1TrainingData().catch(() => {});
+
+    // Pre-fetch member material submissions queue so Materi tab badge & notifications stay current
+    if (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin && !isPelatihOnly) {
+      materialSubmissionService.fetchAdminSubmissions().then((subs) => {
+        if (Array.isArray(subs)) {
+          setPendingMemberMateriCount(subs.filter((s) => s.status === 'PENDING').length);
+        }
+      }).catch(() => {});
+    }
 
     sheetsService.getTrainingApplications().then(trainings => {
       if (trainings) setTrainingApps((trainings || []).filter(t => isValidTrainingApp(t)));
@@ -6308,7 +6320,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     (!isBendaharaAdmin) && { id: 'pelatihan', label: 'Pelatihan', icon: GraduationCap, badge: activeTab === 'pelatihan' ? 0 : (pendingTrainingApps.length + submittedTaskApps.length), activeClass: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm border-transparent', iconClass: 'bg-amber-50 text-amber-700 border-amber-200/70' },
     (!isPanduAdmin) && { id: 'kwarda-ptma', label: isBendaharaAdmin ? 'Kwarda / PTMA (Keuangan)' : 'Kwarda / PTMA', icon: Building2, activeClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
     (!isBendaharaAdmin) && { id: 'skt-hw', label: 'SKT HW', icon: Award, activeClass: 'bg-gradient-to-br from-emerald-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-cyan-50 text-cyan-700 border-cyan-200/70' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, activeClass: 'bg-gradient-to-br from-teal-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, badge: pendingMemberMateriCount, activeClass: 'bg-gradient-to-br from-teal-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-br from-emerald-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-violet-50 text-violet-700 border-violet-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-br from-teal-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-sky-50 text-teal-700 border-sky-200/70' },
@@ -7434,11 +7446,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                     <span>Kurikulum &amp; Bank Materi</span>
                     <span aria-hidden="true" className="text-slate-300">·</span>
                     <span className="text-slate-500 tabular-nums">{materiList.length} Materi Aktif</span>
+                    {pendingMemberMateriCount > 0 && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="text-orange-700 font-bold tabular-nums">
+                          {pendingMemberMateriCount} Kiriman Anggota Menunggu Review
+                        </span>
+                      </>
+                    )}
                     {kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length > 0 && (
                       <>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span className="text-amber-700 font-semibold tabular-nums">
-                          {kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length} Menunggu Persetujuan
+                          {kwardaMateriBank.filter(item => item.approvalStatus === 'pending').length} Bank Kwarda Menunggu Persetujuan
                         </span>
                       </>
                     )}
@@ -7474,6 +7494,27 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   </button>
                 </div>
               </div>
+
+              {/* MATERI MENUNGGU PERSETUJUAN — Kiriman Anggota (PALING ATAS sebelum daftar kategori & katalog) */}
+              <AdminMaterialReviewSection
+                onPendingCountChange={setPendingMemberMateriCount}
+                onCatalogPublished={(published) => {
+                  if (published) {
+                    setMateriList((prev) => {
+                      const idx = prev.findIndex((m) => m.id === published.id);
+                      if (idx !== -1) {
+                        const copy = [...prev];
+                        copy[idx] = published;
+                        return copy;
+                      }
+                      return [published, ...prev];
+                    });
+                  }
+                  sheetsService.getMateri('admin').then((data) => {
+                    if (Array.isArray(data)) setMateriList(data);
+                  }).catch(() => {});
+                }}
+              />
 
               {(() => {
                 const isKwardaTab = materiFilter === 'kwarda';

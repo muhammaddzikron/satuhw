@@ -181,6 +181,29 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Kirim Materi Anggota & Review Admin collection
+    // Note: App uses custom session auth verified server-side on /api/material-submissions;
+    // payload validation enforces schema, enum allowlists, and bounds integrity.
+    function validMaterialSubmission(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.judul is string && data.judul.size() >= 3 && data.judul.size() <= 200
+        && data.kategori in ['umum', 'umum_pandu', 'jati1', 'jati2', 'jari1', 'jawi', 'sugli', 'kwarda']
+        && data.status in ['PENDING', 'APPROVED', 'NEEDS_REVISION', 'REJECTED']
+        && data.submittedById is string && data.submittedById.size() > 0 && data.submittedById.size() <= 128
+        && data.submittedByName is string && data.submittedByName.size() > 0 && data.submittedByName.size() <= 160
+        && data.submittedAt is string && data.submittedAt.size() > 0 && data.submittedAt.size() <= 64
+        && (!('konten' in data) || (data.konten is string && data.konten.size() <= 10000))
+        && (!('driveUrl' in data) || (data.driveUrl is string && data.driveUrl.size() <= 2000))
+        && (!('linkExternal' in data) || (data.linkExternal is string && data.linkExternal.size() <= 2000))
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000));
+    }
+
+    match /material_submissions/{submissionId} {
+      allow read: if true;
+      allow create, update: if submissionId.size() <= 120 && validMaterialSubmission(request.resource.data);
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

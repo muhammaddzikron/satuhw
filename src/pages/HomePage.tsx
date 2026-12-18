@@ -61,9 +61,10 @@ import {
   Twitter,
   Send,
   Store,
-  IdCard
+  IdCard,
+  BookPlus
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
 import { Materi, Content } from '../types';
@@ -90,6 +91,8 @@ import { HomeArticlesSection } from '../components/articles/HomeArticlesSection'
 import { MemberAttendanceNotificationBanner } from '../components/qr/MemberAttendanceNotificationBanner';
 import { DigitalMemberCardModal } from '../components/qr/DigitalMemberCardModal';
 import { SmartAvatarImg } from '../components/common/SmartAvatarImg';
+import { KirimMateriModal } from '../components/materi/KirimMateriModal';
+import { materialSubmissionService } from '../services/materialSubmissionService';
 
 const MenuCard = React.memo(({ to, href, target, icon: Icon, label, accent = 'emerald', gradient, surface = 'default', state, onClick }: { to?: string, href?: string, target?: string, icon: any, label: string, color?: string, accent?: 'emerald' | 'amber' | 'slate', gradient?: string, surface?: 'default' | 'onDark', description?: string, state?: any, onClick?: () => void }) => {
   const iconTone = gradient
@@ -299,6 +302,30 @@ export default function HomePage() {
       unsub();
     };
   }, [isAuthenticated, user?.id]);
+
+  // Kirim Materi Anggota Modal State
+  const location = useLocation();
+  const [isKirimMateriOpen, setIsKirimMateriOpen] = useState(false);
+  const [kirimMateriInitialTab, setKirimMateriInitialTab] = useState<'form' | 'history'>('form');
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    // Pre-sync member's submission history silently so notifications stay up to date
+    void materialSubmissionService.fetchMySubmissions().catch(() => {});
+  }, [isAuthenticated, user?.id, user?.email]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    const params = new URLSearchParams(location.search);
+    const km = params.get('kirimMateri');
+    if (km === '1' || km === 'form' || km === 'history') {
+      setKirimMateriInitialTab(km === 'history' ? 'history' : 'form');
+      setIsKirimMateriOpen(true);
+      params.delete('kirimMateri');
+      const nextSearch = params.toString();
+      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, { replace: true });
+    }
+  }, [isAuthenticated, user, location.search, location.pathname, navigate]);
   const initialRunningText = React.useMemo(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('contents') || '[]');
@@ -1949,19 +1976,19 @@ export default function HomePage() {
           : 'Asisten Pelatih';
 
         const memberMenuCount =
-          5 +
+          6 +
           (hasKwardaPtmaRole ? 1 : 0) +
           (hasPelatihQabilahRole ? 1 : 0) +
           (isStaffMemberAdmin ? 1 : 0) +
           (isPelatihDasborVisible ? 1 : 0);
         const memberGridCols =
-          memberMenuCount >= 8
+          memberMenuCount >= 9
+            ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+            : memberMenuCount >= 8
             ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-4'
             : memberMenuCount === 7
             ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'
-            : memberMenuCount === 6
-            ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
-            : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5';
+            : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6';
 
         return (
           <section className="space-y-4">
@@ -2055,6 +2082,16 @@ export default function HomePage() {
 
               <div className={cn("relative grid gap-2.5 sm:gap-3.5", memberGridCols)}>
                 <MenuCard surface="onDark" to="/materi" icon={BookOpen} label="Materi Saya" gradient="from-emerald-800 to-teal-900 text-amber-200" />
+                <MenuCard
+                  surface="onDark"
+                  icon={BookPlus}
+                  label="Kirim Materi"
+                  gradient="from-emerald-700 via-emerald-800 to-teal-900 text-amber-300"
+                  onClick={() => {
+                    setKirimMateriInitialTab('form');
+                    setIsKirimMateriOpen(true);
+                  }}
+                />
                 <MenuCard surface="onDark" to="/kegiatan" icon={Calendar} label="Kegiatan" gradient="from-amber-500 to-amber-700 text-white" />
                 <MenuCard surface="onDark" to="/pelatihan" icon={GraduationCap} label="Pelatihan" gradient="from-slate-800 to-slate-950 text-amber-300" />
                 {isPelatihDasborVisible && (
@@ -3077,6 +3114,16 @@ export default function HomePage() {
             setIsDigitalCardOpen(false);
             navigate('/profile');
           }}
+        />
+      )}
+
+      {/* Modal Pop-up Kirim Materi Anggota & Riwayat */}
+      {isAuthenticated && (
+        <KirimMateriModal
+          isOpen={isKirimMateriOpen}
+          onClose={() => setIsKirimMateriOpen(false)}
+          user={user}
+          initialTab={kirimMateriInitialTab}
         />
       )}
     </div>

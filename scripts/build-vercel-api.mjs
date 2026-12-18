@@ -54,6 +54,23 @@ async function main() {
   });
 
   console.log('[build-vercel-api] Generated api/qr-attendance.js successfully.');
+
+  await esbuild.build({
+    entryPoints: [path.resolve(rootDir, 'server/materialSubmissions/vercelHandler.ts')],
+    outfile: path.resolve(rootDir, 'api/material-submissions.js'),
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    format: 'esm',
+    packages: 'external',
+    minify: false,
+    sourcemap: false,
+    banner: {
+      js: '/* Auto-generated standalone Vercel Serverless bundle for /api/material-submissions */'
+    }
+  });
+
+  console.log('[build-vercel-api] Generated api/material-submissions.js successfully.');
 }
 
 main().catch((err) => {

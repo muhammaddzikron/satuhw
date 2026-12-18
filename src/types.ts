@@ -846,5 +846,44 @@ export interface ProfilPengurus {
   updated_at: string;
 }
 
+// === KIRIM MATERI ANGGOTA & REVIEW ADMIN (ADDITIVE) ===
 
+export type MaterialSubmissionStatus = 'PENDING' | 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED';
 
+export interface MaterialSubmissionAuditEntry {
+  status: MaterialSubmissionStatus;
+  actorId: string;
+  actorName: string;
+  actorRole: 'member' | 'admin';
+  note?: string;
+  timestamp: string;
+}
+
+export interface MaterialSubmission {
+  id: string;
+  judul: string;
+  kategori: string;
+  driveUrl?: string;
+  uploadedFileUrl?: string;
+  uploadedFileName?: string;
+  uploadedFileMime?: string;
+  konten: string;
+  coverImage: string;
+  linkExternal?: string;
+  status: MaterialSubmissionStatus;
+  submittedById: string;
+  submittedByName: string;
+  submittedByEmail: string;
+  submittedByNoKta?: string;
+  submittedByKwarda?: string;
+  submittedByQabilah?: string;
+  submittedAt: string;
+  updatedAt: string;
+  reviewedById?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  adminNotes?: string;
+  publishedMateriId?: string;
+  clientRequestId?: string;
+  statusHistory: MaterialSubmissionAuditEntry[];
+}

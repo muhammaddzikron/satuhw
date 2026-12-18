@@ -27,6 +27,14 @@
       "destination": "/api/qr-attendance"
     },
     {
+      "source": "/api/material-submissions/(.*)",
+      "destination": "/api/material-submissions?__path=$1"
+    },
+    {
+      "source": "/api/material-submissions",
+      "destination": "/api/material-submissions"
+    },
+    {
       "source": "/sitemap.xml",
       "destination": "/api/sitemap"
     },
