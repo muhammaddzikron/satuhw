@@ -308,18 +308,18 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
           </div>
         ) : (
           <>
-            {/* Desktop & Tablet Table */}
-            <div className="hidden md:block overflow-x-auto">
+            {/* Wide Desktop Table (xl+ only, zero horizontal clipping) */}
+            <div className="hidden xl:block">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/90 border-b border-slate-100 text-[11px] font-bold text-slate-500">
-                    <th className="py-3 px-4 text-center w-12">No</th>
-                    <th className="py-3 px-4">Jenis Pembayaran</th>
-                    <th className="py-3 px-4 text-right">Total Pembayaran</th>
-                    <th className="py-3 px-4 text-right">Nominal Bayar</th>
-                    <th className="py-3 px-4 text-right">Kekurangan Bayar</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right w-24">Detail</th>
+                    <th className="py-3 px-3 text-center w-11">No</th>
+                    <th className="py-3 px-3">Jenis Pembayaran</th>
+                    <th className="py-3 px-3 text-right w-32">Total Pembayaran</th>
+                    <th className="py-3 px-3 text-right w-32">Nominal Bayar</th>
+                    <th className="py-3 px-3 text-right w-32">Kekurangan</th>
+                    <th className="py-3 px-3 text-center w-28">Status</th>
+                    <th className="py-3 px-3 text-right w-24">Detail</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -329,10 +329,10 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
                       onClick={() => setSelectedBillId(item.bill.id)}
                       className="hover:bg-emerald-50/40 transition-colors cursor-pointer group"
                     >
-                      <td className="py-3.5 px-4 text-center font-bold text-slate-400 tabular-nums">
+                      <td className="py-3 px-3 text-center font-bold text-slate-400 tabular-nums">
                         {idx + 1}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-3 min-w-0">
                         <div className="font-bold text-slate-900 group-hover:text-emerald-800 transition-colors">
                           {item.bill.namaIuran}
                         </div>
@@ -352,19 +352,19 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-slate-800">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-800 whitespace-nowrap">
                         {formatRupiah(item.totalTagihan)}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700 whitespace-nowrap">
                         {formatRupiah(item.totalDibayar)}
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-orange-700">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-orange-700 whitespace-nowrap">
                         {formatRupiah(item.kekurangan)}
                       </td>
-                      <td className="py-3.5 px-4 text-center">
+                      <td className="py-3 px-3 text-center">
                         <FinanceStatusBadge status={item.status} />
                       </td>
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3 px-3 text-right">
                         <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] group-hover:underline whitespace-nowrap">
                           <span>Detail</span>
                           <ChevronRight size={14} />
@@ -376,53 +376,57 @@ export const KwardaFinanceSection: React.FC<KwardaFinanceSectionProps> = ({
               </table>
             </div>
 
-            {/* Mobile Card List (zero horizontal clipping, full info visible) */}
-            <div className="md:hidden divide-y divide-slate-100">
+            {/* Mobile & Tablet Responsive Boxy Card Grid (zero horizontal clipping) */}
+            <div className="xl:hidden p-3 sm:p-4 bg-slate-50/40 grid grid-cols-1 md:grid-cols-2 gap-3">
               {displayedRows.map((item, idx) => (
                 <button
                   key={item.bill.id}
                   type="button"
                   onClick={() => setSelectedBillId(item.bill.id)}
-                  className="w-full text-left p-4 hover:bg-emerald-50/30 transition-colors space-y-3 cursor-pointer"
+                  className="w-full text-left p-4 bg-white rounded-2xl border border-slate-200/85 shadow-2xs hover:border-emerald-300/90 hover:shadow-sm transition-all flex flex-col justify-between gap-3 cursor-pointer touch-manipulation active:scale-[0.99]"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-semibold text-slate-400">
-                        #{idx + 1} · Periode {item.bill.periode}
-                      </span>
-                      <h4 className="text-sm font-bold text-slate-900 mt-0.5 leading-snug">
-                        {item.bill.namaIuran}
-                      </h4>
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[11px] font-semibold text-slate-400">
+                          #{idx + 1} · Periode {item.bill.periode}
+                        </span>
+                        <h4 className="font-display text-sm font-bold text-slate-900 mt-0.5 leading-snug">
+                          {item.bill.namaIuran}
+                        </h4>
+                      </div>
+                      <div className="shrink-0">
+                        <FinanceStatusBadge status={item.status} />
+                      </div>
                     </div>
-                    <FinanceStatusBadge status={item.status} />
+
+                    <div className="grid grid-cols-3 gap-1.5 text-xs">
+                      <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 min-w-0">
+                        <span className="text-[10px] font-semibold text-slate-500 block">Tagihan</span>
+                        <span className="block text-[11px] sm:text-xs font-mono tabular-nums font-bold text-slate-900 mt-0.5 truncate">
+                          {formatRupiah(item.totalTagihan)}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100 min-w-0">
+                        <span className="text-[10px] font-semibold text-emerald-700 block">Dibayar</span>
+                        <span className="block text-[11px] sm:text-xs font-mono tabular-nums font-bold text-emerald-800 mt-0.5 truncate">
+                          {formatRupiah(item.totalDibayar)}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-100 min-w-0">
+                        <span className="text-[10px] font-semibold text-orange-700 block">Kurang</span>
+                        <span className="block text-[11px] sm:text-xs font-mono tabular-nums font-bold text-orange-800 mt-0.5 truncate">
+                          {formatRupiah(item.kekurangan)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Tagihan</span>
-                      <span className="font-mono tabular-nums font-bold text-slate-900">
-                        {formatRupiah(item.totalTagihan)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Dibayar</span>
-                      <span className="font-mono tabular-nums font-bold text-emerald-700">
-                        {formatRupiah(item.totalDibayar)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Kekurangan</span>
-                      <span className="font-mono tabular-nums font-bold text-orange-700">
-                        {formatRupiah(item.kekurangan)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                    <span>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                    <span className="truncate pr-2">
                       {item.bill.batasAkhir ? `Batas: ${formatDateIndo(item.bill.batasAkhir)}` : 'Klik untuk detail & riwayat'}
                     </span>
-                    <span className="font-bold text-emerald-700 inline-flex items-center gap-0.5">
+                    <span className="font-bold text-emerald-700 inline-flex items-center gap-0.5 shrink-0">
                       Lihat Detail <ChevronRight size={13} />
                     </span>
                   </div>

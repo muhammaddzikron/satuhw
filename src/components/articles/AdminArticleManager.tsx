@@ -721,9 +721,9 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
   // LIST & DASHBOARD VIEW
   // =========================================================================
   return (
-    <div className="p-5 sm:p-8 space-y-6">
+    <div className="p-3.5 sm:p-6 lg:p-8 space-y-5 sm:space-y-6">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 p-6 rounded-3xl text-white">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 p-5 sm:p-6 rounded-3xl text-white">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
             <Newspaper size={16} />
@@ -779,7 +779,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
       </div>
 
       {/* Search, Filter & Sort Toolbar */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
         <div className="relative flex-1 min-w-0">
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -787,12 +787,12 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari judul artikel atau slug..."
-            className="w-full pl-9 pr-4 py-2 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+            className="w-full pl-9 pr-4 py-2.5 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-teal-500"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
             {(
               [
                 { id: 'semua', label: 'Semua' },
@@ -805,9 +805,9 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setStatusFilter(opt.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap text-center ${
                   statusFilter === opt.id
-                    ? 'bg-teal-600 text-white'
+                    ? 'bg-teal-600 text-white shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -866,18 +866,18 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             <span className="text-[11px] text-slate-400">Sheet: ARTIKEL_BERITA</span>
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
+          {/* Desktop Table (xl+ only so all columns fit cleanly with zero horizontal scroll) */}
+          <div className="hidden xl:block">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/60 text-xs font-semibold text-slate-500">
-                  <th className="py-3 px-4 w-12">No</th>
-                  <th className="py-3 px-4 w-28">Thumbnail</th>
-                  <th className="py-3 px-4">Judul Artikel</th>
-                  <th className="py-3 px-4 w-36">Tanggal</th>
-                  <th className="py-3 px-4 w-32">Status</th>
-                  <th className="py-3 px-4 w-28 text-right">Views</th>
-                  <th className="py-3 px-4 w-64 text-right">Aksi</th>
+                  <th className="py-3 px-3 w-11 text-center">No</th>
+                  <th className="py-3 px-3 w-24">Thumbnail</th>
+                  <th className="py-3 px-3">Judul Artikel</th>
+                  <th className="py-3 px-3 w-32">Tanggal</th>
+                  <th className="py-3 px-3 w-28">Status</th>
+                  <th className="py-3 px-3 w-20 text-right">Views</th>
+                  <th className="py-3 px-3 w-52 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -886,8 +886,8 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                   const thumb = resolveArticleImageUrl(art.thumbnail_url);
                   return (
                     <tr key={art.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3.5 px-4 font-mono text-slate-500 tabular-nums">{rowNum}</td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3 px-3 text-center font-mono text-slate-500 tabular-nums">{rowNum}</td>
+                      <td className="py-3 px-3">
                         <div className="w-20 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
                           {thumb ? (
                             <img
@@ -904,35 +904,35 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 max-w-md">
+                      <td className="py-3 px-3 max-w-md min-w-0">
                         <p className="font-semibold text-slate-900 line-clamp-1">{art.judul}</p>
                         <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5 font-mono">/{art.slug}</p>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
                         {formatArticleDate(art.tanggal_publikasi || art.tanggal_dibuat)}
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
-                          className={`font-semibold text-xs ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md font-semibold text-[11px] border ${
                             art.status === 'published'
-                              ? 'text-emerald-700'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
                               : art.status === 'archived'
-                                ? 'text-slate-500'
-                                : 'text-amber-700'
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200/80'
                           }`}
                         >
                           {statusTextLabel(art.status)}
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700 tabular-nums whitespace-nowrap">
                         {new Intl.NumberFormat('id-ID').format(art.total_views || 0)}
                       </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                      <td className="py-3 px-3">
+                        <div className="flex items-center justify-end gap-1 flex-nowrap">
                           {art.status === 'published' ? (
                             <Link
                               to={`/artikel/${art.slug}`}
-                              className="p-2 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors"
+                              className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors"
                               title="Lihat Halaman Detail Artikel"
                             >
                               <ExternalLink size={15} />
@@ -941,7 +941,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => setPreviewArticle(art)}
-                              className="p-2 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors cursor-pointer"
+                              className="p-1.5 text-slate-600 hover:text-teal-700 hover:bg-teal-50 rounded-lg transition-colors cursor-pointer"
                               title="Pratinjau Draft"
                             >
                               <Eye size={15} />
@@ -950,7 +950,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           <button
                             type="button"
                             onClick={() => openEditForm(art)}
-                            className="p-2 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
                             title="Edit Artikel"
                           >
                             <Edit3 size={15} />
@@ -959,7 +959,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                             type="button"
                             disabled={togglingId === art.id}
                             onClick={() => handleTogglePublish(art)}
-                            className="p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
                             title={art.status === 'published' ? 'Ubah ke Draft (Unpublish)' : 'Publikasikan Artikel'}
                           >
                             {togglingId === art.id ? (
@@ -973,7 +973,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           <button
                             type="button"
                             onClick={() => handleCopyArticleLink(art)}
-                            className="p-2 text-slate-600 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-600 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition-colors cursor-pointer"
                             title="Salin Link Artikel"
                           >
                             <Copy size={15} />
@@ -981,7 +981,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           <button
                             type="button"
                             onClick={() => setShareArticle(art)}
-                            className="p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                             title="Bagikan Artikel"
                           >
                             <Share2 size={15} />
@@ -989,7 +989,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(art)}
-                            className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                             title="Hapus Artikel"
                           >
                             <Trash2 size={15} />
@@ -1003,15 +1003,18 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
             </table>
           </div>
 
-          {/* Mobile Cards */}
-          <div className="md:hidden divide-y divide-slate-100">
+          {/* Mobile & Tablet Responsive Boxy Card Grid (zero horizontal scroll, crisp layout) */}
+          <div className="xl:hidden p-3 sm:p-4 bg-slate-50/50 grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
             {paginatedArticles.map((art, idx) => {
               const rowNum = (currentPage - 1) * ITEMS_PER_PAGE + idx + 1;
               const thumb = resolveArticleImageUrl(art.thumbnail_url);
               return (
-                <div key={art.id} className="p-4 space-y-3">
+                <div
+                  key={art.id}
+                  className="bg-white rounded-2xl border border-slate-200/85 shadow-2xs hover:border-teal-300/80 hover:shadow-sm transition-all p-3.5 sm:p-4 flex flex-col justify-between gap-3"
+                >
                   <div className="flex items-start gap-3">
-                    <div className="w-24 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                    <div className="w-24 sm:w-28 aspect-[16/10] rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
                       {thumb ? (
                         <img
                           src={thumb}
@@ -1022,90 +1025,107 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-slate-400">
-                          <Newspaper size={16} />
+                          <Newspaper size={18} />
                         </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span className="font-mono">#{rowNum}</span>
-                        <span aria-hidden="true">·</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums">
+                          #{rowNum}
+                        </span>
                         <span
-                          className={`font-semibold ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md font-bold text-[10px] border ${
                             art.status === 'published'
-                              ? 'text-emerald-700'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
                               : art.status === 'archived'
-                                ? 'text-slate-500'
-                                : 'text-amber-700'
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200/80'
                           }`}
                         >
                           {statusTextLabel(art.status)}
                         </span>
                       </div>
-                      <h4 className="font-semibold text-sm text-slate-900 line-clamp-2 leading-snug">
+                      <h4 className="font-display font-bold text-sm text-slate-900 line-clamp-2 leading-snug">
                         {art.judul}
                       </h4>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 tabular-nums">
+                      <p className="text-[11px] text-slate-400 font-mono truncate">/{art.slug}</p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 tabular-nums pt-0.5">
                         <span>{formatArticleDate(art.tanggal_publikasi || art.tanggal_dibuat)}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{formatArticleViews(art.total_views)}</span>
+                        <span className="font-semibold text-slate-600">{formatArticleViews(art.total_views)}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                    {art.status === 'published' ? (
-                      <Link
-                        to={`/artikel/${art.slug}`}
-                        className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
-                      >
-                        <ExternalLink size={13} /> Lihat
-                      </Link>
-                    ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2.5 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {art.status === 'published' ? (
+                        <Link
+                          to={`/artikel/${art.slug}`}
+                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                        >
+                          <ExternalLink size={12} /> Lihat
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewArticle(art)}
+                          className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Eye size={12} /> Pratinjau
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setPreviewArticle(art)}
-                        className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        onClick={() => openEditForm(art)}
+                        className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/70 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                       >
-                        <Eye size={13} /> Pratinjau
+                        <Edit3 size={12} /> Edit
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEditForm(art)}
-                      className="px-3 py-1.5 bg-amber-50 text-amber-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Edit3 size={13} /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={togglingId === art.id}
-                      onClick={() => handleTogglePublish(art)}
-                      className="px-3 py-1.5 bg-emerald-50 text-emerald-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {art.status === 'published' ? 'Unpublish' : 'Publish'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyArticleLink(art)}
-                      className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Copy size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShareArticle(art)}
-                      className="px-2.5 py-1.5 bg-teal-50 text-teal-800 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Share2 size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(art)}
-                      className="px-2.5 py-1.5 bg-rose-50 text-rose-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                      <button
+                        type="button"
+                        disabled={togglingId === art.id}
+                        onClick={() => handleTogglePublish(art)}
+                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/70 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        {togglingId === art.id ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : art.status === 'published' ? (
+                          <Archive size={12} />
+                        ) : (
+                          <Globe size={12} />
+                        )}
+                        <span>{art.status === 'published' ? 'Draft' : 'Publik'}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyArticleLink(art)}
+                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl cursor-pointer transition-colors"
+                        title="Salin Link Artikel"
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShareArticle(art)}
+                        className="p-2 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded-xl cursor-pointer transition-colors"
+                        title="Bagikan Artikel"
+                      >
+                        <Share2 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(art)}
+                        className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl cursor-pointer transition-colors"
+                        title="Hapus Artikel"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

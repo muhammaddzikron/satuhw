@@ -120,7 +120,7 @@ export const AdminFinanceRecapPanel: React.FC<AdminFinanceRecapPanelProps> = ({
   return (
     <div className="space-y-5">
       {/* Ringkasan 6 Statistik Rekapitulasi (mengikuti filter aktif) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-2xs">
           <span className="text-[11px] font-semibold text-slate-500 block">Total Seluruh Tagihan</span>
           <p className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums mt-1">
@@ -333,134 +333,138 @@ export const AdminFinanceRecapPanel: React.FC<AdminFinanceRecapPanelProps> = ({
         </div>
       )}
 
-      {/* Rekapitulasi Mobile Card View */}
-      <div className="md:hidden space-y-2.5">
+      {/* Rekapitulasi Mobile & Tablet Responsive Boxy Card Grid (Zero Horizontal Overflow) */}
+      <div className="xl:hidden">
         {rows.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center text-xs text-slate-400">
             Tidak ada data Kwarda / PTMA yang sesuai dengan filter.
           </div>
         ) : (
-          rows.map((recap, idx) => (
-            <button
-              key={recap.orgCode}
-              type="button"
-              onClick={() => setSelectedOrgCode(recap.orgCode)}
-              className="w-full text-left bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 hover:border-emerald-300 transition-colors cursor-pointer touch-manipulation active:scale-[0.99]"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                    <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
-                      #{idx + 1}
-                    </span>
-                    <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
-                      {recap.kodeWilayah}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-medium">
-                      {recap.jumlahTagihan} jenis iuran
-                    </span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
+            {rows.map((recap, idx) => (
+              <button
+                key={recap.orgCode}
+                type="button"
+                onClick={() => setSelectedOrgCode(recap.orgCode)}
+                className="w-full text-left bg-white rounded-2xl border border-slate-200/85 shadow-2xs p-4 flex flex-col justify-between gap-3 hover:border-emerald-300/90 hover:shadow-sm transition-all cursor-pointer touch-manipulation active:scale-[0.99]"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md tabular-nums">
+                          #{idx + 1}
+                        </span>
+                        <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                          {recap.kodeWilayah}
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-medium">
+                          {recap.jumlahTagihan} jenis iuran
+                        </span>
+                      </div>
+                      <p className="font-display text-sm font-bold text-slate-900 leading-snug">
+                        {recap.orgName}
+                      </p>
+                    </div>
+                    <div className="shrink-0">
+                      <FinanceStatusBadge status={recap.status} hasBills={recap.jumlahTagihan > 0} />
+                    </div>
                   </div>
-                  <p className="text-sm font-bold text-slate-900 leading-snug">{recap.orgName}</p>
-                </div>
-                <div className="shrink-0">
-                  <FinanceStatusBadge status={recap.status} hasBills={recap.jumlahTagihan > 0} />
-                </div>
-              </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
-                  <span className="block text-[10px] font-semibold text-slate-500">Tagihan</span>
-                  <span className="block text-xs font-mono font-bold tabular-nums text-slate-800 mt-0.5 truncate">
-                    {formatRupiah(recap.totalTagihan)}
-                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 min-w-0">
+                      <span className="block text-[10px] font-semibold text-slate-500">Tagihan</span>
+                      <span className="block text-[11px] sm:text-xs font-mono font-bold tabular-nums text-slate-800 mt-0.5 truncate">
+                        {formatRupiah(recap.totalTagihan)}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100 min-w-0">
+                      <span className="block text-[10px] font-semibold text-emerald-700">Dibayar</span>
+                      <span className="block text-[11px] sm:text-xs font-mono font-bold tabular-nums text-emerald-800 mt-0.5 truncate">
+                        {formatRupiah(recap.totalDibayar)}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-100 min-w-0">
+                      <span className="block text-[10px] font-semibold text-orange-700">Kurang</span>
+                      <span className="block text-[11px] sm:text-xs font-mono font-bold tabular-nums text-orange-800 mt-0.5 truncate">
+                        {formatRupiah(recap.totalKekurangan)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
-                  <span className="block text-[10px] font-semibold text-emerald-700">Dibayar</span>
-                  <span className="block text-xs font-mono font-bold tabular-nums text-emerald-800 mt-0.5 truncate">
-                    {formatRupiah(recap.totalDibayar)}
-                  </span>
-                </div>
-                <div className="p-2 rounded-xl bg-orange-50/70 border border-orange-100">
-                  <span className="block text-[10px] font-semibold text-orange-700">Kurang</span>
-                  <span className="block text-xs font-mono font-bold tabular-nums text-orange-800 mt-0.5 truncate">
-                    {formatRupiah(recap.totalKekurangan)}
-                  </span>
-                </div>
-              </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs font-bold text-emerald-700">
-                <span>Lihat Rincian Tagihan</span>
-                <ChevronRight size={15} />
-              </div>
-            </button>
-          ))
+                <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-xs font-bold text-emerald-700">
+                  <span>Lihat Rincian Tagihan</span>
+                  <ChevronRight size={15} />
+                </div>
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Rekapitulasi Desktop Table */}
-      <div className="hidden md:block bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-slate-50/90 border-b border-slate-100 text-[11px] font-bold text-slate-500">
-                <th className="py-3.5 px-4 text-center w-12">No</th>
-                <th className="py-3.5 px-4">Kwarda / PTMA</th>
-                <th className="py-3.5 px-4 text-right">Total Tagihan</th>
-                <th className="py-3.5 px-4 text-right">Sudah Dibayar</th>
-                <th className="py-3.5 px-4 text-right">Kekurangan</th>
-                <th className="py-3.5 px-4 text-center">Status</th>
-                <th className="py-3.5 px-4 text-right w-28">Aksi</th>
+      {/* Rekapitulasi Wide Desktop Table (xl+ only, fits cleanly inside 100% width with ZERO overflow) */}
+      <div className="hidden xl:block bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-50/90 border-b border-slate-100 text-[11px] font-bold text-slate-500">
+              <th className="py-3.5 px-3 text-center w-11">No</th>
+              <th className="py-3.5 px-3">Kwarda / PTMA</th>
+              <th className="py-3.5 px-3 text-right w-32">Total Tagihan</th>
+              <th className="py-3.5 px-3 text-right w-32">Sudah Dibayar</th>
+              <th className="py-3.5 px-3 text-right w-32">Kekurangan</th>
+              <th className="py-3.5 px-3 text-center w-32">Status</th>
+              <th className="py-3.5 px-3 text-right w-28">Aksi</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-xs">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="py-12 text-center text-slate-400">
+                  Tidak ada data Kwarda / PTMA yang sesuai dengan filter.
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    Tidak ada data Kwarda / PTMA yang sesuai dengan filter.
+            ) : (
+              rows.map((recap, idx) => (
+                <tr
+                  key={recap.orgCode}
+                  onClick={() => setSelectedOrgCode(recap.orgCode)}
+                  className="hover:bg-emerald-50/35 transition-colors cursor-pointer group"
+                >
+                  <td className="py-3 px-3 text-center font-bold text-slate-400 tabular-nums">
+                    {idx + 1}
+                  </td>
+                  <td className="py-3 px-3 min-w-0">
+                    <div className="font-bold text-slate-900 group-hover:text-emerald-800 transition-colors leading-snug">
+                      {recap.orgName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {recap.orgType} · Kode {recap.kodeWilayah} · {recap.jumlahTagihan} jenis iuran
+                    </div>
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-800 whitespace-nowrap">
+                    {formatRupiah(recap.totalTagihan)}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-emerald-700 whitespace-nowrap">
+                    {formatRupiah(recap.totalDibayar)}
+                  </td>
+                  <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-orange-700 whitespace-nowrap">
+                    {formatRupiah(recap.totalKekurangan)}
+                  </td>
+                  <td className="py-3 px-3 text-center">
+                    <FinanceStatusBadge status={recap.status} hasBills={recap.jumlahTagihan > 0} />
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] group-hover:underline whitespace-nowrap">
+                      <span>Lihat Detail</span>
+                      <ChevronRight size={14} />
+                    </span>
                   </td>
                 </tr>
-              ) : (
-                rows.map((recap, idx) => (
-                  <tr
-                    key={recap.orgCode}
-                    onClick={() => setSelectedOrgCode(recap.orgCode)}
-                    className="hover:bg-emerald-50/35 transition-colors cursor-pointer group"
-                  >
-                    <td className="py-3.5 px-4 text-center font-bold text-slate-400 tabular-nums">
-                      {idx + 1}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-bold text-slate-900 group-hover:text-emerald-800 transition-colors">
-                        {recap.orgName}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {recap.orgType} · Kode {recap.kodeWilayah} · {recap.jumlahTagihan} jenis iuran
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-slate-800">
-                      {formatRupiah(recap.totalTagihan)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
-                      {formatRupiah(recap.totalDibayar)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono tabular-nums font-bold text-orange-700">
-                      {formatRupiah(recap.totalKekurangan)}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <FinanceStatusBadge status={recap.status} hasBills={recap.jumlahTagihan > 0} />
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] group-hover:underline whitespace-nowrap">
-                        <span>Lihat Detail</span>
-                        <ChevronRight size={14} />
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
 
       {/* Modal: Detail Keuangan per Kwarda / PTMA */}
