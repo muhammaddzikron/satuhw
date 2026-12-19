@@ -19,8 +19,10 @@ import {
   normalizeTrainingKey,
   isLegacySoloOrPlainJayaMelati1Activity,
   isLegacySoloTrainingParticipant,
-  extractAttendanceStatus
+  extractAttendanceStatus,
+  getActivityTrainerRoles
 } from '../../utils/trainingUtils';
+import { sheetsService } from '../../services/sheetsService';
 
 interface ManajemenPelatihanPanelProps {
   settings: any;
@@ -539,14 +541,10 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
   };
 
   const getActivityTrainers = (act: any) => {
-    const cfg = settings?.trainingTrainerConfigs?.[act?.id];
-    const cfgPelatih = normalizeNameArray(cfg?.pelatih);
-    const actPelatih = normalizeNameArray(act?.pelatih || act?.namaPelatih || act?.pelatihNasional);
-    const cfgAsisten = normalizeNameArray(cfg?.asistenPelatih);
-    const actAsisten = normalizeNameArray(act?.asistenPelatih);
+    const resolved = getActivityTrainerRoles(act, settings);
     return {
-      pelatih: cfgPelatih.length > 0 ? cfgPelatih : actPelatih,
-      asisten: cfgAsisten.length > 0 ? cfgAsisten : actAsisten
+      pelatih: resolved.pelatih,
+      asisten: resolved.asistenPelatih
     };
   };
 
@@ -626,15 +624,24 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
     if (!selectedTrainerActivity) return;
     setIsSaving(true);
     try {
+      const nowIso = new Date().toISOString();
       const current = roleType === 'pelatih' ? activePelatihList : activeAsistenList;
       const exists = current.includes(memberName);
       const nextArr = exists ? current.filter((n) => n !== memberName) : [...current, memberName];
+      const nextPelatih = roleType === 'pelatih' ? nextArr : activePelatihList;
+      const nextAsisten = roleType === 'asisten' ? nextArr : activeAsistenList;
 
+      let updatedActivityObj: any = null;
       const updatedActivities = (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : allTrainingActivities).map((a: any) => {
         if (a.id !== selectedTrainerActivity.id) return a;
-        return roleType === 'pelatih'
-          ? { ...a, pelatih: nextArr, namaPelatih: nextArr.join(', ') }
-          : { ...a, asistenPelatih: nextArr };
+        updatedActivityObj = {
+          ...a,
+          pelatih: nextPelatih,
+          namaPelatih: nextPelatih.join(', '),
+          asistenPelatih: nextAsisten,
+          updatedAt: nowIso
+        };
+        return updatedActivityObj;
       });
 
       const trainerMap = settings?.trainingTrainerConfigs && typeof settings.trainingTrainerConfigs === 'object'
@@ -642,8 +649,9 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
         : {};
       trainerMap[selectedTrainerActivity.id] = {
         targetKey: selectedTrainerActivity.id,
-        pelatih: roleType === 'pelatih' ? nextArr : activePelatihList,
-        asistenPelatih: roleType === 'asisten' ? nextArr : activeAsistenList
+        pelatih: nextPelatih,
+        asistenPelatih: nextAsisten,
+        updatedAt: nowIso
       };
 
       await onSaveSettings({
@@ -651,6 +659,9 @@ export const ManajemenPelatihanPanel: React.FC<ManajemenPelatihanPanelProps> = (
         trainingActivities: updatedActivities,
         trainingTrainerConfigs: trainerMap
       });
+      if (updatedActivityObj) {
+        sheetsService.saveActivity(updatedActivityObj).catch(() => {});
+      }
       showToast('success', `Tim ${roleType === 'pelatih' ? 'Pelatih Utama' : 'Asisten Pelatih'} diperbarui.`);
     } finally {
       setIsSaving(false);

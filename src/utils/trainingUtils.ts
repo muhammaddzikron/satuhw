@@ -1998,22 +1998,76 @@ export const getActivityTrainerRoles = (
   settings?: any
 ): { pelatih: string[]; asistenPelatih: string[] } => {
   if (!act) return { pelatih: [], asistenPelatih: [] };
-  const cfg = act?.id && settings?.trainingTrainerConfigs ? settings.trainingTrainerConfigs[act.id] : null;
-  const pelatih =
-    cfg && Array.isArray(cfg.pelatih)
-      ? parseTrainerNames(cfg.pelatih)
-      : Array.from(
-          new Set([
-            ...parseTrainerNames(act.pelatih),
-            ...parseTrainerNames(act.namaPelatih),
-            ...parseTrainerNames(act.pelatihNasional)
-          ])
-        );
-  const asistenPelatih =
-    cfg && Array.isArray(cfg.asistenPelatih)
-      ? parseTrainerNames(cfg.asistenPelatih)
-      : parseTrainerNames(act.asistenPelatih);
-  return { pelatih, asistenPelatih };
+  const actId = String(act?.id || '').trim();
+
+  let trainerConfigsObj: Record<string, any> = {};
+  if (settings?.trainingTrainerConfigs) {
+    if (typeof settings.trainingTrainerConfigs === 'string') {
+      try {
+        const parsed = JSON.parse(settings.trainingTrainerConfigs);
+        if (parsed && typeof parsed === 'object') trainerConfigsObj = parsed;
+      } catch {}
+    } else if (typeof settings.trainingTrainerConfigs === 'object') {
+      trainerConfigsObj = settings.trainingTrainerConfigs;
+    }
+  }
+  const cfg = actId ? trainerConfigsObj[actId] : null;
+
+  let settingsActivitiesArr: any[] = [];
+  if (Array.isArray(settings?.trainingActivities)) {
+    settingsActivitiesArr = settings.trainingActivities;
+  } else if (typeof settings?.trainingActivities === 'string') {
+    try {
+      const parsed = JSON.parse(settings.trainingActivities);
+      if (Array.isArray(parsed)) settingsActivitiesArr = parsed;
+    } catch {}
+  }
+
+  // Also check matching entry inside settings.trainingActivities (updated when Admin edits Program Pelatihan)
+  const settingsAct =
+    actId && settingsActivitiesArr.length > 0
+      ? settingsActivitiesArr.find((a: any) => a && String(a.id || '').trim() === actId)
+      : null;
+
+  const parseMs = (val: unknown): number => {
+    if (!val) return 0;
+    const ms = Date.parse(String(val));
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  const actMs = parseMs(act?.updatedAt);
+  const settingsActMs = parseMs(settingsAct?.updatedAt);
+  const effectiveAct = settingsAct && settingsActMs >= actMs ? { ...act, ...settingsAct } : act;
+  const effectiveActMs = Math.max(actMs, settingsActMs);
+  const cfgMs = parseMs(cfg?.updatedAt);
+
+  const actPelatih = Array.from(
+    new Set([
+      ...parseTrainerNames(effectiveAct?.pelatih),
+      ...parseTrainerNames(effectiveAct?.namaPelatih),
+      ...parseTrainerNames(effectiveAct?.pelatihNasional)
+    ])
+  );
+  const actAsisten = Array.from(new Set(parseTrainerNames(effectiveAct?.asistenPelatih)));
+
+  const hasCfgPelatih = Boolean(cfg && Array.isArray(cfg.pelatih));
+  const hasCfgAsisten = Boolean(cfg && Array.isArray(cfg.asistenPelatih));
+  const cfgPelatih = hasCfgPelatih ? Array.from(new Set(parseTrainerNames(cfg.pelatih))) : [];
+  const cfgAsisten = hasCfgAsisten ? Array.from(new Set(parseTrainerNames(cfg.asistenPelatih))) : [];
+
+  // Prefer trainingTrainerConfigs ONLY if it has a timestamp newer than or equal to the activity edit,
+  // or when the activity object itself has no trainer names defined.
+  const useCfgPelatih =
+    hasCfgPelatih &&
+    ((cfgMs > 0 && cfgMs >= effectiveActMs) || (actPelatih.length === 0 && cfgPelatih.length > 0));
+  const useCfgAsisten =
+    hasCfgAsisten &&
+    ((cfgMs > 0 && cfgMs >= effectiveActMs) || (actAsisten.length === 0 && cfgAsisten.length > 0));
+
+  return {
+    pelatih: useCfgPelatih ? cfgPelatih : actPelatih,
+    asistenPelatih: useCfgAsisten ? cfgAsisten : actAsisten
+  };
 };
 
 export const getMergedTrainingActivities = (

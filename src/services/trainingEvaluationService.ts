@@ -745,6 +745,99 @@ export const trainingEvaluationService = {
       }
     };
   },
+
+  /**
+   * Restores validated training evaluation records from a backup file.
+   * Respects Firestore immutability for already-completed records and syncs non-destructively to Sheets.
+   */
+  async restoreFromBackup(
+    rawRecords: any[],
+    options: { syncToCloud?: boolean } = {}
+  ): Promise<{ restoredCount: number; firestoreSynced: number; sheetsSynced: number }> {
+    const { syncToCloud = true } = options;
+    if (!Array.isArray(rawRecords) || rawRecords.length === 0) {
+      return { restoredCount: 0, firestoreSynced: 0, sheetsSynced: 0 };
+    }
+
+    const normalized: TrainingEvaluationRecord[] = [];
+    for (const raw of rawRecords) {
+      if (!raw || typeof raw !== 'object') continue;
+      const rawId =
+        String(raw.id || '').trim() ||
+        buildTrainingEvaluationDocId(String(raw.trainingId || ''), String(raw.participantId || ''));
+      const safeId = rawId.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 160);
+      const rec = normalizeRecord(safeId, {
+        ...raw,
+        id: safeId,
+        trainingName: String(raw.trainingName || raw.trainingId || 'Pelatihan HW').slice(0, 240),
+        participantName: String(raw.participantName || raw.participantId || 'Peserta').slice(0, 160),
+      });
+      if (!rec || !/^[a-zA-Z0-9_-]+$/.test(rec.id)) continue;
+      if (rec.completionStatus === 'not_started') continue;
+      if (rec.completionStatus === 'completed' && !rec.completedAt) {
+        rec.completedAt = rec.updatedAt || rec.createdAt || new Date().toISOString();
+      }
+      normalized.push(rec);
+    }
+
+    if (normalized.length === 0) {
+      return { restoredCount: 0, firestoreSynced: 0, sheetsSynced: 0 };
+    }
+
+    const merged = mergeNonDestructiveById([readLocalCache(), normalized], {
+      preferWinner: preferCompletedEvaluation,
+    }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    writeLocalCache(merged);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(TRAINING_EVALUATIONS_EVENT, { detail: { restoredCount: normalized.length } }));
+    }
+
+    let firestoreSynced = 0;
+    let sheetsSynced = 0;
+
+    if (syncToCloud) {
+      for (const rec of normalized) {
+        if (!isFirestoreQuotaPaused()) {
+          try {
+            const docRef = doc(db, TRAINING_EVALUATIONS_COLLECTION, rec.id);
+            const snap = await getDoc(docRef);
+            if (!snap.exists()) {
+              await setDoc(docRef, rec);
+              firestoreSynced += 1;
+            } else {
+              const existing = normalizeRecord(snap.id, snap.data());
+              if (existing && existing.completionStatus !== 'completed') {
+                await setDoc(docRef, {
+                  ...rec,
+                  id: existing.id,
+                  trainingId: existing.trainingId,
+                  participantId: existing.participantId,
+                  createdAt: existing.createdAt,
+                });
+                firestoreSynced += 1;
+              }
+            }
+          } catch (err: any) {
+            if (isFirestoreQuotaError(err)) {
+              markFirestoreQuotaExceeded();
+            } else {
+              console.warn('[trainingEvaluationService] restore Firestore skip:', rec.id, err?.message || err);
+            }
+          }
+        }
+
+        try {
+          const answeredCount = computeTrainingEvaluationProgress(rec.answers).answeredCount;
+          const res = await pushTrainingEvaluationToSheets({ ...rec, answeredCount });
+          if (res.synced || res.queued) sheetsSynced += 1;
+        } catch {
+          // Non-blocking sheet sync
+        }
+      }
+    }
+
+    return { restoredCount: normalized.length, firestoreSynced, sheetsSynced };
+  },
 };
 
 export { resolveCanonicalTrainingId, resolveCanonicalParticipantId };

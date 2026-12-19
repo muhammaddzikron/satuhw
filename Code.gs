@@ -726,8 +726,13 @@ function getRowsAsObjects(sheet) {
   return data.map(function(row) {
     var obj = {};
     headers.forEach(function(header, i) {
-      if (header) { 
-        obj[header] = row[i];
+      if (header) {
+        var val = row[i];
+        var hasExisting = obj.hasOwnProperty(header) && obj[header] !== "" && obj[header] !== null && obj[header] !== undefined;
+        var isIncomingEmpty = (val === "" || val === null || val === undefined);
+        if (!hasExisting || !isIncomingEmpty) {
+          obj[header] = val;
+        }
       }
     });
     return obj;
@@ -1142,16 +1147,27 @@ function getRobustValue(obj, keyVariants) {
   for (var k in obj) {
     if (obj.hasOwnProperty(k)) {
       var cleanK = k.toString().toLowerCase().replace(/[\s_-]/g, '');
-      objLowers[cleanK] = obj[k];
+      var val = obj[k];
+      var hasExisting = objLowers.hasOwnProperty(cleanK) && objLowers[cleanK] !== "" && objLowers[cleanK] !== null && objLowers[cleanK] !== undefined;
+      var isIncomingEmpty = (val === "" || val === null || val === undefined);
+      if (!hasExisting || !isIncomingEmpty) {
+        objLowers[cleanK] = val;
+      }
     }
   }
+  var fallbackVal = undefined;
   for (var i = 0; i < keyVariants.length; i++) {
     var cleanVar = keyVariants[i].toLowerCase().replace(/[\s_-]/g, '');
     if (objLowers[cleanVar] !== undefined) {
-      return objLowers[cleanVar];
+      if (objLowers[cleanVar] !== "" && objLowers[cleanVar] !== null) {
+        return objLowers[cleanVar];
+      }
+      if (fallbackVal === undefined) {
+        fallbackVal = objLowers[cleanVar];
+      }
     }
   }
-  return "";
+  return fallbackVal !== undefined ? fallbackVal : "";
 }
 
 var EMAIL_NAME_LEXICON_ = (function() {

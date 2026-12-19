@@ -3,6 +3,7 @@ import { isAdminPortalUser } from '../utils/authRoles';
 import {
   AssignedTrainingEntry,
   doesTrainingAppMatchActivity,
+  getActivityTrainerRoles,
   getAppAttendanceMap,
   getAppPostTestScore,
   getAppPreTestScore,
@@ -768,46 +769,11 @@ const collectAssignedTrainerRoster = (
   members: any[],
   memberLookupMap: Map<string, any> | undefined
 ): SupervisorTrainerRosterEntry[] => {
-  const actId = String(activity?.id || '').trim();
-  const actNameKey = normalizeTrainingKey(
-    activity?.namaKegiatan || activity?.jenisPelatihan || ''
-  );
+  const { pelatih: resolvedPelatih, asistenPelatih: resolvedAsisten } =
+    getActivityTrainerRoles(activity, settings);
 
-  const configs = settings?.trainingTrainerConfigs || {};
-  let matchedConfig: any = null;
-
-  if (actId && configs[actId]) {
-    matchedConfig = configs[actId];
-  } else {
-    for (const [key, cfg] of Object.entries(configs)) {
-      if (!cfg || typeof cfg !== 'object') continue;
-      if (key === actId) {
-        matchedConfig = cfg;
-        break;
-      }
-      const cfgKey = normalizeTrainingKey(
-        (cfg as any).activityName || (cfg as any).namaKegiatan || key
-      );
-      if (actNameKey && cfgKey && cfgKey === actNameKey) {
-        matchedConfig = cfg;
-        break;
-      }
-    }
-  }
-
-  const rawPelatih: any[] = [];
-  const rawAsisten: any[] = [];
-
-  if (matchedConfig) {
-    if (Array.isArray(matchedConfig.pelatih)) rawPelatih.push(...matchedConfig.pelatih);
-    if (Array.isArray(matchedConfig.pelatihIds)) rawPelatih.push(...matchedConfig.pelatihIds);
-    if (Array.isArray(matchedConfig.asisten)) rawAsisten.push(...matchedConfig.asisten);
-    if (Array.isArray(matchedConfig.asistenPelatih)) rawAsisten.push(...matchedConfig.asistenPelatih);
-    if (Array.isArray(matchedConfig.asistenIds)) rawAsisten.push(...matchedConfig.asistenIds);
-  }
-
-  if (Array.isArray(activity?.pelatih)) rawPelatih.push(...activity.pelatih);
-  if (Array.isArray(activity?.asistenPelatih)) rawAsisten.push(...activity.asistenPelatih);
+  const rawPelatih: any[] = [...resolvedPelatih];
+  const rawAsisten: any[] = [...resolvedAsisten];
 
   const seenKeys = new Set<string>();
   const roster: SupervisorTrainerRosterEntry[] = [];

@@ -20,7 +20,7 @@ import {
   parseAndValidateQuestionExcel,
   ParsedQuestionExcelResult
 } from '../../utils/trainingExcelUtils';
-import { QuestionType, TestLifecycleStatus } from '../../types';
+import { QuestionType, TestLifecycleStatus, User } from '../../types';
 import {
   getAppPreTestScore,
   getAppPostTestScore,
@@ -36,6 +36,8 @@ import {
   exportPw1QuestionBankPdf
 } from '../../utils/trainingReportExport';
 import { sheetsService } from '../../services/sheetsService';
+import { TrainingAssignmentBackupRestoreModal } from './TrainingAssignmentBackupRestoreModal';
+import type { AssignmentRestoreResult } from '../../services/trainingAssignmentBackupService';
 
 interface TestManagementPanelProps {
   settings: any;
@@ -48,6 +50,8 @@ interface TestManagementPanelProps {
   onRefreshLive?: () => Promise<void>;
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
   isPelatihScoped?: boolean;
+  actor?: User | null;
+  onRestoreCompleted?: (result: AssignmentRestoreResult) => Promise<void> | void;
 }
 
 export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
@@ -58,7 +62,9 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   onViewTestApp,
   onRefreshLive,
   showToast,
-  isPelatihScoped = false
+  isPelatihScoped = false,
+  actor = null,
+  onRestoreCompleted
 }) => {
   const [selectedTarget, setSelectedTarget] = useState<string>(() => {
     if (isPelatihScoped && Array.isArray(settings?.trainingActivities) && settings.trainingActivities[0]?.id) {
@@ -76,6 +82,7 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
   const [rekapSearchQuery, setRekapSearchQuery] = useState('');
   const [rekapFilter, setRekapFilter] = useState<'all' | 'done_pre' | 'done_post' | 'passed'>('all');
   const [expandedQuestionId, setExpandedQuestionId] = useState<number | null>(null);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
 
   // Confirm dialogs (no window.confirm)
   const [confirmAction, setConfirmAction] = useState<null | {
@@ -410,6 +417,15 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
                 <option key={opt.key} value={opt.key}>{opt.label}</option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => setBackupModalOpen(true)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload size={14} />
+              Upload &amp; Restore Data
+            </button>
 
             <button
               type="button"
@@ -1455,6 +1471,21 @@ export const TestManagementPanel: React.FC<TestManagementPanelProps> = ({
           </div>
         </div>
       )}
+
+      <TrainingAssignmentBackupRestoreModal
+        isOpen={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        defaultTab="restore"
+        contextLabel={targetOptions.find((o) => o.key === selectedTarget)?.label || 'Semua Program Pelatihan'}
+        trainingApps={applications}
+        settings={settings}
+        memberLookupMap={memberLookupMap}
+        actor={actor}
+        isPelatihScoped={isPelatihScoped}
+        onSaveSettings={onSaveSettings}
+        onRestoreCompleted={onRestoreCompleted}
+        showToast={showToast}
+      />
     </div>
   );
 };

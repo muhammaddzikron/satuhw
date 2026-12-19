@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText, Star
+  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText, Star, Upload
 } from 'lucide-react';
 import {
   extractPenugasanWajib2,
@@ -14,6 +14,9 @@ import {
   exportPw2ParticipantDetailExcel,
   exportPw2ParticipantDetailPdf
 } from '../../utils/trainingReportExport';
+import type { User } from '../../types';
+import { TrainingAssignmentBackupRestoreModal } from './TrainingAssignmentBackupRestoreModal';
+import type { AssignmentRestoreResult } from '../../services/trainingAssignmentBackupService';
 
 interface AdminPenugasanWajib2PanelProps {
   trainingApps: any[];
@@ -24,6 +27,10 @@ interface AdminPenugasanWajib2PanelProps {
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
   trainerEvaluationContent?: React.ReactNode;
   trainingEvaluationContent?: React.ReactNode;
+  actor?: User | null;
+  isPelatihScoped?: boolean;
+  onSaveSettings?: (updatedSettings: any) => Promise<void>;
+  onRestoreCompleted?: (result: AssignmentRestoreResult) => Promise<void> | void;
 }
 
 const REFLEKSI_LABELS = [
@@ -49,7 +56,11 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
   onOpenSubmissionViewer,
   showToast,
   trainerEvaluationContent,
-  trainingEvaluationContent
+  trainingEvaluationContent,
+  actor = null,
+  isPelatihScoped = false,
+  onSaveSettings,
+  onRestoreCompleted
 }) => {
   const [pw2SectionView, setPw2SectionView] = useState<'tugas_1_4' | 'penilaian_pelatih' | 'penilaian_pelatihan'>('tugas_1_4');
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +68,7 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
   const [filterCompletion, setFilterCompletion] = useState<'Semua' | 'lengkap' | 'proses' | 'belum'>('Semua');
   const [detailAppId, setDetailAppId] = useState<string | null>(null);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
 
   const activityOptions = useMemo(() => {
     const set = new Set<string>();
@@ -242,6 +254,13 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
                 {isRefreshingLive ? 'Menyinkronkan...' : 'Refresh Live'}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setBackupModalOpen(true)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload size={14} /> Upload &amp; Restore Data
+            </button>
             <div className="grid grid-cols-2 sm:flex items-center gap-2">
               <button
                 type="button"
@@ -823,6 +842,21 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
       )}
         </>
       )}
+
+      <TrainingAssignmentBackupRestoreModal
+        isOpen={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        defaultTab="restore"
+        contextLabel={filterActivity === 'Semua' ? 'Semua Program Pelatihan' : filterActivity}
+        trainingApps={trainingApps}
+        settings={settings}
+        memberLookupMap={memberLookupMap}
+        actor={actor}
+        isPelatihScoped={isPelatihScoped}
+        onSaveSettings={onSaveSettings}
+        onRestoreCompleted={onRestoreCompleted}
+        showToast={showToast}
+      />
     </div>
   );
 };

@@ -83,6 +83,13 @@ import {
   ensureAutoFlushListeners,
   flushPendingTrainingSpreadsheetWrites
 } from './trainingSpreadsheetSync';
+import { doc, setDoc } from 'firebase/firestore';
+import {
+  db,
+  isFirestoreQuotaPaused,
+  isFirestoreQuotaError,
+  markFirestoreQuotaExceeded
+} from '../lib/firebase';
 
 let sharedTrainingAppsChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
 let sharedSettingsChannel: SpreadsheetRealtimeChannel<any> | null = null;
@@ -5319,6 +5326,27 @@ export const sheetsService = {
       clearSheetsCache('trainingApplications');
     } else {
       enqueuePendingSheetMutation(`submitTest::${targetRecord.id}::${canonicalTestType}`, testPayload, 'hw_training_sync', 'API URL not configured');
+    }
+
+    // Dual-backup non-blocking ke Firestore agar data Penugasan Wajib 1 (Pre/Post Test) selalu aman
+    const backupDocId = String(targetRecord.id || '').trim();
+    if (backupDocId && !isFirestoreQuotaPaused()) {
+      const firestoreBackupPayload = cleanData({
+        id: backupDocId,
+        nama: targetRecord.nama || '',
+        email: targetRecord.email || '',
+        pelatihanAkanDiikuti: targetRecord.pelatihanAkanDiikuti || '',
+        activityId: targetRecord.activityId || '',
+        status: targetRecord.status || 'approved',
+        ...testFields
+      });
+      setDoc(doc(db, 'training_applications', backupDocId), firestoreBackupPayload, { merge: true }).catch((fsErr: any) => {
+        if (isFirestoreQuotaError(fsErr)) {
+          markFirestoreQuotaExceeded();
+        } else {
+          console.warn('submitTestSubmission Firestore backup warning:', fsErr);
+        }
+      });
     }
 
     return { success: true, application: { ...(consolidatedUpdated || updated), ...testFields } };

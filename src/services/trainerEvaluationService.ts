@@ -179,13 +179,20 @@ export const getActiveTrainersForActivity = (
     const trainerId = normalizeTrainerIdFromName(cleanName);
     if (seenKeys.has(trainerId)) return;
 
-    // Cross-reference existing members list if available (strictly relational, no duplication)
-    const matchedMember =
+    // Cross-reference existing members list if available (strictly relational, no duplication).
+    // When multiple member rows match the same trainer name, prefer an active Jaya Matahari 1 record first
+    // so a duplicate 'umum'-only row can never hide a legitimate assigned Pelatih.
+    const matchedMembers =
       Array.isArray(members) && members.length > 0
-        ? members.find((m) => matchesAssignedTrainer(cleanName, m as User))
-        : undefined;
+        ? members.filter((m) => matchesAssignedTrainer(cleanName, m as User))
+        : [];
+    const activeMatchedMembers = matchedMembers.filter((m) => !isMemberExplicitlyInactive(m));
+    const matchedMember =
+      activeMatchedMembers.find((m) => isJayaMatahari1Member(m)) ||
+      activeMatchedMembers[0] ||
+      matchedMembers[0];
 
-    if (matchedMember && isMemberExplicitlyInactive(matchedMember)) {
+    if (matchedMember && activeMatchedMembers.length === 0 && isMemberExplicitlyInactive(matchedMember)) {
       return;
     }
 
@@ -947,5 +954,96 @@ export const trainerEvaluationService = {
         window.removeEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
       }
     };
+  },
+
+  /**
+   * Restores validated trainer evaluation records from a backup file.
+   * Honors Firestore create-only rules (skips existing Firestore docs) and syncs non-destructively to Sheets.
+   */
+  async restoreFromBackup(
+    rawRecords: any[],
+    options: { syncToCloud?: boolean } = {}
+  ): Promise<{ restoredCount: number; firestoreSynced: number; sheetsSynced: number }> {
+    const { syncToCloud = true } = options;
+    if (!Array.isArray(rawRecords) || rawRecords.length === 0) {
+      return { restoredCount: 0, firestoreSynced: 0, sheetsSynced: 0 };
+    }
+
+    const normalized: TrainerEvaluationRecord[] = [];
+    for (const raw of rawRecords) {
+      if (!raw || typeof raw !== 'object') continue;
+      const rawId =
+        String(raw.id || '').trim() ||
+        buildTrainerEvaluationDocId(
+          String(raw.trainingId || ''),
+          String(raw.participantId || ''),
+          String(raw.trainerId || normalizeTrainerIdFromName(String(raw.trainerName || '')))
+        );
+      const safeId = rawId.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 160);
+      const rec = normalizeFirestoreRecord(safeId, {
+        ...raw,
+        id: safeId,
+        trainingName: String(raw.trainingName || raw.trainingId || 'Pelatihan HW').slice(0, 240),
+        participantName: String(raw.participantName || raw.participantId || 'Peserta').slice(0, 160),
+        trainerName: String(raw.trainerName || raw.trainerId || 'Pelatih').slice(0, 160),
+        suggestions: String(raw.suggestions || '').slice(0, MAX_SUGGESTION_LENGTH),
+      });
+      if (rec && /^[a-zA-Z0-9_-]+$/.test(rec.id)) {
+        normalized.push(rec);
+      }
+    }
+
+    if (normalized.length === 0) {
+      return { restoredCount: 0, firestoreSynced: 0, sheetsSynced: 0 };
+    }
+
+    const merged = mergeNonDestructiveById([readLocalCache(), normalized]).sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    );
+    writeLocalCache(merged);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(TRAINER_EVALUATIONS_EVENT, { detail: { restoredCount: normalized.length } }));
+    }
+
+    let firestoreSynced = 0;
+    let sheetsSynced = 0;
+
+    if (syncToCloud) {
+      for (const rec of normalized) {
+        if (!isFirestoreQuotaPaused()) {
+          try {
+            const docRef = doc(db, TRAINER_EVALUATIONS_COLLECTION, rec.id);
+            const snap = await getDoc(docRef);
+            if (!snap.exists()) {
+              await setDoc(docRef, rec);
+              firestoreSynced += 1;
+            }
+          } catch (err: any) {
+            if (isFirestoreQuotaError(err)) {
+              markFirestoreQuotaExceeded();
+            } else {
+              console.warn('[trainerEvaluationService] restore Firestore skip:', rec.id, err?.message || err);
+            }
+          }
+        }
+
+        try {
+          const avgScore = Number(
+            (
+              TRAINER_EVALUATION_INDICATORS.reduce(
+                (sum, ind) => sum + (GRADE_WEIGHT_MAP[rec.answers[ind.key]] || 0),
+                0
+              ) / TRAINER_EVALUATION_INDICATORS.length
+            ).toFixed(2)
+          );
+          const res = await pushTrainerEvaluationToSheets({ ...rec, averageScore: avgScore });
+          if (res.synced || res.queued) sheetsSynced += 1;
+        } catch {
+          // Non-blocking sheet sync
+        }
+      }
+    }
+
+    return { restoredCount: normalized.length, firestoreSynced, sheetsSynced };
   },
 };

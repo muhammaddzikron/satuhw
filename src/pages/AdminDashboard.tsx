@@ -2466,9 +2466,21 @@ export default function AdminDashboard() {
         types.push(pelatihanForm.jenisPelatihan);
       }
 
+      const existingTrainerConfigs =
+        settings.trainingTrainerConfigs && typeof settings.trainingTrainerConfigs === 'object'
+          ? { ...settings.trainingTrainerConfigs }
+          : {};
+      existingTrainerConfigs[trainId] = {
+        targetKey: trainId,
+        pelatih: pelatihList,
+        asistenPelatih: asistenList,
+        updatedAt: nowIso
+      };
+
       const updatedSettings = {
         ...settings,
         trainingActivities: filteredActs,
+        trainingTrainerConfigs: existingTrainerConfigs,
         trainingLocations: locs,
         trainingDates: dts,
         trainingTypes: types
@@ -9818,6 +9830,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       applications={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
                       isPelatihScoped={isPelatihOnly}
+                      actor={user}
                       onViewTestApp={(app) => setViewingTestApp(app)}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
@@ -9837,6 +9850,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         await sheetsService.saveSettings(nextFullSettings);
                         setSettings(nextFullSettings);
                       }}
+                      onRestoreCompleted={(result) => {
+                        if (Array.isArray(result.nextTrainingApps)) {
+                          setTrainingApps(result.nextTrainingApps.filter(t => isValidTrainingApp(t)));
+                        }
+                        if (result.restoredTestSettings && result.nextSettings && !isPelatihOnly) {
+                          setSettings(result.nextSettings);
+                        }
+                      }}
                       showToast={showToast}
                     />
                   )}
@@ -9846,10 +9867,32 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       trainingApps={scopedTrainingApps}
                       memberLookupMap={trainingMemberLookupMap}
                       settings={scopedSettings}
+                      actor={user}
+                      isPelatihScoped={isPelatihOnly}
                       onRefreshLive={async () => {
                         const fresh = await sheetsService.getTrainingApplications(true);
                         if (Array.isArray(fresh)) {
                           setTrainingApps(fresh.filter(t => isValidTrainingApp(t)));
+                        }
+                      }}
+                      onSaveSettings={async (updatedSettings) => {
+                        const nextFullSettings = isPelatihOnly
+                          ? {
+                              ...settings,
+                              ...(updatedSettings?.testConfigsByTarget ? { testConfigsByTarget: updatedSettings.testConfigsByTarget } : {}),
+                              ...(updatedSettings?.testAccessByTarget ? { testAccessByTarget: updatedSettings.testAccessByTarget } : {}),
+                              ...(updatedSettings?.testSettingsUpdatedAt ? { testSettingsUpdatedAt: updatedSettings.testSettingsUpdatedAt } : {})
+                            }
+                          : updatedSettings;
+                        await sheetsService.saveSettings(nextFullSettings);
+                        setSettings(nextFullSettings);
+                      }}
+                      onRestoreCompleted={(result) => {
+                        if (Array.isArray(result.nextTrainingApps)) {
+                          setTrainingApps(result.nextTrainingApps.filter(t => isValidTrainingApp(t)));
+                        }
+                        if (result.restoredTestSettings && result.nextSettings && !isPelatihOnly) {
+                          setSettings(result.nextSettings);
                         }
                       }}
                       onOpenSubmissionViewer={(app) => setViewingTestApp(app)}

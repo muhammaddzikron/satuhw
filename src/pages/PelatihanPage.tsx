@@ -88,6 +88,7 @@ import {
   buildTrainingShareWhatsAppUrl,
   getAppPreTestScore,
   getAppPostTestScore,
+  getActivityTrainerRoles,
   resolveTrainingRoleFromApp,
   mergeMemberWithTrainingRoles,
   isActiveRegisteredTrainingApp
@@ -4017,15 +4018,14 @@ export default function PelatihanPage() {
                             .map((s) => s.trim())
                             .filter(Boolean);
                         };
-                        const actId = selectedActivity?.id || userApp?.activityId || '';
-                        const trainerCfg = trainingSettings?.trainingTrainerConfigs?.[actId];
+                        const resolvedRoles = getActivityTrainerRoles(
+                          selectedActivity || { id: userApp?.activityId || '', namaKegiatan: userApp?.pelatihanAkanDiikuti || '' },
+                          trainingSettings
+                        );
                         const allTrainerNames = Array.from(
                           new Set([
-                            ...splitNames(trainerCfg?.pelatih),
-                            ...splitNames(trainerCfg?.asistenPelatih),
-                            ...splitNames((selectedActivity as any)?.pelatih),
-                            ...splitNames((selectedActivity as any)?.namaPelatih),
-                            ...splitNames((selectedActivity as any)?.asistenPelatih),
+                            ...resolvedRoles.pelatih,
+                            ...resolvedRoles.asistenPelatih,
                             ...splitNames((userApp as any)?.namaPelatih)
                           ])
                         );
