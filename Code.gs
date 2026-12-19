@@ -167,8 +167,16 @@ function doGet(e) {
     return handleGetTrainingEvaluations(e.parameter.trainingId, e.parameter.participantId);
   }
 
+  if (action == 'getPeerEvaluations') {
+    return handleGetPeerEvaluations(e.parameter.trainingId, e.parameter.evaluatorId, e.parameter.evaluatedParticipantId);
+  }
+
   if (action == 'getSupervisorForms') {
     return handleGetSupervisorForms(e.parameter.trainingId);
+  }
+
+  if (action == 'getTravelPermits') {
+    return handleGetTravelPermits(e.parameter.trainingProgramId, e.parameter.participantId);
   }
 
   return responseError("Action not found: " + action);
@@ -522,12 +530,28 @@ function doPost(e) {
       return handleSaveTrainingEvaluation(data);
     }
 
+    if (action == 'getPeerEvaluations') {
+      return handleGetPeerEvaluations(data.trainingId, data.evaluatorId, data.evaluatedParticipantId);
+    }
+
+    if (action == 'savePeerEvaluation') {
+      return handleSavePeerEvaluation(data);
+    }
+
     if (action == 'getSupervisorForms') {
       return handleGetSupervisorForms(data.trainingId);
     }
 
     if (action == 'saveSupervisorForm') {
       return handleSaveSupervisorForm(data);
+    }
+
+    if (action == 'getTravelPermits') {
+      return handleGetTravelPermits(data.trainingProgramId, data.participantId);
+    }
+
+    if (action == 'saveTravelPermit') {
+      return handleSaveTravelPermit(data);
     }
     
     return responseError("Action not found: " + action);
@@ -570,6 +594,7 @@ function getSheet(name) {
     'roleupgraderequests': ['roleupgraderequests', 'role_upgrade_requests', 'pengajuanrole', 'pengajuan_role', 'upgraderole'],
     'penilaianpelatih': ['penilaianpelatih', 'penilaian_pelatih', 'trainerevaluations', 'trainer_evaluations'],
     'penilaianpelatihan': ['penilaianpelatihan', 'penilaian_pelatihan', 'trainingevaluations', 'training_evaluations'],
+    'penilaianpeserta': ['penilaianpeserta', 'penilaian_peserta', 'peerevaluations', 'peer_evaluations', 'participantpeerevaluations', 'participant_peer_evaluations'],
     'formsupervisorpelatihan': ['formsupervisorpelatihan', 'form_supervisor_pelatihan', 'supervisorforms', 'training_supervisor_forms']
   };
 
@@ -645,8 +670,12 @@ function getSheet(name) {
     sheet.appendRow(PENILAIAN_PELATIH_HEADERS_);
   } else if (name == 'Penilaian_Pelatihan') {
     sheet.appendRow(PENILAIAN_PELATIHAN_HEADERS_);
+  } else if (name == 'Penilaian_Peserta') {
+    sheet.appendRow(PENILAIAN_PESERTA_HEADERS_);
   } else if (name == 'Form_Supervisor_Pelatihan') {
     sheet.appendRow(FORM_SUPERVISOR_PELATIHAN_HEADERS_);
+  } else if (name == 'Buku_Bepergian_Peserta') {
+    sheet.appendRow(BUKU_BEPERGIAN_PESERTA_HEADERS_);
   }
   return sheet;
 }
@@ -707,7 +736,9 @@ function handleSyncDatabase() {
   ensureHeaders('Profil_Pengurus', ['id', 'nama', 'foto', 'jabatan', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain', 'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at']);
   ensureHeaders('Penilaian_Pelatih', PENILAIAN_PELATIH_HEADERS_);
   ensureHeaders('Penilaian_Pelatihan', PENILAIAN_PELATIHAN_HEADERS_);
+  ensureHeaders('Penilaian_Peserta', PENILAIAN_PESERTA_HEADERS_);
   ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
+  ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -8465,6 +8496,15 @@ var PENILAIAN_PELATIHAN_HEADERS_ = [
   'createdAt', 'updatedAt'
 ];
 
+var PENILAIAN_PESERTA_HEADERS_ = [
+  'id', 'trainingId', 'trainingName',
+  'evaluatorId', 'evaluatorName', 'evaluatorEmail', 'evaluatorNoKta',
+  'evaluatedParticipantId', 'evaluatedParticipantName', 'evaluatedParticipantNoKta', 'evaluatedParticipantAsalDaerah',
+  'answersJson', 'answeredCount', 'averageScore',
+  'completionStatus', 'completedAt', 'auditLogJson',
+  'createdAt', 'updatedAt'
+];
+
 var FORM_SUPERVISOR_PELATIHAN_HEADERS_ = [
   'id', 'trainingId', 'version', 'periodLabel', 'trainingName', 'trainingLocation',
   'trainingStartDate', 'trainingEndDate', 'trainingDateLabel', 'organizer', 'organizerIsManual',
@@ -8473,6 +8513,21 @@ var FORM_SUPERVISOR_PELATIHAN_HEADERS_ = [
   'status', 'supervisorUserId', 'supervisorName', 'supervisorRole', 'lastSyncedAt',
   'createdAt', 'updatedAt', 'createdById', 'createdByName', 'updatedById', 'updatedByName',
   'approvedAt', 'approvedById', 'approvedByName', 'changeHistoryJson'
+];
+
+var BUKU_BEPERGIAN_PESERTA_HEADERS_ = [
+  'id', 'training_program_id', 'training_program_name', 'training_jenjang',
+  'participant_id', 'participant_app_id', 'participant_name_snapshot',
+  'participant_registration_no', 'participant_origin', 'participant_phone',
+  'travel_date', 'destination', 'reason', 'departure_time', 'estimated_return_time',
+  'actual_departure_time', 'actual_return_time', 'total_duration_minutes',
+  'status', 'approval_status',
+  'approved_by', 'approved_by_name', 'approved_at',
+  'departure_confirmed_by', 'departure_confirmed_by_name',
+  'return_confirmed_by', 'return_confirmed_by_name', 'return_confirmed_at',
+  'notes', 'follow_up_note', 'rejection_or_cancel_reason',
+  'created_by', 'created_by_name', 'created_by_role',
+  'created_at', 'updated_at', 'audit_log_json'
 ];
 
 function buildClientTrainingAppFromRow_(rawHeaders, rowData) {
@@ -8773,6 +8828,133 @@ function handleSaveTrainingEvaluation(data) {
   return responseOk({ success: true, id: recId, updated: res.isUpdate });
 }
 
+// --- MODUL 7: PENILAIAN PESERTA (PEER ASSESSMENT — 23 INDIKATOR) ---
+function handleGetPeerEvaluations(trainingId, evaluatorId, evaluatedParticipantId) {
+  ensureHeaders('Penilaian_Peserta', PENILAIAN_PESERTA_HEADERS_);
+  var sheet = getSheet('Penilaian_Peserta');
+  var rows = getRowsAsObjects(sheet);
+  var filterTrain = String(trainingId || '').trim();
+  var filterEval = String(evaluatorId || '').trim();
+  var filterTarget = String(evaluatedParticipantId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rTrainId = String(getRobustValue(row, ['trainingId', 'trainingid']) || '').trim();
+    var rEvalId = String(getRobustValue(row, ['evaluatorId', 'evaluatorid']) || '').trim();
+    var rTargetId = String(getRobustValue(row, ['evaluatedParticipantId', 'evaluatedparticipantid']) || '').trim();
+    if (!rTrainId || !rEvalId || !rTargetId || rEvalId === rTargetId) continue;
+    if (filterTrain && rTrainId !== filterTrain) continue;
+    if (filterEval && rEvalId !== filterEval) continue;
+    if (filterTarget && rTargetId !== filterTarget) continue;
+
+    var cntRaw = Number(getRobustValue(row, ['answeredCount', 'answeredcount']));
+    var avgRaw = Number(getRobustValue(row, ['averageScore', 'averagescore']));
+    var statusRaw = String(getRobustValue(row, ['completionStatus', 'completionstatus']) || 'in_progress');
+    var auditParsed = safeJsonParseCell_(getRobustValue(row, ['auditLogJson', 'auditlogjson', 'auditLog']), []);
+
+    var item = {
+      id: rId,
+      trainingId: rTrainId,
+      trainingName: String(getRobustValue(row, ['trainingName', 'trainingname']) || ''),
+      evaluatorId: rEvalId,
+      evaluatorName: String(getRobustValue(row, ['evaluatorName', 'evaluatorname']) || ''),
+      evaluatorEmail: String(getRobustValue(row, ['evaluatorEmail', 'evaluatoremail']) || ''),
+      evaluatorNoKta: String(getRobustValue(row, ['evaluatorNoKta', 'evaluatornokta']) || ''),
+      evaluatedParticipantId: rTargetId,
+      evaluatedParticipantName: String(getRobustValue(row, ['evaluatedParticipantName', 'evaluatedparticipantname']) || ''),
+      evaluatedParticipantNoKta: String(getRobustValue(row, ['evaluatedParticipantNoKta', 'evaluatedparticipantnokta']) || ''),
+      evaluatedParticipantAsalDaerah: String(getRobustValue(row, ['evaluatedParticipantAsalDaerah', 'evaluatedparticipantasaldaerah']) || ''),
+      answers: safeJsonParseCell_(getRobustValue(row, ['answersJson', 'answersjson', 'answers']), {}),
+      answeredCount: isNaN(cntRaw) ? 0 : cntRaw,
+      averageScore: isNaN(avgRaw) ? 0 : avgRaw,
+      completionStatus: statusRaw === 'completed' ? 'completed' : 'in_progress',
+      createdAt: String(getRobustValue(row, ['createdAt', 'createdat']) || ''),
+      updatedAt: String(getRobustValue(row, ['updatedAt', 'updatedat']) || '')
+    };
+
+    var compAt = String(getRobustValue(row, ['completedAt', 'completedat']) || '');
+    if (compAt) item.completedAt = compAt;
+    if (Array.isArray(auditParsed) && auditParsed.length > 0) item.auditLog = auditParsed;
+
+    items.push(item);
+  }
+
+  return responseOk({ success: true, items: items });
+}
+
+function handleSavePeerEvaluation(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : (data || {});
+  var recId = String(rec.id || '').trim();
+  if (!recId) return responseError('ID penilaian peserta wajib diisi.');
+
+  var trainingId = String(rec.trainingId || '').trim();
+  var evaluatorId = String(rec.evaluatorId || '').trim();
+  var evaluatedParticipantId = String(rec.evaluatedParticipantId || '').trim();
+  if (!trainingId || !evaluatorId || !evaluatedParticipantId) {
+    return responseError('Data trainingId, evaluatorId, dan evaluatedParticipantId wajib diisi.');
+  }
+  if (evaluatorId === evaluatedParticipantId) {
+    return responseError('Peserta tidak diperbolehkan menilai dirinya sendiri.');
+  }
+
+  ensureHeaders('Penilaian_Peserta', PENILAIAN_PESERTA_HEADERS_);
+  var sheet = getSheet('Penilaian_Peserta');
+  var existingRows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  for (var i = 0; i < existingRows.length; i++) {
+    if (String(existingRows[i].id || existingRows[i].Id || '').trim() === recId) {
+      existingRec = existingRows[i];
+      break;
+    }
+  }
+
+  var incomingStatus = String(rec.completionStatus || 'in_progress') === 'completed' ? 'completed' : 'in_progress';
+  var isExistingCompleted = existingRec && String(existingRec.completionStatus || existingRec.completionstatus || '') === 'completed';
+  var actorRole = String(rec.actorRole || (data && data.actorRole) || '').toLowerCase().trim();
+  var isAdminCorrection = Boolean(rec.isAdminCorrection) && (
+    actorRole === 'superadmin' || actorRole === 'admin' || actorRole === 'diklat' || actorRole === 'admin_diklat' || actorRole === 'admin_pandu'
+  );
+
+  // Protect completed peer evaluations from being downgraded or overwritten by non-admin submissions
+  if (isExistingCompleted && (!isAdminCorrection || incomingStatus !== 'completed')) {
+    return responseOk({ success: true, id: recId, preservedCompleted: true });
+  }
+
+  var nowIso = new Date().toISOString();
+  var auditList = Array.isArray(rec.auditLog) ? rec.auditLog.slice(-30) : [];
+  var patch = {
+    id: recId,
+    trainingId: trainingId.substring(0, 120),
+    trainingName: String(rec.trainingName || '').trim().substring(0, 240),
+    evaluatorId: evaluatorId.substring(0, 128),
+    evaluatorName: String(rec.evaluatorName || '').trim().substring(0, 160),
+    evaluatorEmail: String(rec.evaluatorEmail || '').trim().substring(0, 160),
+    evaluatorNoKta: String(rec.evaluatorNoKta || '').trim().substring(0, 80),
+    evaluatedParticipantId: evaluatedParticipantId.substring(0, 128),
+    evaluatedParticipantName: String(rec.evaluatedParticipantName || '').trim().substring(0, 160),
+    evaluatedParticipantNoKta: String(rec.evaluatedParticipantNoKta || '').trim().substring(0, 80),
+    evaluatedParticipantAsalDaerah: String(rec.evaluatedParticipantAsalDaerah || '').trim().substring(0, 160),
+    answersJson: safeJsonStringifyCell_(rec.answers || rec.answersJson || {}, 25000),
+    answeredCount: isNaN(Number(rec.answeredCount)) ? 0 : Number(rec.answeredCount),
+    averageScore: isNaN(Number(rec.averageScore)) ? 0 : Number(rec.averageScore),
+    completionStatus: incomingStatus,
+    completedAt: incomingStatus === 'completed'
+      ? String((existingRec && (existingRec.completedAt || existingRec.completedat)) || rec.completedAt || nowIso)
+      : String(rec.completedAt || ''),
+    auditLogJson: safeJsonStringifyCell_(auditList, 25000),
+    createdAt: existingRec && (existingRec.createdAt || existingRec.createdat)
+      ? String(existingRec.createdAt || existingRec.createdat)
+      : String(rec.createdAt || nowIso),
+    updatedAt: String(rec.updatedAt || nowIso)
+  };
+
+  var res = upsertRowByIdNonDestructive_('Penilaian_Peserta', PENILAIAN_PESERTA_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
 // --- MODUL 8: FORM SUPERVISOR PELATIHAN ---
 function handleGetSupervisorForms(trainingId) {
   ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
@@ -8902,5 +9084,163 @@ function handleSaveSupervisorForm(data) {
   };
 
   var res = upsertRowByIdNonDestructive_('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+// --- MODUL 10: BUKU BEPERGIAN PESERTA ---
+function handleGetTravelPermits(trainingProgramId, participantId) {
+  ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
+  var sheet = getSheet('Buku_Bepergian_Peserta');
+  var rows = getRowsAsObjects(sheet);
+  var filterTrain = String(trainingProgramId || '').trim();
+  var filterPart = String(participantId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rTrainId = String(getRobustValue(row, ['training_program_id', 'trainingProgramId']) || '').trim();
+    var rPartId = String(getRobustValue(row, ['participant_id', 'participantId']) || '').trim();
+    if (filterTrain && rTrainId !== filterTrain) continue;
+    if (filterPart && rPartId !== filterPart) continue;
+
+    var durRaw = getRobustValue(row, ['total_duration_minutes', 'totalDurationMinutes']);
+    var durNum = (durRaw === '' || durRaw === null || durRaw === undefined || isNaN(Number(durRaw))) ? null : Math.max(0, Math.round(Number(durRaw)));
+    var actDep = String(getRobustValue(row, ['actual_departure_time', 'actualDepartureTime']) || '').trim();
+    var actRet = String(getRobustValue(row, ['actual_return_time', 'actualReturnTime']) || '').trim();
+    var appBy = String(getRobustValue(row, ['approved_by', 'approvedBy']) || '').trim();
+    var appByName = String(getRobustValue(row, ['approved_by_name', 'approvedByName']) || '').trim();
+    var appAt = String(getRobustValue(row, ['approved_at', 'approvedAt']) || '').trim();
+    var depBy = String(getRobustValue(row, ['departure_confirmed_by', 'departureConfirmedBy']) || '').trim();
+    var depByName = String(getRobustValue(row, ['departure_confirmed_by_name', 'departureConfirmedByName']) || '').trim();
+    var retBy = String(getRobustValue(row, ['return_confirmed_by', 'returnConfirmedBy']) || '').trim();
+    var retByName = String(getRobustValue(row, ['return_confirmed_by_name', 'returnConfirmedByName']) || '').trim();
+    var retAt = String(getRobustValue(row, ['return_confirmed_at', 'returnConfirmedAt']) || '').trim();
+
+    items.push({
+      id: rId,
+      training_program_id: rTrainId,
+      training_program_name: String(getRobustValue(row, ['training_program_name', 'trainingProgramName']) || ''),
+      training_jenjang: String(getRobustValue(row, ['training_jenjang', 'trainingJenjang']) || ''),
+      participant_id: rPartId,
+      participant_app_id: String(getRobustValue(row, ['participant_app_id', 'participantAppId']) || ''),
+      participant_name_snapshot: String(getRobustValue(row, ['participant_name_snapshot', 'participantNameSnapshot']) || ''),
+      participant_registration_no: String(getRobustValue(row, ['participant_registration_no', 'participantRegistrationNo']) || '-'),
+      participant_origin: String(getRobustValue(row, ['participant_origin', 'participantOrigin']) || '-'),
+      participant_phone: String(getRobustValue(row, ['participant_phone', 'participantPhone']) || ''),
+      travel_date: String(getRobustValue(row, ['travel_date', 'travelDate']) || ''),
+      destination: String(getRobustValue(row, ['destination']) || ''),
+      reason: String(getRobustValue(row, ['reason']) || ''),
+      departure_time: String(getRobustValue(row, ['departure_time', 'departureTime']) || ''),
+      estimated_return_time: String(getRobustValue(row, ['estimated_return_time', 'estimatedReturnTime']) || ''),
+      actual_departure_time: actDep || null,
+      actual_return_time: actRet || null,
+      total_duration_minutes: durNum,
+      status: String(getRobustValue(row, ['status']) || 'pending'),
+      approval_status: String(getRobustValue(row, ['approval_status', 'approvalStatus']) || 'pending'),
+      approved_by: appBy || null,
+      approved_by_name: appByName || null,
+      approved_at: appAt || null,
+      departure_confirmed_by: depBy || null,
+      departure_confirmed_by_name: depByName || null,
+      return_confirmed_by: retBy || null,
+      return_confirmed_by_name: retByName || null,
+      return_confirmed_at: retAt || null,
+      notes: String(getRobustValue(row, ['notes']) || ''),
+      follow_up_note: String(getRobustValue(row, ['follow_up_note', 'followUpNote']) || ''),
+      rejection_or_cancel_reason: String(getRobustValue(row, ['rejection_or_cancel_reason', 'rejectionOrCancelReason']) || ''),
+      created_by: String(getRobustValue(row, ['created_by', 'createdBy']) || ''),
+      created_by_name: String(getRobustValue(row, ['created_by_name', 'createdByName']) || ''),
+      created_by_role: String(getRobustValue(row, ['created_by_role', 'createdByRole']) || 'admin'),
+      created_at: String(getRobustValue(row, ['created_at', 'createdAt']) || ''),
+      updated_at: String(getRobustValue(row, ['updated_at', 'updatedAt']) || ''),
+      audit_log: safeJsonParseCell_(getRobustValue(row, ['audit_log_json', 'audit_log']), [])
+    });
+  }
+
+  return responseOk({ items: items });
+}
+
+function handleSaveTravelPermit(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : data;
+  if (!rec || typeof rec !== 'object') {
+    return responseError('Payload buku bepergian peserta tidak valid.');
+  }
+
+  var recId = String(rec.id || '').trim();
+  var trainingProgramId = String(rec.training_program_id || '').trim();
+  var participantId = String(rec.participant_id || '').trim();
+  if (!recId || !trainingProgramId || !participantId) {
+    return responseError('id, training_program_id, dan participant_id wajib diisi.');
+  }
+  if (!/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) {
+    return responseError('Format ID buku bepergian tidak valid.');
+  }
+
+  ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
+  var sheet = getSheet('Buku_Bepergian_Peserta');
+  var rows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].id || rows[i].Id || '').trim() === recId) {
+      existingRec = rows[i];
+      break;
+    }
+  }
+
+  var existingStatus = existingRec ? String(existingRec.status || '').toLowerCase().trim() : '';
+  var incomingAudit = Array.isArray(rec.audit_log) ? rec.audit_log.slice(-50) : [];
+  var lastAudit = incomingAudit.length > 0 ? incomingAudit[incomingAudit.length - 1] : null;
+  var isAdminCorrection = lastAudit && lastAudit.action === 'admin_corrected' &&
+    ['superadmin', 'admin', 'diklat', 'admin_pandu'].indexOf(String(lastAudit.actor_role || '').toLowerCase()) !== -1;
+
+  // Protect completed returned records from non-admin modification
+  if (existingStatus === 'returned' && !isAdminCorrection) {
+    return responseOk({ success: true, id: recId, preservedReturned: true });
+  }
+
+  var nowIso = new Date().toISOString();
+  var patch = {
+    id: recId,
+    training_program_id: trainingProgramId.substring(0, 120),
+    training_program_name: String(rec.training_program_name || '').trim().substring(0, 240),
+    training_jenjang: String(rec.training_jenjang || '').trim().substring(0, 120),
+    participant_id: participantId.substring(0, 128),
+    participant_app_id: String(rec.participant_app_id || '').trim().substring(0, 128),
+    participant_name_snapshot: String(rec.participant_name_snapshot || '').trim().substring(0, 160),
+    participant_registration_no: String(rec.participant_registration_no || '-').trim().substring(0, 80),
+    participant_origin: String(rec.participant_origin || '-').trim().substring(0, 240),
+    participant_phone: String(rec.participant_phone || '').trim().substring(0, 40),
+    travel_date: String(rec.travel_date || '').trim().substring(0, 20),
+    destination: String(rec.destination || '').trim().substring(0, 300),
+    reason: String(rec.reason || '').trim().substring(0, 1000),
+    departure_time: String(rec.departure_time || '').trim().substring(0, 64),
+    estimated_return_time: String(rec.estimated_return_time || '').trim().substring(0, 64),
+    actual_departure_time: rec.actual_departure_time ? String(rec.actual_departure_time).trim().substring(0, 64) : '',
+    actual_return_time: rec.actual_return_time ? String(rec.actual_return_time).trim().substring(0, 64) : '',
+    total_duration_minutes: (rec.total_duration_minutes === null || rec.total_duration_minutes === undefined || isNaN(Number(rec.total_duration_minutes))) ? '' : Math.max(0, Math.round(Number(rec.total_duration_minutes))),
+    status: String(rec.status || 'pending').trim(),
+    approval_status: String(rec.approval_status || 'pending').trim(),
+    approved_by: rec.approved_by ? String(rec.approved_by).trim().substring(0, 128) : '',
+    approved_by_name: rec.approved_by_name ? String(rec.approved_by_name).trim().substring(0, 160) : '',
+    approved_at: rec.approved_at ? String(rec.approved_at).trim().substring(0, 64) : '',
+    departure_confirmed_by: rec.departure_confirmed_by ? String(rec.departure_confirmed_by).trim().substring(0, 128) : '',
+    departure_confirmed_by_name: rec.departure_confirmed_by_name ? String(rec.departure_confirmed_by_name).trim().substring(0, 160) : '',
+    return_confirmed_by: rec.return_confirmed_by ? String(rec.return_confirmed_by).trim().substring(0, 128) : '',
+    return_confirmed_by_name: rec.return_confirmed_by_name ? String(rec.return_confirmed_by_name).trim().substring(0, 160) : '',
+    return_confirmed_at: rec.return_confirmed_at ? String(rec.return_confirmed_at).trim().substring(0, 64) : '',
+    notes: String(rec.notes || '').trim().substring(0, 2000),
+    follow_up_note: String(rec.follow_up_note || '').trim().substring(0, 1000),
+    rejection_or_cancel_reason: String(rec.rejection_or_cancel_reason || '').trim().substring(0, 1000),
+    created_by: existingRec && existingRec.created_by ? String(existingRec.created_by) : String(rec.created_by || '').trim().substring(0, 128),
+    created_by_name: existingRec && existingRec.created_by_name ? String(existingRec.created_by_name) : String(rec.created_by_name || '').trim().substring(0, 160),
+    created_by_role: existingRec && existingRec.created_by_role ? String(existingRec.created_by_role) : String(rec.created_by_role || 'admin').trim(),
+    created_at: existingRec && existingRec.created_at ? String(existingRec.created_at) : String(rec.created_at || nowIso),
+    updated_at: String(rec.updated_at || nowIso),
+    audit_log_json: safeJsonStringifyCell_(incomingAudit, 30000)
+  };
+
+  var res = upsertRowByIdNonDestructive_('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_, recId, patch);
   return responseOk({ success: true, id: recId, updated: res.isUpdate });
 }

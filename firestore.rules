@@ -827,6 +827,143 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // -------------------------------------------------------------------------
+    // MODUL 10: BUKU BEPERGIAN PESERTA (training_travel_permits)
+    // -------------------------------------------------------------------------
+    function validTravelNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function validTravelPermit(data, permitId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'training_program_id',
+          'training_program_name',
+          'participant_id',
+          'participant_name_snapshot',
+          'travel_date',
+          'destination',
+          'reason',
+          'departure_time',
+          'estimated_return_time',
+          'status',
+          'approval_status',
+          'created_by',
+          'created_at',
+          'updated_at',
+          'audit_log'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'training_program_id',
+          'training_program_name',
+          'training_jenjang',
+          'participant_id',
+          'participant_app_id',
+          'participant_name_snapshot',
+          'participant_registration_no',
+          'participant_origin',
+          'participant_phone',
+          'travel_date',
+          'destination',
+          'reason',
+          'departure_time',
+          'estimated_return_time',
+          'actual_departure_time',
+          'actual_return_time',
+          'total_duration_minutes',
+          'status',
+          'approval_status',
+          'approved_by',
+          'approved_by_name',
+          'approved_at',
+          'departure_confirmed_by',
+          'departure_confirmed_by_name',
+          'return_confirmed_by',
+          'return_confirmed_by_name',
+          'return_confirmed_at',
+          'notes',
+          'follow_up_note',
+          'rejection_or_cancel_reason',
+          'created_by',
+          'created_by_name',
+          'created_by_role',
+          'created_at',
+          'updated_at',
+          'audit_log'
+        ])
+        && data.id is string && data.id == permitId
+        && data.training_program_id is string && data.training_program_id.size() > 0 && data.training_program_id.size() <= 120
+        && data.training_program_name is string && data.training_program_name.size() > 0 && data.training_program_name.size() <= 240
+        && data.participant_id is string && data.participant_id.size() > 0 && data.participant_id.size() <= 128
+        && data.participant_name_snapshot is string && data.participant_name_snapshot.size() > 0 && data.participant_name_snapshot.size() <= 160
+        && data.travel_date is string && data.travel_date.size() > 0 && data.travel_date.size() <= 20
+        && data.destination is string && data.destination.size() > 0 && data.destination.size() <= 300
+        && data.reason is string && data.reason.size() > 0 && data.reason.size() <= 1000
+        && data.departure_time is string && data.departure_time.size() > 0 && data.departure_time.size() <= 64
+        && data.estimated_return_time is string && data.estimated_return_time.size() > 0 && data.estimated_return_time.size() <= 64
+        && data.status in ['pending', 'approved', 'out', 'returned', 'rejected', 'cancelled']
+        && data.approval_status in ['pending', 'approved', 'rejected']
+        && data.created_by is string && data.created_by.size() > 0 && data.created_by.size() <= 128
+        && data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() > 0 && data.updated_at.size() <= 64
+        && data.audit_log is list && data.audit_log.size() >= 1 && data.audit_log.size() <= 50
+        && (!('training_jenjang' in data) || (data.training_jenjang is string && data.training_jenjang.size() <= 120))
+        && (!('participant_app_id' in data) || (data.participant_app_id is string && data.participant_app_id.size() <= 128))
+        && (!('participant_registration_no' in data) || (data.participant_registration_no is string && data.participant_registration_no.size() <= 80))
+        && (!('participant_origin' in data) || (data.participant_origin is string && data.participant_origin.size() <= 240))
+        && (!('participant_phone' in data) || (data.participant_phone is string && data.participant_phone.size() <= 40))
+        && (!('actual_departure_time' in data) || validTravelNullableString(data.actual_departure_time, 64))
+        && (!('actual_return_time' in data) || validTravelNullableString(data.actual_return_time, 64))
+        && (!('total_duration_minutes' in data) || data.total_duration_minutes == null || (data.total_duration_minutes is number && data.total_duration_minutes >= 0 && data.total_duration_minutes <= 525600))
+        && (!('approved_by' in data) || validTravelNullableString(data.approved_by, 128))
+        && (!('approved_by_name' in data) || validTravelNullableString(data.approved_by_name, 160))
+        && (!('approved_at' in data) || validTravelNullableString(data.approved_at, 64))
+        && (!('departure_confirmed_by' in data) || validTravelNullableString(data.departure_confirmed_by, 128))
+        && (!('departure_confirmed_by_name' in data) || validTravelNullableString(data.departure_confirmed_by_name, 160))
+        && (!('return_confirmed_by' in data) || validTravelNullableString(data.return_confirmed_by, 128))
+        && (!('return_confirmed_by_name' in data) || validTravelNullableString(data.return_confirmed_by_name, 160))
+        && (!('return_confirmed_at' in data) || validTravelNullableString(data.return_confirmed_at, 64))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000))
+        && (!('follow_up_note' in data) || (data.follow_up_note is string && data.follow_up_note.size() <= 1000))
+        && (!('rejection_or_cancel_reason' in data) || (data.rejection_or_cancel_reason is string && data.rejection_or_cancel_reason.size() <= 1000))
+        && (!('created_by_name' in data) || (data.created_by_name is string && data.created_by_name.size() <= 160))
+        && (!('created_by_role' in data) || (data.created_by_role in ['superadmin', 'admin', 'diklat', 'admin_pandu', 'pelatih', 'asisten_pelatih']));
+    }
+
+    function isAuditedAdminTravelCorrection(incomingData, existingData) {
+      return incomingData.status == 'returned'
+        && incomingData.audit_log is list
+        && incomingData.audit_log.size() > existingData.audit_log.size()
+        && incomingData.audit_log[incomingData.audit_log.size() - 1] is map
+        && incomingData.audit_log[incomingData.audit_log.size() - 1].action == 'admin_corrected'
+        && incomingData.audit_log[incomingData.audit_log.size() - 1].actor_role in ['superadmin', 'admin', 'diklat', 'admin_pandu']
+        && incomingData.audit_log[incomingData.audit_log.size() - 1].reason is string
+        && incomingData.audit_log[incomingData.audit_log.size() - 1].reason.size() >= 5;
+    }
+
+    match /training_travel_permits/{permitId} {
+      allow read: if true;
+      allow create: if permitId.size() > 0
+        && permitId.size() <= 160
+        && permitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validTravelPermit(request.resource.data, permitId);
+      allow update: if permitId.size() > 0
+        && permitId.size() <= 160
+        && permitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.training_program_id == resource.data.training_program_id
+        && request.resource.data.participant_id == resource.data.participant_id
+        && request.resource.data.created_at == resource.data.created_at
+        && validTravelPermit(request.resource.data, permitId)
+        && (
+          resource.data.status != 'returned' ||
+          isAuditedAdminTravelCorrection(request.resource.data, resource.data)
+        );
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

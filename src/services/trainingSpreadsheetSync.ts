@@ -14,6 +14,7 @@ import { broadcastSpreadsheetSync } from './trainingRealtimeService';
  * - Modul 1-4 & 7: Training_Applications (retry-safe non-destructive writes)
  * - Modul 5: Penilaian_Pelatih
  * - Modul 6: Penilaian_Pelatihan
+ * - Modul 7: Penilaian_Peserta (Peer Assessment)
  * - Modul 8: Form_Supervisor_Pelatihan
  * ========================================================================== */
 
@@ -348,6 +349,49 @@ export const pushTrainingEvaluationToSheets = async (record: Record<string, any>
 };
 
 // ============================================================================
+// MODUL 7: PENILAIAN PESERTA (PEER ASSESSMENT) — SPREADSHEET BRIDGE
+// ============================================================================
+
+export const PEER_EVAL_SYNC_CHANNEL = 'hw_peer_evaluations_sync';
+
+export const fetchPeerEvaluationsFromSheets = async (params?: {
+  trainingId?: string;
+  evaluatorId?: string;
+  evaluatedParticipantId?: string;
+}): Promise<any[] | null> => {
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) return null;
+  const res = await fetchSheetsApi(
+    'getPeerEvaluations',
+    {
+      ...(params?.trainingId ? { trainingId: params.trainingId } : {}),
+      ...(params?.evaluatorId ? { evaluatorId: params.evaluatorId } : {}),
+      ...(params?.evaluatedParticipantId
+        ? { evaluatedParticipantId: params.evaluatedParticipantId }
+        : {}),
+    },
+    12000
+  );
+  if (!res) return null;
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res.items)) return res.items;
+  return null;
+};
+
+export const pushPeerEvaluationToSheets = async (record: Record<string, any>) => {
+  const id = String(record?.id || '').trim();
+  if (!id) return { synced: false, queued: false };
+  return postTrainingSheetMutationReliable(
+    `savePeerEvaluation::${id}`,
+    {
+      action: 'savePeerEvaluation',
+      record,
+    },
+    PEER_EVAL_SYNC_CHANNEL
+  );
+};
+
+// ============================================================================
 // MODUL 8: FORM SUPERVISOR PELATIHAN — SPREADSHEET BRIDGE
 // ============================================================================
 
@@ -381,6 +425,45 @@ export const pushSupervisorFormToSheets = async (record: Record<string, any>) =>
       record,
     },
     SUPERVISOR_FORM_SYNC_CHANNEL
+  );
+};
+
+// ============================================================================
+// MODUL 10: BUKU BEPERGIAN PESERTA — SPREADSHEET BRIDGE
+// ============================================================================
+
+export const TRAVEL_BOOK_SYNC_CHANNEL = 'hw_travel_book_sync';
+
+export const fetchTravelPermitsFromSheets = async (params?: {
+  trainingProgramId?: string;
+  participantId?: string;
+}): Promise<any[] | null> => {
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) return null;
+  const res = await fetchSheetsApi(
+    'getTravelPermits',
+    {
+      ...(params?.trainingProgramId ? { trainingProgramId: params.trainingProgramId } : {}),
+      ...(params?.participantId ? { participantId: params.participantId } : {}),
+    },
+    12000
+  );
+  if (!res) return null;
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res.items)) return res.items;
+  return null;
+};
+
+export const pushTravelPermitToSheets = async (record: Record<string, any>) => {
+  const id = String(record?.id || '').trim();
+  if (!id) return { synced: false, queued: false };
+  return postTrainingSheetMutationReliable(
+    `saveTravelPermit::${id}`,
+    {
+      action: 'saveTravelPermit',
+      record,
+    },
+    TRAVEL_BOOK_SYNC_CHANNEL
   );
 };
 

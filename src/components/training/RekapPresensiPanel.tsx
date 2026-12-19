@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle, RefreshCw
+  Search, FileSpreadsheet, FileText, CheckCircle2, Eye, X, CalendarCheck2, AlertCircle, RefreshCw, LogOut
 } from 'lucide-react';
 import {
   DEFAULT_JENJANG_CONFIGS,
@@ -20,6 +20,19 @@ import {
   exportParticipantAttendanceDetailExcel,
   exportParticipantAttendanceDetailPdf
 } from '../../utils/trainingReportExport';
+import {
+  TravelPermitRecord,
+  formatDurationIndonesian,
+  formatWibDate,
+  formatWibTime,
+  getEffectiveTravelStatus,
+  getLateMinutes,
+} from '../../types/travelBook';
+import { travelBookService } from '../../services/travelBookService';
+import {
+  resolveCanonicalParticipantId,
+  slugifyEvaluationKey,
+} from '../../services/trainerEvaluationService';
 
 interface RekapPresensiPanelProps {
   trainingApps: any[];
@@ -60,6 +73,36 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
   const [detailAppId, setDetailAppId] = useState<string | null>(null);
   const [updatingSessionKey, setUpdatingSessionKey] = useState<string | null>(null);
   const [isRefreshingLive, setIsRefreshingLive] = useState(false);
+  const [travelPermits, setTravelPermits] = useState<TravelPermitRecord[]>([]);
+
+  // Informative read-only subscription to Buku Bepergian Peserta (does not modify attendance data)
+  useEffect(() => {
+    const unsub = travelBookService.subscribeAllPermits((records) => {
+      setTravelPermits(records);
+    });
+    return () => unsub();
+  }, []);
+
+  const activeOutsidePermitByParticipant = useMemo(() => {
+    const map = new Map<string, TravelPermitRecord>();
+    for (const p of travelPermits) {
+      if (p.status === 'out') {
+        map.set(slugifyEvaluationKey(p.participant_id, 100), p);
+      }
+    }
+    return map;
+  }, [travelPermits]);
+
+  const permitsByParticipant = useMemo(() => {
+    const map = new Map<string, TravelPermitRecord[]>();
+    for (const p of travelPermits) {
+      const slug = slugifyEvaluationKey(p.participant_id, 100);
+      const list = map.get(slug) || [];
+      list.push(p);
+      map.set(slug, list);
+    }
+    return map;
+  }, [travelPermits]);
 
   const allValidActivities = useMemo(() => {
     return (Array.isArray(settings?.trainingActivities) ? settings.trainingActivities : [])
@@ -391,6 +434,29 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                       <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-words">
                         KTA HW Jateng: {idn.noKta} · {idn.genderShort}
                       </div>
+                      {(() => {
+                        const outPermit = activeOutsidePermitByParticipant.get(
+                          slugifyEvaluationKey(resolveCanonicalParticipantId(app), 100)
+                        );
+                        if (!outPermit) return null;
+                        const isLate = getEffectiveTravelStatus(outPermit) === 'late';
+                        return (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                                isLate
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : 'bg-blue-50 text-blue-700 border border-blue-200'
+                              }`}
+                            >
+                              <LogOut size={10} />
+                              {isLate
+                                ? `Izin Keluar Zona · Terlambat ${formatDurationIndonesian(getLateMinutes(outPermit))}`
+                                : `Izin Keluar Zona Pelatihan (Est. ${formatWibTime(outPermit.estimated_return_time)})`}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -478,6 +544,28 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                             <div className="text-[11px] text-slate-500 tabular-nums">
                               KTA HW Jateng: {idn.noKta} · {idn.genderShort}
                             </div>
+                            {(() => {
+                              const outPermit = activeOutsidePermitByParticipant.get(
+                                slugifyEvaluationKey(resolveCanonicalParticipantId(app), 100)
+                              );
+                              if (!outPermit) return null;
+                              const isLate = getEffectiveTravelStatus(outPermit) === 'late';
+                              return (
+                                <span
+                                  className={`inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap ${
+                                    isLate
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  }`}
+                                  title={`Tujuan: ${outPermit.destination} (${outPermit.reason})`}
+                                >
+                                  <LogOut size={10} />
+                                  {isLate
+                                    ? `Izin Keluar Zona · Telat ${formatDurationIndonesian(getLateMinutes(outPermit))}`
+                                    : `Izin Keluar Zona Pelatihan (${formatWibTime(outPermit.actual_departure_time || outPermit.departure_time)})`}
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
                       </td>
@@ -560,6 +648,58 @@ export const RekapPresensiPanel: React.FC<RekapPresensiPanelProps> = ({
                 <X size={16} />
               </button>
             </div>
+
+            {(() => {
+              const pSlug = slugifyEvaluationKey(
+                resolveCanonicalParticipantId(detailRow.app),
+                100
+              );
+              const recentPermits = (permitsByParticipant.get(pSlug) || []).slice(0, 3);
+              if (recentPermits.length === 0) return null;
+              return (
+                <div className="px-4 sm:px-5 py-2.5 bg-blue-50/70 border-b border-blue-100 text-[11px] space-y-1">
+                  <div className="font-bold text-blue-900 flex items-center gap-1.5">
+                    <LogOut size={12} /> Info Pendukung Buku Bepergian Peserta (Read-only)
+                  </div>
+                  {recentPermits.map((tp) => {
+                    const eff = getEffectiveTravelStatus(tp);
+                    return (
+                      <div key={tp.id} className="text-blue-950/90 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                        <span className="font-semibold">{formatWibDate(tp.travel_date)}:</span>
+                        <span>{tp.destination}</span>
+                        <span>
+                          · Keluar: <strong>{formatWibTime(tp.actual_departure_time || tp.departure_time)}</strong>
+                        </span>
+                        <span>
+                          · {tp.actual_return_time
+                            ? `Kembali: ${formatWibTime(tp.actual_return_time)}`
+                            : `Est. Kembali: ${formatWibTime(tp.estimated_return_time)}`}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+                            eff === 'late'
+                              ? 'bg-rose-100 text-rose-800'
+                              : eff === 'out'
+                                ? 'bg-blue-100 text-blue-800'
+                                : eff === 'returned'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {eff === 'out'
+                            ? 'Sedang Bepergian'
+                            : eff === 'late'
+                              ? 'Terlambat Kembali'
+                              : eff === 'returned'
+                                ? 'Sudah Kembali'
+                                : tp.status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
               {detailRow.stats.sessionStatuses.map((s, idx) => {

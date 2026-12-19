@@ -659,6 +659,68 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "training_travel_permits": {
+      "title": "Training Travel Permits (Buku Bepergian Peserta)",
+      "description": "Digital travel permission ledger tracking participant exit/return from training zone, approvals, automatic duration, lateness monitoring, and audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "training_program_id": { "type": "string", "maxLength": 120 },
+        "training_program_name": { "type": "string", "maxLength": 240 },
+        "training_jenjang": { "type": "string", "maxLength": 120 },
+        "participant_id": { "type": "string", "maxLength": 128 },
+        "participant_app_id": { "type": "string", "maxLength": 128 },
+        "participant_name_snapshot": { "type": "string", "maxLength": 160 },
+        "participant_registration_no": { "type": "string", "maxLength": 80 },
+        "participant_origin": { "type": "string", "maxLength": 240 },
+        "participant_phone": { "type": "string", "maxLength": 40 },
+        "travel_date": { "type": "string", "maxLength": 20 },
+        "destination": { "type": "string", "maxLength": 300 },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "departure_time": { "type": "string", "maxLength": 64 },
+        "estimated_return_time": { "type": "string", "maxLength": 64 },
+        "actual_departure_time": { "type": ["string", "null"], "maxLength": 64 },
+        "actual_return_time": { "type": ["string", "null"], "maxLength": 64 },
+        "total_duration_minutes": { "type": ["number", "null"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "out", "returned", "rejected", "cancelled"] },
+        "approval_status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "approved_by": { "type": ["string", "null"], "maxLength": 128 },
+        "approved_by_name": { "type": ["string", "null"], "maxLength": 160 },
+        "approved_at": { "type": ["string", "null"], "maxLength": 64 },
+        "departure_confirmed_by": { "type": ["string", "null"], "maxLength": 128 },
+        "departure_confirmed_by_name": { "type": ["string", "null"], "maxLength": 160 },
+        "return_confirmed_by": { "type": ["string", "null"], "maxLength": 128 },
+        "return_confirmed_by_name": { "type": ["string", "null"], "maxLength": 160 },
+        "return_confirmed_at": { "type": ["string", "null"], "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "follow_up_note": { "type": "string", "maxLength": 1000 },
+        "rejection_or_cancel_reason": { "type": "string", "maxLength": 1000 },
+        "created_by": { "type": "string", "maxLength": 128 },
+        "created_by_name": { "type": "string", "maxLength": 160 },
+        "created_by_role": { "type": "string", "enum": ["superadmin", "admin", "diklat", "admin_pandu", "pelatih", "asisten_pelatih"] },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 },
+        "audit_log": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "training_program_id",
+        "training_program_name",
+        "participant_id",
+        "participant_name_snapshot",
+        "travel_date",
+        "destination",
+        "reason",
+        "departure_time",
+        "estimated_return_time",
+        "status",
+        "approval_status",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "audit_log"
+      ]
     }
   },
   "firestore": {
@@ -705,6 +767,10 @@
     "/participant_peer_evaluations/{evaluationId}": {
       "schema": { "$ref": "#/entities/participant_peer_evaluations" },
       "description": "Penilaian antar peserta pelatihan (Peer Assessment) pada 5 aspek dan 23 indikator (A/B/C/D) dengan proteksi anti-duplikat dan anti-penilaian diri sendiri"
+    },
+    "/training_travel_permits/{permitId}": {
+      "schema": { "$ref": "#/entities/training_travel_permits" },
+      "description": "Buku Bepergian Peserta pelatihan — pencatatan izin keluar-masuk zona pelatihan, durasi, keterlambatan, dan audit log"
     }
   }
 }

@@ -25,6 +25,7 @@ import {
   PeerParticipantTarget,
   TOTAL_PEER_INDICATORS,
   computePeerAggregatedStats,
+  computeSinglePeerEvaluationAverage,
   countAnsweredPeerIndicators,
   createEmptyPeerEvaluationAnswers,
   getMissingPeerIndicators,
@@ -40,11 +41,18 @@ import {
   getUnifiedParticipantIdentity,
   isLegacySoloTrainingParticipant,
 } from '../utils/trainingUtils';
+import { createSpreadsheetRealtimeChannel } from './trainingRealtimeService';
+import {
+  PEER_EVAL_SYNC_CHANNEL,
+  fetchPeerEvaluationsFromSheets,
+  mergeNonDestructiveById,
+  mirrorMissingRecordsToSheets,
+  pushPeerEvaluationToSheets,
+} from './trainingSpreadsheetSync';
 
 export const PEER_EVALUATIONS_COLLECTION = 'participant_peer_evaluations';
 export const PEER_EVALUATIONS_EVENT = 'participant_peer_evaluations_updated';
 const LOCAL_CACHE_KEY = 'hw_participant_peer_evaluations_cache_v1';
-const PEER_SYNC_CHANNEL = 'hw_peer_evaluation_sync';
 
 let memoryCache: PeerEvaluationRecord[] = [];
 const inFlightKeys = new Set<string>();
@@ -298,36 +306,41 @@ const writeLocalCache = (items: PeerEvaluationRecord[]): void => {
   }
 };
 
+const preferCompletedPeerEvaluation = (
+  current: PeerEvaluationRecord,
+  incoming: PeerEvaluationRecord
+): PeerEvaluationRecord | null => {
+  if (current.completionStatus === 'completed' && incoming.completionStatus !== 'completed') {
+    return current;
+  }
+  if (incoming.completionStatus === 'completed' && current.completionStatus !== 'completed') {
+    return incoming;
+  }
+  return null;
+};
+
 const mergePeerRecords = (
   primary: PeerEvaluationRecord[],
   secondary: PeerEvaluationRecord[]
 ): PeerEvaluationRecord[] => {
-  const map = new Map<string, PeerEvaluationRecord>();
-  for (const item of secondary) {
-    if (item?.id) map.set(item.id, item);
-  }
-  for (const item of primary) {
-    if (!item?.id) continue;
-    const prev = map.get(item.id);
-    if (!prev) {
-      map.set(item.id, item);
-      continue;
-    }
-    // Never downgrade a completed record to in_progress
-    if (prev.completionStatus === 'completed' && item.completionStatus !== 'completed') {
-      continue;
-    }
-    const prevTime = Date.parse(prev.updatedAt || prev.createdAt || '') || 0;
-    const nextTime = Date.parse(item.updatedAt || item.createdAt || '') || 0;
-    if (item.completionStatus === 'completed' && prev.completionStatus !== 'completed') {
-      map.set(item.id, item);
-    } else if (nextTime >= prevTime) {
-      map.set(item.id, item);
-    }
-  }
-  return Array.from(map.values()).sort(
-    (a, b) => (Date.parse(b.updatedAt || b.createdAt) || 0) - (Date.parse(a.updatedAt || a.createdAt) || 0)
-  );
+  return mergeNonDestructiveById([secondary, primary], {
+    preferWinner: preferCompletedPeerEvaluation,
+  });
+};
+
+const buildSheetPeerPayload = (
+  record: PeerEvaluationRecord,
+  extra?: { isAdminCorrection?: boolean; actorRole?: string }
+): Record<string, any> => {
+  const answeredCount = countAnsweredPeerIndicators(record.answers);
+  const avg = computeSinglePeerEvaluationAverage(record.answers);
+  return {
+    ...record,
+    answeredCount,
+    averageScore: avg.averageScore,
+    ...(extra?.isAdminCorrection ? { isAdminCorrection: true } : {}),
+    ...(extra?.actorRole ? { actorRole: extra.actorRole } : {}),
+  };
 };
 
 const broadcastPeerUpdate = (record?: PeerEvaluationRecord): void => {
@@ -335,7 +348,7 @@ const broadcastPeerUpdate = (record?: PeerEvaluationRecord): void => {
   window.dispatchEvent(new CustomEvent(PEER_EVALUATIONS_EVENT, { detail: { record } }));
   try {
     if (typeof BroadcastChannel !== 'undefined') {
-      const channel = new BroadcastChannel(PEER_SYNC_CHANNEL);
+      const channel = new BroadcastChannel(PEER_EVAL_SYNC_CHANNEL);
       channel.postMessage({ type: 'peer_evaluation_updated', id: record?.id || null, ts: Date.now() });
       channel.close();
     }
@@ -507,22 +520,42 @@ export const peerEvaluationService = {
         auditLog: nextAudit,
       };
 
-      // Persist to Firestore
+      // Persist in real time to BOTH Firestore and Google Spreadsheet (Penilaian_Peserta)
+      let firestoreSaved = false;
+      let firestoreErr: any = null;
       if (!isFirestoreQuotaPaused()) {
         try {
           const ref = doc(db, PEER_EVALUATIONS_COLLECTION, docId);
           await setDoc(ref, record);
-        } catch (err) {
+          firestoreSaved = true;
+        } catch (err: any) {
           if (isFirestoreQuotaError(err)) {
             markFirestoreQuotaExceeded();
           } else {
-            handleFirestoreError(
-              err,
-              baseExisting ? OperationType.UPDATE : OperationType.CREATE,
-              `${PEER_EVALUATIONS_COLLECTION}/${docId}`
+            firestoreErr = err;
+            console.warn(
+              '[peerEvaluationService] Firestore save warning, continuing to Spreadsheet:',
+              err?.message || err
             );
           }
         }
+      }
+
+      const sheetSync = await pushPeerEvaluationToSheets(buildSheetPeerPayload(record));
+
+      if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
+        try {
+          handleFirestoreError(
+            firestoreErr,
+            baseExisting ? OperationType.UPDATE : OperationType.CREATE,
+            `${PEER_EVALUATIONS_COLLECTION}/${docId}`
+          );
+        } catch {
+          // surface readable error
+        }
+        throw new Error(
+          firestoreErr?.message || 'Gagal menyimpan penilaian peserta ke server. Silakan coba lagi.'
+        );
       }
 
       upsertCacheRecord(record);
@@ -534,10 +567,10 @@ export const peerEvaluationService = {
 
   /**
    * Admin-only policy-controlled correction of a submitted peer evaluation,
-   * recording an immutable audit trail entry.
+   * recording an immutable audit trail entry and syncing realtime to Firestore + Spreadsheet.
    */
   async adminCorrectEvaluation(input: AdminCorrectPeerEvaluationInput): Promise<PeerEvaluationRecord> {
-    const allowedRoles = new Set(['superadmin', 'admin', 'diklat', 'admin_pandu']);
+    const allowedRoles = new Set(['superadmin', 'admin', 'diklat', 'admin_diklat', 'admin_pandu']);
     const normalizedRole = String(input.actorRole || '').toLowerCase().trim();
     if (!allowedRoles.has(normalizedRole)) {
       throw new Error('Hanya Admin yang berwenang melakukan koreksi penilaian peserta.');
@@ -577,21 +610,43 @@ export const peerEvaluationService = {
       auditLog: nextAudit,
     };
 
+    let firestoreSaved = false;
+    let firestoreErr: any = null;
     if (!isFirestoreQuotaPaused()) {
       try {
         const ref = doc(db, PEER_EVALUATIONS_COLLECTION, existing.id);
         await setDoc(ref, updated);
-      } catch (err) {
+        firestoreSaved = true;
+      } catch (err: any) {
         if (isFirestoreQuotaError(err)) {
           markFirestoreQuotaExceeded();
         } else {
-          handleFirestoreError(
-            err,
-            OperationType.UPDATE,
-            `${PEER_EVALUATIONS_COLLECTION}/${existing.id}`
+          firestoreErr = err;
+          console.warn(
+            '[peerEvaluationService] Firestore correction warning, continuing to Spreadsheet:',
+            err?.message || err
           );
         }
       }
+    }
+
+    const sheetSync = await pushPeerEvaluationToSheets(
+      buildSheetPeerPayload(updated, { isAdminCorrection: true, actorRole: normalizedRole })
+    );
+
+    if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
+      try {
+        handleFirestoreError(
+          firestoreErr,
+          OperationType.UPDATE,
+          `${PEER_EVALUATIONS_COLLECTION}/${existing.id}`
+        );
+      } catch {
+        // surface readable error
+      }
+      throw new Error(
+        firestoreErr?.message || 'Gagal menyimpan koreksi penilaian ke server. Silakan coba lagi.'
+      );
     }
 
     upsertCacheRecord(updated);
@@ -599,30 +654,56 @@ export const peerEvaluationService = {
   },
 
   /**
-   * One-time fetch of all peer evaluations (bounded for quota efficiency).
+   * One-time fetch of all peer evaluations from BOTH Firestore and Google Spreadsheet (Penilaian_Peserta).
+   * Merges non-destructively and auto-mirrors missing Firestore records to Google Spreadsheet.
    */
   async getAllEvaluations(): Promise<PeerEvaluationRecord[]> {
     const local = readLocalCache();
-    if (isFirestoreQuotaPaused()) return local;
-    try {
-      const q = query(collection(db, PEER_EVALUATIONS_COLLECTION), limit(2000));
-      const snap = await getDocs(q);
-      const remote = snap.docs
-        .map((d) => normalizeRecord(d.id, d.data()))
-        .filter((x): x is PeerEvaluationRecord => Boolean(x));
-      const merged = mergePeerRecords(remote, local);
-      writeLocalCache(merged);
-      return merged;
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markFirestoreQuotaExceeded();
-      }
-      return local;
+    const [firestoreRecords, sheetRaw] = await Promise.all([
+      (async (): Promise<PeerEvaluationRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(collection(db, PEER_EVALUATIONS_COLLECTION), limit(2000));
+          const snap = await getDocs(q);
+          return snap.docs
+            .map((d) => normalizeRecord(d.id, d.data()))
+            .filter((x): x is PeerEvaluationRecord => Boolean(x));
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) {
+            markFirestoreQuotaExceeded();
+          }
+          return [];
+        }
+      })(),
+      fetchPeerEvaluationsFromSheets().catch(() => null),
+    ]);
+
+    const sheetRecords = Array.isArray(sheetRaw)
+      ? sheetRaw
+          .map((item) => normalizeRecord(String(item?.id || ''), item))
+          .filter((x): x is PeerEvaluationRecord => Boolean(x))
+      : [];
+
+    const merged = mergeNonDestructiveById([local, sheetRecords, firestoreRecords], {
+      preferWinner: preferCompletedPeerEvaluation,
+    });
+    writeLocalCache(merged);
+
+    if (firestoreRecords.length > 0 && sheetRaw !== null) {
+      mirrorMissingRecordsToSheets(
+        'peer_eval',
+        firestoreRecords,
+        sheetRecords,
+        (rec) => pushPeerEvaluationToSheets(buildSheetPeerPayload(rec))
+      ).catch(() => {});
     }
+
+    return merged;
   },
 
   /**
-   * Realtime subscription to all peer evaluations (Admin monitoring).
+   * Realtime subscription to all peer evaluations across BOTH Firestore and Google Spreadsheet
+   * (Penilaian_Peserta) with cross-tab BroadcastChannel + visibility-aware live polling.
    */
   subscribeAllEvaluations(
     onUpdate: (records: PeerEvaluationRecord[]) => void
@@ -633,6 +714,7 @@ export const peerEvaluationService = {
     };
     emitLocal();
 
+    let latestFirestore: PeerEvaluationRecord[] = [];
     let firestoreUnsub: Unsubscribe | null = null;
     if (!isFirestoreQuotaPaused()) {
       const q = query(collection(db, PEER_EVALUATIONS_COLLECTION), limit(2000));
@@ -643,6 +725,7 @@ export const peerEvaluationService = {
           const remote = snap.docs
             .map((d) => normalizeRecord(d.id, d.data()))
             .filter((x): x is PeerEvaluationRecord => Boolean(x));
+          latestFirestore = remote;
           const merged = mergePeerRecords(remote, readLocalCache());
           writeLocalCache(merged);
           onUpdate(merged);
@@ -661,26 +744,45 @@ export const peerEvaluationService = {
       window.addEventListener(PEER_EVALUATIONS_EVENT, onLocalEvent);
     }
 
-    let channel: BroadcastChannel | null = null;
-    try {
-      if (typeof BroadcastChannel !== 'undefined') {
-        channel = new BroadcastChannel(PEER_SYNC_CHANNEL);
-        channel.onmessage = () => emitLocal();
-      }
-    } catch {
-      channel = null;
-    }
+    const sheetChannel = createSpreadsheetRealtimeChannel<PeerEvaluationRecord[]>({
+      channelName: PEER_EVAL_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        const sheetRaw = await fetchPeerEvaluationsFromSheets();
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetRecords = sheetRaw
+          .map((item) => normalizeRecord(String(item?.id || ''), item))
+          .filter((x): x is PeerEvaluationRecord => Boolean(x));
+
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetRecords, latestFirestore], {
+          preferWinner: preferCompletedPeerEvaluation,
+        });
+        writeLocalCache(merged);
+
+        if (latestFirestore.length > 0) {
+          mirrorMissingRecordsToSheets(
+            'peer_eval',
+            latestFirestore,
+            sheetRecords,
+            (rec) => pushPeerEvaluationToSheets(buildSheetPeerPayload(rec))
+          ).catch(() => {});
+        }
+        return merged;
+      },
+    });
+
+    const unsubSheet = sheetChannel.subscribe((records) => {
+      if (active) onUpdate(records);
+    });
 
     return () => {
       active = false;
       firestoreUnsub?.();
+      unsubSheet();
       if (typeof window !== 'undefined') {
         window.removeEventListener(PEER_EVALUATIONS_EVENT, onLocalEvent);
-      }
-      try {
-        channel?.close();
-      } catch {
-        // Ignore close error
       }
     };
   },

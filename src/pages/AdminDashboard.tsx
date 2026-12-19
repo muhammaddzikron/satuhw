@@ -326,6 +326,7 @@ import { AdminPenugasanWajib2Panel } from '../components/training/AdminPenugasan
 import { AdminTrainerEvaluationPanel } from '../components/training/AdminTrainerEvaluationPanel';
 import { AdminTrainingEvaluationPanel } from '../components/training/AdminTrainingEvaluationPanel';
 import { AdminPeerEvaluationPanel } from '../components/training/AdminPeerEvaluationPanel';
+import { AdminTravelBookPanel } from '../components/training/AdminTravelBookPanel';
 import { TrainingSupervisorFormPanel } from '../components/training/TrainingSupervisorFormPanel';
 import { TrainerSelfEvaluationDashboard } from '../components/training/TrainerSelfEvaluationDashboard';
 import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
@@ -1078,9 +1079,9 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta' | 'evaluasi' | 'form_supervisor'>(() => {
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta' | 'evaluasi' | 'form_supervisor' | 'buku_bepergian'>(() => {
     const sub = searchParams.get('subtab');
-    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'penilaian_peserta', 'evaluasi', 'form_supervisor'].includes(sub)) {
+    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'penilaian_peserta', 'evaluasi', 'form_supervisor', 'buku_bepergian'].includes(sub)) {
       return sub as any;
     }
     return searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta';
@@ -9494,6 +9495,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         icon: FileCheck2,
                         iconBg: 'bg-slate-800',
                         hoverClass: 'hover:border-slate-300 hover:bg-slate-50/70'
+                      },
+                      {
+                        id: 'buku_bepergian',
+                        title: '10. Buku Bepergian Peserta',
+                        sub: 'Pencatatan Izin Keluar-Masuk Zona Pelatihan, Durasi, Alasan, Persetujuan dan Riwayat Peserta',
+                        icon: BookOpen,
+                        iconBg: 'bg-blue-800',
+                        hoverClass: 'hover:border-blue-300 hover:bg-blue-50/40'
                       }
                     ];
 
@@ -10041,6 +10050,27 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           setSettings(freshSettings);
                         }
                       }}
+                      showToast={showToast}
+                    />
+                  )}
+
+                  {trainingSubTab === 'buku_bepergian' && (
+                    <AdminTravelBookPanel
+                      trainingApps={scopedTrainingApps}
+                      trainingActivities={scopedTrainingActivities}
+                      memberLookupMap={trainingMemberLookupMap}
+                      actor={user}
+                      isPelatihOnly={isPelatihOnly}
+                      assignedTrainingEntries={assignedTrainingEntries}
+                      settings={settings}
+                      onSaveSettings={
+                        !isPelatihOnly
+                          ? async (updatedSettings) => {
+                              await sheetsService.saveSettings(updatedSettings);
+                              setSettings(updatedSettings);
+                            }
+                          : undefined
+                      }
                       showToast={showToast}
                     />
                   )}
