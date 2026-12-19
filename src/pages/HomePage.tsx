@@ -1679,15 +1679,33 @@ export default function HomePage() {
                                 <Link
                                   to="/materi"
                                   state={{ searchQuery: m.judul, selectedMateriId: m.id, filter: m.kategori || 'umum' }}
-                                  className="flex items-center gap-3 p-3 transition-colors"
+                                  className="flex items-start gap-3 p-3 sm:p-3.5 transition-colors"
                                 >
-                                  <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
-                                    <BookOpen size={16} />
+                                  <div className="w-10 h-10 rounded-lg p-1 bg-slate-50 border border-slate-200/70 flex items-center justify-center shrink-0 overflow-hidden mt-0.5">
+                                    {m.coverImage ? (
+                                      <img
+                                        src={getCorsSafeUrl(m.coverImage, m.updatedAt || m.id)}
+                                        alt={m.judul || 'Materi HW'}
+                                        referrerPolicy="no-referrer"
+                                        className="w-full h-full object-contain"
+                                      />
+                                    ) : (
+                                      <BookOpen size={16} className="text-emerald-700" />
+                                    )}
                                   </div>
-                                  <div className="flex-1 min-w-0">
-                                    <h4 className="text-xs font-semibold text-slate-800 truncate">{m.judul || 'Tanpa Judul'}</h4>
-                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
-                                      <span>{m.kategori === 'umum_pandu' ? 'Umum Pandu' : 'Materi Umum'}</span>
+                                  <div className="flex-1 min-w-0 space-y-0.5">
+                                    <h4 className="text-xs sm:text-[13px] font-semibold text-slate-900 leading-snug break-words">
+                                      {m.judul || 'Tanpa Judul'}
+                                    </h4>
+                                    {m.konten && (
+                                      <p className="text-[11px] text-slate-600 leading-relaxed text-justify line-clamp-2 break-words">
+                                        {m.konten}
+                                      </p>
+                                    )}
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] text-slate-500">
+                                      <span className="font-medium text-emerald-700">
+                                        {m.kategori === 'umum_pandu' ? 'Umum Pandu' : 'Materi Umum'}
+                                      </span>
                                       {m.kategori === 'umum_pandu' && !isAuthenticated && (
                                         <>
                                           <span aria-hidden="true">·</span>
@@ -1698,7 +1716,7 @@ export default function HomePage() {
                                       )}
                                     </div>
                                   </div>
-                                  <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                                  <ChevronRight size={14} className="text-slate-400 shrink-0 mt-1" />
                                 </Link>
                               )}
 

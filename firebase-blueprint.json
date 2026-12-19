@@ -622,6 +622,43 @@
         "updatedByName",
         "changeHistory"
       ]
+    },
+    "participant_peer_evaluations": {
+      "title": "Participant Peer Evaluations",
+      "description": "Peer-to-peer participant evaluations within the same training program across 5 groups and 23 indicators (A/B/C/D) with duplicate/self-evaluation prevention and audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainingId": { "type": "string", "maxLength": 120 },
+        "trainingName": { "type": "string", "maxLength": 240 },
+        "evaluatorId": { "type": "string", "maxLength": 128 },
+        "evaluatorName": { "type": "string", "maxLength": 160 },
+        "evaluatorEmail": { "type": "string", "maxLength": 160 },
+        "evaluatorNoKta": { "type": "string", "maxLength": 80 },
+        "evaluatedParticipantId": { "type": "string", "maxLength": 128 },
+        "evaluatedParticipantName": { "type": "string", "maxLength": 160 },
+        "evaluatedParticipantNoKta": { "type": "string", "maxLength": 80 },
+        "evaluatedParticipantAsalDaerah": { "type": "string", "maxLength": 160 },
+        "answers": { "type": "object" },
+        "completionStatus": { "type": "string", "enum": ["in_progress", "completed"] },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "auditLog": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "trainingId",
+        "trainingName",
+        "evaluatorId",
+        "evaluatorName",
+        "evaluatedParticipantId",
+        "evaluatedParticipantName",
+        "answers",
+        "completionStatus",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -664,6 +701,10 @@
     "/training_supervisor_forms/{formId}": {
       "schema": { "$ref": "#/entities/training_supervisor_forms" },
       "description": "Formulir monitoring, pemeriksaan administrasi, rekap peserta/pelatih, dan pengesahan supervisor pelatihan (Khusus Admin, Pelatih, dan Asisten Pelatih)"
+    },
+    "/participant_peer_evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/participant_peer_evaluations" },
+      "description": "Penilaian antar peserta pelatihan (Peer Assessment) pada 5 aspek dan 23 indikator (A/B/C/D) dengan proteksi anti-duplikat dan anti-penilaian diri sendiri"
     }
   }
 }

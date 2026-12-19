@@ -48,6 +48,7 @@ import { ParticipantTestModal } from '../components/training/ParticipantTestModa
 import { PenugasanWajib2Panel } from '../components/training/PenugasanWajib2Panel';
 import { ParticipantTrainerEvaluationPanel } from '../components/training/ParticipantTrainerEvaluationPanel';
 import { ParticipantTrainingEvaluationPanel } from '../components/training/ParticipantTrainingEvaluationPanel';
+import { ParticipantPeerEvaluationPanel } from '../components/training/ParticipantPeerEvaluationPanel';
 import { PelatihanPiagamView } from '../components/training/PelatihanPiagamView';
 import { TrainerEvaluationRecord } from '../types/trainerEvaluation';
 import {
@@ -56,6 +57,13 @@ import {
   formatIndonesianPercent
 } from '../types/trainingEvaluation';
 import {
+  PeerAggregatedStats,
+  PeerEvaluationRecord,
+  computeEvaluatorProgress,
+  computePeerAggregatedStats,
+  formatPeerPercent
+} from '../types/peerEvaluation';
+import {
   computeParticipantEvaluationProgress,
   getActiveTrainersForActivity,
   resolveCanonicalParticipantId,
@@ -63,6 +71,10 @@ import {
   trainerEvaluationService
 } from '../services/trainerEvaluationService';
 import { trainingEvaluationService } from '../services/trainingEvaluationService';
+import {
+  peerEvaluationService,
+  resolvePeersForTrainingProgram
+} from '../services/peerEvaluationService';
 import { buildDefaultPelatihanPiagamData } from '../utils/pelatihanPiagamGenerator';
 import { 
   DEFAULT_PRE_TEST_SETTINGS, 
@@ -200,9 +212,13 @@ export default function PelatihanPage() {
   };
   
   // Tab within verified participant portal
-  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'piagam'>('materi');
+  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta' | 'piagam'>('materi');
   const [participantTrainerEvaluations, setParticipantTrainerEvaluations] = useState<TrainerEvaluationRecord[]>([]);
   const [participantTrainingEvaluation, setParticipantTrainingEvaluation] = useState<TrainingEvaluationRecord | null>(null);
+  const [participantPeerGivenEvaluations, setParticipantPeerGivenEvaluations] = useState<PeerEvaluationRecord[]>([]);
+  const [participantPeerReceivedSummary, setParticipantPeerReceivedSummary] = useState<PeerAggregatedStats>(() =>
+    computePeerAggregatedStats([], 0)
+  );
   const [allMateriRaw, setAllMateriRaw] = useState<any[]>([]);
   const [materiList, setMateriList] = useState<any[]>([]);
   const [loadingMateri, setLoadingMateri] = useState(false);
@@ -859,7 +875,7 @@ export default function PelatihanPage() {
       ? applications.filter((a: any) => isUserAppMatch(a, user) && isActiveRegisteredTrainingApp(a, getDeletedTrainingIdsSet()))
       : [];
 
-  const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'piagam' = 'materi') => {
+  const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta' | 'piagam' = 'materi') => {
     const resolved = resolveTrainingRoleFromApp(app, trainingActivities);
     const normLevel = resolved.roleKey;
     const matchedAct =
@@ -894,10 +910,28 @@ export default function PelatihanPage() {
     ? resolveCanonicalParticipantId(userApp, isSuperAdminPreviewMode ? null : user)
     : '';
 
+  const activePeersForPortal = React.useMemo(() => {
+    if (!portalCanonicalTrainingId || !portalCanonicalParticipantId) return [];
+    const tName =
+      selectedActivity?.namaKegiatan ||
+      userApp?.pelatihanAkanDiikuti ||
+      selectedActivity?.jenisPelatihan ||
+      '';
+    return resolvePeersForTrainingProgram({
+      allTrainingApps: applications,
+      activity: selectedActivity,
+      trainingId: portalCanonicalTrainingId,
+      trainingName: tName,
+      excludeParticipantId: portalCanonicalParticipantId,
+    });
+  }, [applications, selectedActivity, userApp, portalCanonicalTrainingId, portalCanonicalParticipantId]);
+
   useEffect(() => {
     if (!portalCanonicalTrainingId || !portalCanonicalParticipantId) {
       setParticipantTrainerEvaluations([]);
       setParticipantTrainingEvaluation(null);
+      setParticipantPeerGivenEvaluations([]);
+      setParticipantPeerReceivedSummary(computePeerAggregatedStats([], 0));
       return;
     }
     const unsubTrainer = trainerEvaluationService.subscribeParticipantEvaluations(
@@ -914,11 +948,27 @@ export default function PelatihanPage() {
         setParticipantTrainingEvaluation(record);
       }
     );
+    const tName =
+      selectedActivity?.namaKegiatan ||
+      userApp?.pelatihanAkanDiikuti ||
+      selectedActivity?.jenisPelatihan ||
+      '';
+    const unsubPeer = peerEvaluationService.subscribeParticipantView({
+      trainingId: portalCanonicalTrainingId,
+      trainingName: tName,
+      participantId: portalCanonicalParticipantId,
+      expectedPeersCount: activePeersForPortal.length,
+      onUpdate: ({ givenByMe, receivedSummary }) => {
+        setParticipantPeerGivenEvaluations(givenByMe);
+        setParticipantPeerReceivedSummary(receivedSummary);
+      },
+    });
     return () => {
       unsubTrainer();
       unsubTraining();
+      unsubPeer();
     };
-  }, [portalCanonicalTrainingId, portalCanonicalParticipantId]);
+  }, [portalCanonicalTrainingId, portalCanonicalParticipantId, activePeersForPortal.length, selectedActivity?.namaKegiatan, userApp?.pelatihanAkanDiikuti]);
 
   // Check if user is verified for a specific activity or training level
   const isUserVerifiedForActivity = (
@@ -2748,6 +2798,33 @@ export default function PelatihanPage() {
                   />
                 );
 
+                const peerEvalProgress = computeEvaluatorProgress(
+                  activePeersForPortal,
+                  participantPeerGivenEvaluations
+                );
+                const peerEvaluationPanelNode = (
+                  <ParticipantPeerEvaluationPanel
+                    trainingId={portalCanonicalTrainingId}
+                    trainingName={portalTrainingName}
+                    participantId={portalCanonicalParticipantId}
+                    participantName={detectedParticipantName}
+                    participantEmail={userApp?.email || (!isSuperAdminPreviewMode ? user?.email : undefined)}
+                    participantNoKta={userApp?.noKta || userApp?.nomorKta || (!isSuperAdminPreviewMode ? user?.noKta : undefined)}
+                    peersToEvaluate={activePeersForPortal}
+                    givenEvaluations={participantPeerGivenEvaluations}
+                    receivedSummary={participantPeerReceivedSummary}
+                    progress={peerEvalProgress}
+                    isPreviewMode={isSuperAdminPreviewMode}
+                    onEvaluationSaved={(savedRecord) => {
+                      setParticipantPeerGivenEvaluations((prev) =>
+                        prev.some((item) => item.id === savedRecord.id)
+                          ? prev.map((item) => (item.id === savedRecord.id ? savedRecord : item))
+                          : [savedRecord, ...prev]
+                      );
+                    }}
+                  />
+                );
+
                 return (
                   <div className="space-y-4">
                     <div className="space-y-2">
@@ -2756,10 +2833,10 @@ export default function PelatihanPage() {
                           Menu & Fitur Portal Peserta Pelatihan
                         </span>
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                          7 Menu Pelatihan · Sinkron Realtime
+                          8 Menu Pelatihan · Sinkron Realtime
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         {[
                           { id: 'materi', title: '1. Materi Pelatihan', sub: 'Modul & PDF Ajar', icon: BookOpen, color: 'bg-emerald-600' },
                           { id: 'presensi', title: '2. Presensi', sub: `Kehadiran: ${attendancePercentage}%`, icon: CheckCircle2, color: 'bg-teal-600' },
@@ -2789,7 +2866,19 @@ export default function PelatihanPage() {
                             color: 'bg-teal-700',
                             progressPct: trainingEvalProgress.percentage
                           },
-                          { id: 'piagam', title: '7. Piagam Pelatihan', sub: isPiagamValidated ? `Terbit ✓ (${evalSummary.finalScore}%)` : `Progres: ${evalSummary.finalScore}%`, icon: Award, color: 'bg-amber-600' }
+                          {
+                            id: 'penilaian_peserta',
+                            title: '7. Penilaian Peserta',
+                            sub: peerEvalProgress.isSoloParticipant
+                              ? 'Belum ada rekan lain · Menunggu peserta'
+                              : peerEvalProgress.isComplete
+                                ? `Selesai ✓ (${peerEvalProgress.evaluatedPeersCount}/${peerEvalProgress.requiredPeersCount} · 100%)`
+                                : `${peerEvalProgress.statusLabel} · ${peerEvalProgress.evaluatedPeersCount}/${peerEvalProgress.requiredPeersCount} rekan (Sisa ${peerEvalProgress.remainingPeersCount} · ${formatPeerPercent(peerEvalProgress.percentage)})`,
+                            icon: Users,
+                            color: 'bg-emerald-800',
+                            progressPct: peerEvalProgress.percentage
+                          },
+                          { id: 'piagam', title: '8. Piagam Pelatihan', sub: isPiagamValidated ? `Terbit ✓ (${evalSummary.finalScore}%)` : `Progres: ${evalSummary.finalScore}%`, icon: Award, color: 'bg-amber-600' }
                         ].map((tab: any) => {
                           const Icon = tab.icon;
                           const isActive = activeTab === tab.id;
@@ -4067,6 +4156,8 @@ export default function PelatihanPage() {
                               trainerEvaluationProgress={trainerEvalProgress}
                               trainingEvaluationContent={trainingEvaluationPanelNode}
                               trainingEvaluationProgress={trainingEvalProgress}
+                              peerEvaluationContent={peerEvaluationPanelNode}
+                              peerEvaluationProgress={peerEvalProgress}
                             />
                           </motion.div>
                         );
@@ -4086,7 +4177,14 @@ export default function PelatihanPage() {
                         </motion.div>
                       )}
 
-                      {/* 7. PIAGAM PELATIHAN (SINKRON REALTIME DENGAN ADMIN) TAB */}
+                      {/* 7. PENILAIAN PESERTA (ADD-ON — PEER ASSESSMENT 23 INDIKATOR) TAB */}
+                      {activeTab === 'penilaian_peserta' && (
+                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                          {peerEvaluationPanelNode}
+                        </motion.div>
+                      )}
+
+                      {/* 8. PIAGAM PELATIHAN (SINKRON REALTIME DENGAN ADMIN) TAB */}
                       {activeTab === 'piagam' && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (

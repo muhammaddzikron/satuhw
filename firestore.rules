@@ -676,6 +676,157 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // =========================================================================
+    // PENILAIAN ANTAR PESERTA (participant_peer_evaluations)
+    // Deterministic doc ID (trainingId + evaluatorId + evaluatedParticipantId),
+    // forbids self-evaluation, enforces 5 groups / 23 indicators A/B/C/D on
+    // completion, locks completed records against duplicate overwrites, and
+    // permits only Admin-audited corrections.
+    // =========================================================================
+    function validPeerGrade(val) {
+      return val is string && val in ['A', 'B', 'C', 'D'];
+    }
+
+    function validPeerAnswersShape(ans) {
+      return ans is map
+        && ans.keys().hasAll(['attitude', 'learningMastery', 'leadership', 'relationships', 'achievements'])
+        && ans.keys().hasOnly(['attitude', 'learningMastery', 'leadership', 'relationships', 'achievements'])
+        && ans.attitude is map
+        && ans.attitude.keys().hasOnly(['appearance', 'discipline', 'diligence', 'orderliness', 'skills'])
+        && ans.learningMastery is map
+        && ans.learningMastery.keys().hasOnly(['comprehension', 'ideasContribution', 'creativityInitiative', 'analyticalAbility', 'explanationAbility'])
+        && ans.leadership is map
+        && ans.leadership.keys().hasOnly(['authority', 'groupLeadership', 'cooperation', 'obedienceLoyalty', 'decisionMaking'])
+        && ans.relationships is map
+        && ans.relationships.keys().hasOnly(['religiousPractice', 'socialInteraction', 'communication', 'environmentalAwareness', 'socialNationalConcern'])
+        && ans.achievements is map
+        && ans.achievements.keys().hasOnly(['creativity', 'usefulness', 'quality']);
+    }
+
+    function validCompletedPeerAnswers(ans) {
+      return validPeerAnswersShape(ans)
+        && ans.attitude.keys().hasAll(['appearance', 'discipline', 'diligence', 'orderliness', 'skills'])
+        && validPeerGrade(ans.attitude.appearance)
+        && validPeerGrade(ans.attitude.discipline)
+        && validPeerGrade(ans.attitude.diligence)
+        && validPeerGrade(ans.attitude.orderliness)
+        && validPeerGrade(ans.attitude.skills)
+        && ans.learningMastery.keys().hasAll(['comprehension', 'ideasContribution', 'creativityInitiative', 'analyticalAbility', 'explanationAbility'])
+        && validPeerGrade(ans.learningMastery.comprehension)
+        && validPeerGrade(ans.learningMastery.ideasContribution)
+        && validPeerGrade(ans.learningMastery.creativityInitiative)
+        && validPeerGrade(ans.learningMastery.analyticalAbility)
+        && validPeerGrade(ans.learningMastery.explanationAbility)
+        && ans.leadership.keys().hasAll(['authority', 'groupLeadership', 'cooperation', 'obedienceLoyalty', 'decisionMaking'])
+        && validPeerGrade(ans.leadership.authority)
+        && validPeerGrade(ans.leadership.groupLeadership)
+        && validPeerGrade(ans.leadership.cooperation)
+        && validPeerGrade(ans.leadership.obedienceLoyalty)
+        && validPeerGrade(ans.leadership.decisionMaking)
+        && ans.relationships.keys().hasAll(['religiousPractice', 'socialInteraction', 'communication', 'environmentalAwareness', 'socialNationalConcern'])
+        && validPeerGrade(ans.relationships.religiousPractice)
+        && validPeerGrade(ans.relationships.socialInteraction)
+        && validPeerGrade(ans.relationships.communication)
+        && validPeerGrade(ans.relationships.environmentalAwareness)
+        && validPeerGrade(ans.relationships.socialNationalConcern)
+        && ans.achievements.keys().hasAll(['creativity', 'usefulness', 'quality'])
+        && validPeerGrade(ans.achievements.creativity)
+        && validPeerGrade(ans.achievements.usefulness)
+        && validPeerGrade(ans.achievements.quality);
+    }
+
+    function validPeerEvaluation(data, evalId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'trainingId',
+          'trainingName',
+          'evaluatorId',
+          'evaluatorName',
+          'evaluatedParticipantId',
+          'evaluatedParticipantName',
+          'answers',
+          'completionStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'trainingId',
+          'trainingName',
+          'evaluatorId',
+          'evaluatorName',
+          'evaluatorEmail',
+          'evaluatorNoKta',
+          'evaluatedParticipantId',
+          'evaluatedParticipantName',
+          'evaluatedParticipantNoKta',
+          'evaluatedParticipantAsalDaerah',
+          'answers',
+          'completionStatus',
+          'completedAt',
+          'createdAt',
+          'updatedAt',
+          'auditLog'
+        ])
+        && data.id is string && data.id == evalId
+        && data.trainingId is string && data.trainingId.size() > 0 && data.trainingId.size() <= 120
+        && data.trainingName is string && data.trainingName.size() > 0 && data.trainingName.size() <= 240
+        && data.evaluatorId is string && data.evaluatorId.size() > 0 && data.evaluatorId.size() <= 128
+        && data.evaluatorName is string && data.evaluatorName.size() > 0 && data.evaluatorName.size() <= 160
+        && data.evaluatedParticipantId is string && data.evaluatedParticipantId.size() > 0 && data.evaluatedParticipantId.size() <= 128
+        && data.evaluatedParticipantName is string && data.evaluatedParticipantName.size() > 0 && data.evaluatedParticipantName.size() <= 160
+        && data.evaluatorId != data.evaluatedParticipantId
+        && data.completionStatus in ['in_progress', 'completed']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64
+        && (!('evaluatorEmail' in data) || (data.evaluatorEmail is string && data.evaluatorEmail.size() <= 160))
+        && (!('evaluatorNoKta' in data) || (data.evaluatorNoKta is string && data.evaluatorNoKta.size() <= 80))
+        && (!('evaluatedParticipantNoKta' in data) || (data.evaluatedParticipantNoKta is string && data.evaluatedParticipantNoKta.size() <= 80))
+        && (!('evaluatedParticipantAsalDaerah' in data) || (data.evaluatedParticipantAsalDaerah is string && data.evaluatedParticipantAsalDaerah.size() <= 160))
+        && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64))
+        && (!('auditLog' in data) || (data.auditLog is list && data.auditLog.size() <= 30))
+        && (
+          (data.completionStatus == 'in_progress' && validPeerAnswersShape(data.answers)) ||
+          (data.completionStatus == 'completed' && 'completedAt' in data && data.completedAt.size() > 0 && validCompletedPeerAnswers(data.answers))
+        );
+    }
+
+    function isAuditedAdminPeerCorrection(incomingData, existingData) {
+      return incomingData.completionStatus == 'completed'
+        && 'auditLog' in incomingData
+        && incomingData.auditLog is list
+        && incomingData.auditLog.size() > 0
+        && (!('auditLog' in existingData) || incomingData.auditLog.size() > existingData.auditLog.size())
+        && incomingData.auditLog[incomingData.auditLog.size() - 1] is map
+        && incomingData.auditLog[incomingData.auditLog.size() - 1].action == 'admin_corrected'
+        && incomingData.auditLog[incomingData.auditLog.size() - 1].actorRole in ['superadmin', 'admin', 'diklat', 'admin_pandu']
+        && incomingData.auditLog[incomingData.auditLog.size() - 1].reason is string
+        && incomingData.auditLog[incomingData.auditLog.size() - 1].reason.size() >= 5;
+    }
+
+    match /participant_peer_evaluations/{evaluationId} {
+      allow read: if true;
+      allow create: if evaluationId.size() > 0
+        && evaluationId.size() <= 160
+        && evaluationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validPeerEvaluation(request.resource.data, evaluationId);
+      allow update: if evaluationId.size() > 0
+        && evaluationId.size() <= 160
+        && evaluationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.trainingId == resource.data.trainingId
+        && request.resource.data.evaluatorId == resource.data.evaluatorId
+        && request.resource.data.evaluatedParticipantId == resource.data.evaluatedParticipantId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validPeerEvaluation(request.resource.data, evaluationId)
+        && (
+          resource.data.completionStatus != 'completed' ||
+          isAuditedAdminPeerCorrection(request.resource.data, resource.data)
+        );
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

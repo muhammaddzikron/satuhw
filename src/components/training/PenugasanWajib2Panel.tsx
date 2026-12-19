@@ -19,7 +19,8 @@ import {
   Instagram,
   Youtube,
   Video,
-  Star
+  Star,
+  Users
 } from 'lucide-react';
 import {
   PENUGASAN_WAJIB_2_IDS,
@@ -27,6 +28,7 @@ import {
 } from '../../utils/trainingUtils';
 import { ParticipantEvaluationProgress } from '../../types/trainerEvaluation';
 import { TrainingEvaluationProgress } from '../../types/trainingEvaluation';
+import { ParticipantPeerProgress } from '../../types/peerEvaluation';
 
 interface PenugasanWajib2PanelProps {
   userApp: any;
@@ -48,6 +50,8 @@ interface PenugasanWajib2PanelProps {
   trainerEvaluationProgress?: ParticipantEvaluationProgress;
   trainingEvaluationContent?: React.ReactNode;
   trainingEvaluationProgress?: TrainingEvaluationProgress;
+  peerEvaluationContent?: React.ReactNode;
+  peerEvaluationProgress?: ParticipantPeerProgress;
 }
 
 const SYIAR_CHANNELS = [
@@ -172,9 +176,11 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
   trainerEvaluationContent,
   trainerEvaluationProgress,
   trainingEvaluationContent,
-  trainingEvaluationProgress
+  trainingEvaluationProgress,
+  peerEvaluationContent,
+  peerEvaluationProgress
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl' | 'penilaian_pelatih' | 'penilaian_pelatihan'>('syiar');
+  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta'>('syiar');
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [sectionFeedback, setSectionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -444,6 +450,15 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
           score: Math.round(trainingEvaluationProgress?.percentage ?? 0),
           Icon: ClipboardCheck
         }]
+      : []),
+    ...(peerEvaluationContent
+      ? [{
+          id: 'penilaian_peserta' as const,
+          num: '7',
+          label: 'Penilaian Peserta',
+          score: Math.round(peerEvaluationProgress?.percentage ?? 0),
+          Icon: Users
+        }]
       : [])
   ];
 
@@ -587,7 +602,7 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
         </div>
 
         {/* Section Selector Tabs with Individual Score % */}
-        <div className={`grid grid-cols-2 sm:grid-cols-3 ${subTabs.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2.5 pt-1`}>
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${subTabs.length >= 6 ? 'lg:grid-cols-4' : subTabs.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2.5 pt-1`}>
           {subTabs.map((tab) => {
             const Icon = tab.Icon;
             const isActive = activeSubTab === tab.id;
@@ -936,6 +951,9 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
 
       {/* SECTION 6: PENILAIAN PELATIHAN (ADD-ON — INDEPENDENT PROGRESS) */}
       {activeSubTab === 'penilaian_pelatihan' && trainingEvaluationContent}
+
+      {/* SECTION 7: PENILAIAN PESERTA (ADD-ON — INDEPENDENT PROGRESS) */}
+      {activeSubTab === 'penilaian_peserta' && peerEvaluationContent}
     </div>
   );
 };

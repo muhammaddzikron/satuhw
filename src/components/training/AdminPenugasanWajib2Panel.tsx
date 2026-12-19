@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText, Star, Upload
+  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText, Star, Upload, Users
 } from 'lucide-react';
 import {
   extractPenugasanWajib2,
@@ -27,6 +27,7 @@ interface AdminPenugasanWajib2PanelProps {
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
   trainerEvaluationContent?: React.ReactNode;
   trainingEvaluationContent?: React.ReactNode;
+  peerEvaluationContent?: React.ReactNode;
   actor?: User | null;
   isPelatihScoped?: boolean;
   onSaveSettings?: (updatedSettings: any) => Promise<void>;
@@ -57,12 +58,13 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
   showToast,
   trainerEvaluationContent,
   trainingEvaluationContent,
+  peerEvaluationContent,
   actor = null,
   isPelatihScoped = false,
   onSaveSettings,
   onRestoreCompleted
 }) => {
-  const [pw2SectionView, setPw2SectionView] = useState<'tugas_1_4' | 'penilaian_pelatih' | 'penilaian_pelatihan'>('tugas_1_4');
+  const [pw2SectionView, setPw2SectionView] = useState<'tugas_1_4' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'penilaian_peserta'>('tugas_1_4');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterActivity, setFilterActivity] = useState('Semua');
   const [filterCompletion, setFilterCompletion] = useState<'Semua' | 'lengkap' | 'proses' | 'belum'>('Semua');
@@ -168,11 +170,15 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
 
   return (
     <div className="space-y-4 text-left">
-      {/* Sub-navigation Penugasan Wajib 2: 1-4 Syiar/Refleksi/RTL vs 5. Penilaian Pelatih vs 6. Penilaian Pelatihan */}
-      {(trainerEvaluationContent || trainingEvaluationContent) && (
+      {/* Sub-navigation Penugasan Wajib 2: 1-4 Syiar/Refleksi/RTL vs 5. Penilaian Pelatih vs 6. Penilaian Pelatihan vs 7. Penilaian Peserta */}
+      {(trainerEvaluationContent || trainingEvaluationContent || peerEvaluationContent) && (
         <div
           className={`bg-white border border-slate-200 rounded-xl p-2 shadow-xs grid grid-cols-1 gap-2 ${
-            trainerEvaluationContent && trainingEvaluationContent ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+            [trainerEvaluationContent, trainingEvaluationContent, peerEvaluationContent].filter(Boolean).length >= 3
+              ? 'sm:grid-cols-2 lg:grid-cols-4'
+              : [trainerEvaluationContent, trainingEvaluationContent, peerEvaluationContent].filter(Boolean).length === 2
+                ? 'sm:grid-cols-3'
+                : 'sm:grid-cols-2'
           }`}
         >
           <button
@@ -215,6 +221,20 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
               <span>6. Penilaian Pelatihan</span>
             </button>
           )}
+          {peerEvaluationContent && (
+            <button
+              type="button"
+              onClick={() => setPw2SectionView('penilaian_peserta')}
+              className={`px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                pw2SectionView === 'penilaian_peserta'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Users size={15} />
+              <span>7. Penilaian Peserta</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -222,6 +242,8 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
         trainerEvaluationContent
       ) : pw2SectionView === 'penilaian_pelatihan' && trainingEvaluationContent ? (
         trainingEvaluationContent
+      ) : pw2SectionView === 'penilaian_peserta' && peerEvaluationContent ? (
+        peerEvaluationContent
       ) : (
         <>
       {/* Header & Controls */}

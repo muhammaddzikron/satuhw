@@ -195,9 +195,14 @@ export default function MateriPage() {
   const [filter, setFilter] = useState(() => 'semua');
   const [search, setSearch] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<Materi | null>(null);
+  const [modalImgError, setModalImgError] = useState(false);
   const [showLoginPromptModal, setShowLoginPromptModal] = useState<Materi | null>(null);
   const [upgradeFees, setUpgradeFees] = useState<Record<string, string>>(UPGRADE_FEES_DEFAULT);
   const [waNumber, setWaNumber] = useState('6281234567890');
+
+  useEffect(() => {
+    setModalImgError(false);
+  }, [selectedMateri?.id]);
 
   const [trainingApps, setTrainingApps] = useState<any[]>([]);
 
@@ -710,8 +715,26 @@ export default function MateriPage() {
         </div>
       )}
 
-      {/* Materi Horizontal Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {/* Active Search Summary Bar */}
+      {search.trim().length > 0 && !noAccess && (
+        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="text-slate-700 leading-relaxed">
+            Menampilkan <strong className="text-emerald-800 tabular-nums">{filteredMateri.length}</strong> hasil pencarian untuk{' '}
+            <strong className="text-slate-900">&ldquo;{search.trim()}&rdquo;</strong>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100/70 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <X size={13} />
+            Reset Pencarian
+          </button>
+        </div>
+      )}
+
+      {/* Materi Responsive Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
         {noAccess ? (
           isUmumPanduLocked ? (
             <div className="col-span-full bg-white rounded-3xl p-7 sm:p-10 text-center space-y-6 shadow-sm border border-amber-200/80 max-w-2xl mx-auto w-full">
@@ -849,107 +872,140 @@ export default function MateriPage() {
             </div>
           )
         ) : filteredMateri.length > 0 ? (
-          filteredMateri.map((item, index) => (
-            <motion.div
-              key={`materi-${item.id}-${index}`}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
-              onClick={() => handleItemClick(item)}
-              className="bg-white rounded-2xl p-3 shadow-sm border border-gray-100 hover:shadow-md transition-all group flex items-center gap-4 cursor-pointer"
-            >
-              <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-gray-50 flex items-center justify-center border border-gray-100">
-                <img 
-                  src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'} 
-                  alt={item.judul} 
-                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" 
-                />
-              </div>
-              
-              <div className="flex-1 min-w-0 py-1">
-                <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                  <div className={`inline-block px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-tighter ${KATEGORI_COLORS[item.kategori] || 'bg-gray-100 text-gray-600'}`}>
-                    {ROLE_DISPLAY[item.kategori] || item.kategori}
-                  </div>
-                  {item.orgCode && (
-                    <span className="inline-block px-2 py-0.5 rounded-full text-[8px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                      Org: {item.orgCode}
-                    </span>
-                  )}
-                  {(normalizeTrainingKey(item.kategori) !== 'umum') && !isAuthenticated && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8px] font-black bg-amber-50 text-amber-600 border border-amber-200">
-                      <Lock size={9} /> Perlu Login
-                    </span>
-                  )}
-                  {(normalizeTrainingKey(item.kategori) !== 'umum') && isAuthenticated && !hasAccess(item.kategori) && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[8px] font-black bg-rose-50 text-rose-600 border border-rose-200">
-                      <Lock size={9} /> Khusus Role {ROLE_DISPLAY[normalizeTrainingKey(item.kategori)] || item.kategori}
-                    </span>
-                  )}
-                </div>
-                <h3 className="font-display font-bold text-gray-800 text-sm leading-tight break-words group-hover:text-hw-green transition-colors">
-                  {item.judul}
-                </h3>
-                <div className="flex items-center gap-2 text-gray-400 text-[10px] font-medium mt-1 flex-wrap">
-                  <span>{item.tanggal ? new Date(item.tanggal).toLocaleDateString('id-ID') : 'Materi HW'}</span>
-                  {item.pemateri && (
-                    <>
-                      <span>•</span>
-                      <span className="text-gray-600 font-semibold truncate max-w-[150px]">Oleh: {item.pemateri}</span>
-                    </>
-                  )}
-                </div>
-              </div>
+          filteredMateri.map((item, index) => {
+            const normCat = normalizeTrainingKey(item.kategori) || String(item.kategori || 'umum').toLowerCase().trim();
+            const itemHasAccess = hasAccess(item.kategori);
+            const descriptionText = String(item.konten || '').trim();
+            const dateText = item.tanggal ? new Date(item.tanggal).toLocaleDateString('id-ID') : 'Materi HW';
 
-              <div className="flex items-center shrink-0 ml-auto mr-1">
-                {!hasAccess(item.kategori) ? (
-                  !isAuthenticated ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowLoginPromptModal(item);
-                      }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 bg-amber-50 text-amber-700 rounded-2xl hover:bg-amber-100 transition-all border border-amber-200 min-w-[76px] active:scale-95 cursor-pointer"
-                      title="Login untuk mengakses materi ini"
-                    >
-                      <Lock size={18} />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Log In</span>
-                    </button>
+            return (
+              <motion.article
+                key={`materi-${item.id}-${index}`}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: Math.min(index * 0.03, 0.24), duration: 0.18 }}
+                onClick={() => handleItemClick(item)}
+                className="bg-white rounded-2xl p-4 shadow-xs border border-slate-200/80 hover:border-emerald-300 hover:shadow-md transition-all group flex flex-col justify-between gap-3.5 cursor-pointer"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl p-1.5 shrink-0 bg-slate-50 flex items-center justify-center border border-slate-200/70 overflow-hidden">
+                      <img
+                        src={getCorsSafeUrl(item.coverImage, item.updatedAt || item.id) || 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png'}
+                        alt={item.judul}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (!target.dataset.fallbackApplied) {
+                            target.dataset.fallbackApplied = '1';
+                            target.src = 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png';
+                          }
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-slate-500">
+                        <span className="text-emerald-700 font-bold">
+                          {ROLE_DISPLAY[item.kategori] || item.kategori}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{dateText}</span>
+                        {item.orgCode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-indigo-700">{item.orgCode}</span>
+                          </>
+                        )}
+                      </div>
+
+                      <h3 className="font-display font-bold text-slate-900 text-sm sm:text-[15px] leading-snug break-words group-hover:text-emerald-700 transition-colors">
+                        {item.judul}
+                      </h3>
+
+                      {item.pemateri && (
+                        <p className="text-[11px] text-slate-500 truncate">
+                          Oleh: <span className="font-semibold text-slate-700">{item.pemateri}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {descriptionText && (
+                    <p className="text-xs text-slate-600 leading-relaxed text-justify line-clamp-3 break-words">
+                      {descriptionText}
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="min-w-0 text-[11px] font-medium">
+                    {!itemHasAccess ? (
+                      !isAuthenticated ? (
+                        <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
+                          <Lock size={12} className="shrink-0" />
+                          <span className="truncate">Perlu Login</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                          <Lock size={12} className="shrink-0" />
+                          <span className="truncate">Khusus {ROLE_DISPLAY[normCat] || item.kategori}</span>
+                        </span>
+                      )
+                    ) : (
+                      <span className="text-slate-500">Klik untuk membaca detail</span>
+                    )}
+                  </div>
+
+                  {!itemHasAccess ? (
+                    !isAuthenticated ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowLoginPromptModal(item);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] bg-amber-50 text-amber-800 rounded-xl hover:bg-amber-100 transition-colors border border-amber-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                        title="Login untuk mengakses materi ini"
+                      >
+                        <Lock size={14} />
+                        <span>Log In</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFilter(normCat === 'ptma' ? 'kwarda' : normCat);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] bg-amber-50 text-amber-800 rounded-xl hover:bg-amber-100 transition-colors border border-amber-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                        title={`Memerlukan role ${ROLE_DISPLAY[normCat] || item.kategori}`}
+                      >
+                        <Lock size={14} />
+                        <span>Terkunci</span>
+                      </button>
+                    )
                   ) : (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        const normCat = normalizeTrainingKey(item.kategori) || String(item.kategori || '').toLowerCase().trim();
-                        setFilter(normCat === 'ptma' ? 'kwarda' : normCat);
+                        handleItemClick(item);
                       }}
-                      className="flex flex-col items-center justify-center gap-1 p-2.5 bg-amber-50 text-amber-700 rounded-2xl hover:bg-amber-100 transition-all border border-amber-200 min-w-[76px] active:scale-95 cursor-pointer"
-                      title={`Memerlukan role ${ROLE_DISPLAY[normalizeTrainingKey(item.kategori)] || item.kategori}`}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[36px] bg-emerald-50 text-emerald-800 rounded-xl group-hover:bg-emerald-700 group-hover:text-white transition-colors border border-emerald-200/80 group-hover:border-emerald-700 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                      title="Buka / Baca Materi"
                     >
-                      <Lock size={18} />
-                      <span className="text-[8px] font-black uppercase tracking-tighter">Terkunci</span>
+                      <BookOpen size={14} />
+                      <span>Buka</span>
                     </button>
-                  )
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleItemClick(item);
-                    }}
-                    className="flex flex-col items-center justify-center gap-1 p-2.5 bg-hw-green/10 text-hw-green rounded-2xl hover:bg-hw-green hover:text-white transition-all border border-hw-green/20 min-w-[76px] active:scale-95 cursor-pointer"
-                    title="Buka / Baca Materi"
-                  >
-                    <BookOpen size={18} />
-                    <span className="text-[8px] font-black uppercase tracking-tighter">Buka</span>
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          ))
+                  )}
+                </div>
+              </motion.article>
+            );
+          })
         ) : (
-          <div className="col-span-full text-center py-16 px-10 space-y-4 bg-white rounded-3xl border border-slate-200/80">
+          <div className="col-span-full text-center py-16 px-6 sm:px-10 space-y-4 bg-white rounded-3xl border border-slate-200/80">
             <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto text-slate-300">
               <FileText size={32} />
             </div>
@@ -1033,61 +1089,119 @@ export default function MateriPage() {
       {/* Detail Materi Modal */}
       <AnimatePresence>
         {selectedMateri && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl space-y-4 relative border border-gray-100"
+          <div
+            onClick={() => setSelectedMateri(null)}
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 md:p-6 bg-slate-950/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200/80"
             >
-              <button 
-                onClick={() => setSelectedMateri(null)}
-                className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-600 bg-gray-50 rounded-full"
-              >
-                <X size={18} />
-              </button>
+              {/* Modal Header */}
+              <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-semibold text-slate-500">
+                    <span className="text-emerald-700 font-bold">
+                      {ROLE_DISPLAY[selectedMateri.kategori] || selectedMateri.kategori}
+                    </span>
+                    {selectedMateri.tanggal && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">
+                          {new Date(selectedMateri.tanggal).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      </>
+                    )}
+                    {selectedMateri.pemateri && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-slate-600">Oleh: {selectedMateri.pemateri}</span>
+                      </>
+                    )}
+                  </div>
+                  <h3 className="text-base sm:text-xl font-display font-bold text-slate-900 leading-snug break-words">
+                    {selectedMateri.judul}
+                  </h3>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <span className={`px-3 py-1 rounded-full text-[9px] font-extrabold uppercase tracking-widest ${KATEGORI_COLORS[selectedMateri.kategori] || 'bg-gray-100 text-gray-700'}`}>
-                  {ROLE_DISPLAY[selectedMateri.kategori] || selectedMateri.kategori}
-                </span>
-                {selectedMateri.tanggal && (
-                  <span className="text-[10px] text-gray-400 font-medium">
-                    {new Date(selectedMateri.tanggal).toLocaleDateString('id-ID')}
-                  </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMateri(null)}
+                  aria-label="Tutup detail materi"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200/80 transition-colors shrink-0 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
+                {selectedMateri.coverImage && (
+                  <div className="w-full rounded-2xl bg-slate-50 border border-slate-200/70 p-4 sm:p-5 flex items-center justify-center min-h-[148px] sm:min-h-[192px]">
+                    {!modalImgError ? (
+                      <img
+                        src={getCorsSafeUrl(selectedMateri.coverImage, selectedMateri.updatedAt || selectedMateri.id)}
+                        alt={selectedMateri.judul}
+                        referrerPolicy="no-referrer"
+                        onError={() => setModalImgError(true)}
+                        className="max-h-36 sm:max-h-48 w-auto max-w-full object-contain mx-auto"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-2 text-slate-400 py-4">
+                        <BookOpen size={36} className="text-emerald-600/60" />
+                        <span className="text-xs font-medium text-slate-500">Materi Kepanduan Hizbul Wathan</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-4 sm:p-5 space-y-3">
+                  {(selectedMateri.konten || 'Tidak ada uraian ringkas untuk materi ini.')
+                    .split(/\n\s*\n/)
+                    .map((para) => para.trim())
+                    .filter(Boolean)
+                    .map((para, idx) => (
+                      <p
+                        key={idx}
+                        className="text-xs sm:text-sm text-slate-700 leading-relaxed sm:leading-7 whitespace-pre-line text-justify break-words"
+                      >
+                        {para}
+                      </p>
+                    ))}
+                </div>
+              </div>
+
+              {/* Footer Action */}
+              <div className="px-5 sm:px-6 py-4 border-t border-slate-100 bg-white flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                {selectedMateri.driveUrl ? (
+                  <a
+                    href={selectedMateri.driveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3.5 px-5 min-h-[44px] bg-hw-green text-white text-xs sm:text-sm font-bold rounded-2xl hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <Download size={18} className="shrink-0" />
+                    <span>Buka File / Google Drive</span>
+                    <ExternalLink size={14} className="opacity-80 shrink-0" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMateri(null)}
+                    className="w-full py-3 px-5 min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold rounded-2xl transition-colors cursor-pointer"
+                  >
+                    Tutup
+                  </button>
                 )}
               </div>
-
-              <h3 className="text-lg font-display font-bold text-gray-900 leading-snug">
-                {selectedMateri.judul}
-              </h3>
-
-              {selectedMateri.coverImage && (
-                <div className="rounded-2xl overflow-hidden bg-gray-50 border border-gray-100 max-h-56">
-                  <img 
-                    src={getCorsSafeUrl(selectedMateri.coverImage, selectedMateri.updatedAt || selectedMateri.id)} 
-                    alt={selectedMateri.judul} 
-                    className="w-full h-full object-cover" 
-                  />
-                </div>
-              )}
-
-              <div className="text-xs text-gray-700 leading-relaxed whitespace-pre-line bg-gray-50 p-4 rounded-2xl border border-gray-100/60 max-h-60 overflow-y-auto">
-                {selectedMateri.konten || 'Tidak ada uraian ringkas untuk materi ini.'}
-              </div>
-
-              {selectedMateri.driveUrl && (
-                <a
-                  href={selectedMateri.driveUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-3.5 bg-hw-green text-white text-xs font-bold rounded-2xl hover:bg-emerald-700 transition-all shadow-lg shadow-hw-green/20 flex items-center justify-center gap-2"
-                >
-                  <Download size={18} />
-                  Buka File / Google Drive
-                  <ExternalLink size={14} className="opacity-70" />
-                </a>
-              )}
             </motion.div>
           </div>
         )}
