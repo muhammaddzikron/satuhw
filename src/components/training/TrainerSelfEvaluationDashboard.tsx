@@ -70,15 +70,20 @@ export const TrainerSelfEvaluationDashboard: React.FC<TrainerSelfEvaluationDashb
     return () => unsub();
   }, []);
 
-  // STRICT ISOLATION: Only evaluations explicitly addressed to THIS logged-in trainer
+  const pelatihTrainingEntries = useMemo(
+    () => assignedTrainingEntries.filter((entry) => Boolean(entry?.isPelatih)),
+    [assignedTrainingEntries]
+  );
+
+  // STRICT ISOLATION: Only evaluations explicitly addressed to THIS logged-in Pelatih (Jaya Matahari 1)
   const ownEvaluations = useMemo(
-    () => filterEvaluationsForTrainerUser(allEvaluations, user, assignedTrainingEntries),
-    [allEvaluations, user, assignedTrainingEntries]
+    () => filterEvaluationsForTrainerUser(allEvaluations, user, pelatihTrainingEntries),
+    [allEvaluations, user, pelatihTrainingEntries]
   );
 
   const trainingOptions = useMemo(
     () =>
-      assignedTrainingEntries.map((entry) => ({
+      pelatihTrainingEntries.map((entry) => ({
         trainingId: resolveCanonicalTrainingId(entry.activity),
         trainingName: String(
           entry.activity?.namaKegiatan || entry.activity?.jenisPelatihan || 'Pelatihan HW'
@@ -86,7 +91,7 @@ export const TrainerSelfEvaluationDashboard: React.FC<TrainerSelfEvaluationDashb
         roleInTraining: entry.roleInTraining,
         activity: entry.activity,
       })),
-    [assignedTrainingEntries]
+    [pelatihTrainingEntries]
   );
 
   const filteredOwnEvaluations = useMemo(() => {
@@ -148,6 +153,22 @@ export const TrainerSelfEvaluationDashboard: React.FC<TrainerSelfEvaluationDashb
       setRefreshing(false);
     }
   };
+
+  if (pelatihTrainingEntries.length === 0) {
+    return (
+      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center space-y-2 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+          <Info size={22} />
+        </div>
+        <h3 className="text-base font-bold text-slate-900">
+          Penilaian Pelatih Khusus Role Pelatih (Jaya Matahari 1)
+        </h3>
+        <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+          Fitur Penilaian Pelatih hanya ditujukan bagi Pelatih Utama (role Jaya Matahari 1). Asisten Pelatih tidak termasuk dalam daftar penilaian kinerja pelatih.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5 text-left">

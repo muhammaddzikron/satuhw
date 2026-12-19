@@ -110,7 +110,7 @@ export const AdminTrainerEvaluationPanel: React.FC<AdminTrainerEvaluationPanelPr
 
   useEffect(() => {
     const unsub = trainerEvaluationService.subscribeAllEvaluations((records) => {
-      setEvaluations(records);
+      setEvaluations(records.filter((r) => r.trainerRole !== 'Asisten Pelatih'));
       setLoading(false);
     });
     return () => unsub();
@@ -120,7 +120,7 @@ export const AdminTrainerEvaluationPanel: React.FC<AdminTrainerEvaluationPanelPr
     setRefreshing(true);
     try {
       const fresh = await trainerEvaluationService.getAllEvaluations();
-      setEvaluations(fresh);
+      setEvaluations(fresh.filter((r) => r.trainerRole !== 'Asisten Pelatih'));
       showToast?.('success', 'Data Penilaian Pelatih berhasil disegarkan.');
     } catch {
       showToast?.('error', 'Gagal menyegarkan data Penilaian Pelatih.');
@@ -191,6 +191,7 @@ export const AdminTrainerEvaluationPanel: React.FC<AdminTrainerEvaluationPanelPr
     const q = searchQuery.toLowerCase().trim();
 
     return evaluations.filter((ev) => {
+      if (ev.trainerRole === 'Asisten Pelatih') return false;
       if (filterTrainingId !== 'Semua') {
         const entry = activityTrainerMap.get(filterTrainingId);
         if (!doesEvaluationMatchTraining(ev, filterTrainingId, entry?.trainingName)) {

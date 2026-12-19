@@ -26,6 +26,7 @@ import {
   extractPenugasanWajib2
 } from '../../utils/trainingUtils';
 import { ParticipantEvaluationProgress } from '../../types/trainerEvaluation';
+import { TrainingEvaluationProgress } from '../../types/trainingEvaluation';
 
 interface PenugasanWajib2PanelProps {
   userApp: any;
@@ -45,6 +46,8 @@ interface PenugasanWajib2PanelProps {
   }) => Promise<void>;
   trainerEvaluationContent?: React.ReactNode;
   trainerEvaluationProgress?: ParticipantEvaluationProgress;
+  trainingEvaluationContent?: React.ReactNode;
+  trainingEvaluationProgress?: TrainingEvaluationProgress;
 }
 
 const SYIAR_CHANNELS = [
@@ -167,9 +170,11 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
   trainerOptions,
   onSaveSection,
   trainerEvaluationContent,
-  trainerEvaluationProgress
+  trainerEvaluationProgress,
+  trainingEvaluationContent,
+  trainingEvaluationProgress
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl' | 'penilaian_pelatih'>('syiar');
+  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl' | 'penilaian_pelatih' | 'penilaian_pelatihan'>('syiar');
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [sectionFeedback, setSectionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -429,6 +434,15 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
           label: 'Penilaian Pelatih',
           score: trainerEvaluationProgress?.percentage ?? 0,
           Icon: Star
+        }]
+      : []),
+    ...(trainingEvaluationContent
+      ? [{
+          id: 'penilaian_pelatihan' as const,
+          num: '6',
+          label: 'Penilaian Pelatihan',
+          score: Math.round(trainingEvaluationProgress?.percentage ?? 0),
+          Icon: ClipboardCheck
         }]
       : [])
   ];
@@ -919,6 +933,9 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
 
       {/* SECTION 5: PENILAIAN PELATIH (ADD-ON — INDEPENDENT PROGRESS) */}
       {activeSubTab === 'penilaian_pelatih' && trainerEvaluationContent}
+
+      {/* SECTION 6: PENILAIAN PELATIHAN (ADD-ON — INDEPENDENT PROGRESS) */}
+      {activeSubTab === 'penilaian_pelatihan' && trainingEvaluationContent}
     </div>
   );
 };

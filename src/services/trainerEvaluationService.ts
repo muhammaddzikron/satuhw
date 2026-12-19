@@ -29,6 +29,7 @@ import {
 import {
   AssignedTrainingEntry,
   getActivityTrainerRoles,
+  isJayaMatahari1Member,
 } from '../utils/trainingUtils';
 import { matchesAssignedTrainer } from '../utils/authRoles';
 import { User } from '../types';
@@ -128,9 +129,23 @@ const isMemberExplicitlyInactive = (member: any): boolean => {
   );
 };
 
+const hasMemberRoleInfo = (member: any): boolean => {
+  if (!member) return false;
+  return Boolean(
+    (Array.isArray(member.roles) && member.roles.length > 0) ||
+    member.role ||
+    member.primaryRole ||
+    member.roleUtama ||
+    member.hakAkses ||
+    member.jabatanRole
+  );
+};
+
 /**
- * Resolves the active trainers strictly assigned to a specific training program
- * from existing settings.trainingTrainerConfigs and activity fields.
+ * Resolves the active Pelatih (strictly Pelatih Utama / role Jaya Matahari 1)
+ * assigned to a specific training program from existing settings.trainingTrainerConfigs
+ * and activity fields.
+ * Asisten Pelatih (Jaya Melati 2) are explicitly excluded from Penilaian Pelatih.
  * Never fabricates fallback trainers when none are assigned.
  */
 export const getActiveTrainersForActivity = (
@@ -144,11 +159,12 @@ export const getActiveTrainersForActivity = (
     activity.namaKegiatan || activity.namaPelatihan || activity.jenisPelatihan || 'Pelatihan HW'
   ).trim();
 
-  const { pelatih, asistenPelatih } = getActivityTrainerRoles(activity, settings);
+  // Only take `pelatih` (Pelatih Utama / Jaya Matahari 1); exclude `asistenPelatih`
+  const { pelatih } = getActivityTrainerRoles(activity, settings);
   const seenKeys = new Set<string>();
   const result: ActiveTrainingTrainer[] = [];
 
-  const appendTrainer = (rawName: string, role: 'Pelatih' | 'Asisten Pelatih') => {
+  const appendTrainer = (rawName: string) => {
     const cleanName = String(rawName || '').trim();
     if (!cleanName) return;
     const trainerId = normalizeTrainerIdFromName(cleanName);
@@ -164,11 +180,16 @@ export const getActiveTrainersForActivity = (
       return;
     }
 
+    // Enforce Jaya Matahari 1 role when member role metadata is present
+    if (matchedMember && hasMemberRoleInfo(matchedMember) && !isJayaMatahari1Member(matchedMember)) {
+      return;
+    }
+
     seenKeys.add(trainerId);
     result.push({
       trainerId,
       trainerName: cleanName,
-      role,
+      role: 'Pelatih',
       trainingId,
       trainingName,
       memberId: matchedMember?.id ? String(matchedMember.id) : undefined,
@@ -177,8 +198,7 @@ export const getActiveTrainersForActivity = (
     });
   };
 
-  pelatih.forEach((name) => appendTrainer(name, 'Pelatih'));
-  asistenPelatih.forEach((name) => appendTrainer(name, 'Asisten Pelatih'));
+  pelatih.forEach((name) => appendTrainer(name));
 
   return result;
 };
@@ -297,9 +317,9 @@ export const computeParticipantEvaluationProgress = (
 };
 
 /**
- * Strictly isolates evaluations visible to a logged-in Pelatih.
+ * Strictly isolates evaluations visible to a logged-in Pelatih (Jaya Matahari 1).
  * A trainer can ONLY view evaluations addressed to themselves within trainings
- * where they are assigned — never another trainer's evaluations.
+ * where they are assigned as Pelatih (not Asisten Pelatih) — never another trainer's evaluations.
  */
 export const filterEvaluationsForTrainerUser = (
   allEvaluations: TrainerEvaluationRecord[],
@@ -310,13 +330,19 @@ export const filterEvaluationsForTrainerUser = (
     return [];
   }
 
+  // Only trainings where the user is assigned as Pelatih Utama (exclude Asisten Pelatih)
+  const pelatihEntries = assignedTrainingEntries.filter((entry) => Boolean(entry?.isPelatih));
+  if (pelatihEntries.length === 0) {
+    return [];
+  }
+
   const assignedTrainingIds = new Set(
-    assignedTrainingEntries.map((entry) =>
+    pelatihEntries.map((entry) =>
       slugifyEvaluationKey(resolveCanonicalTrainingId(entry.activity), 100)
     )
   );
   const assignedTrainingNames = new Set(
-    assignedTrainingEntries
+    pelatihEntries
       .map((entry) =>
         String(entry.activity?.namaKegiatan || entry.activity?.jenisPelatihan || '')
           .toLowerCase()
@@ -326,6 +352,7 @@ export const filterEvaluationsForTrainerUser = (
   );
 
   return allEvaluations.filter((ev) => {
+    if (ev.trainerRole === 'Asisten Pelatih') return false;
     const matchesTrainerSelf = matchesAssignedTrainer(ev.trainerName, user);
     if (!matchesTrainerSelf) return false;
 

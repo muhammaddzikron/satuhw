@@ -520,6 +520,32 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "trainingId", "trainingName", "participantId", "participantName", "trainerId", "trainerName", "answers", "suggestions", "completionStatus", "createdAt", "updatedAt"]
+    },
+    "training_evaluations": {
+      "title": "Training Evaluations",
+      "description": "Participant evaluations of overall training program organization and course implementation across 38 indicators (A/B/C/D), optional per-indicator remarks, and overall suggestions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainingId": { "type": "string", "maxLength": 120 },
+        "trainingName": { "type": "string", "maxLength": 240 },
+        "trainingDate": { "type": "string", "maxLength": 120 },
+        "trainingLocation": { "type": "string", "maxLength": 200 },
+        "participantId": { "type": "string", "maxLength": 128 },
+        "participantName": { "type": "string", "maxLength": 160 },
+        "participantEmail": { "type": "string", "maxLength": 160 },
+        "participantNoKta": { "type": "string", "maxLength": 80 },
+        "participantAsalDaerah": { "type": "string", "maxLength": 160 },
+        "evaluationDate": { "type": "string", "maxLength": 64 },
+        "answers": { "type": "object" },
+        "remarks": { "type": "object" },
+        "suggestions": { "type": "string", "maxLength": 4000 },
+        "completionStatus": { "type": "string", "enum": ["not_started", "in_progress", "completed"] },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "trainingId", "trainingName", "participantId", "participantName", "evaluationDate", "answers", "remarks", "suggestions", "completionStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -554,6 +580,10 @@
     "/trainer_evaluations/{evaluationId}": {
       "schema": { "$ref": "#/entities/trainer_evaluations" },
       "description": "Evaluasi kinerja pelatih oleh peserta pelatihan (10 indikator A/B/C/D dan saran)"
+    },
+    "/training_evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/training_evaluations" },
+      "description": "Evaluasi penyelenggaraan dan pelaksanaan pelatihan oleh peserta (38 indikator A/B/C/D, keterangan, dan saran)"
     }
   }
 }

@@ -332,6 +332,117 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Penilaian Pelatihan (Training Program & Course Implementation Evaluations) collection
+    // Deterministic doc ID (trainingId + participantId), strict key/size validation,
+    // draft-save support (in_progress), and terminal locking once completionStatus == 'completed'.
+    function validTrainingEvaluationAnswersShape(ans) {
+      return ans is map
+        && ans.keys().hasAll(['organizer', 'courseImplementation'])
+        && ans.keys().hasOnly(['organizer', 'courseImplementation'])
+        && ans.organizer is map
+        && ans.organizer.keys().hasAll(['secretariat', 'accommodation', 'consumption', 'health'])
+        && ans.organizer.keys().hasOnly(['secretariat', 'accommodation', 'consumption', 'health'])
+        && ans.organizer.secretariat is map
+        && ans.organizer.accommodation is map
+        && ans.organizer.consumption is map
+        && ans.organizer.health is map
+        && ans.courseImplementation is map
+        && ans.courseImplementation.keys().hasAll(['curriculum', 'trainers', 'methodsAndTools', 'atmosphereAndRelationships'])
+        && ans.courseImplementation.keys().hasOnly(['curriculum', 'trainers', 'methodsAndTools', 'atmosphereAndRelationships'])
+        && ans.courseImplementation.curriculum is map
+        && ans.courseImplementation.trainers is map
+        && ans.courseImplementation.methodsAndTools is map
+        && ans.courseImplementation.atmosphereAndRelationships is map;
+    }
+
+    function validCompletedTrainingEvaluationAnswers(ans) {
+      return validTrainingEvaluationAnswersShape(ans)
+        && ans.organizer.secretariat.size() == 3
+        && ans.organizer.accommodation.size() == 9
+        && ans.organizer.consumption.size() == 4
+        && ans.organizer.health.size() == 3
+        && ans.courseImplementation.curriculum.size() == 4
+        && ans.courseImplementation.trainers.size() == 6
+        && ans.courseImplementation.methodsAndTools.size() == 5
+        && ans.courseImplementation.atmosphereAndRelationships.size() == 4;
+    }
+
+    function validTrainingEvaluation(data, evalId) {
+      return data.keys().hasAll([
+          'id',
+          'trainingId',
+          'trainingName',
+          'participantId',
+          'participantName',
+          'evaluationDate',
+          'answers',
+          'remarks',
+          'suggestions',
+          'completionStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'trainingId',
+          'trainingName',
+          'trainingDate',
+          'trainingLocation',
+          'participantId',
+          'participantName',
+          'participantEmail',
+          'participantNoKta',
+          'participantAsalDaerah',
+          'evaluationDate',
+          'answers',
+          'remarks',
+          'suggestions',
+          'completionStatus',
+          'completedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == evalId
+        && data.trainingId is string && data.trainingId.size() > 0 && data.trainingId.size() <= 120
+        && data.trainingName is string && data.trainingName.size() > 0 && data.trainingName.size() <= 240
+        && data.participantId is string && data.participantId.size() > 0 && data.participantId.size() <= 128
+        && data.participantName is string && data.participantName.size() > 0 && data.participantName.size() <= 160
+        && data.evaluationDate is string && data.evaluationDate.size() > 0 && data.evaluationDate.size() <= 64
+        && data.remarks is map && data.remarks.size() <= 38
+        && data.suggestions is string && data.suggestions.size() <= 4000
+        && data.completionStatus in ['in_progress', 'completed']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64
+        && (!('trainingDate' in data) || (data.trainingDate is string && data.trainingDate.size() <= 120))
+        && (!('trainingLocation' in data) || (data.trainingLocation is string && data.trainingLocation.size() <= 200))
+        && (!('participantEmail' in data) || (data.participantEmail is string && data.participantEmail.size() <= 160))
+        && (!('participantNoKta' in data) || (data.participantNoKta is string && data.participantNoKta.size() <= 80))
+        && (!('participantAsalDaerah' in data) || (data.participantAsalDaerah is string && data.participantAsalDaerah.size() <= 160))
+        && (!('completedAt' in data) || (data.completedAt is string && data.completedAt.size() <= 64))
+        && (
+          (data.completionStatus == 'in_progress' && validTrainingEvaluationAnswersShape(data.answers)) ||
+          (data.completionStatus == 'completed' && 'completedAt' in data && data.completedAt.size() > 0 && validCompletedTrainingEvaluationAnswers(data.answers))
+        );
+    }
+
+    match /training_evaluations/{evaluationId} {
+      allow read: if true;
+      allow create: if evaluationId.size() > 0
+        && evaluationId.size() <= 160
+        && evaluationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validTrainingEvaluation(request.resource.data, evaluationId);
+      allow update: if evaluationId.size() > 0
+        && evaluationId.size() <= 160
+        && evaluationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && resource.data.completionStatus != 'completed'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.trainingId == resource.data.trainingId
+        && request.resource.data.participantId == resource.data.participantId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validTrainingEvaluation(request.resource.data, evaluationId);
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

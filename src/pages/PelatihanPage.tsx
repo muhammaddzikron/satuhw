@@ -36,7 +36,8 @@ import {
   Share2,
   Upload,
   Trash2,
-  Star
+  Star,
+  ClipboardCheck
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -46,8 +47,14 @@ import { getCorsSafeUrl, getDriveDirectLink, cn } from '../lib/utils';
 import { ParticipantTestModal } from '../components/training/ParticipantTestModal';
 import { PenugasanWajib2Panel } from '../components/training/PenugasanWajib2Panel';
 import { ParticipantTrainerEvaluationPanel } from '../components/training/ParticipantTrainerEvaluationPanel';
+import { ParticipantTrainingEvaluationPanel } from '../components/training/ParticipantTrainingEvaluationPanel';
 import { PelatihanPiagamView } from '../components/training/PelatihanPiagamView';
 import { TrainerEvaluationRecord } from '../types/trainerEvaluation';
+import {
+  TrainingEvaluationRecord,
+  computeTrainingEvaluationProgress,
+  formatIndonesianPercent
+} from '../types/trainingEvaluation';
 import {
   computeParticipantEvaluationProgress,
   getActiveTrainersForActivity,
@@ -55,6 +62,7 @@ import {
   resolveCanonicalTrainingId,
   trainerEvaluationService
 } from '../services/trainerEvaluationService';
+import { trainingEvaluationService } from '../services/trainingEvaluationService';
 import { buildDefaultPelatihanPiagamData } from '../utils/pelatihanPiagamGenerator';
 import { 
   DEFAULT_PRE_TEST_SETTINGS, 
@@ -191,8 +199,9 @@ export default function PelatihanPage() {
   };
   
   // Tab within verified participant portal
-  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'piagam'>('materi');
+  const [activeTab, setActiveTab] = useState<'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'piagam'>('materi');
   const [participantTrainerEvaluations, setParticipantTrainerEvaluations] = useState<TrainerEvaluationRecord[]>([]);
+  const [participantTrainingEvaluation, setParticipantTrainingEvaluation] = useState<TrainingEvaluationRecord | null>(null);
   const [allMateriRaw, setAllMateriRaw] = useState<any[]>([]);
   const [materiList, setMateriList] = useState<any[]>([]);
   const [loadingMateri, setLoadingMateri] = useState(false);
@@ -849,7 +858,7 @@ export default function PelatihanPage() {
       ? applications.filter((a: any) => isUserAppMatch(a, user) && isActiveRegisteredTrainingApp(a, getDeletedTrainingIdsSet()))
       : [];
 
-  const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'piagam' = 'materi') => {
+  const openApprovedPortal = (app: any, targetTab: 'materi' | 'presensi' | 'tugas' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'piagam' = 'materi') => {
     const resolved = resolveTrainingRoleFromApp(app, trainingActivities);
     const normLevel = resolved.roleKey;
     const matchedAct =
@@ -887,16 +896,27 @@ export default function PelatihanPage() {
   useEffect(() => {
     if (!portalCanonicalTrainingId || !portalCanonicalParticipantId) {
       setParticipantTrainerEvaluations([]);
+      setParticipantTrainingEvaluation(null);
       return;
     }
-    const unsub = trainerEvaluationService.subscribeParticipantEvaluations(
+    const unsubTrainer = trainerEvaluationService.subscribeParticipantEvaluations(
       portalCanonicalTrainingId,
       portalCanonicalParticipantId,
       (records) => {
         setParticipantTrainerEvaluations(records);
       }
     );
-    return () => unsub();
+    const unsubTraining = trainingEvaluationService.subscribeParticipantEvaluation(
+      portalCanonicalTrainingId,
+      portalCanonicalParticipantId,
+      (record) => {
+        setParticipantTrainingEvaluation(record);
+      }
+    );
+    return () => {
+      unsubTrainer();
+      unsubTraining();
+    };
   }, [portalCanonicalTrainingId, portalCanonicalParticipantId]);
 
   // Check if user is verified for a specific activity or training level
@@ -1854,50 +1874,59 @@ export default function PelatihanPage() {
                 </div>
 
                 {/* Quick Access Menu Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-1">
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=peserta"
-                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">👥</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">1. Aktivasi Peserta</span>
-                  </Link>
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=presensi"
-                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">📝</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">2. Presensi</span>
-                  </Link>
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=ujian"
-                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">📑</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">3. Penugasan Wajib 1</span>
-                  </Link>
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=tugas2"
-                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">📋</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">4. Penugasan Wajib 2</span>
-                  </Link>
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=penilaian_pelatih"
-                    className="p-2.5 bg-white/15 hover:bg-white/25 rounded-xl backdrop-blur-xs border border-amber-200/40 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">🌟</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-white">5. Penilaian Pelatih</span>
-                  </Link>
-                  <Link
-                    to="/admin?tab=pelatihan&subtab=evaluasi"
-                    className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
-                  >
-                    <span className="text-lg group-hover:scale-110 transition-transform">⭐</span>
-                    <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">6. Evaluasi &amp; Piagam</span>
-                  </Link>
-                </div>
+                {(() => {
+                  const hasPelatihRole = assignedEntries.some((entry) => entry.isPelatih);
+                  return (
+                    <div className={cn('grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1', hasPelatihRole ? 'lg:grid-cols-6' : 'lg:grid-cols-5')}>
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=peserta"
+                        className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">👥</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">1. Aktivasi Peserta</span>
+                      </Link>
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=presensi"
+                        className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">📝</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">2. Presensi</span>
+                      </Link>
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=ujian"
+                        className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">📑</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">3. Penugasan Wajib 1</span>
+                      </Link>
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=tugas2"
+                        className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">📋</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">4. Penugasan Wajib 2</span>
+                      </Link>
+                      {hasPelatihRole && (
+                        <Link
+                          to="/admin?tab=pelatihan&subtab=penilaian_pelatih"
+                          className="p-2.5 bg-white/15 hover:bg-white/25 rounded-xl backdrop-blur-xs border border-amber-200/40 flex flex-col items-center text-center transition-all group"
+                        >
+                          <span className="text-lg group-hover:scale-110 transition-transform">🌟</span>
+                          <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-white">5. Penilaian Pelatih</span>
+                        </Link>
+                      )}
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=evaluasi"
+                        className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">⭐</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">
+                          {hasPelatihRole ? '6. Evaluasi & Piagam' : '5. Evaluasi & Piagam'}
+                        </span>
+                      </Link>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -2676,6 +2705,39 @@ export default function PelatihanPage() {
                   />
                 );
 
+                const trainingEvalProgress = computeTrainingEvaluationProgress(
+                  participantTrainingEvaluation?.answers,
+                  participantTrainingEvaluation?.completionStatus
+                );
+                const portalTrainingDate =
+                  selectedActivity?.tanggalPelatihan ||
+                  (selectedActivity as any)?.tanggal ||
+                  userApp?.tanggalPelatihan ||
+                  '';
+                const portalTrainingLocation =
+                  selectedActivity?.lokasiPelatihan ||
+                  (selectedActivity as any)?.lokasi ||
+                  userApp?.lokasiPelatihan ||
+                  '';
+                const trainingEvaluationPanelNode = (
+                  <ParticipantTrainingEvaluationPanel
+                    trainingId={portalCanonicalTrainingId}
+                    trainingName={portalTrainingName}
+                    trainingDate={portalTrainingDate}
+                    trainingLocation={portalTrainingLocation}
+                    participantId={portalCanonicalParticipantId}
+                    participantName={detectedParticipantName}
+                    participantEmail={userApp?.email || (!isSuperAdminPreviewMode ? user?.email : undefined)}
+                    participantNoKta={userApp?.noKta || userApp?.nomorKta || (!isSuperAdminPreviewMode ? user?.noKta : undefined)}
+                    participantAsalDaerah={userApp?.asalDaerah || (!isSuperAdminPreviewMode ? user?.asalKwarda : undefined)}
+                    evaluation={participantTrainingEvaluation}
+                    isPreviewMode={isSuperAdminPreviewMode}
+                    onEvaluationSaved={(savedRecord) => {
+                      setParticipantTrainingEvaluation(savedRecord);
+                    }}
+                  />
+                );
+
                 return (
                   <div className="space-y-4">
                     <div className="space-y-2">
@@ -2684,10 +2746,10 @@ export default function PelatihanPage() {
                           Menu & Fitur Portal Peserta Pelatihan
                         </span>
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                          6 Menu Pelatihan · Sinkron Realtime
+                          7 Menu Pelatihan · Sinkron Realtime
                         </span>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
                         {[
                           { id: 'materi', title: '1. Materi Pelatihan', sub: 'Modul & PDF Ajar', icon: BookOpen, color: 'bg-emerald-600' },
                           { id: 'presensi', title: '2. Presensi', sub: `Kehadiran: ${attendancePercentage}%`, icon: CheckCircle2, color: 'bg-teal-600' },
@@ -2704,7 +2766,20 @@ export default function PelatihanPage() {
                             color: 'bg-emerald-700',
                             progressPct: trainerEvalProgress.totalTrainers > 0 ? trainerEvalProgress.percentage : undefined
                           },
-                          { id: 'piagam', title: '6. Piagam Pelatihan', sub: isPiagamValidated ? `Terbit ✓ (${evalSummary.finalScore}%)` : `Progres: ${evalSummary.finalScore}%`, icon: Award, color: 'bg-amber-600' }
+                          {
+                            id: 'penilaian_pelatihan',
+                            title: '6. Penilaian Pelatihan',
+                            sub:
+                              trainingEvalProgress.isComplete
+                                ? 'Selesai ✓ (38/38 · 100%)'
+                                : trainingEvalProgress.answeredCount > 0
+                                  ? `Lanjutkan · ${trainingEvalProgress.answeredCount}/38 (${formatIndonesianPercent(trainingEvalProgress.percentage)})`
+                                  : 'Evaluasi penyelenggaraan & pelaksanaan pelatihan',
+                            icon: ClipboardCheck,
+                            color: 'bg-teal-700',
+                            progressPct: trainingEvalProgress.percentage
+                          },
+                          { id: 'piagam', title: '7. Piagam Pelatihan', sub: isPiagamValidated ? `Terbit ✓ (${evalSummary.finalScore}%)` : `Progres: ${evalSummary.finalScore}%`, icon: Award, color: 'bg-amber-600' }
                         ].map((tab: any) => {
                           const Icon = tab.icon;
                           const isActive = activeTab === tab.id;
@@ -3981,6 +4056,8 @@ export default function PelatihanPage() {
                               onSaveSection={handleSavePenugasanWajib2Section}
                               trainerEvaluationContent={trainerEvaluationPanelNode}
                               trainerEvaluationProgress={trainerEvalProgress}
+                              trainingEvaluationContent={trainingEvaluationPanelNode}
+                              trainingEvaluationProgress={trainingEvalProgress}
                             />
                           </motion.div>
                         );
@@ -3993,7 +4070,14 @@ export default function PelatihanPage() {
                         </motion.div>
                       )}
 
-                      {/* 6. PIAGAM PELATIHAN (SINKRON REALTIME DENGAN ADMIN) TAB */}
+                      {/* 6. PENILAIAN PELATIHAN (ADD-ON — 38 INDIKATOR REALTIME) TAB */}
+                      {activeTab === 'penilaian_pelatihan' && (
+                        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+                          {trainingEvaluationPanelNode}
+                        </motion.div>
+                      )}
+
+                      {/* 7. PIAGAM PELATIHAN (SINKRON REALTIME DENGAN ADMIN) TAB */}
                       {activeTab === 'piagam' && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
                           {isPiagamValidated ? (

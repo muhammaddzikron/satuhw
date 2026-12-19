@@ -264,6 +264,7 @@ import {
   AlignJustify,
   Bot,
   ClipboardList,
+  ClipboardCheck,
   Star
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
@@ -322,6 +323,7 @@ import { RekapPresensiPanel } from '../components/training/RekapPresensiPanel';
 import { RekapEvaluasiPanel } from '../components/training/RekapEvaluasiPanel';
 import { AdminPenugasanWajib2Panel } from '../components/training/AdminPenugasanWajib2Panel';
 import { AdminTrainerEvaluationPanel } from '../components/training/AdminTrainerEvaluationPanel';
+import { AdminTrainingEvaluationPanel } from '../components/training/AdminTrainingEvaluationPanel';
 import { TrainerSelfEvaluationDashboard } from '../components/training/TrainerSelfEvaluationDashboard';
 import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
 import {
@@ -684,7 +686,7 @@ export default function AdminDashboard() {
       const subtabParam = searchParams.get('subtab');
       if (tab === 'tugas') {
         setTrainingSubTab('ujian');
-      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(subtabParam)) {
+      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi'].includes(subtabParam)) {
         setTrainingSubTab(subtabParam as any);
       }
       if (search) setTrainingSearchQuery(search);
@@ -1062,9 +1064,9 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'evaluasi'>(() => {
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'evaluasi'>(() => {
     const sub = searchParams.get('subtab');
-    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(sub)) {
+    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi'].includes(sub)) {
       return sub as any;
     }
     return searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta';
@@ -9415,17 +9417,37 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         iconBg: 'bg-indigo-600',
                         hoverClass: 'hover:border-indigo-300 hover:bg-indigo-50/40'
                       },
-                      {
-                        id: 'penilaian_pelatih',
-                        title: isPelatihOnly ? '5. Penilaian Saya' : '5. Penilaian Pelatih',
-                        sub: isPelatihOnly ? 'Evaluasi Peserta untuk Anda' : 'Rekap, Grafik & Ekspor',
-                        icon: Star,
-                        iconBg: 'bg-emerald-700',
-                        hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
-                      },
+                      ...(!isPelatihOnly || assignedTrainingEntries.some((e) => e.isPelatih)
+                        ? [
+                            {
+                              id: 'penilaian_pelatih',
+                              title: isPelatihOnly ? '5. Penilaian Saya' : '5. Penilaian Pelatih',
+                              sub: isPelatihOnly ? 'Evaluasi Peserta untuk Anda' : 'Rekap, Grafik & Ekspor',
+                              icon: Star,
+                              iconBg: 'bg-emerald-700',
+                              hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
+                            }
+                          ]
+                        : []),
+                      ...(!isPelatihOnly
+                        ? [
+                            {
+                              id: 'penilaian_pelatihan',
+                              title: '6. Penilaian Pelatihan',
+                              sub: '38 Indikator · Grafik & Ekspor',
+                              icon: ClipboardCheck,
+                              iconBg: 'bg-teal-700',
+                              hoverClass: 'hover:border-teal-300 hover:bg-teal-50/40'
+                            }
+                          ]
+                        : []),
                       {
                         id: 'evaluasi',
-                        title: '6. Evaluasi & Piagam',
+                        title: !isPelatihOnly
+                          ? '7. Evaluasi & Piagam'
+                          : assignedTrainingEntries.some((e) => e.isPelatih)
+                            ? '6. Evaluasi & Piagam'
+                            : '5. Evaluasi & Piagam',
                         sub: `Nilai Akhir · ${piagamIssuedCount} Piagam Terbit`,
                         icon: Award,
                         iconBg: 'bg-amber-600',
@@ -9440,10 +9462,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             Menu Peserta &amp; Evaluasi Pelatihan
                           </span>
                           <span className="text-slate-500 tabular-nums">
-                            6 Menu · Sinkron Realtime
+                            {subMenus.length} Menu · Sinkron Realtime
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                        <div
+                          className={cn(
+                            'grid grid-cols-2 sm:grid-cols-3 gap-3',
+                            subMenus.length >= 7
+                              ? 'lg:grid-cols-7'
+                              : subMenus.length >= 6
+                                ? 'lg:grid-cols-6'
+                                : 'lg:grid-cols-5'
+                          )}
+                        >
                           {subMenus.map((sub) => {
                             const Icon = sub.icon;
                             const isActive = trainingSubTab === sub.id;
@@ -9804,12 +9835,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       showToast={showToast}
                       trainerEvaluationContent={
                         isPelatihOnly ? (
-                          <TrainerSelfEvaluationDashboard
-                            user={user}
-                            assignedTrainingEntries={assignedTrainingEntries}
-                            scopedTrainingApps={scopedTrainingApps}
-                            allTrainingActivities={allTrainingActivitiesList}
-                          />
+                          assignedTrainingEntries.some((e) => e.isPelatih) ? (
+                            <TrainerSelfEvaluationDashboard
+                              user={user}
+                              assignedTrainingEntries={assignedTrainingEntries}
+                              scopedTrainingApps={scopedTrainingApps}
+                              allTrainingActivities={allTrainingActivitiesList}
+                            />
+                          ) : undefined
                         ) : (
                           <AdminTrainerEvaluationPanel
                             trainingApps={scopedTrainingApps}
@@ -9820,6 +9853,16 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             showToast={showToast}
                           />
                         )
+                      }
+                      trainingEvaluationContent={
+                        !isPelatihOnly ? (
+                          <AdminTrainingEvaluationPanel
+                            trainingApps={scopedTrainingApps}
+                            trainingActivities={scopedTrainingActivities}
+                            memberLookupMap={trainingMemberLookupMap}
+                            showToast={showToast}
+                          />
+                        ) : undefined
                       }
                     />
                   )}
@@ -9842,6 +9885,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         showToast={showToast}
                       />
                     )
+                  )}
+
+                  {trainingSubTab === 'penilaian_pelatihan' && !isPelatihOnly && (
+                    <AdminTrainingEvaluationPanel
+                      trainingApps={scopedTrainingApps}
+                      trainingActivities={scopedTrainingActivities}
+                      memberLookupMap={trainingMemberLookupMap}
+                      showToast={showToast}
+                    />
                   )}
 
                   {trainingSubTab === 'evaluasi' && (
