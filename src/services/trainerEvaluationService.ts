@@ -22,6 +22,7 @@ import {
   ActiveTrainingTrainer,
   ParticipantEvaluationProgress,
   TRAINER_EVALUATION_INDICATORS,
+  GRADE_WEIGHT_MAP,
   TrainerEvaluationAnswers,
   TrainerEvaluationRecord,
   isValidTrainerRatingGrade,
@@ -33,6 +34,14 @@ import {
 } from '../utils/trainingUtils';
 import { matchesAssignedTrainer } from '../utils/authRoles';
 import { User } from '../types';
+import { createSpreadsheetRealtimeChannel } from './trainingRealtimeService';
+import {
+  TRAINER_EVAL_SYNC_CHANNEL,
+  fetchTrainerEvaluationsFromSheets,
+  mergeNonDestructiveById,
+  mirrorMissingRecordsToSheets,
+  pushTrainerEvaluationToSheets,
+} from './trainingSpreadsheetSync';
 
 export const TRAINER_EVALUATIONS_COLLECTION = 'trainer_evaluations';
 export const TRAINER_EVALUATIONS_EVENT = 'trainer_evaluations_updated';
@@ -551,6 +560,7 @@ export const trainerEvaluationService = {
         updatedAt: nowIso,
       };
 
+      let firestoreSaved = false;
       if (!isFirestoreQuotaPaused()) {
         const docRef = doc(db, TRAINER_EVALUATIONS_COLLECTION, docId);
         try {
@@ -563,6 +573,7 @@ export const trainerEvaluationService = {
             throw new Error(`Penilaian untuk ${allowedTrainer.trainerName} sudah pernah dikirim dan tersimpan.`);
           }
           await setDoc(docRef, payload);
+          firestoreSaved = true;
         } catch (err: any) {
           if (err instanceof Error && err.message.includes('sudah pernah dikirim')) {
             throw err;
@@ -570,9 +581,28 @@ export const trainerEvaluationService = {
           if (isFirestoreQuotaError(err)) {
             markFirestoreQuotaExceeded();
           } else {
-            handleFirestoreError(err, OperationType.CREATE, `${TRAINER_EVALUATIONS_COLLECTION}/${docId}`);
+            console.warn('[trainerEvaluationService] Firestore write warning, continuing to Spreadsheet:', err?.message || err);
           }
         }
+      }
+
+      const avgScore = Number(
+        (
+          TRAINER_EVALUATION_INDICATORS.reduce(
+            (sum, ind) => sum + (GRADE_WEIGHT_MAP[validatedAnswers[ind.key]] || 0),
+            0
+          ) / TRAINER_EVALUATION_INDICATORS.length
+        ).toFixed(2)
+      );
+
+      // Realtime non-destructive push to Google Spreadsheet (Penilaian_Pelatih) with automatic retry queue
+      const sheetSync = await pushTrainerEvaluationToSheets({
+        ...payload,
+        averageScore: avgScore,
+      });
+
+      if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued) {
+        throw new Error('Gagal menyimpan penilaian pelatih. Periksa koneksi internet Anda lalu coba lagi.');
       }
 
       upsertCacheRecord(payload);
@@ -584,50 +614,84 @@ export const trainerEvaluationService = {
 
   /**
    * Fetches evaluations for a specific participant & training program (one-time).
+   * Non-destructively merges Firestore + Google Spreadsheet + local cache.
    */
   async getParticipantEvaluations(
     trainingId: string,
     participantId: string
   ): Promise<TrainerEvaluationRecord[]> {
-    const localFiltered = readLocalCache().filter(
+    const localAll = readLocalCache();
+    const localFiltered = localAll.filter(
       (ev) =>
         doesEvaluationMatchTraining(ev, trainingId) &&
         ev.participantId === participantId
     );
-    if (isFirestoreQuotaPaused() || !trainingId || !participantId) {
+    if (!trainingId || !participantId) {
       return localFiltered;
     }
-    try {
-      const q = query(
-        collection(db, TRAINER_EVALUATIONS_COLLECTION),
-        where('participantId', '==', participantId),
-        limit(100)
-      );
-      const snap = await getDocs(q);
-      const remote: TrainerEvaluationRecord[] = [];
-      snap.forEach((docSnap) => {
-        const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
-        if (norm) remote.push(norm);
-      });
-      if (remote.length > 0) {
-        const mergedMap = new Map<string, TrainerEvaluationRecord>();
-        readLocalCache().forEach((item) => mergedMap.set(item.id, item));
-        remote.forEach((item) => mergedMap.set(item.id, item));
-        writeLocalCache(Array.from(mergedMap.values()));
-      }
-      return remote.filter((ev) => doesEvaluationMatchTraining(ev, trainingId));
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markFirestoreQuotaExceeded();
-        return localFiltered;
-      }
-      console.warn('Gagal memuat penilaian pelatih peserta dari Firestore, memakai cache lokal:', err);
-      return localFiltered;
+
+    const [firestoreList, sheetRaw] = await Promise.all([
+      (async (): Promise<TrainerEvaluationRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(
+            collection(db, TRAINER_EVALUATIONS_COLLECTION),
+            where('participantId', '==', participantId),
+            limit(100)
+          );
+          const snap = await getDocs(q);
+          const remote: TrainerEvaluationRecord[] = [];
+          snap.forEach((docSnap) => {
+            const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
+            if (norm) remote.push(norm);
+          });
+          return remote;
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          else console.warn('Gagal memuat penilaian pelatih peserta dari Firestore:', err);
+          return [];
+        }
+      })(),
+      fetchTrainerEvaluationsFromSheets({ trainingId, participantId }).catch(() => null),
+    ]);
+
+    const sheetList: TrainerEvaluationRecord[] = Array.isArray(sheetRaw)
+      ? sheetRaw
+          .map((item) => normalizeFirestoreRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainerEvaluationRecord => Boolean(x))
+      : [];
+
+    const mergedAll = mergeNonDestructiveById([localAll, sheetList, firestoreList]);
+    writeLocalCache(mergedAll);
+
+    if (firestoreList.length > 0 && sheetRaw !== null) {
+      mirrorMissingRecordsToSheets(
+        'trainer_eval',
+        firestoreList,
+        sheetList,
+        (rec) => {
+          const avg = Number(
+            (
+              TRAINER_EVALUATION_INDICATORS.reduce(
+                (sum, ind) => sum + (GRADE_WEIGHT_MAP[rec.answers[ind.key]] || 0),
+                0
+              ) / TRAINER_EVALUATION_INDICATORS.length
+            ).toFixed(2)
+          );
+          return pushTrainerEvaluationToSheets({ ...rec, averageScore: avg });
+        }
+      ).catch(() => {});
     }
+
+    return mergedAll.filter(
+      (ev) =>
+        doesEvaluationMatchTraining(ev, trainingId) &&
+        ev.participantId === participantId
+    );
   },
 
   /**
-   * Subscribes to realtime updates for a participant's own evaluations.
+   * Subscribes to realtime updates for a participant's own evaluations (Firestore + Spreadsheet).
    */
   subscribeParticipantEvaluations(
     trainingId: string,
@@ -650,50 +714,67 @@ export const trainerEvaluationService = {
       window.addEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
     }
 
-    if (isFirestoreQuotaPaused() || !participantId) {
-      return () => {
-        if (typeof window !== 'undefined') {
-          window.removeEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
+    let unsubFirestore: Unsubscribe = () => {};
+    if (!isFirestoreQuotaPaused() && participantId) {
+      const q = query(
+        collection(db, TRAINER_EVALUATIONS_COLLECTION),
+        where('participantId', '==', participantId),
+        limit(100)
+      );
+
+      unsubFirestore = onSnapshot(
+        q,
+        (snap) => {
+          const remote: TrainerEvaluationRecord[] = [];
+          snap.forEach((docSnap) => {
+            const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
+            if (norm) remote.push(norm);
+          });
+          const mergedAll = mergeNonDestructiveById([readLocalCache(), remote]);
+          writeLocalCache(mergedAll);
+          emitFromCache();
+        },
+        (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+            emitFromCache();
+            return;
+          }
+          try {
+            handleFirestoreError(error, OperationType.LIST, TRAINER_EVALUATIONS_COLLECTION);
+          } catch {
+            emitFromCache();
+          }
         }
-      };
+      );
     }
 
-    const q = query(
-      collection(db, TRAINER_EVALUATIONS_COLLECTION),
-      where('participantId', '==', participantId),
-      limit(100)
-    );
-
-    const unsubFirestore = onSnapshot(
-      q,
-      (snap) => {
-        const remote: TrainerEvaluationRecord[] = [];
-        snap.forEach((docSnap) => {
-          const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
-          if (norm) remote.push(norm);
-        });
-        const mergedMap = new Map<string, TrainerEvaluationRecord>();
-        readLocalCache().forEach((item) => mergedMap.set(item.id, item));
-        remote.forEach((item) => mergedMap.set(item.id, item));
-        writeLocalCache(Array.from(mergedMap.values()));
-        onData(remote.filter((ev) => doesEvaluationMatchTraining(ev, trainingId)));
+    // Realtime Google Spreadsheet polling + BroadcastChannel sync
+    const sheetChannel = createSpreadsheetRealtimeChannel<TrainerEvaluationRecord[]>({
+      channelName: TRAINER_EVAL_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        if (!participantId) return readLocalCache();
+        const sheetRaw = await fetchTrainerEvaluationsFromSheets({ trainingId, participantId });
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetList = sheetRaw
+          .map((item) => normalizeFirestoreRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainerEvaluationRecord => Boolean(x));
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetList]);
+        writeLocalCache(merged);
+        return merged;
       },
-      (error) => {
-        if (isFirestoreQuotaError(error)) {
-          markFirestoreQuotaExceeded();
-          emitFromCache();
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, TRAINER_EVALUATIONS_COLLECTION);
-        } catch {
-          emitFromCache();
-        }
-      }
-    );
+    });
+
+    const unsubSheet = sheetChannel.subscribe(() => {
+      emitFromCache();
+    });
 
     return () => {
       unsubFirestore();
+      unsubSheet();
       if (typeof window !== 'undefined') {
         window.removeEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
       }
@@ -702,33 +783,66 @@ export const trainerEvaluationService = {
 
   /**
    * Fetches all evaluations (Admin / Trainer dashboard — role scoping applied by caller & helper).
+   * Non-destructively merges Firestore + Google Spreadsheet + local cache.
    */
   async getAllEvaluations(): Promise<TrainerEvaluationRecord[]> {
     const cached = readLocalCache();
-    if (isFirestoreQuotaPaused()) return cached;
-    try {
-      const q = query(collection(db, TRAINER_EVALUATIONS_COLLECTION), limit(1000));
-      const snap = await getDocs(q);
-      const remote: TrainerEvaluationRecord[] = [];
-      snap.forEach((docSnap) => {
-        const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
-        if (norm) remote.push(norm);
-      });
-      remote.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-      writeLocalCache(remote);
-      return remote;
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markFirestoreQuotaExceeded();
-        return cached;
-      }
-      console.warn('Gagal memuat seluruh penilaian pelatih dari Firestore:', err);
-      return cached;
+    const [firestoreList, sheetRaw] = await Promise.all([
+      (async (): Promise<TrainerEvaluationRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(collection(db, TRAINER_EVALUATIONS_COLLECTION), limit(1000));
+          const snap = await getDocs(q);
+          const remote: TrainerEvaluationRecord[] = [];
+          snap.forEach((docSnap) => {
+            const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
+            if (norm) remote.push(norm);
+          });
+          return remote;
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          else console.warn('Gagal memuat seluruh penilaian pelatih dari Firestore:', err);
+          return [];
+        }
+      })(),
+      fetchTrainerEvaluationsFromSheets().catch(() => null),
+    ]);
+
+    const sheetList: TrainerEvaluationRecord[] = Array.isArray(sheetRaw)
+      ? sheetRaw
+          .map((item) => normalizeFirestoreRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainerEvaluationRecord => Boolean(x))
+      : [];
+
+    const merged = mergeNonDestructiveById([cached, sheetList, firestoreList]).sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    );
+    writeLocalCache(merged);
+
+    if (firestoreList.length > 0 && sheetRaw !== null) {
+      mirrorMissingRecordsToSheets(
+        'trainer_eval',
+        firestoreList,
+        sheetList,
+        (rec) => {
+          const avg = Number(
+            (
+              TRAINER_EVALUATION_INDICATORS.reduce(
+                (sum, ind) => sum + (GRADE_WEIGHT_MAP[rec.answers[ind.key]] || 0),
+                0
+              ) / TRAINER_EVALUATION_INDICATORS.length
+            ).toFixed(2)
+          );
+          return pushTrainerEvaluationToSheets({ ...rec, averageScore: avg });
+        }
+      ).catch(() => {});
     }
+
+    return merged;
   },
 
   /**
-   * Realtime subscription for Admin & Trainer dashboards (bounded with limit).
+   * Realtime subscription for Admin & Trainer dashboards (Firestore + Google Spreadsheet).
    */
   subscribeAllEvaluations(
     onData: (records: TrainerEvaluationRecord[]) => void
@@ -747,43 +861,88 @@ export const trainerEvaluationService = {
       window.addEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
     }
 
-    if (isFirestoreQuotaPaused()) {
-      return () => {
-        if (typeof window !== 'undefined') {
-          window.removeEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
+    let latestFirestore: TrainerEvaluationRecord[] = [];
+    let unsubFirestore: Unsubscribe = () => {};
+
+    if (!isFirestoreQuotaPaused()) {
+      const q = query(collection(db, TRAINER_EVALUATIONS_COLLECTION), limit(1000));
+      unsubFirestore = onSnapshot(
+        q,
+        (snap) => {
+          const remote: TrainerEvaluationRecord[] = [];
+          snap.forEach((docSnap) => {
+            const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
+            if (norm) remote.push(norm);
+          });
+          latestFirestore = remote;
+          const merged = mergeNonDestructiveById([readLocalCache(), remote]).sort(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+          );
+          writeLocalCache(merged);
+          onData(merged);
+        },
+        (error) => {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+            emitFromCache();
+            return;
+          }
+          try {
+            handleFirestoreError(error, OperationType.LIST, TRAINER_EVALUATIONS_COLLECTION);
+          } catch {
+            emitFromCache();
+          }
         }
-      };
+      );
     }
 
-    const q = query(collection(db, TRAINER_EVALUATIONS_COLLECTION), limit(1000));
-    const unsubFirestore = onSnapshot(
-      q,
-      (snap) => {
-        const remote: TrainerEvaluationRecord[] = [];
-        snap.forEach((docSnap) => {
-          const norm = normalizeFirestoreRecord(docSnap.id, docSnap.data());
-          if (norm) remote.push(norm);
-        });
-        remote.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-        writeLocalCache(remote);
-        onData(remote);
+    // Realtime Google Spreadsheet polling + non-destructive backfill of any Firestore-only rows
+    const sheetChannel = createSpreadsheetRealtimeChannel<TrainerEvaluationRecord[]>({
+      channelName: TRAINER_EVAL_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        const sheetRaw = await fetchTrainerEvaluationsFromSheets();
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetList = sheetRaw
+          .map((item) => normalizeFirestoreRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainerEvaluationRecord => Boolean(x));
+
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetList, latestFirestore]).sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+        );
+        writeLocalCache(merged);
+
+        if (latestFirestore.length > 0) {
+          mirrorMissingRecordsToSheets(
+            'trainer_eval',
+            latestFirestore,
+            sheetList,
+            (rec) => {
+              const avg = Number(
+                (
+                  TRAINER_EVALUATION_INDICATORS.reduce(
+                    (sum, ind) => sum + (GRADE_WEIGHT_MAP[rec.answers[ind.key]] || 0),
+                    0
+                  ) / TRAINER_EVALUATION_INDICATORS.length
+                ).toFixed(2)
+              );
+              return pushTrainerEvaluationToSheets({ ...rec, averageScore: avg });
+            }
+          ).catch(() => {});
+        }
+        return merged;
       },
-      (error) => {
-        if (isFirestoreQuotaError(error)) {
-          markFirestoreQuotaExceeded();
-          emitFromCache();
-          return;
-        }
-        try {
-          handleFirestoreError(error, OperationType.LIST, TRAINER_EVALUATIONS_COLLECTION);
-        } catch {
-          emitFromCache();
-        }
-      }
-    );
+    });
+
+    const unsubSheet = sheetChannel.subscribe((records) => {
+      onData(records);
+    });
 
     return () => {
       unsubFirestore();
+      unsubSheet();
       if (typeof window !== 'undefined') {
         window.removeEventListener(TRAINER_EVALUATIONS_EVENT, handleLocalEvent);
       }

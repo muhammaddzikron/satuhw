@@ -10,6 +10,9 @@ import {
 import {
   db,
   handleFirestoreError,
+  isFirestoreQuotaError,
+  isFirestoreQuotaPaused,
+  markFirestoreQuotaExceeded,
   OperationType,
 } from '../lib/firebase';
 import {
@@ -29,6 +32,14 @@ import {
   normalizeDocumentChecklist,
   normalizeNonNegativeInt,
 } from '../types/trainingSupervisorForm';
+import { createSpreadsheetRealtimeChannel } from './trainingRealtimeService';
+import {
+  SUPERVISOR_FORM_SYNC_CHANNEL,
+  fetchSupervisorFormsFromSheets,
+  mergeNonDestructiveById,
+  mirrorMissingRecordsToSheets,
+  pushSupervisorFormToSheets,
+} from './trainingSpreadsheetSync';
 
 /* ============================================================================
  * FORM SUPERVISOR PELATIHAN — FIRESTORE SERVICE (ISOLATED ADD-ON)
@@ -262,20 +273,42 @@ export const trainingSupervisorService = {
     access: SupervisorAccessContext
   ): Promise<TrainingSupervisorFormRecord[]> {
     if (!access || !access.allowed) return [];
-    try {
-      const snap = await getDocs(collection(db, COLLECTION_NAME));
-      const list = snap.docs.map((d) => normalizeStoredRecord(d.data(), d.id));
-      writeLocalCache(list);
-      return filterSupervisorFormsByAccess(list, access).sort((a, b) =>
-        b.updatedAt.localeCompare(a.updatedAt)
-      );
-    } catch (err) {
-      const cached = readLocalCache();
-      if (cached.length > 0) {
-        return filterSupervisorFormsByAccess(cached, access);
-      }
-      handleFirestoreError(err, OperationType.LIST, COLLECTION_NAME);
+    const cached = readLocalCache();
+
+    const [firestoreList, sheetRaw] = await Promise.all([
+      (async (): Promise<TrainingSupervisorFormRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const snap = await getDocs(collection(db, COLLECTION_NAME));
+          return snap.docs.map((d) => normalizeStoredRecord(d.data(), d.id));
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          else console.warn('[trainingSupervisorService] Firestore getAllForms warning:', err);
+          return [];
+        }
+      })(),
+      fetchSupervisorFormsFromSheets().catch(() => null),
+    ]);
+
+    const sheetList = Array.isArray(sheetRaw)
+      ? sheetRaw.map((item) => normalizeStoredRecord(item, String(item?.id || '')))
+      : [];
+
+    const merged = mergeNonDestructiveById([cached, sheetList, firestoreList]);
+    writeLocalCache(merged);
+
+    if (firestoreList.length > 0 && sheetRaw !== null) {
+      mirrorMissingRecordsToSheets(
+        'supervisor_form',
+        firestoreList,
+        sheetList,
+        (rec) => pushSupervisorFormToSheets(rec)
+      ).catch(() => {});
     }
+
+    return filterSupervisorFormsByAccess(merged, access).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
   },
 
   subscribeForms(
@@ -288,23 +321,73 @@ export const trainingSupervisorService = {
       return () => {};
     }
 
-    const colRef = collection(db, COLLECTION_NAME);
-    return onSnapshot(
-      colRef,
-      (snap) => {
-        const list = snap.docs.map((d) => normalizeStoredRecord(d.data(), d.id));
-        writeLocalCache(list);
-        const scoped = filterSupervisorFormsByAccess(list, access).sort((a, b) =>
-          b.updatedAt.localeCompare(a.updatedAt)
+    const emitScoped = (allForms: TrainingSupervisorFormRecord[]) => {
+      const scoped = filterSupervisorFormsByAccess(allForms, access).sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt)
+      );
+      onData(scoped);
+    };
+
+    emitScoped(readLocalCache());
+
+    let latestFirestore: TrainingSupervisorFormRecord[] = [];
+    let unsubFirestore: Unsubscribe = () => {};
+
+    if (!isFirestoreQuotaPaused()) {
+      const colRef = collection(db, COLLECTION_NAME);
+      unsubFirestore = onSnapshot(
+        colRef,
+        (snap) => {
+          const list = snap.docs.map((d) => normalizeStoredRecord(d.data(), d.id));
+          latestFirestore = list;
+          const merged = mergeNonDestructiveById([readLocalCache(), list]);
+          writeLocalCache(merged);
+          emitScoped(merged);
+        },
+        (err) => {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          const cached = filterSupervisorFormsByAccess(readLocalCache(), access);
+          if (cached.length > 0) onData(cached);
+          if (onError) onError(err);
+        }
+      );
+    }
+
+    // Realtime Google Spreadsheet polling + BroadcastChannel sync + non-destructive backfill
+    const sheetChannel = createSpreadsheetRealtimeChannel<TrainingSupervisorFormRecord[]>({
+      channelName: SUPERVISOR_FORM_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        const sheetRaw = await fetchSupervisorFormsFromSheets();
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetList = sheetRaw.map((item) =>
+          normalizeStoredRecord(item, String(item?.id || ''))
         );
-        onData(scoped);
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetList, latestFirestore]);
+        writeLocalCache(merged);
+
+        if (latestFirestore.length > 0) {
+          mirrorMissingRecordsToSheets(
+            'supervisor_form',
+            latestFirestore,
+            sheetList,
+            (rec) => pushSupervisorFormToSheets(rec)
+          ).catch(() => {});
+        }
+        return merged;
       },
-      (err) => {
-        const cached = filterSupervisorFormsByAccess(readLocalCache(), access);
-        if (cached.length > 0) onData(cached);
-        if (onError) onError(err);
-      }
-    );
+    });
+
+    const unsubSheet = sheetChannel.subscribe((allForms) => {
+      emitScoped(allForms);
+    });
+
+    return () => {
+      unsubFirestore();
+      unsubSheet();
+    };
   },
 
   async saveForm(
@@ -512,17 +595,35 @@ export const trainingSupervisorService = {
 
     const sanitizedPayload = stripUndefinedDeep(record);
 
-    try {
-      await setDoc(docRef, sanitizedPayload);
-      upsertLocalCacheItem(sanitizedPayload);
-      return sanitizedPayload;
-    } catch (err) {
+    let firestoreSaved = false;
+    let firestoreErr: any = null;
+    if (!isFirestoreQuotaPaused()) {
+      try {
+        await setDoc(docRef, sanitizedPayload);
+        firestoreSaved = true;
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+        } else {
+          firestoreErr = err;
+          console.warn('[trainingSupervisorService] Firestore saveForm warning, continuing to Spreadsheet:', err?.message || err);
+        }
+      }
+    }
+
+    // Realtime non-destructive push to Google Spreadsheet (Form_Supervisor_Pelatihan) with automatic retry queue
+    const sheetSync = await pushSupervisorFormToSheets(sanitizedPayload);
+
+    if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
       handleFirestoreError(
-        err,
+        firestoreErr,
         currentStored ? OperationType.UPDATE : OperationType.CREATE,
         `${COLLECTION_NAME}/${docId}`
       );
     }
+
+    upsertLocalCacheItem(sanitizedPayload);
+    return sanitizedPayload;
   },
 
   /**
@@ -582,17 +683,34 @@ export const trainingSupervisorService = {
     });
 
     const docRef = doc(db, COLLECTION_NAME, existingRecord.id);
-    try {
-      await setDoc(docRef, updatedRecord);
-      upsertLocalCacheItem(updatedRecord);
-      return updatedRecord;
-    } catch (err) {
+    let firestoreSaved = false;
+    let firestoreErr: any = null;
+    if (!isFirestoreQuotaPaused()) {
+      try {
+        await setDoc(docRef, updatedRecord);
+        firestoreSaved = true;
+      } catch (err: any) {
+        if (isFirestoreQuotaError(err)) {
+          markFirestoreQuotaExceeded();
+        } else {
+          firestoreErr = err;
+          console.warn('[trainingSupervisorService] Firestore syncAutoDataOnly warning, continuing to Spreadsheet:', err?.message || err);
+        }
+      }
+    }
+
+    const sheetSync = await pushSupervisorFormToSheets(updatedRecord);
+
+    if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
       handleFirestoreError(
-        err,
+        firestoreErr,
         OperationType.UPDATE,
         `${COLLECTION_NAME}/${existingRecord.id}`
       );
     }
+
+    upsertLocalCacheItem(updatedRecord);
+    return updatedRecord;
   },
 };
 

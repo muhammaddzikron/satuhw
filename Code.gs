@@ -159,6 +159,18 @@ function doGet(e) {
     return handleFixAnggotaHwNames();
   }
 
+  if (action == 'getTrainerEvaluations') {
+    return handleGetTrainerEvaluations(e.parameter.trainingId, e.parameter.participantId);
+  }
+
+  if (action == 'getTrainingEvaluations') {
+    return handleGetTrainingEvaluations(e.parameter.trainingId, e.parameter.participantId);
+  }
+
+  if (action == 'getSupervisorForms') {
+    return handleGetSupervisorForms(e.parameter.trainingId);
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -271,11 +283,11 @@ function doPost(e) {
     }
 
     if (action == 'updateGrade') {
-      return handleUpdateGrade(data.id, data.nilai, data.remark, data.statusKelulusan);
+      return handleUpdateGrade(data.id, data.nilai, data.remark, data.statusKelulusan, data);
     }
 
     if (action == 'updateAssignmentGrade') {
-      return handleUpdateAssignmentGrade(data.id, data.tugas, data.nilai, data.remark, data.statusKelulusan);
+      return handleUpdateAssignmentGrade(data.id, data.tugas, data.nilai, data.remark, data.statusKelulusan, data);
     }
 
     if (action == 'deleteTrainingApplication') {
@@ -492,6 +504,31 @@ function doPost(e) {
     if (action == 'markAttendanceNotificationRead') {
       return handleMarkAttendanceNotificationRead(data.notificationId);
     }
+
+    // === MODUL PELATIHAN ADD-ON: PENILAIAN PELATIH, PENILAIAN PELATIHAN & FORM SUPERVISOR (NON-DESTRUCTIVE) ===
+    if (action == 'getTrainerEvaluations') {
+      return handleGetTrainerEvaluations(data.trainingId, data.participantId);
+    }
+
+    if (action == 'saveTrainerEvaluation') {
+      return handleSaveTrainerEvaluation(data);
+    }
+
+    if (action == 'getTrainingEvaluations') {
+      return handleGetTrainingEvaluations(data.trainingId, data.participantId);
+    }
+
+    if (action == 'saveTrainingEvaluation') {
+      return handleSaveTrainingEvaluation(data);
+    }
+
+    if (action == 'getSupervisorForms') {
+      return handleGetSupervisorForms(data.trainingId);
+    }
+
+    if (action == 'saveSupervisorForm') {
+      return handleSaveSupervisorForm(data);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -530,7 +567,10 @@ function getSheet(name) {
     'activitycategories': ['activitycategories', 'activity_categories', 'kategorikegiatan', 'kategori'],
     'settings': ['settings', 'pengaturan', 'konfigurasi'],
     'artikelberita': ['artikelberita', 'artikel_berita', 'artikel', 'berita', 'articles', 'news'],
-    'roleupgraderequests': ['roleupgraderequests', 'role_upgrade_requests', 'pengajuanrole', 'pengajuan_role', 'upgraderole']
+    'roleupgraderequests': ['roleupgraderequests', 'role_upgrade_requests', 'pengajuanrole', 'pengajuan_role', 'upgraderole'],
+    'penilaianpelatih': ['penilaianpelatih', 'penilaian_pelatih', 'trainerevaluations', 'trainer_evaluations'],
+    'penilaianpelatihan': ['penilaianpelatihan', 'penilaian_pelatihan', 'trainingevaluations', 'training_evaluations'],
+    'formsupervisorpelatihan': ['formsupervisorpelatihan', 'form_supervisor_pelatihan', 'supervisorforms', 'training_supervisor_forms']
   };
 
   var targetAliases = aliases[nameClean] || [nameClean];
@@ -559,7 +599,7 @@ function getSheet(name) {
   } else if (name == 'Playlist') {
     sheet.appendRow(['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
   } else if (name == 'Training_Applications') {
-    sheet.appendRow(['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota']);
+    sheet.appendRow(TRAINING_APPLICATION_REQUIRED_HEADERS_);
   } else if (name == 'Activity_Applications') {
     sheet.appendRow(['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   } else if (name == 'Activities') {
@@ -601,6 +641,12 @@ function getSheet(name) {
     sheet.appendRow(['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
   } else if (name == 'Profil_Pengurus') {
     sheet.appendRow(['id', 'nama', 'foto', 'jabatan', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain', 'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at']);
+  } else if (name == 'Penilaian_Pelatih') {
+    sheet.appendRow(PENILAIAN_PELATIH_HEADERS_);
+  } else if (name == 'Penilaian_Pelatihan') {
+    sheet.appendRow(PENILAIAN_PELATIHAN_HEADERS_);
+  } else if (name == 'Form_Supervisor_Pelatihan') {
+    sheet.appendRow(FORM_SUPERVISOR_PELATIHAN_HEADERS_);
   }
   return sheet;
 }
@@ -637,7 +683,7 @@ function handleSyncDatabase() {
   ensureHeaders('Materi', ['id', 'judul', 'konten', 'kategori', 'tanggal', 'coverImage', 'driveUrl']);
   ensureHeaders('Contents', ['id', 'section', 'type', 'field1', 'field2', 'field3', 'field4', 'field5', 'field6', 'judul', 'pencipta', 'lirik', 'audioUrl']);
   ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
-  ensureHeaders('Training_Applications', ['id', 'userId', 'nama', 'noWa', 'email', 'sosmed', 'photo', 'tingkatan', 'asalDaerah', 'status', 'tanggalAjuan', 'pelatihanAkanDiikuti', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas', 'nilai', 'remark', 'statusKelulusan', 'lokasiPelatihan', 'tanggalPelatihan', 'pelatihGolongan', 'golonganAnggota', 'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt']);
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   ensureHeaders('Activity_Applications', ['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
@@ -659,6 +705,9 @@ function handleSyncDatabase() {
   ensureHeaders('KwardaPtma_Keuangan_Bendahara', ['id', 'namaBendahara', 'jabatan', 'noWhatsapp', 'email', 'fotoUrl', 'keterangan', 'status', 'updatedBy', 'updatedAt']);
   ensureHeaders('KwardaPtma_Keuangan_Audit', ['id', 'entityType', 'entityId', 'orgCode', 'action', 'summary', 'reason', 'beforeJson', 'afterJson', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'createdAt']);
   ensureHeaders('Profil_Pengurus', ['id', 'nama', 'foto', 'jabatan', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'youtube', 'website', 'sosial_media_lain', 'jenjang_pelatihan', 'status', 'urutan', 'created_at', 'updated_at']);
+  ensureHeaders('Penilaian_Pelatih', PENILAIAN_PELATIH_HEADERS_);
+  ensureHeaders('Penilaian_Pelatihan', PENILAIAN_PELATIHAN_HEADERS_);
+  ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -3054,8 +3103,18 @@ function handleGetTrainingApplications() {
       shLower === 'pesertapelatihan'
     );
 
-    // Skip non-training sheets
-    if (!isTrainingSheet || shName === 'Users' || shName === 'Materi' || shName === 'Contents' || shName === 'Settings' || shName === 'Activity_Categories') {
+    // Skip non-training sheets and dedicated evaluation / supervisor sheets
+    var isDedicatedEvalOrSupervisorSheet = (
+      shLower === 'penilaianpelatih' ||
+      shLower === 'penilaianpelatihan' ||
+      shLower === 'formsupervisorpelatihan' ||
+      shLower === 'trainerevaluations' ||
+      shLower === 'trainingevaluations' ||
+      shLower === 'trainingsupervisorforms' ||
+      shLower.indexOf('penilaian') !== -1 ||
+      shLower.indexOf('supervisor') !== -1
+    );
+    if (!isTrainingSheet || isDedicatedEvalOrSupervisorSheet || shName === 'Users' || shName === 'Materi' || shName === 'Contents' || shName === 'Settings' || shName === 'Activity_Categories') {
       return;
     }
 
@@ -3075,20 +3134,31 @@ function handleGetTrainingApplications() {
         if (!existingMap[dedupeKey]) {
           existingMap[dedupeKey] = true;
 
+          var rawValidasiPiagam = getRobustValue(row, ['validasiPiagam', 'validasipiagam', 'validasi_piagam']);
+          var parsedValidasiPiagam = undefined;
+          if (rawValidasiPiagam !== undefined && rawValidasiPiagam !== '') {
+            parsedValidasiPiagam = (rawValidasiPiagam === true || String(rawValidasiPiagam).toLowerCase() === 'true' || rawValidasiPiagam === 1 || String(rawValidasiPiagam) === '1');
+          }
+
           var cleanApp = {
             id: rId || ('train-' + (rIdx + 1) + '-' + new Date().getTime().toString().slice(-4)),
             userId: getRobustValue(row, ['userId', 'userid', 'idUser', 'id_user']) || '',
+            activityId: getRobustValue(row, ['activityId', 'activityid', 'idKegiatan', 'id_kegiatan']) || '',
             nama: rNama,
             namaLengkap: rNama,
             noWa: rPhone,
             noHp: rPhone,
+            noKta: getRobustValue(row, ['noKta', 'nokta', 'nomorKta', 'nomorkta', 'nbm', 'NBM']) || '',
+            nbm: getRobustValue(row, ['nbm', 'NBM', 'noKta', 'nokta']) || '',
             email: rEmail,
             sosmed: getRobustValue(row, ['sosmed', 'Sosmed', 'instagram', 'Instagram']) || '',
             photo: getRobustValue(row, ['photo', 'foto', 'photoUrl', 'Foto']) || '',
             tingkatan: getRobustValue(row, ['tingkatan', 'jenjang', 'Tingkatan']) || rPelatihan,
             pelatihanAkanDiikuti: rPelatihan,
+            jenisPelatihan: getRobustValue(row, ['jenisPelatihan', 'jenispelatihan']) || '',
             asalDaerah: getRobustValue(row, ['asalDaerah', 'asaldaerah', 'asalKwarda', 'asalkwarda', 'kwarda', 'kwarcab', 'Asal Daerah', 'Asal Kwarda']) || '',
             status: getRobustValue(row, ['status', 'Status']) || 'approved',
+            statusPembayaran: getRobustValue(row, ['statusPembayaran', 'statuspembayaran', 'pembayaran']) || '',
             tanggalAjuan: formatDateVal(getRobustValue(row, ['tanggalAjuan', 'tanggalajuan', 'tanggalDaftar', 'tanggaldaftar', 'Tanggal'])) || new Date().toISOString(),
             tempatLahir: getRobustValue(row, ['tempatLahir', 'tempatlahir', 'Tempat Lahir']) || '',
             tanggalLahir: formatDateVal(getRobustValue(row, ['tanggalLahir', 'tanggallahir', 'Tanggal Lahir'])),
@@ -3099,8 +3169,13 @@ function handleGetTrainingApplications() {
             nilai: getRobustValue(row, ['nilai', 'Nilai', 'score']) || '',
             remark: getRobustValue(row, ['remark', 'catatan', 'keterangan']) || '',
             statusKelulusan: getRobustValue(row, ['statusKelulusan', 'statuskelulusan', 'kelulusan', 'Status Kelulusan']) || '',
+            validasiPiagam: parsedValidasiPiagam,
+            validasiPiagamAt: getRobustValue(row, ['validasiPiagamAt', 'validasipiagamat', 'validasi_piagam_at']) || '',
+            nomorPiagam: getRobustValue(row, ['nomorPiagam', 'nomorpiagam', 'nomor_piagam']) || '',
+            piagamData: getRobustValue(row, ['piagamData', 'piagamdata', 'piagam_data']) || '',
             lokasiPelatihan: getRobustValue(row, ['lokasiPelatihan', 'lokasipelatihan', 'lokasi', 'tempat', 'Lokasi']) || '',
             tanggalPelatihan: formatDateVal(getRobustValue(row, ['tanggalPelatihan', 'tanggalpelatihan', 'tglPelatihan', 'Tanggal Pelatihan'])),
+            biayaPelatihan: getRobustValue(row, ['biayaPelatihan', 'biayapelatihan']) || '',
             pelatihGolongan: getRobustValue(row, ['pelatihGolongan', 'pelatihgolongan']) || '',
             golonganAnggota: getRobustValue(row, ['golonganAnggota', 'golongananggota', 'golongan']) || '',
             preTestScore: getRobustValue(row, ['preTestScore', 'pretestscore', 'preTest', 'pretest']),
@@ -3108,7 +3183,10 @@ function handleGetTrainingApplications() {
             preTestSubmittedAt: formatDateVal(getRobustValue(row, ['preTestSubmittedAt', 'pretestsubmittedat'])),
             postTestScore: getRobustValue(row, ['postTestScore', 'posttestscore', 'postTest', 'posttest']),
             postTestData: getRobustValue(row, ['postTestData', 'posttestdata']),
-            postTestSubmittedAt: formatDateVal(getRobustValue(row, ['postTestSubmittedAt', 'posttestsubmittedat']))
+            postTestSubmittedAt: formatDateVal(getRobustValue(row, ['postTestSubmittedAt', 'posttestsubmittedat'])),
+            freshStartAt: getRobustValue(row, ['freshStartAt', 'freshstartat']) || '',
+            createdAt: getRobustValue(row, ['createdAt', 'createdat']) || '',
+            updatedAt: getRobustValue(row, ['updatedAt', 'updatedat']) || ''
           };
 
           allTrainApps.push(cleanApp);
@@ -3123,141 +3201,170 @@ function handleGetTrainingApplications() {
 }
 
 function handleApplyTraining(data) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var rawHeaders = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  var headers = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
-  
+
   var apps = getRowsAsObjects(sheet);
-  
-  var rowIndex = apps.findIndex(function(app) {
-    var appStatus = (app.status || app.Status || '').toString().toLowerCase();
-    if (appStatus === 'rejected') return false;
-    
-    var appUserId = (app.userid || app.userId || app.UserId || '').toString();
-    var dataUserId = (data.userId || '').toString();
-    var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
-    var dataEmail = (data.email || '').toString().trim().toLowerCase();
-    
-    var appPelatihan = (app.pelatihanakandiikuti || app.pelatihanAkanDiikuti || '').toString().toLowerCase();
-    var dataPelatihan = (data.pelatihanAkanDiikuti || '').toString().toLowerCase();
-    
-    return ((dataUserId && appUserId === dataUserId) || (dataEmail && appEmail === dataEmail)) && appPelatihan === dataPelatihan;
-  });
-  
-  var isFreshStart = Boolean(data.isNewParticipant === true || data.isNewParticipant === 'true' || data.freshStartAt);
-  var existing = (!isFreshStart && rowIndex > -1) ? apps[rowIndex] : null;
-  var id = data.id ? data.id.toString() : (existing ? (existing.id || existing.Id) : 'train-' + new Date().getTime().toString() + Math.floor(Math.random() * 100));
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    if (header === 'id') rowData[i] = id;
-    else if (header === 'userid') rowData[i] = data.userId || "";
-    else if (header === 'nama') rowData[i] = data.nama || "";
-    else if (header === 'nowa') rowData[i] = data.noWa || "";
-    else if (header === 'email') rowData[i] = data.email || "";
-    else if (header === 'sosmed') rowData[i] = data.sosmed || "";
-    else if (header === 'photo' || header === 'foto') {
-      rowData[i] = ensureDriveUrlIfBase64(data.photo || data.foto || "", "Pelatihan", data.nama || "peserta", "Pelatihan");
+  var incomingId = (data.id || '').toString().trim();
+
+  var rowIndex = -1;
+  if (incomingId) {
+    rowIndex = apps.findIndex(function(app) {
+      return (app.id || app.Id || '').toString().trim() === incomingId;
+    });
+  }
+  if (rowIndex === -1) {
+    rowIndex = apps.findIndex(function(app) {
+      var appStatus = (app.status || app.Status || '').toString().toLowerCase();
+      if (appStatus === 'rejected') return false;
+
+      var appUserId = (app.userid || app.userId || app.UserId || '').toString().trim();
+      var dataUserId = (data.userId || '').toString().trim();
+      var appEmail = (app.email || app.Email || '').toString().trim().toLowerCase();
+      var dataEmail = (data.email || '').toString().trim().toLowerCase();
+
+      var appPelatihan = (app.pelatihanakandiikuti || app.pelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+      var dataPelatihan = (data.pelatihanAkanDiikuti || '').toString().trim().toLowerCase();
+
+      return ((dataUserId && appUserId === dataUserId) || (dataEmail && appEmail === dataEmail)) && appPelatihan === dataPelatihan;
+    });
+  }
+
+  var isFreshStart = Boolean(data.isNewParticipant === true || data.isNewParticipant === 'true');
+  var existingRowValues = rowIndex > -1
+    ? sheet.getRange(rowIndex + 2, 1, 1, headers.length).getValues()[0]
+    : new Array(headers.length).fill("");
+  var existing = rowIndex > -1 ? apps[rowIndex] : null;
+  var nowIso = new Date().toISOString();
+  var id = incomingId || (existing ? String(existing.id || existing.Id || '') : '') || ('train-' + new Date().getTime().toString() + Math.floor(Math.random() * 100));
+
+  var resolvedPhoto = (data.photo !== undefined || data.foto !== undefined)
+    ? ensureDriveUrlIfBase64(data.photo !== undefined ? data.photo : data.foto, "Pelatihan", data.nama || (existing && existing.nama) || "peserta", "Pelatihan")
+    : undefined;
+
+  // Start from existing row values so NO existing column is ever accidentally wiped!
+  var rowData = existingRowValues.slice();
+  function setIfPresent(normKey, val, fallbackWhenNew) {
+    var colIdx = headers.indexOf(normKey);
+    if (colIdx === -1) return;
+    if (val !== undefined && val !== null) {
+      rowData[colIdx] = val;
+    } else if (rowIndex === -1 && fallbackWhenNew !== undefined) {
+      rowData[colIdx] = fallbackWhenNew;
     }
-    else if (header === 'tingkatan') rowData[i] = data.tingkatan || "";
-    else if (header === 'asaldaerah') rowData[i] = data.asalDaerah || "";
-    else if (header === 'status') rowData[i] = data.status ? data.status : (existing ? (existing.status || existing.Status || "pending") : "pending");
-    else if (header === 'tanggalajuan') rowData[i] = isFreshStart ? (data.tanggalAjuan || new Date().toISOString()) : (existing ? (existing.tanggalajuan || existing.tanggalAjuan || existing.TanggalAjuan || new Date().toISOString()) : new Date().toISOString());
-    else if (header === 'pelatihanakandiikuti') rowData[i] = data.pelatihanAkanDiikuti || "";
-    else if (header === 'tempatlahir') rowData[i] = data.tempatLahir || "";
-    else if (header === 'tanggallahir') rowData[i] = data.tanggalLahir || "";
-    else if (header === 'jeniskelamin') rowData[i] = data.jenisKelamin || "";
-    else if (header === 'qabilah') rowData[i] = data.qabilah || "";
-    else if (header === 'kehadiran') rowData[i] = isFreshStart ? "{}" : ((data.kehadiran !== undefined && data.kehadiran !== '') ? data.kehadiran : (existing ? (existing.kehadiran || "") : "{}"));
-    else if (header === 'tugas') rowData[i] = isFreshStart ? "[]" : (existing ? (existing.tugas || "[]") : "[]");
-    else if (header === 'nilai') rowData[i] = isFreshStart ? "" : (existing ? (existing.nilai || "") : "");
-    else if (header === 'remark') rowData[i] = isFreshStart ? (data.remark || "") : (existing ? (existing.remark || "") : "");
-    else if (header === 'lokasipelatihan') rowData[i] = data.lokasiPelatihan || "";
-    else if (header === 'tanggalpelatihan') rowData[i] = data.tanggalPelatihan || "";
-  });
-  
+  }
+
+  setIfPresent('id', id, id);
+  setIfPresent('userid', data.userId, '');
+  setIfPresent('activityid', data.activityId, '');
+  setIfPresent('nama', data.nama || data.namaLengkap, '');
+  setIfPresent('nowa', data.noWa !== undefined ? data.noWa : data.noHp, '');
+  setIfPresent('nokta', data.noKta !== undefined ? data.noKta : data.nomorKta, '');
+  setIfPresent('nbm', data.nbm !== undefined ? data.nbm : (data.noKta !== undefined ? data.noKta : undefined), '');
+  setIfPresent('email', data.email, '');
+  setIfPresent('sosmed', data.sosmed, '');
+  if (resolvedPhoto !== undefined) {
+    setIfPresent('photo', resolvedPhoto, '');
+    setIfPresent('foto', resolvedPhoto, '');
+  }
+  setIfPresent('tingkatan', data.tingkatan, '');
+  setIfPresent('asaldaerah', data.asalDaerah, '');
+  setIfPresent('status', data.status !== undefined && data.status !== '' ? data.status : (rowIndex === -1 ? 'pending' : undefined), 'pending');
+  setIfPresent('statuspembayaran', data.statusPembayaran, '');
+  setIfPresent('tanggalajuan', isFreshStart ? (data.tanggalAjuan || nowIso) : (data.tanggalAjuan !== undefined && rowIndex === -1 ? data.tanggalAjuan : undefined), nowIso);
+  setIfPresent('pelatihanakandiikuti', data.pelatihanAkanDiikuti, '');
+  setIfPresent('jenispelatihan', data.jenisPelatihan, '');
+  setIfPresent('tempatlahir', data.tempatLahir, '');
+  setIfPresent('tanggallahir', data.tanggalLahir, '');
+  setIfPresent('jeniskelamin', data.jenisKelamin, '');
+  setIfPresent('qabilah', data.qabilah, '');
+  setIfPresent('kehadiran', isFreshStart && data.kehadiran === undefined ? '{}' : data.kehadiran, '{}');
+  setIfPresent('tugas', isFreshStart && data.tugas === undefined ? '[]' : data.tugas, '[]');
+  setIfPresent('nilai', data.nilai, '');
+  setIfPresent('remark', data.remark, '');
+  setIfPresent('statuskelulusan', data.statusKelulusan, '');
+  if (data.validasiPiagam !== undefined) {
+    setIfPresent('validasipiagam', data.validasiPiagam === true || String(data.validasiPiagam).toLowerCase() === 'true' ? 'true' : 'false');
+  }
+  setIfPresent('validasipiagamat', data.validasiPiagamAt, '');
+  setIfPresent('nomorpiagam', data.nomorPiagam, '');
+  setIfPresent('piagamdata', typeof data.piagamData === 'object' && data.piagamData !== null ? JSON.stringify(data.piagamData) : data.piagamData, '');
+  setIfPresent('lokasipelatihan', data.lokasiPelatihan, '');
+  setIfPresent('tanggalpelatihan', data.tanggalPelatihan, '');
+  setIfPresent('biayapelatihan', data.biayaPelatihan, '');
+  setIfPresent('pelatihgolongan', data.pelatihGolongan, '');
+  setIfPresent('golongananggota', data.golonganAnggota, '');
+  setIfPresent('pretestscore', data.preTestScore);
+  setIfPresent('pretestdata', typeof data.preTestData === 'object' && data.preTestData !== null ? JSON.stringify(data.preTestData) : data.preTestData);
+  setIfPresent('pretestsubmittedat', data.preTestSubmittedAt);
+  setIfPresent('posttestscore', data.postTestScore);
+  setIfPresent('posttestdata', typeof data.postTestData === 'object' && data.postTestData !== null ? JSON.stringify(data.postTestData) : data.postTestData);
+  setIfPresent('posttestsubmittedat', data.postTestSubmittedAt);
+  setIfPresent('freshstartat', data.freshStartAt, '');
+  setIfPresent('createdat', rowIndex === -1 ? (data.createdAt || nowIso) : undefined, nowIso);
+  setIfPresent('updatedat', nowIso, nowIso);
+
   if (rowIndex > -1) {
     sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
   } else {
     sheet.appendRow(rowData);
   }
-  
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'pelatihanakandiikuti') clientKey = 'pelatihanAkanDiikuti';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'lokasipelatihan') clientKey = 'lokasiPelatihan';
-    else if (header === 'tanggalpelatihan') clientKey = 'tanggalPelatihan';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
+  SpreadsheetApp.flush();
+
+  return responseOk({ success: true, application: buildClientTrainingAppFromRow_(rawHeaders, rowData) });
 }
 
 function handleUpdateTrainingStatus(id, status, remark) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var rawHeaders = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  var headers = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
-  
+
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    var appId = (app.id || app.Id || '').toString();
-    return appId === id.toString() && appId !== ''; 
+  var rowIndex = apps.findIndex(function(app) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    return appId === String(id || '').trim() && appId !== '';
   });
-  
+
   if (rowIndex === -1) {
     return responseError("Training Application not found");
   }
-  
+
   var app = apps[rowIndex];
   if (status === 'deleted') {
     sheet.deleteRow(rowIndex + 2);
+    SpreadsheetApp.flush();
     return responseOk({ success: true, message: "Pendaftaran pelatihan berhasil dihapus" });
   }
-  
-  app.status = status;
-  if (remark) {
-    app.remark = remark;
-  }
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    var val = app[header];
-    if (val === undefined) {
-      if (header === 'userid') val = app.userId || app.UserId;
-      else if (header === 'nowa') val = app.noWa || app.NoWa;
-      else if (header === 'asaldaerah') val = app.asalDaerah || app.AsalDaerah;
-      else if (header === 'tanggalajuan') val = app.tanggalAjuan || app.TanggalAjuan;
-      else if (header === 'pelatihanakandiikuti') val = app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti;
-      else if (header === 'tempatlahir') val = app.tempatLahir || app.TempatLahir;
-      else if (header === 'tanggallahir') val = app.tanggalLahir || app.TanggalLahir;
-      else if (header === 'jeniskelamin') val = app.jenisKelamin || app.JenisKelamin;
-    }
-    rowData[i] = val !== undefined ? val : "";
-  });
-  
+
+  // Non-destructive patch: read existing row cells directly and ONLY update status, remark, updatedAt!
+  var rowData = sheet.getRange(rowIndex + 2, 1, 1, headers.length).getValues()[0];
+  var statusCol = headers.indexOf('status');
+  if (statusCol !== -1) rowData[statusCol] = status;
+  var remarkCol = headers.indexOf('remark');
+  if (remarkCol !== -1 && remark !== undefined && remark !== null && remark !== '') rowData[remarkCol] = remark;
+  var updatedAtCol = headers.indexOf('updatedat');
+  if (updatedAtCol !== -1) rowData[updatedAtCol] = new Date().toISOString();
+
   sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  
+  SpreadsheetApp.flush();
+
   if (status === 'approved') {
     var userId = app.userid || app.userId || app.UserId;
     var email = app.email || app.Email;
     var training = app.pelatihanakandiikuti || app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti || "";
-    
+
     // Record training history ONLY — NEVER modify member roles or auto-activate accounts from training approval!
     if ((userId || email) && training) {
       var userSheet = getSheet('Users');
-      var userHeaders = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) { 
-        return h ? h.toString().trim().toLowerCase() : ""; 
+      var userHeaders = userSheet.getRange(1, 1, 1, userSheet.getLastColumn()).getValues()[0].map(function(h) {
+        return h ? h.toString().trim().toLowerCase() : "";
       });
       var users = getRowsAsObjects(userSheet);
       var userRowIndex = users.findIndex(function(u) {
@@ -3265,7 +3372,7 @@ function handleUpdateTrainingStatus(id, status, remark) {
         var uEmail = (u.email || u.Email || '').toString().trim().toLowerCase();
         return (userId && uId === userId.toString()) || (email && uEmail === email.trim().toLowerCase());
       });
-      
+
       if (userRowIndex > -1) {
         var pelCol = userHeaders.indexOf('pelatihan') + 1;
         if (pelCol > 0 && training) {
@@ -3284,31 +3391,15 @@ function handleUpdateTrainingStatus(id, status, remark) {
       }
     }
   }
-  
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'pelatihanakandiikuti') clientKey = 'pelatihanAkanDiikuti';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'lokasipelatihan') clientKey = 'lokasiPelatihan';
-    else if (header === 'tanggalpelatihan') clientKey = 'tanggalPelatihan';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
+
+  return responseOk({ success: true, application: buildClientTrainingAppFromRow_(rawHeaders, rowData) });
 }
 
 function handleUpdateAttendance(id, kehadiran, email, pelatihanAkanDiikuti) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
   var apps = getRowsAsObjects(sheet);
   var targetId = (id || '').toString().trim();
@@ -3334,31 +3425,39 @@ function handleUpdateAttendance(id, kehadiran, email, pelatihanAkanDiikuti) {
   });
 
   if (matchedIndexes.length === 0) return responseError("Training Application not found");
-  
+
   var colIndex = headers.indexOf('kehadiran') + 1;
+  var colUpdatedAt = headers.indexOf('updatedat') + 1;
+  var nowIso = new Date().toISOString();
   if (colIndex > 0) {
     matchedIndexes.forEach(function(rIdx) {
       sheet.getRange(rIdx + 2, colIndex).setValue(kehadiran);
+      if (colUpdatedAt > 0) sheet.getRange(rIdx + 2, colUpdatedAt).setValue(nowIso);
     });
+    SpreadsheetApp.flush();
     return responseOk({ success: true, updatedRows: matchedIndexes.length });
   }
   return responseError("Column 'kehadiran' not found");
 }
 
 function handleSubmitAssignment(id, tugas) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    return (app.id || app.Id || '').toString() === id.toString(); 
+  var rowIndex = apps.findIndex(function(app) {
+    return (app.id || app.Id || '').toString().trim() === String(id || '').trim();
   });
   if (rowIndex === -1) return responseError("Training Application not found");
-  
+
   var colIndex = headers.indexOf('tugas') + 1;
+  var colUpdatedAt = headers.indexOf('updatedat') + 1;
   if (colIndex > 0) {
     sheet.getRange(rowIndex + 2, colIndex).setValue(tugas);
+    if (colUpdatedAt > 0) sheet.getRange(rowIndex + 2, colUpdatedAt).setValue(new Date().toISOString());
+    SpreadsheetApp.flush();
     return responseOk({ success: true });
   }
   return responseError("Column 'tugas' not found");
@@ -3434,164 +3533,176 @@ function handleSubmitTestSubmission(id, testType, score, testData, submittedAt) 
     sheet.getRange(rowIndex + 2, subCol).setValue(submittedAt || new Date().toISOString());
   }
 
+  var updCol = headers.indexOf('updatedat') + 1;
+  if (updCol > 0) {
+    sheet.getRange(rowIndex + 2, updCol).setValue(new Date().toISOString());
+  }
+  SpreadsheetApp.flush();
+
   return responseOk({ success: true, testType: testType, score: Number(score) });
 }
 
-function handleUpdateGrade(id, nilai, remark, statusKelulusan) {
+function handleUpdateGrade(id, nilai, remark, statusKelulusan, extraData) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    return (app.id || app.Id || '').toString() === id.toString(); 
+  var rowIndex = apps.findIndex(function(app) {
+    return (app.id || app.Id || '').toString().trim() === String(id || '').trim();
   });
   if (rowIndex === -1) return responseError("Training Application not found");
-  
-  var colNilai = headers.indexOf('nilai') + 1;
-  if (colNilai > 0 && nilai !== undefined) {
-    sheet.getRange(rowIndex + 2, colNilai).setValue(nilai);
+
+  var extra = extraData && typeof extraData === 'object' ? extraData : {};
+  var rowNum = rowIndex + 2;
+
+  function setCol(normName, val) {
+    if (val === undefined) return;
+    var c = headers.indexOf(normName) + 1;
+    if (c > 0) sheet.getRange(rowNum, c).setValue(val);
   }
-  
-  var colRemark = headers.indexOf('remark') + 1;
-  if (colRemark > 0 && remark !== undefined) {
-    sheet.getRange(rowIndex + 2, colRemark).setValue(remark);
+
+  setCol('nilai', nilai);
+  setCol('remark', remark);
+  setCol('statuskelulusan', statusKelulusan);
+  if (extra.validasiPiagam !== undefined) {
+    var vpBool = extra.validasiPiagam === true || String(extra.validasiPiagam).toLowerCase() === 'true';
+    setCol('validasipiagam', vpBool ? 'true' : 'false');
   }
-  
-  var colStatusKelulusan = headers.indexOf('statuskelulusan') + 1;
-  if (colStatusKelulusan > 0 && statusKelulusan !== undefined) {
-    sheet.getRange(rowIndex + 2, colStatusKelulusan).setValue(statusKelulusan);
+  if (extra.validasiPiagamAt !== undefined) {
+    setCol('validasipiagamat', String(extra.validasiPiagamAt || ''));
   }
-  
+  if (extra.nomorPiagam !== undefined) {
+    setCol('nomorpiagam', String(extra.nomorPiagam || ''));
+  }
+  if (extra.piagamData !== undefined) {
+    setCol('piagamdata', typeof extra.piagamData === 'object' && extra.piagamData !== null ? JSON.stringify(extra.piagamData) : String(extra.piagamData || ''));
+  }
+  setCol('updatedat', new Date().toISOString());
+  SpreadsheetApp.flush();
+
   return responseOk({ success: true });
 }
 
 function handleUpdateTrainingSchedule(id, lokasiPelatihan, tanggalPelatihan) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var rawHeaders = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  var headers = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
-  
+
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    var appId = (app.id || app.Id || '').toString();
-    return appId === id.toString() && appId !== ''; 
+  var rowIndex = apps.findIndex(function(app) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    return appId === String(id || '').trim() && appId !== '';
   });
-  
+
   if (rowIndex === -1) {
     return responseError("Training Application not found");
   }
-  
-  var app = apps[rowIndex];
-  app.lokasipelatihan = lokasiPelatihan || "";
-  app.tanggalpelatihan = tanggalPelatihan || "";
-  
-  // Also handle cases if keys are camelCased
-  app.lokasiPelatihan = lokasiPelatihan || "";
-  app.tanggalPelatihan = tanggalPelatihan || "";
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    var val = app[header];
-    if (val === undefined) {
-      if (header === 'userid') val = app.userId || app.UserId;
-      else if (header === 'nowa') val = app.noWa || app.NoWa;
-      else if (header === 'asaldaerah') val = app.asalDaerah || app.AsalDaerah;
-      else if (header === 'tanggalajuan') val = app.tanggalAjuan || app.TanggalAjuan;
-      else if (header === 'pelatihanakandiikuti') val = app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti;
-      else if (header === 'tempatlahir') val = app.tempatLahir || app.TempatLahir;
-      else if (header === 'tanggallahir') val = app.tanggalLahir || app.TanggalLahir;
-      else if (header === 'jeniskelamin') val = app.jenisKelamin || app.JenisKelamin;
-      else if (header === 'lokasipelatihan') val = app.lokasiPelatihan || app.lokasipelatihan;
-      else if (header === 'tanggalpelatihan') val = app.tanggalPelatihan || app.tanggalpelatihan;
-    }
-    rowData[i] = val !== undefined ? val : "";
-  });
-  
+
+  // Non-destructive patch: read existing row directly and ONLY update schedule fields + updatedAt
+  var rowData = sheet.getRange(rowIndex + 2, 1, 1, headers.length).getValues()[0];
+  var locIdx = headers.indexOf('lokasipelatihan');
+  if (locIdx !== -1 && lokasiPelatihan !== undefined) rowData[locIdx] = lokasiPelatihan || "";
+  var dateIdx = headers.indexOf('tanggalpelatihan');
+  if (dateIdx !== -1 && tanggalPelatihan !== undefined) rowData[dateIdx] = tanggalPelatihan || "";
+  var updIdx = headers.indexOf('updatedat');
+  if (updIdx !== -1) rowData[updIdx] = new Date().toISOString();
+
   sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
-  
-  var clientApp = {};
-  headers.forEach(function(header, i) {
-    var clientKey = header;
-    if (header === 'userid') clientKey = 'userId';
-    else if (header === 'nowa') clientKey = 'noWa';
-    else if (header === 'asaldaerah') clientKey = 'asalDaerah';
-    else if (header === 'tanggalajuan') clientKey = 'tanggalAjuan';
-    else if (header === 'pelatihanakandiikuti') clientKey = 'pelatihanAkanDiikuti';
-    else if (header === 'tempatlahir') clientKey = 'tempatLahir';
-    else if (header === 'tanggallahir') clientKey = 'tanggalLahir';
-    else if (header === 'jeniskelamin') clientKey = 'jenisKelamin';
-    else if (header === 'lokasipelatihan') clientKey = 'lokasiPelatihan';
-    else if (header === 'tanggalpelatihan') clientKey = 'tanggalPelatihan';
-    
-    clientApp[clientKey] = rowData[i];
-  });
-  
-  return responseOk({ success: true, application: clientApp });
+  SpreadsheetApp.flush();
+
+  return responseOk({ success: true, application: buildClientTrainingAppFromRow_(rawHeaders, rowData) });
 }
 
 function handleSaveTrainingApplication(data) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
-  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) { 
-    return h ? h.toString().trim().toLowerCase() : ""; 
+  var rawHeaders = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0];
+  var headers = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
-  
+
   var apps = getRowsAsObjects(sheet);
-  var rowIndex = apps.findIndex(function(app) { 
-    var appId = (app.id || app.Id || '').toString();
-    return appId === data.id.toString() && appId !== ''; 
+  var rowIndex = apps.findIndex(function(app) {
+    var appId = (app.id || app.Id || '').toString().trim();
+    return appId === String(data.id || '').trim() && appId !== '';
   });
-  
+
   if (rowIndex === -1) {
     return responseError("Training Application not found");
   }
-  
+
   var app = apps[rowIndex];
-  
-  // Update fields
-  if (data.nama !== undefined) app.nama = data.nama;
-  if (data.noWa !== undefined) app.nowa = data.noWa;
-  if (data.email !== undefined) app.email = data.email;
-  if (data.sosmed !== undefined) app.sosmed = data.sosmed;
+  // Non-destructive patch: start from actual existing row values so NO existing column is ever blanked out!
+  var rowData = sheet.getRange(rowIndex + 2, 1, 1, headers.length).getValues()[0];
+  var nowIso = new Date().toISOString();
+
+  function patchCol(normKey, val) {
+    if (val === undefined) return;
+    var idx = headers.indexOf(normKey);
+    if (idx !== -1) rowData[idx] = val;
+  }
+
+  patchCol('userid', data.userId);
+  patchCol('activityid', data.activityId);
+  patchCol('nama', data.nama !== undefined ? data.nama : data.namaLengkap);
+  patchCol('nowa', data.noWa !== undefined ? data.noWa : data.noHp);
+  patchCol('nokta', data.noKta !== undefined ? data.noKta : data.nomorKta);
+  patchCol('nbm', data.nbm !== undefined ? data.nbm : data.noKta);
+  patchCol('email', data.email);
+  patchCol('sosmed', data.sosmed);
   if (data.photo !== undefined || data.foto !== undefined) {
     var resolvedTrainPhoto = ensureDriveUrlIfBase64(data.photo !== undefined ? data.photo : data.foto, "Pelatihan", data.nama || app.nama || "peserta", "Pelatihan");
-    app.photo = resolvedTrainPhoto;
-    app.foto = resolvedTrainPhoto;
+    patchCol('photo', resolvedTrainPhoto);
+    patchCol('foto', resolvedTrainPhoto);
   }
-  if (data.tingkatan !== undefined) app.tingkatan = data.tingkatan;
-  if (data.pelatihanAkanDiikuti !== undefined) app.pelatihanakandiikuti = data.pelatihanAkanDiikuti;
-  if (data.tempatLahir !== undefined) app.tempatlahir = data.tempatLahir;
-  if (data.tanggalLahir !== undefined) app.tanggallahir = data.tanggalLahir;
-  if (data.jenisKelamin !== undefined) app.jeniskelamin = data.jenisKelamin;
-  if (data.qabilah !== undefined) app.qabilah = data.qabilah;
-  if (data.lokasiPelatihan !== undefined) app.lokasipelatihan = data.lokasiPelatihan;
-  if (data.tanggalPelatihan !== undefined) app.tanggalpelatihan = data.tanggalPelatihan;
-  if (data.asalDaerah !== undefined) app.asaldaerah = data.asalDaerah;
-  if (data.pelatihGolongan !== undefined) app.pelatihgolongan = data.pelatihGolongan;
-  if (data.golonganAnggota !== undefined) app.golongananggota = data.golonganAnggota;
-  
-  var rowData = new Array(headers.length).fill("");
-  headers.forEach(function(header, i) {
-    var val = app[header];
-    if (val === undefined) {
-      if (header === 'id') val = app.id || app.Id;
-      else if (header === 'userid') val = app.userId || app.UserId;
-      else if (header === 'nowa') val = app.noWa || app.NoWa;
-      else if (header === 'asaldaerah') val = app.asalDaerah || app.AsalDaerah;
-      else if (header === 'tanggalajuan') val = app.tanggalAjuan || app.TanggalAjuan;
-      else if (header === 'pelatihanakandiikuti') val = app.pelatihanAkanDiikuti || app.PelatihanAkanDiikuti;
-      else if (header === 'tempatlahir') val = app.tempatLahir || app.TempatLahir;
-      else if (header === 'tanggallahir') val = app.tanggalLahir || app.TanggalLahir;
-      else if (header === 'jeniskelamin') val = app.jenisKelamin || app.JenisKelamin;
-      else if (header === 'lokasipelatihan') val = app.lokasiPelatihan || app.LokasiPelatihan;
-      else if (header === 'tanggalpelatihan') val = app.tanggalPelatihan || app.TanggalPelatihan;
-      else if (header === 'pelatihgolongan') val = app.pelatihGolongan || app.PelatihGolongan;
-      else if (header === 'golongananggota') val = app.golonganAnggota || app.GolonganAnggota;
-    }
-    rowData[i] = val !== undefined ? val : "";
-  });
-  
+  patchCol('tingkatan', data.tingkatan);
+  patchCol('pelatihanakandiikuti', data.pelatihanAkanDiikuti);
+  patchCol('jenispelatihan', data.jenisPelatihan);
+  patchCol('tempatlahir', data.tempatLahir);
+  patchCol('tanggallahir', data.tanggalLahir);
+  patchCol('jeniskelamin', data.jenisKelamin);
+  patchCol('qabilah', data.qabilah);
+  patchCol('lokasipelatihan', data.lokasiPelatihan);
+  patchCol('tanggalpelatihan', data.tanggalPelatihan);
+  patchCol('biayapelatihan', data.biayaPelatihan);
+  patchCol('asaldaerah', data.asalDaerah);
+  patchCol('pelatihgolongan', data.pelatihGolongan);
+  patchCol('golongananggota', data.golonganAnggota);
+  patchCol('status', data.status);
+  patchCol('statuspembayaran', data.statusPembayaran);
+  patchCol('kehadiran', data.kehadiran);
+  patchCol('tugas', data.tugas);
+  patchCol('nilai', data.nilai);
+  patchCol('remark', data.remark);
+  patchCol('statuskelulusan', data.statusKelulusan);
+  if (data.validasiPiagam !== undefined) {
+    patchCol('validasipiagam', (data.validasiPiagam === true || String(data.validasiPiagam).toLowerCase() === 'true') ? 'true' : 'false');
+  }
+  patchCol('validasipiagamat', data.validasiPiagamAt);
+  patchCol('nomorpiagam', data.nomorPiagam);
+  if (data.piagamData !== undefined) {
+    patchCol('piagamdata', typeof data.piagamData === 'object' && data.piagamData !== null ? JSON.stringify(data.piagamData) : data.piagamData);
+  }
+  patchCol('pretestscore', data.preTestScore);
+  if (data.preTestData !== undefined) {
+    patchCol('pretestdata', typeof data.preTestData === 'object' && data.preTestData !== null ? JSON.stringify(data.preTestData) : data.preTestData);
+  }
+  patchCol('pretestsubmittedat', data.preTestSubmittedAt);
+  patchCol('posttestscore', data.postTestScore);
+  if (data.postTestData !== undefined) {
+    patchCol('posttestdata', typeof data.postTestData === 'object' && data.postTestData !== null ? JSON.stringify(data.postTestData) : data.postTestData);
+  }
+  patchCol('posttestsubmittedat', data.postTestSubmittedAt);
+  patchCol('updatedat', nowIso);
+
   sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+  SpreadsheetApp.flush();
+  app = buildClientTrainingAppFromRow_(rawHeaders, rowData);
   
   // Update linked user/member
   var userId = app.userid || app.userId || app.UserId || data.userId;
@@ -4472,10 +4583,11 @@ function handleDeleteTrainingApplication(id, email, pelatihanAkanDiikuti, ids) {
   return responseOk({ success: true, deletedRows: 0, message: "Data peserta pelatihan sudah kosong" });
 }
 
-function handleUpdateAssignmentGrade(id, tugas, nilai, remark, statusKelulusan) {
+function handleUpdateAssignmentGrade(id, tugas, nilai, remark, statusKelulusan, extraData) {
+  ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   var sheet = getSheet('Training_Applications');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(h) {
-    return h ? h.toString().trim().toLowerCase() : "";
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
   var apps = getRowsAsObjects(sheet);
   var targetId = (id || '').toString().trim();
@@ -4484,14 +4596,37 @@ function handleUpdateAssignmentGrade(id, tugas, nilai, remark, statusKelulusan) 
   });
   if (rowIndex === -1) return responseError("Training Application not found");
 
-  var colTugas = headers.indexOf('tugas') + 1;
-  if (colTugas > 0 && tugas !== undefined) sheet.getRange(rowIndex + 2, colTugas).setValue(tugas);
-  var colNilai = headers.indexOf('nilai') + 1;
-  if (colNilai > 0 && nilai !== undefined) sheet.getRange(rowIndex + 2, colNilai).setValue(nilai);
-  var colRemark = headers.indexOf('remark') + 1;
-  if (colRemark > 0 && remark !== undefined) sheet.getRange(rowIndex + 2, colRemark).setValue(remark);
-  var colStatusKelulusan = headers.indexOf('statuskelulusan') + 1;
-  if (colStatusKelulusan > 0 && statusKelulusan !== undefined) sheet.getRange(rowIndex + 2, colStatusKelulusan).setValue(statusKelulusan);
+  var extra = extraData && typeof extraData === 'object' ? extraData : {};
+  var rowNum = rowIndex + 2;
+
+  function setCol(normName, val) {
+    if (val === undefined) return;
+    var c = headers.indexOf(normName) + 1;
+    if (c > 0) sheet.getRange(rowNum, c).setValue(val);
+  }
+
+  setCol('tugas', tugas);
+  setCol('nilai', nilai);
+  setCol('remark', remark);
+  setCol('statuskelulusan', statusKelulusan);
+  if (extra.validasiPiagam !== undefined) {
+    var vpBool = extra.validasiPiagam === true || String(extra.validasiPiagam).toLowerCase() === 'true';
+    setCol('validasipiagam', vpBool ? 'true' : 'false');
+  } else if (statusKelulusan === 'Lulus') {
+    setCol('validasipiagam', 'true');
+  } else if (statusKelulusan === 'Tidak Lulus' || statusKelulusan === 'Proses Pelatihan') {
+    setCol('validasipiagam', 'false');
+  }
+  if (extra.validasiPiagamAt !== undefined) {
+    setCol('validasipiagamat', String(extra.validasiPiagamAt || ''));
+  } else if (statusKelulusan === 'Lulus') {
+    setCol('validasipiagamat', new Date().toISOString());
+  }
+  if (extra.nomorPiagam !== undefined) {
+    setCol('nomorpiagam', String(extra.nomorPiagam || ''));
+  }
+  setCol('updatedat', new Date().toISOString());
+  SpreadsheetApp.flush();
 
   return responseOk({ success: true });
 }
@@ -8284,5 +8419,472 @@ function handleSaveProfilJenjangOptions(data) {
   return responseOk({ success: true, options: merged });
 }
 
+// ============================================================================
+// SISTEM MANAJEMEN PELATIHAN HW JATENG — NON-DESTRUCTIVE REALTIME SPREADSHEET
+// MODUL 1-8: Training_Applications + Penilaian_Pelatih + Penilaian_Pelatihan + Form_Supervisor_Pelatihan
+// ============================================================================
 
+var TRAINING_APPLICATION_REQUIRED_HEADERS_ = [
+  'id', 'userId', 'activityId', 'nama', 'noWa', 'noKta', 'nbm', 'email', 'sosmed', 'photo',
+  'tingkatan', 'asalDaerah', 'status', 'statusPembayaran', 'tanggalAjuan', 'pelatihanAkanDiikuti',
+  'jenisPelatihan', 'tempatLahir', 'tanggalLahir', 'jenisKelamin', 'qabilah', 'kehadiran', 'tugas',
+  'nilai', 'remark', 'statusKelulusan', 'validasiPiagam', 'validasiPiagamAt', 'nomorPiagam', 'piagamData',
+  'lokasiPelatihan', 'tanggalPelatihan', 'biayaPelatihan', 'pelatihGolongan', 'golonganAnggota',
+  'preTestScore', 'preTestData', 'preTestSubmittedAt', 'postTestScore', 'postTestData', 'postTestSubmittedAt',
+  'freshStartAt', 'createdAt', 'updatedAt'
+];
 
+var PENILAIAN_PELATIH_HEADERS_ = [
+  'id', 'trainingId', 'trainingName', 'participantId', 'participantName',
+  'participantEmail', 'participantNoKta', 'participantAsalDaerah',
+  'trainerId', 'trainerName', 'trainerRole', 'answersJson', 'averageScore',
+  'suggestions', 'completionStatus', 'createdAt', 'updatedAt'
+];
+
+var PENILAIAN_PELATIHAN_HEADERS_ = [
+  'id', 'trainingId', 'trainingName', 'trainingDate', 'trainingLocation',
+  'participantId', 'participantName', 'participantEmail', 'participantNoKta',
+  'participantAsalDaerah', 'evaluationDate', 'answersJson', 'remarksJson',
+  'answeredCount', 'suggestions', 'completionStatus', 'completedAt',
+  'createdAt', 'updatedAt'
+];
+
+var FORM_SUPERVISOR_PELATIHAN_HEADERS_ = [
+  'id', 'trainingId', 'version', 'periodLabel', 'trainingName', 'trainingLocation',
+  'trainingStartDate', 'trainingEndDate', 'trainingDateLabel', 'organizer', 'organizerIsManual',
+  'participantSummaryJson', 'trainerSummaryJson', 'documentChecklistJson', 'successSummaryJson',
+  'problemsFound', 'conclusion', 'recommendations', 'organizerApprovalJson', 'supervisorApprovalJson',
+  'status', 'supervisorUserId', 'supervisorName', 'supervisorRole', 'lastSyncedAt',
+  'createdAt', 'updatedAt', 'createdById', 'createdByName', 'updatedById', 'updatedByName',
+  'approvedAt', 'approvedById', 'approvedByName', 'changeHistoryJson'
+];
+
+function buildClientTrainingAppFromRow_(rawHeaders, rowData) {
+  var keyMap = {
+    'userid': 'userId',
+    'activityid': 'activityId',
+    'nowa': 'noWa',
+    'nokta': 'noKta',
+    'asaldaerah': 'asalDaerah',
+    'statuspembayaran': 'statusPembayaran',
+    'tanggalajuan': 'tanggalAjuan',
+    'pelatihanakandiikuti': 'pelatihanAkanDiikuti',
+    'jenispelatihan': 'jenisPelatihan',
+    'tempatlahir': 'tempatLahir',
+    'tanggallahir': 'tanggalLahir',
+    'jeniskelamin': 'jenisKelamin',
+    'statuskelulusan': 'statusKelulusan',
+    'validasipiagam': 'validasiPiagam',
+    'validasipiagamat': 'validasiPiagamAt',
+    'nomorpiagam': 'nomorPiagam',
+    'piagamdata': 'piagamData',
+    'lokasipelatihan': 'lokasiPelatihan',
+    'tanggalpelatihan': 'tanggalPelatihan',
+    'biayapelatihan': 'biayaPelatihan',
+    'pelatihgolongan': 'pelatihGolongan',
+    'golongananggota': 'golonganAnggota',
+    'pretestscore': 'preTestScore',
+    'pretestdata': 'preTestData',
+    'pretestsubmittedat': 'preTestSubmittedAt',
+    'posttestscore': 'postTestScore',
+    'posttestdata': 'postTestData',
+    'posttestsubmittedat': 'postTestSubmittedAt',
+    'freshstartat': 'freshStartAt',
+    'createdat': 'createdAt',
+    'updatedat': 'updatedAt'
+  };
+  var clientApp = {};
+  for (var i = 0; i < rawHeaders.length; i++) {
+    var rawH = rawHeaders[i] ? rawHeaders[i].toString().trim() : '';
+    if (!rawH) continue;
+    var normH = rawH.toLowerCase().replace(/[\s_-]+/g, '');
+    var clientKey = keyMap[normH] || rawH;
+    var val = rowData[i];
+    if (clientKey === 'validasiPiagam' && val !== '' && val !== undefined) {
+      val = (val === true || String(val).toLowerCase() === 'true' || val === 1 || String(val) === '1');
+    }
+    clientApp[clientKey] = val;
+  }
+  return clientApp;
+}
+
+function safeJsonStringifyCell_(val, maxLen) {
+  var limit = maxLen || 48000;
+  var str = '';
+  if (typeof val === 'string') {
+    str = val;
+  } else {
+    try {
+      str = JSON.stringify(val !== undefined && val !== null ? val : {});
+    } catch (e) {
+      str = '{}';
+    }
+  }
+  return str.length > limit ? str.substring(0, limit) : str;
+}
+
+function safeJsonParseCell_(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(String(raw));
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function upsertRowByIdNonDestructive_(sheetName, requiredHeaders, recordId, patchMap) {
+  ensureHeaders(sheetName, requiredHeaders);
+  var sheet = getSheet(sheetName);
+  var lastCol = Math.max(1, sheet.getLastColumn());
+  var rawHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var normHeaders = rawHeaders.map(function(h) {
+    return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : '';
+  });
+
+  var idColIdx = normHeaders.indexOf('id');
+  var lastRow = sheet.getLastRow();
+  var foundRowNum = -1;
+
+  if (lastRow > 1 && idColIdx !== -1) {
+    var idValues = sheet.getRange(2, idColIdx + 1, lastRow - 1, 1).getValues();
+    for (var r = 0; r < idValues.length; r++) {
+      if (String(idValues[r][0] || '').trim() === recordId) {
+        foundRowNum = r + 2;
+        break;
+      }
+    }
+  }
+
+  var rowValues = foundRowNum !== -1
+    ? sheet.getRange(foundRowNum, 1, 1, lastCol).getValues()[0]
+    : new Array(lastCol).fill('');
+
+  for (var key in patchMap) {
+    if (!patchMap.hasOwnProperty(key)) continue;
+    var val = patchMap[key];
+    if (val === undefined) continue;
+    var normKey = key.toString().trim().toLowerCase().replace(/[\s_-]+/g, '');
+    var colIdx = normHeaders.indexOf(normKey);
+    if (colIdx !== -1) {
+      rowValues[colIdx] = val;
+    }
+  }
+
+  if (foundRowNum !== -1) {
+    sheet.getRange(foundRowNum, 1, 1, lastCol).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+  }
+  SpreadsheetApp.flush();
+  return { isUpdate: foundRowNum !== -1, rowValues: rowValues, rawHeaders: rawHeaders };
+}
+
+// --- MODUL 5: PENILAIAN PELATIH ---
+function handleGetTrainerEvaluations(trainingId, participantId) {
+  ensureHeaders('Penilaian_Pelatih', PENILAIAN_PELATIH_HEADERS_);
+  var sheet = getSheet('Penilaian_Pelatih');
+  var rows = getRowsAsObjects(sheet);
+  var filterTrain = String(trainingId || '').trim();
+  var filterPart = String(participantId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rTrainId = String(getRobustValue(row, ['trainingId', 'trainingid']) || '').trim();
+    var rPartId = String(getRobustValue(row, ['participantId', 'participantid']) || '').trim();
+    if (filterTrain && rTrainId !== filterTrain) continue;
+    if (filterPart && rPartId !== filterPart) continue;
+
+    var avgRaw = getRobustValue(row, ['averageScore', 'averagescore']);
+    var avgNum = Number(avgRaw);
+    if (isNaN(avgNum)) avgNum = 0;
+
+    items.push({
+      id: rId,
+      trainingId: rTrainId,
+      trainingName: String(getRobustValue(row, ['trainingName', 'trainingname']) || ''),
+      participantId: rPartId,
+      participantName: String(getRobustValue(row, ['participantName', 'participantname']) || ''),
+      participantEmail: String(getRobustValue(row, ['participantEmail', 'participantemail']) || ''),
+      participantNoKta: String(getRobustValue(row, ['participantNoKta', 'participantnokta']) || ''),
+      participantAsalDaerah: String(getRobustValue(row, ['participantAsalDaerah', 'participantasaldaerah']) || ''),
+      trainerId: String(getRobustValue(row, ['trainerId', 'trainerid']) || ''),
+      trainerName: String(getRobustValue(row, ['trainerName', 'trainername']) || ''),
+      trainerRole: String(getRobustValue(row, ['trainerRole', 'trainerrole']) || 'pelatih'),
+      answers: safeJsonParseCell_(getRobustValue(row, ['answersJson', 'answersjson', 'answers']), {}),
+      averageScore: avgNum,
+      suggestions: String(getRobustValue(row, ['suggestions']) || ''),
+      completionStatus: String(getRobustValue(row, ['completionStatus', 'completionstatus']) || 'completed'),
+      createdAt: String(getRobustValue(row, ['createdAt', 'createdat']) || ''),
+      updatedAt: String(getRobustValue(row, ['updatedAt', 'updatedat']) || '')
+    });
+  }
+
+  return responseOk({ success: true, items: items });
+}
+
+function handleSaveTrainerEvaluation(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : (data || {});
+  var recId = String(rec.id || '').trim();
+  if (!recId) return responseError('ID penilaian pelatih wajib diisi.');
+  if (!String(rec.trainingId || '').trim() || !String(rec.participantId || '').trim() || !String(rec.trainerId || '').trim()) {
+    return responseError('Data trainingId, participantId, dan trainerId wajib diisi.');
+  }
+
+  var nowIso = new Date().toISOString();
+  var patch = {
+    id: recId,
+    trainingId: String(rec.trainingId || '').trim(),
+    trainingName: String(rec.trainingName || '').trim(),
+    participantId: String(rec.participantId || '').trim(),
+    participantName: String(rec.participantName || '').trim(),
+    participantEmail: String(rec.participantEmail || '').trim(),
+    participantNoKta: String(rec.participantNoKta || '').trim(),
+    participantAsalDaerah: String(rec.participantAsalDaerah || '').trim(),
+    trainerId: String(rec.trainerId || '').trim(),
+    trainerName: String(rec.trainerName || '').trim(),
+    trainerRole: String(rec.trainerRole || 'pelatih').trim(),
+    answersJson: safeJsonStringifyCell_(rec.answers || rec.answersJson || {}, 30000),
+    averageScore: isNaN(Number(rec.averageScore)) ? 0 : Number(rec.averageScore),
+    suggestions: String(rec.suggestions || '').substring(0, 6000),
+    completionStatus: String(rec.completionStatus || 'completed'),
+    createdAt: String(rec.createdAt || nowIso),
+    updatedAt: String(rec.updatedAt || nowIso)
+  };
+
+  var res = upsertRowByIdNonDestructive_('Penilaian_Pelatih', PENILAIAN_PELATIH_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+// --- MODUL 6: PENILAIAN PELATIHAN (38 INDIKATOR) ---
+function handleGetTrainingEvaluations(trainingId, participantId) {
+  ensureHeaders('Penilaian_Pelatihan', PENILAIAN_PELATIHAN_HEADERS_);
+  var sheet = getSheet('Penilaian_Pelatihan');
+  var rows = getRowsAsObjects(sheet);
+  var filterTrain = String(trainingId || '').trim();
+  var filterPart = String(participantId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rTrainId = String(getRobustValue(row, ['trainingId', 'trainingid']) || '').trim();
+    var rPartId = String(getRobustValue(row, ['participantId', 'participantid']) || '').trim();
+    if (filterTrain && rTrainId !== filterTrain) continue;
+    if (filterPart && rPartId !== filterPart) continue;
+
+    var cntRaw = Number(getRobustValue(row, ['answeredCount', 'answeredcount']));
+    var statusRaw = String(getRobustValue(row, ['completionStatus', 'completionstatus']) || 'in_progress');
+
+    items.push({
+      id: rId,
+      trainingId: rTrainId,
+      trainingName: String(getRobustValue(row, ['trainingName', 'trainingname']) || ''),
+      trainingDate: String(getRobustValue(row, ['trainingDate', 'trainingdate']) || ''),
+      trainingLocation: String(getRobustValue(row, ['trainingLocation', 'traininglocation']) || ''),
+      participantId: rPartId,
+      participantName: String(getRobustValue(row, ['participantName', 'participantname']) || ''),
+      participantEmail: String(getRobustValue(row, ['participantEmail', 'participantemail']) || ''),
+      participantNoKta: String(getRobustValue(row, ['participantNoKta', 'participantnokta']) || ''),
+      participantAsalDaerah: String(getRobustValue(row, ['participantAsalDaerah', 'participantasaldaerah']) || ''),
+      evaluationDate: String(getRobustValue(row, ['evaluationDate', 'evaluationdate']) || ''),
+      answers: safeJsonParseCell_(getRobustValue(row, ['answersJson', 'answersjson', 'answers']), {}),
+      remarks: safeJsonParseCell_(getRobustValue(row, ['remarksJson', 'remarksjson', 'remarks']), {}),
+      answeredCount: isNaN(cntRaw) ? 0 : cntRaw,
+      suggestions: String(getRobustValue(row, ['suggestions']) || ''),
+      completionStatus: statusRaw === 'completed' ? 'completed' : 'in_progress',
+      completedAt: String(getRobustValue(row, ['completedAt', 'completedat']) || '') || undefined,
+      createdAt: String(getRobustValue(row, ['createdAt', 'createdat']) || ''),
+      updatedAt: String(getRobustValue(row, ['updatedAt', 'updatedat']) || '')
+    });
+  }
+
+  return responseOk({ success: true, items: items });
+}
+
+function handleSaveTrainingEvaluation(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : (data || {});
+  var recId = String(rec.id || '').trim();
+  if (!recId) return responseError('ID penilaian pelatihan wajib diisi.');
+  if (!String(rec.trainingId || '').trim() || !String(rec.participantId || '').trim()) {
+    return responseError('Data trainingId dan participantId wajib diisi.');
+  }
+
+  // Protect completed evaluation from being downgraded back to in_progress
+  ensureHeaders('Penilaian_Pelatihan', PENILAIAN_PELATIHAN_HEADERS_);
+  var sheet = getSheet('Penilaian_Pelatihan');
+  var existingRows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  for (var i = 0; i < existingRows.length; i++) {
+    if (String(existingRows[i].id || existingRows[i].Id || '').trim() === recId) {
+      existingRec = existingRows[i];
+      break;
+    }
+  }
+  var incomingStatus = String(rec.completionStatus || 'in_progress') === 'completed' ? 'completed' : 'in_progress';
+  if (existingRec && String(existingRec.completionStatus || existingRec.completionstatus || '') === 'completed' && incomingStatus !== 'completed') {
+    return responseOk({ success: true, id: recId, preservedCompleted: true });
+  }
+
+  var nowIso = new Date().toISOString();
+  var patch = {
+    id: recId,
+    trainingId: String(rec.trainingId || '').trim(),
+    trainingName: String(rec.trainingName || '').trim(),
+    trainingDate: String(rec.trainingDate || '').trim(),
+    trainingLocation: String(rec.trainingLocation || '').trim(),
+    participantId: String(rec.participantId || '').trim(),
+    participantName: String(rec.participantName || '').trim(),
+    participantEmail: String(rec.participantEmail || '').trim(),
+    participantNoKta: String(rec.participantNoKta || '').trim(),
+    participantAsalDaerah: String(rec.participantAsalDaerah || '').trim(),
+    evaluationDate: String(rec.evaluationDate || '').trim(),
+    answersJson: safeJsonStringifyCell_(rec.answers || rec.answersJson || {}, 30000),
+    remarksJson: safeJsonStringifyCell_(rec.remarks || rec.remarksJson || {}, 35000),
+    answeredCount: isNaN(Number(rec.answeredCount)) ? 0 : Number(rec.answeredCount),
+    suggestions: String(rec.suggestions || '').substring(0, 6000),
+    completionStatus: incomingStatus,
+    completedAt: incomingStatus === 'completed' ? String(rec.completedAt || nowIso) : String(rec.completedAt || ''),
+    createdAt: existingRec && (existingRec.createdAt || existingRec.createdat) ? String(existingRec.createdAt || existingRec.createdat) : String(rec.createdAt || nowIso),
+    updatedAt: String(rec.updatedAt || nowIso)
+  };
+
+  var res = upsertRowByIdNonDestructive_('Penilaian_Pelatihan', PENILAIAN_PELATIHAN_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+// --- MODUL 8: FORM SUPERVISOR PELATIHAN ---
+function handleGetSupervisorForms(trainingId) {
+  ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
+  var sheet = getSheet('Form_Supervisor_Pelatihan');
+  var rows = getRowsAsObjects(sheet);
+  var filterTrain = String(trainingId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rTrainId = String(getRobustValue(row, ['trainingId', 'trainingid']) || '').trim();
+    if (filterTrain && rTrainId !== filterTrain) continue;
+
+    var orgManualRaw = getRobustValue(row, ['organizerIsManual', 'organizerismanual']);
+    var verRaw = Number(getRobustValue(row, ['version']));
+
+    var item = {
+      id: rId,
+      trainingId: rTrainId,
+      version: isNaN(verRaw) || verRaw < 1 ? 1 : Math.floor(verRaw),
+      periodLabel: String(getRobustValue(row, ['periodLabel', 'periodlabel']) || 'Periode Utama'),
+      trainingName: String(getRobustValue(row, ['trainingName', 'trainingname']) || ''),
+      trainingLocation: String(getRobustValue(row, ['trainingLocation', 'traininglocation']) || ''),
+      trainingStartDate: String(getRobustValue(row, ['trainingStartDate', 'trainingstartdate']) || ''),
+      trainingEndDate: String(getRobustValue(row, ['trainingEndDate', 'trainingenddate']) || ''),
+      trainingDateLabel: String(getRobustValue(row, ['trainingDateLabel', 'trainingdatelabel']) || ''),
+      organizer: String(getRobustValue(row, ['organizer']) || ''),
+      organizerIsManual: (orgManualRaw === true || String(orgManualRaw).toLowerCase() === 'true'),
+      participantSummary: safeJsonParseCell_(getRobustValue(row, ['participantSummaryJson', 'participantsummaryjson', 'participantSummary']), {}),
+      trainerSummary: safeJsonParseCell_(getRobustValue(row, ['trainerSummaryJson', 'trainersummaryjson', 'trainerSummary']), {}),
+      documentChecklist: safeJsonParseCell_(getRobustValue(row, ['documentChecklistJson', 'documentchecklistjson', 'documentChecklist']), {}),
+      successSummary: safeJsonParseCell_(getRobustValue(row, ['successSummaryJson', 'successsummaryjson', 'successSummary']), {}),
+      problemsFound: String(getRobustValue(row, ['problemsFound', 'problemsfound']) || ''),
+      conclusion: String(getRobustValue(row, ['conclusion']) || ''),
+      recommendations: String(getRobustValue(row, ['recommendations']) || ''),
+      organizerApproval: safeJsonParseCell_(getRobustValue(row, ['organizerApprovalJson', 'organizerapprovaljson', 'organizerApproval']), {}),
+      supervisorApproval: safeJsonParseCell_(getRobustValue(row, ['supervisorApprovalJson', 'supervisorapprovaljson', 'supervisorApproval']), {}),
+      status: String(getRobustValue(row, ['status']) || 'draft'),
+      supervisorUserId: String(getRobustValue(row, ['supervisorUserId', 'supervisoruserid']) || ''),
+      supervisorName: String(getRobustValue(row, ['supervisorName', 'supervisorname']) || ''),
+      supervisorRole: String(getRobustValue(row, ['supervisorRole', 'supervisorrole']) || 'admin'),
+      lastSyncedAt: String(getRobustValue(row, ['lastSyncedAt', 'lastsyncedat']) || ''),
+      createdAt: String(getRobustValue(row, ['createdAt', 'createdat']) || ''),
+      updatedAt: String(getRobustValue(row, ['updatedAt', 'updatedat']) || ''),
+      createdById: String(getRobustValue(row, ['createdById', 'createdbyid']) || ''),
+      createdByName: String(getRobustValue(row, ['createdByName', 'createdbyname']) || ''),
+      updatedById: String(getRobustValue(row, ['updatedById', 'updatedbyid']) || ''),
+      updatedByName: String(getRobustValue(row, ['updatedByName', 'updatedbyname']) || ''),
+      changeHistory: safeJsonParseCell_(getRobustValue(row, ['changeHistoryJson', 'changehistoryjson', 'changeHistory']), [])
+    };
+
+    var appAt = String(getRobustValue(row, ['approvedAt', 'approvedat']) || '');
+    var appById = String(getRobustValue(row, ['approvedById', 'approvedbyid']) || '');
+    var appByName = String(getRobustValue(row, ['approvedByName', 'approvedbyname']) || '');
+    if (appAt) item.approvedAt = appAt;
+    if (appById) item.approvedById = appById;
+    if (appByName) item.approvedByName = appByName;
+
+    items.push(item);
+  }
+
+  return responseOk({ success: true, items: items });
+}
+
+function handleSaveSupervisorForm(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : (data || {});
+  var recId = String(rec.id || '').trim();
+  if (!recId) return responseError('ID Form Supervisor Pelatihan wajib diisi.');
+  if (!String(rec.trainingId || '').trim()) return responseError('trainingId wajib diisi.');
+
+  var roleStr = String(rec.supervisorRole || data.actorRole || '').trim().toLowerCase();
+  if (roleStr !== 'admin' && roleStr !== 'pelatih' && roleStr !== 'asisten_pelatih') {
+    return responseError('Akses ditolak: hanya Admin, Pelatih, atau Asisten Pelatih yang dapat menyimpan Form Supervisor.');
+  }
+
+  ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
+  var sheet = getSheet('Form_Supervisor_Pelatihan');
+  var existingRows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  for (var i = 0; i < existingRows.length; i++) {
+    if (String(existingRows[i].id || existingRows[i].Id || '').trim() === recId) {
+      existingRec = existingRows[i];
+      break;
+    }
+  }
+
+  var nowIso = new Date().toISOString();
+  var historyList = Array.isArray(rec.changeHistory) ? rec.changeHistory.slice(-50) : [];
+  var patch = {
+    id: recId,
+    trainingId: String(rec.trainingId || '').trim(),
+    version: Math.max(1, Math.floor(Number(rec.version) || 1)),
+    periodLabel: String(rec.periodLabel || 'Periode Utama').substring(0, 120),
+    trainingName: String(rec.trainingName || '').substring(0, 260),
+    trainingLocation: String(rec.trainingLocation || '').substring(0, 260),
+    trainingStartDate: String(rec.trainingStartDate || '').substring(0, 64),
+    trainingEndDate: String(rec.trainingEndDate || '').substring(0, 64),
+    trainingDateLabel: String(rec.trainingDateLabel || '').substring(0, 180),
+    organizer: String(rec.organizer || '').substring(0, 260),
+    organizerIsManual: rec.organizerIsManual ? 'true' : 'false',
+    participantSummaryJson: safeJsonStringifyCell_(rec.participantSummary || {}, 15000),
+    trainerSummaryJson: safeJsonStringifyCell_(rec.trainerSummary || {}, 15000),
+    documentChecklistJson: safeJsonStringifyCell_(rec.documentChecklist || {}, 25000),
+    successSummaryJson: safeJsonStringifyCell_(rec.successSummary || {}, 8000),
+    problemsFound: String(rec.problemsFound || '').substring(0, 8000),
+    conclusion: String(rec.conclusion || '').substring(0, 8000),
+    recommendations: String(rec.recommendations || '').substring(0, 8000),
+    organizerApprovalJson: safeJsonStringifyCell_(rec.organizerApproval || {}, 8000),
+    supervisorApprovalJson: safeJsonStringifyCell_(rec.supervisorApproval || {}, 8000),
+    status: String(rec.status || 'draft'),
+    supervisorUserId: String(rec.supervisorUserId || '').substring(0, 128),
+    supervisorName: String(rec.supervisorName || '').substring(0, 180),
+    supervisorRole: roleStr,
+    lastSyncedAt: String(rec.lastSyncedAt || nowIso),
+    createdAt: existingRec && (existingRec.createdAt || existingRec.createdat) ? String(existingRec.createdAt || existingRec.createdat) : String(rec.createdAt || nowIso),
+    updatedAt: String(rec.updatedAt || nowIso),
+    createdById: existingRec && (existingRec.createdById || existingRec.createdbyid) ? String(existingRec.createdById || existingRec.createdbyid) : String(rec.createdById || ''),
+    createdByName: existingRec && (existingRec.createdByName || existingRec.createdbyname) ? String(existingRec.createdByName || existingRec.createdbyname) : String(rec.createdByName || ''),
+    updatedById: String(rec.updatedById || ''),
+    updatedByName: String(rec.updatedByName || ''),
+    approvedAt: String(rec.approvedAt || ''),
+    approvedById: String(rec.approvedById || ''),
+    approvedByName: String(rec.approvedByName || ''),
+    changeHistoryJson: safeJsonStringifyCell_(historyList, 35000)
+  };
+
+  var res = upsertRowByIdNonDestructive_('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}

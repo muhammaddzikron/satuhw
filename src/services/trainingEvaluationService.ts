@@ -34,6 +34,14 @@ import {
   slugifyEvaluationKey,
 } from './trainerEvaluationService';
 import { User } from '../types';
+import { createSpreadsheetRealtimeChannel } from './trainingRealtimeService';
+import {
+  TRAINING_EVAL_SYNC_CHANNEL,
+  fetchTrainingEvaluationsFromSheets,
+  mergeNonDestructiveById,
+  mirrorMissingRecordsToSheets,
+  pushTrainingEvaluationToSheets,
+} from './trainingSpreadsheetSync';
 
 export const TRAINING_EVALUATIONS_COLLECTION = 'training_evaluations';
 export const TRAINING_EVALUATIONS_EVENT = 'training_evaluations_updated';
@@ -321,10 +329,24 @@ const buildValidatedPayload = (
   return { docId, payload };
 };
 
+const preferCompletedEvaluation = (
+  current: TrainingEvaluationRecord,
+  incoming: TrainingEvaluationRecord
+): TrainingEvaluationRecord | null => {
+  if (current.completionStatus === 'completed' && incoming.completionStatus !== 'completed') {
+    return current;
+  }
+  if (incoming.completionStatus === 'completed' && current.completionStatus !== 'completed') {
+    return incoming;
+  }
+  return null;
+};
+
 export const trainingEvaluationService = {
   /**
    * Saves participant's Penilaian Pelatihan progress as a resumable draft (`in_progress`).
    * Rejects edits if the evaluation has already been finalized (`completed`).
+   * Syncs in real time to BOTH Firestore and Google Spreadsheet (Penilaian_Pelatihan).
    */
   async saveDraft(input: SaveTrainingEvaluationInput): Promise<TrainingEvaluationRecord> {
     const { docId, payload } = buildValidatedPayload(input, 'draft');
@@ -340,6 +362,8 @@ export const trainingEvaluationService = {
         throw new Error('Penilaian pelatihan ini sudah diselesaikan dan terkunci.');
       }
 
+      let firestoreSaved = false;
+      let firestoreErr: any = null;
       if (!isFirestoreQuotaPaused()) {
         try {
           const docRef = doc(db, TRAINING_EVALUATIONS_COLLECTION, docId);
@@ -355,6 +379,7 @@ export const trainingEvaluationService = {
             }
           }
           await setDoc(docRef, payload);
+          firestoreSaved = true;
         } catch (err: any) {
           if (err?.message?.includes('terkunci')) {
             throw err;
@@ -362,20 +387,31 @@ export const trainingEvaluationService = {
           if (isFirestoreQuotaError(err)) {
             markFirestoreQuotaExceeded();
           } else {
-            try {
-              handleFirestoreError(
-                err,
-                OperationType.WRITE,
-                `${TRAINING_EVALUATIONS_COLLECTION}/${docId}`
-              );
-            } catch {
-              // Keep graceful fallback to local cache if offline
-            }
-            throw new Error(
-              err?.message || 'Gagal menyimpan draf penilaian pelatihan ke server. Silakan coba lagi.'
-            );
+            firestoreErr = err;
+            console.warn('[trainingEvaluationService] Firestore draft warning, continuing to Spreadsheet:', err?.message || err);
           }
         }
+      }
+
+      const answeredCount = computeTrainingEvaluationProgress(payload.answers).answeredCount;
+      const sheetSync = await pushTrainingEvaluationToSheets({
+        ...payload,
+        answeredCount,
+      });
+
+      if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
+        try {
+          handleFirestoreError(
+            firestoreErr,
+            OperationType.WRITE,
+            `${TRAINING_EVALUATIONS_COLLECTION}/${docId}`
+          );
+        } catch {
+          // surface readable error
+        }
+        throw new Error(
+          firestoreErr?.message || 'Gagal menyimpan draf penilaian pelatihan ke server. Silakan coba lagi.'
+        );
       }
 
       upsertCacheRecord(payload);
@@ -387,7 +423,7 @@ export const trainingEvaluationService = {
 
   /**
    * Finalizes and locks participant's Penilaian Pelatihan (`completed`).
-   * Strictly validates all 38 indicators and prevents duplicate submissions.
+   * Strictly validates all 38 indicators, prevents duplicates, and syncs realtime to Firestore + Spreadsheet.
    */
   async submitFinal(input: SaveTrainingEvaluationInput): Promise<TrainingEvaluationRecord> {
     const { docId, payload } = buildValidatedPayload(input, 'final');
@@ -403,6 +439,8 @@ export const trainingEvaluationService = {
         throw new Error('Penilaian pelatihan Anda sudah tersimpan dan diselesaikan sebelumnya.');
       }
 
+      let firestoreSaved = false;
+      let firestoreErr: any = null;
       if (!isFirestoreQuotaPaused()) {
         try {
           const docRef = doc(db, TRAINING_EVALUATIONS_COLLECTION, docId);
@@ -418,6 +456,7 @@ export const trainingEvaluationService = {
             }
           }
           await setDoc(docRef, payload);
+          firestoreSaved = true;
         } catch (err: any) {
           if (err?.message?.includes('tersimpan dan diselesaikan')) {
             throw err;
@@ -425,20 +464,31 @@ export const trainingEvaluationService = {
           if (isFirestoreQuotaError(err)) {
             markFirestoreQuotaExceeded();
           } else {
-            try {
-              handleFirestoreError(
-                err,
-                OperationType.WRITE,
-                `${TRAINING_EVALUATIONS_COLLECTION}/${docId}`
-              );
-            } catch {
-              // Surface readable error to UI
-            }
-            throw new Error(
-              err?.message || 'Gagal menyelesaikan penilaian pelatihan ke server. Silakan coba lagi.'
-            );
+            firestoreErr = err;
+            console.warn('[trainingEvaluationService] Firestore submit warning, continuing to Spreadsheet:', err?.message || err);
           }
         }
+      }
+
+      const answeredCount = computeTrainingEvaluationProgress(payload.answers).answeredCount;
+      const sheetSync = await pushTrainingEvaluationToSheets({
+        ...payload,
+        answeredCount,
+      });
+
+      if (!firestoreSaved && !sheetSync.synced && !sheetSync.queued && firestoreErr) {
+        try {
+          handleFirestoreError(
+            firestoreErr,
+            OperationType.WRITE,
+            `${TRAINING_EVALUATIONS_COLLECTION}/${docId}`
+          );
+        } catch {
+          // surface readable error
+        }
+        throw new Error(
+          firestoreErr?.message || 'Gagal menyelesaikan penilaian pelatihan ke server. Silakan coba lagi.'
+        );
       }
 
       upsertCacheRecord(payload);
@@ -450,7 +500,7 @@ export const trainingEvaluationService = {
 
   /**
    * Realtime subscription strictly scoped to ONE participant's own evaluation document
-   * for their active training program. Never reads other participants' evaluations.
+   * for their active training program (Firestore + Google Spreadsheet).
    */
   subscribeParticipantEvaluation(
     trainingId: string,
@@ -486,17 +536,15 @@ export const trainingEvaluationService = {
             if (snap.exists()) {
               const rec = normalizeRecord(snap.id, snap.data());
               if (rec) {
-                const existing = readLocalCache();
-                const merged = existing.some((x) => x.id === rec.id)
-                  ? existing.map((x) => (x.id === rec.id ? rec : x))
-                  : [rec, ...existing];
+                const merged = mergeNonDestructiveById([readLocalCache(), [rec]], {
+                  preferWinner: preferCompletedEvaluation,
+                });
                 writeLocalCache(merged);
-                onData(rec);
+                emitFromCache();
                 return;
               }
             }
-            const cached = readLocalCache().find((item) => item.id === docId) || null;
-            onData(cached);
+            emitFromCache();
           },
           (err) => {
             if (isFirestoreQuotaError(err)) {
@@ -512,8 +560,32 @@ export const trainingEvaluationService = {
       }
     }
 
+    const sheetChannel = createSpreadsheetRealtimeChannel<TrainingEvaluationRecord[]>({
+      channelName: TRAINING_EVAL_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        const sheetRaw = await fetchTrainingEvaluationsFromSheets({ trainingId, participantId });
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetList = sheetRaw
+          .map((item) => normalizeRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainingEvaluationRecord => Boolean(x));
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetList], {
+          preferWinner: preferCompletedEvaluation,
+        });
+        writeLocalCache(merged);
+        return merged;
+      },
+    });
+
+    const unsubSheet = sheetChannel.subscribe(() => {
+      emitFromCache();
+    });
+
     return () => {
       if (firestoreUnsub) firestoreUnsub();
+      unsubSheet();
       if (typeof window !== 'undefined') {
         window.removeEventListener(TRAINING_EVALUATIONS_EVENT, onLocalEvent);
       }
@@ -521,41 +593,60 @@ export const trainingEvaluationService = {
   },
 
   /**
-   * Fetches all Penilaian Pelatihan records (bounded to 1000 docs) for Admin Dashboard.
+   * Fetches all Penilaian Pelatihan records (Firestore + Spreadsheet) for Admin Dashboard.
    */
   async getAllEvaluations(): Promise<TrainingEvaluationRecord[]> {
     const cached = readLocalCache();
-    if (isFirestoreQuotaPaused()) return cached;
+    const [firestoreRecords, sheetRaw] = await Promise.all([
+      (async (): Promise<TrainingEvaluationRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(collection(db, TRAINING_EVALUATIONS_COLLECTION), limit(1000));
+          const snap = await getDocs(q);
+          const records: TrainingEvaluationRecord[] = [];
+          snap.forEach((docSnap) => {
+            const rec = normalizeRecord(docSnap.id, docSnap.data());
+            if (rec) records.push(rec);
+          });
+          return records;
+        } catch (err) {
+          if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+          else console.warn('[trainingEvaluationService] getAllEvaluations error:', err);
+          return [];
+        }
+      })(),
+      fetchTrainingEvaluationsFromSheets().catch(() => null),
+    ]);
 
-    try {
-      const q = query(collection(db, TRAINING_EVALUATIONS_COLLECTION), limit(1000));
-      const snap = await getDocs(q);
-      const records: TrainingEvaluationRecord[] = [];
-      snap.forEach((docSnap) => {
-        const rec = normalizeRecord(docSnap.id, docSnap.data());
-        if (rec) records.push(rec);
-      });
+    const sheetRecords = Array.isArray(sheetRaw)
+      ? sheetRaw
+          .map((item) => normalizeRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainingEvaluationRecord => Boolean(x))
+      : [];
 
-      const mergedMap = new Map<string, TrainingEvaluationRecord>();
-      cached.forEach((r) => mergedMap.set(r.id, r));
-      records.forEach((r) => mergedMap.set(r.id, r));
-      const merged = Array.from(mergedMap.values()).sort(
-        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
-      );
-      writeLocalCache(merged);
-      return merged;
-    } catch (err) {
-      if (isFirestoreQuotaError(err)) {
-        markFirestoreQuotaExceeded();
-      } else {
-        console.warn('[trainingEvaluationService] getAllEvaluations error:', err);
-      }
-      return cached;
+    const merged = mergeNonDestructiveById([cached, sheetRecords, firestoreRecords], {
+      preferWinner: preferCompletedEvaluation,
+    });
+    writeLocalCache(merged);
+
+    if (firestoreRecords.length > 0 && sheetRaw !== null) {
+      mirrorMissingRecordsToSheets(
+        'training_eval',
+        firestoreRecords,
+        sheetRecords,
+        (rec) =>
+          pushTrainingEvaluationToSheets({
+            ...rec,
+            answeredCount: computeTrainingEvaluationProgress(rec.answers).answeredCount,
+          })
+      ).catch(() => {});
     }
+
+    return merged;
   },
 
   /**
-   * Realtime subscription to all Penilaian Pelatihan records (bounded to 1000 docs)
+   * Realtime subscription to all Penilaian Pelatihan records (Firestore + Google Spreadsheet)
    * for Admin Dashboard.
    */
   subscribeAllEvaluations(
@@ -575,6 +666,7 @@ export const trainingEvaluationService = {
       window.addEventListener(TRAINING_EVALUATIONS_EVENT, onLocalEvent);
     }
 
+    let latestFirestore: TrainingEvaluationRecord[] = [];
     let firestoreUnsub: Unsubscribe | null = null;
     if (!isFirestoreQuotaPaused()) {
       try {
@@ -587,12 +679,10 @@ export const trainingEvaluationService = {
               const rec = normalizeRecord(docSnap.id, docSnap.data());
               if (rec) remoteRecords.push(rec);
             });
-            const mergedMap = new Map<string, TrainingEvaluationRecord>();
-            readLocalCache().forEach((r) => mergedMap.set(r.id, r));
-            remoteRecords.forEach((r) => mergedMap.set(r.id, r));
-            const merged = Array.from(mergedMap.values()).sort(
-              (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
-            );
+            latestFirestore = remoteRecords;
+            const merged = mergeNonDestructiveById([readLocalCache(), remoteRecords], {
+              preferWinner: preferCompletedEvaluation,
+            });
             writeLocalCache(merged);
             onData(merged);
           },
@@ -610,8 +700,46 @@ export const trainingEvaluationService = {
       }
     }
 
+    const sheetChannel = createSpreadsheetRealtimeChannel<TrainingEvaluationRecord[]>({
+      channelName: TRAINING_EVAL_SYNC_CHANNEL,
+      intervalMs: 12000,
+      storageKeys: [LOCAL_CACHE_KEY],
+      readLocal: () => readLocalCache(),
+      fetchRemote: async () => {
+        const sheetRaw = await fetchTrainingEvaluationsFromSheets();
+        if (!Array.isArray(sheetRaw)) return readLocalCache();
+        const sheetRecords = sheetRaw
+          .map((item) => normalizeRecord(String(item?.id || ''), item))
+          .filter((x): x is TrainingEvaluationRecord => Boolean(x));
+
+        const merged = mergeNonDestructiveById([readLocalCache(), sheetRecords, latestFirestore], {
+          preferWinner: preferCompletedEvaluation,
+        });
+        writeLocalCache(merged);
+
+        if (latestFirestore.length > 0) {
+          mirrorMissingRecordsToSheets(
+            'training_eval',
+            latestFirestore,
+            sheetRecords,
+            (rec) =>
+              pushTrainingEvaluationToSheets({
+                ...rec,
+                answeredCount: computeTrainingEvaluationProgress(rec.answers).answeredCount,
+              })
+          ).catch(() => {});
+        }
+        return merged;
+      },
+    });
+
+    const unsubSheet = sheetChannel.subscribe((records) => {
+      onData(records);
+    });
+
     return () => {
       if (firestoreUnsub) firestoreUnsub();
+      unsubSheet();
       if (typeof window !== 'undefined') {
         window.removeEventListener(TRAINING_EVALUATIONS_EVENT, onLocalEvent);
       }

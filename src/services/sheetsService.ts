@@ -78,6 +78,11 @@ import {
   createSpreadsheetRealtimeChannel,
   type SpreadsheetRealtimeChannel
 } from './trainingRealtimeService';
+import {
+  enqueuePendingSheetMutation,
+  ensureAutoFlushListeners,
+  flushPendingTrainingSpreadsheetWrites
+} from './trainingSpreadsheetSync';
 
 let sharedTrainingAppsChannel: SpreadsheetRealtimeChannel<any[]> | null = null;
 let sharedSettingsChannel: SpreadsheetRealtimeChannel<any> | null = null;
@@ -3453,6 +3458,9 @@ export const sheetsService = {
       }
     };
 
+    ensureAutoFlushListeners();
+    flushPendingTrainingSpreadsheetWrites().catch(() => {});
+
     if (!sharedTrainingAppsChannel) {
       sharedTrainingAppsChannel = createSpreadsheetRealtimeChannel<any[]>({
         channelName: 'hw_training_sync',
@@ -3578,30 +3586,36 @@ export const sheetsService = {
     broadcastSpreadsheetSync('hw_training_sync', { type: 'application_saved', id: newApp.id });
 
     updateApiUrlFromStorage();
+    const saveAppPayload = {
+      action: shouldStartFresh ? 'applyTraining' : 'saveTrainingApplication',
+      ...newApp,
+      isNewParticipant: shouldStartFresh
+    };
     if (IS_API_VALID) {
       try {
-        await this.post({
-          action: shouldStartFresh ? 'applyTraining' : 'saveTrainingApplication',
-          ...newApp,
-          isNewParticipant: shouldStartFresh
-        });
+        await this.post(saveAppPayload);
       } catch (e: any) {
         const msg = String(e?.message || e || '').toLowerCase();
         if (!shouldStartFresh && msg.includes('not found')) {
+          const fallbackPayload = {
+            action: 'applyTraining',
+            ...newApp,
+            isNewParticipant: false
+          };
           try {
-            await this.post({
-              action: 'applyTraining',
-              ...newApp,
-              isNewParticipant: false
-            });
-          } catch (fallbackErr) {
+            await this.post(fallbackPayload);
+          } catch (fallbackErr: any) {
             console.warn('Sheets applyTraining fallback warning:', fallbackErr);
+            enqueuePendingSheetMutation(`applyTraining::${newApp.id}`, fallbackPayload, 'hw_training_sync', fallbackErr?.message);
           }
         } else {
           console.warn('Sheets saveTrainingApplication warning:', e);
+          enqueuePendingSheetMutation(`saveTrainingApp::${newApp.id}`, saveAppPayload, 'hw_training_sync', e?.message);
         }
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`saveTrainingApp::${newApp.id}`, saveAppPayload, 'hw_training_sync', 'API URL not configured');
     }
 
     return newApp;
@@ -4035,13 +4049,17 @@ export const sheetsService = {
     broadcastSpreadsheetSync('hw_training_sync', { type: 'status_updated', id, status });
 
     updateApiUrlFromStorage();
+    const statusPayload = { action: 'updateTrainingStatus', id, status, remark };
     if (IS_API_VALID) {
       try {
-        await this.post({ action: 'updateTrainingStatus', id, status, remark });
-      } catch (e) {
+        await this.post(statusPayload);
+      } catch (e: any) {
         console.warn('updateTrainingStatus Sheets warning:', e);
+        enqueuePendingSheetMutation(`updateTrainingStatus::${id}`, statusPayload, 'hw_training_sync', e?.message);
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`updateTrainingStatus::${id}`, statusPayload, 'hw_training_sync', 'API URL not configured');
     }
 
     if ((status === 'approved' || status === 'pending') && updated) {
@@ -4942,15 +4960,15 @@ export const sheetsService = {
     broadcastSpreadsheetSync('hw_training_sync', { type: 'attendance_updated', id: primaryUpdated?.id || appId });
 
     updateApiUrlFromStorage();
+    const attendancePayload = {
+      action: 'updateAttendance',
+      id: primaryUpdated?.id || appId,
+      kehadiran: kehadiranStr,
+      email: primaryUpdated?.email || extraAppInfo?.email || '',
+      nama: primaryUpdated?.nama || extraAppInfo?.nama || '',
+      pelatihanAkanDiikuti: primaryUpdated?.pelatihanAkanDiikuti || extraAppInfo?.pelatihanAkanDiikuti || ''
+    };
     if (IS_API_VALID) {
-      const attendancePayload = {
-        action: 'updateAttendance',
-        id: primaryUpdated?.id || appId,
-        kehadiran: kehadiranStr,
-        email: primaryUpdated?.email || extraAppInfo?.email || '',
-        nama: primaryUpdated?.nama || extraAppInfo?.nama || '',
-        pelatihanAkanDiikuti: primaryUpdated?.pelatihanAkanDiikuti || extraAppInfo?.pelatihanAkanDiikuti || ''
-      };
       try {
         await this.post(attendancePayload);
       } catch (e: any) {
@@ -4959,14 +4977,18 @@ export const sheetsService = {
           try {
             await this.post({ action: 'applyTraining', ...primaryUpdated });
             await this.post(attendancePayload);
-          } catch (retryErr) {
+          } catch (retryErr: any) {
             console.warn('updateAttendance Sheets fallback warning:', retryErr);
+            enqueuePendingSheetMutation(`updateAttendance::${attendancePayload.id}`, attendancePayload, 'hw_training_sync', retryErr?.message);
           }
         } else {
           console.warn('updateAttendance Sheets warning:', e);
+          enqueuePendingSheetMutation(`updateAttendance::${attendancePayload.id}`, attendancePayload, 'hw_training_sync', e?.message);
         }
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`updateAttendance::${attendancePayload.id}`, attendancePayload, 'hw_training_sync', 'API URL not configured');
     }
 
     return { success: true, application: primaryUpdated };
@@ -5037,15 +5059,17 @@ export const sheetsService = {
     broadcastSpreadsheetSync('hw_training_sync', { type: 'assignment_updated', id: updated?.id || appId });
 
     updateApiUrlFromStorage();
+    const gradePayload = {
+      action: 'updateAssignmentGrade',
+      id: updated?.id || appId,
+      tugas: tugasStr,
+      nilai: nilaiStr,
+      remark: remarkStr,
+      statusKelulusan: statusKelulusanStr,
+      ...(updates.validasiPiagam !== undefined ? { validasiPiagam: updates.validasiPiagam } : {}),
+      ...(updates.validasiPiagamAt !== undefined ? { validasiPiagamAt: updates.validasiPiagamAt } : {})
+    };
     if (IS_API_VALID) {
-      const gradePayload = {
-        action: 'updateAssignmentGrade',
-        id: updated?.id || appId,
-        tugas: tugasStr,
-        nilai: nilaiStr,
-        remark: remarkStr,
-        statusKelulusan: statusKelulusanStr
-      };
       try {
         await this.post(gradePayload);
       } catch (e: any) {
@@ -5054,14 +5078,18 @@ export const sheetsService = {
           try {
             await this.post({ action: 'applyTraining', ...updated });
             await this.post(gradePayload);
-          } catch (retryErr) {
+          } catch (retryErr: any) {
             console.warn('updateAssignmentGrade Sheets fallback warning:', retryErr);
+            enqueuePendingSheetMutation(`updateAssignmentGrade::${gradePayload.id}`, gradePayload, 'hw_training_sync', retryErr?.message);
           }
         } else {
           console.warn('updateAssignmentGrade Sheets warning:', e);
+          enqueuePendingSheetMutation(`updateAssignmentGrade::${gradePayload.id}`, gradePayload, 'hw_training_sync', e?.message);
         }
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`updateAssignmentGrade::${gradePayload.id}`, gradePayload, 'hw_training_sync', 'API URL not configured');
     }
 
     return { success: true, application: updated };
@@ -5135,16 +5163,16 @@ export const sheetsService = {
     broadcastSpreadsheetSync('hw_training_sync', { type: 'piagam_updated', id: updated?.id || appId, isValidated });
 
     updateApiUrlFromStorage();
+    const piagamPayload = {
+      action: 'updateGrade',
+      id: updated?.id || appId,
+      nilai: updated?.nilai || nilaiStr || '',
+      remark: updated?.remark || '',
+      statusKelulusan: nextStatus,
+      validasiPiagam: isValidated,
+      validasiPiagamAt: isValidated ? nowIso : ''
+    };
     if (IS_API_VALID) {
-      const piagamPayload = {
-        action: 'updateGrade',
-        id: updated?.id || appId,
-        nilai: updated?.nilai || nilaiStr || '',
-        remark: updated?.remark || '',
-        statusKelulusan: nextStatus,
-        validasiPiagam: isValidated,
-        validasiPiagamAt: isValidated ? nowIso : ''
-      };
       try {
         await this.post(piagamPayload);
       } catch (e: any) {
@@ -5153,14 +5181,18 @@ export const sheetsService = {
           try {
             await this.post({ action: 'applyTraining', ...updated });
             await this.post(piagamPayload);
-          } catch (retryErr) {
+          } catch (retryErr: any) {
             console.warn('updatePiagamValidation Sheets fallback warning:', retryErr);
+            enqueuePendingSheetMutation(`updatePiagam::${piagamPayload.id}`, piagamPayload, 'hw_training_sync', retryErr?.message);
           }
         } else {
           console.warn('updatePiagamValidation Sheets warning:', e);
+          enqueuePendingSheetMutation(`updatePiagam::${piagamPayload.id}`, piagamPayload, 'hw_training_sync', e?.message);
         }
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`updatePiagam::${piagamPayload.id}`, piagamPayload, 'hw_training_sync', 'API URL not configured');
     }
 
     return { success: true, application: updated };
@@ -5253,20 +5285,20 @@ export const sheetsService = {
     });
 
     updateApiUrlFromStorage();
+    const targetRecord = { ...(consolidatedUpdated || updated), ...testFields };
+    const testPayload = {
+      action: 'submitTestSubmission',
+      id: targetRecord.id,
+      testType: canonicalTestType,
+      score,
+      data: serializedData,
+      submittedAt,
+      email: targetRecord.email || '',
+      nama: targetRecord.nama || '',
+      pelatihanAkanDiikuti: targetRecord.pelatihanAkanDiikuti || '',
+      ...testFields
+    };
     if (IS_API_VALID) {
-      const targetRecord = { ...(consolidatedUpdated || updated), ...testFields };
-      const testPayload = {
-        action: 'submitTestSubmission',
-        id: targetRecord.id,
-        testType: canonicalTestType,
-        score,
-        data: serializedData,
-        submittedAt,
-        email: targetRecord.email || '',
-        nama: targetRecord.nama || '',
-        pelatihanAkanDiikuti: targetRecord.pelatihanAkanDiikuti || '',
-        ...testFields
-      };
       try {
         await this.post(testPayload);
       } catch (e: any) {
@@ -5275,14 +5307,18 @@ export const sheetsService = {
           try {
             await this.post({ action: 'applyTraining', ...targetRecord });
             await this.post(testPayload);
-          } catch (retryErr) {
+          } catch (retryErr: any) {
             console.warn('submitTestSubmission Sheets fallback warning:', retryErr);
+            enqueuePendingSheetMutation(`submitTest::${targetRecord.id}::${canonicalTestType}`, testPayload, 'hw_training_sync', retryErr?.message);
           }
         } else {
           console.warn('submitTestSubmission Sheets warning:', e);
+          enqueuePendingSheetMutation(`submitTest::${targetRecord.id}::${canonicalTestType}`, testPayload, 'hw_training_sync', e?.message);
         }
       }
       clearSheetsCache('trainingApplications');
+    } else {
+      enqueuePendingSheetMutation(`submitTest::${targetRecord.id}::${canonicalTestType}`, testPayload, 'hw_training_sync', 'API URL not configured');
     }
 
     return { success: true, application: { ...(consolidatedUpdated || updated), ...testFields } };
