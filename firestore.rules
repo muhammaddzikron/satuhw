@@ -226,6 +226,112 @@ service cloud.firestore {
       allow delete: if true;
     }
 
+    // Penilaian Pelatih (Trainer Evaluations) collection
+    // Deterministic doc ID (trainingId + participantId + trainerId) + create-only rules
+    // mathematically prevent duplicate submissions, shadow fields, and unauthorized edits/deletes.
+    function validTrainerGrade(val) {
+      return val is string && val in ['A', 'B', 'C', 'D'];
+    }
+
+    function validTrainerEvaluationAnswers(ans) {
+      return ans is map
+        && ans.keys().hasAll([
+          'attitudeAppearance',
+          'materialMastery',
+          'presentationSystematics',
+          'teachingMethods',
+          'teachingAids',
+          'voiceIntonation',
+          'languageUsage',
+          'timeManagement',
+          'classManagement',
+          'learningObjectiveAchievement'
+        ])
+        && ans.keys().hasOnly([
+          'attitudeAppearance',
+          'materialMastery',
+          'presentationSystematics',
+          'teachingMethods',
+          'teachingAids',
+          'voiceIntonation',
+          'languageUsage',
+          'timeManagement',
+          'classManagement',
+          'learningObjectiveAchievement'
+        ])
+        && validTrainerGrade(ans.attitudeAppearance)
+        && validTrainerGrade(ans.materialMastery)
+        && validTrainerGrade(ans.presentationSystematics)
+        && validTrainerGrade(ans.teachingMethods)
+        && validTrainerGrade(ans.teachingAids)
+        && validTrainerGrade(ans.voiceIntonation)
+        && validTrainerGrade(ans.languageUsage)
+        && validTrainerGrade(ans.timeManagement)
+        && validTrainerGrade(ans.classManagement)
+        && validTrainerGrade(ans.learningObjectiveAchievement);
+    }
+
+    function validTrainerEvaluation(data, evalId) {
+      return data.keys().hasAll([
+          'id',
+          'trainingId',
+          'trainingName',
+          'participantId',
+          'participantName',
+          'trainerId',
+          'trainerName',
+          'answers',
+          'suggestions',
+          'completionStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'trainingId',
+          'trainingName',
+          'participantId',
+          'participantName',
+          'participantEmail',
+          'participantNoKta',
+          'participantAsalDaerah',
+          'trainerId',
+          'trainerName',
+          'trainerRole',
+          'answers',
+          'suggestions',
+          'completionStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == evalId
+        && data.trainingId is string && data.trainingId.size() > 0 && data.trainingId.size() <= 120
+        && data.trainingName is string && data.trainingName.size() > 0 && data.trainingName.size() <= 240
+        && data.participantId is string && data.participantId.size() > 0 && data.participantId.size() <= 128
+        && data.participantName is string && data.participantName.size() > 0 && data.participantName.size() <= 160
+        && data.trainerId is string && data.trainerId.size() > 0 && data.trainerId.size() <= 128
+        && data.trainerName is string && data.trainerName.size() > 0 && data.trainerName.size() <= 160
+        && data.suggestions is string && data.suggestions.size() <= 4000
+        && data.completionStatus == 'completed'
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64
+        && (!('participantEmail' in data) || (data.participantEmail is string && data.participantEmail.size() <= 160))
+        && (!('participantNoKta' in data) || (data.participantNoKta is string && data.participantNoKta.size() <= 80))
+        && (!('participantAsalDaerah' in data) || (data.participantAsalDaerah is string && data.participantAsalDaerah.size() <= 160))
+        && (!('trainerRole' in data) || (data.trainerRole is string && data.trainerRole in ['Pelatih', 'Asisten Pelatih']))
+        && validTrainerEvaluationAnswers(data.answers);
+    }
+
+    match /trainer_evaluations/{evaluationId} {
+      allow read: if true;
+      allow create: if evaluationId.size() > 0
+        && evaluationId.size() <= 160
+        && evaluationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validTrainerEvaluation(request.resource.data, evaluationId);
+      allow update: if false;
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

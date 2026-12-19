@@ -18,12 +18,14 @@ import {
   Award,
   Instagram,
   Youtube,
-  Video
+  Video,
+  Star
 } from 'lucide-react';
 import {
   PENUGASAN_WAJIB_2_IDS,
   extractPenugasanWajib2
 } from '../../utils/trainingUtils';
+import { ParticipantEvaluationProgress } from '../../types/trainerEvaluation';
 
 interface PenugasanWajib2PanelProps {
   userApp: any;
@@ -41,6 +43,8 @@ interface PenugasanWajib2PanelProps {
     submittedAt: string;
     updatedAt: string;
   }) => Promise<void>;
+  trainerEvaluationContent?: React.ReactNode;
+  trainerEvaluationProgress?: ParticipantEvaluationProgress;
 }
 
 const SYIAR_CHANNELS = [
@@ -161,9 +165,11 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
   participantName,
   penyelenggaraPelatihan,
   trainerOptions,
-  onSaveSection
+  onSaveSection,
+  trainerEvaluationContent,
+  trainerEvaluationProgress
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl'>('syiar');
+  const [activeSubTab, setActiveSubTab] = useState<'syiar' | 'refleksi1' | 'refleksi2' | 'rtl' | 'penilaian_pelatih'>('syiar');
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [sectionFeedback, setSectionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -415,7 +421,16 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
     { id: 'syiar' as const, num: '1', label: 'Syiar', score: scores.syiar, Icon: Share2 },
     { id: 'refleksi1' as const, num: '2', label: 'Refleksi 1', score: scores.refleksi1, Icon: BookOpen },
     { id: 'refleksi2' as const, num: '3', label: 'Refleksi 2', score: scores.refleksi2, Icon: ClipboardCheck },
-    { id: 'rtl' as const, num: '4', label: 'RTL', score: scores.rtl, Icon: Target }
+    { id: 'rtl' as const, num: '4', label: 'RTL', score: scores.rtl, Icon: Target },
+    ...(trainerEvaluationContent
+      ? [{
+          id: 'penilaian_pelatih' as const,
+          num: '5',
+          label: 'Penilaian Pelatih',
+          score: trainerEvaluationProgress?.percentage ?? 0,
+          Icon: Star
+        }]
+      : [])
   ];
 
   const renderRefleksiForm = (
@@ -557,8 +572,8 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
           </div>
         </div>
 
-        {/* 4 Section Selector Tabs with Individual Score % */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+        {/* Section Selector Tabs with Individual Score % */}
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${subTabs.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'} gap-2.5 pt-1`}>
           {subTabs.map((tab) => {
             const Icon = tab.Icon;
             const isActive = activeSubTab === tab.id;
@@ -877,18 +892,33 @@ export const PenugasanWajib2Panel: React.FC<PenugasanWajib2PanelProps> = ({
               <div className="text-xs text-slate-500 font-medium tabular-nums">
                 Terisi: <strong className="text-slate-900">{rtlFilledCount} / 5</strong> pertanyaan wajib
               </div>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm transition-all disabled:opacity-60"
-              >
-                {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                <span>{isSaving ? 'Menyimpan...' : isDone ? 'Perbarui RTL (100%)' : 'Kirim Rencana Tindak Lanjut'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {isDone && trainerEvaluationContent && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('penilaian_pelatih')}
+                    className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  >
+                    <Star size={14} className="text-amber-600" />
+                    <span>Lanjut 5. Penilaian Pelatih →</span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer shadow-sm transition-all disabled:opacity-60"
+                >
+                  {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                  <span>{isSaving ? 'Menyimpan...' : isDone ? 'Perbarui RTL (100%)' : 'Kirim Rencana Tindak Lanjut'}</span>
+                </button>
+              </div>
             </div>
           </form>
         );
       })()}
+
+      {/* SECTION 5: PENILAIAN PELATIH (ADD-ON — INDEPENDENT PROGRESS) */}
+      {activeSubTab === 'penilaian_pelatih' && trainerEvaluationContent}
     </div>
   );
 };

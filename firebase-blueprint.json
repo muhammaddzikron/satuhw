@@ -496,6 +496,30 @@
         "published_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "title", "google_drive_url", "google_drive_file_id", "total_pages", "is_published", "created_at", "updated_at"]
+    },
+    "trainer_evaluations": {
+      "title": "Trainer Evaluations",
+      "description": "Participant evaluations of active training instructors across 10 performance indicators (A/B/C/D) and constructive suggestions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainingId": { "type": "string", "maxLength": 120 },
+        "trainingName": { "type": "string", "maxLength": 240 },
+        "participantId": { "type": "string", "maxLength": 128 },
+        "participantName": { "type": "string", "maxLength": 160 },
+        "participantEmail": { "type": "string", "maxLength": 160 },
+        "participantNoKta": { "type": "string", "maxLength": 80 },
+        "participantAsalDaerah": { "type": "string", "maxLength": 160 },
+        "trainerId": { "type": "string", "maxLength": 128 },
+        "trainerName": { "type": "string", "maxLength": 160 },
+        "trainerRole": { "type": "string", "enum": ["Pelatih", "Asisten Pelatih"] },
+        "answers": { "type": "object" },
+        "suggestions": { "type": "string", "maxLength": 4000 },
+        "completionStatus": { "type": "string", "enum": ["completed"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "trainingId", "trainingName", "participantId", "participantName", "trainerId", "trainerName", "answers", "suggestions", "completionStatus", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -526,6 +550,10 @@
     "/e_magazines/{magazineId}": {
       "schema": { "$ref": "#/entities/e_magazines" },
       "description": "Koleksi E-Majalah digital dan publikasi PDF Gerakan Kepanduan Hizbul Wathan"
+    },
+    "/trainer_evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/trainer_evaluations" },
+      "description": "Evaluasi kinerja pelatih oleh peserta pelatihan (10 indikator A/B/C/D dan saran)"
     }
   }
 }

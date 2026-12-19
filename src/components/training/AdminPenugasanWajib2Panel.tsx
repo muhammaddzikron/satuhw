@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText
+  Search, CheckCircle2, Clock, Eye, X, RefreshCw, Share2, BookOpen, ClipboardCheck, Compass, UserCheck, FileSpreadsheet, FileText, Star
 } from 'lucide-react';
 import {
   extractPenugasanWajib2,
@@ -22,6 +22,7 @@ interface AdminPenugasanWajib2PanelProps {
   onRefreshLive?: () => Promise<void>;
   onOpenSubmissionViewer?: (app: any) => void;
   showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
+  trainerEvaluationContent?: React.ReactNode;
 }
 
 const REFLEKSI_LABELS = [
@@ -45,8 +46,10 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
   settings,
   onRefreshLive,
   onOpenSubmissionViewer,
-  showToast
+  showToast,
+  trainerEvaluationContent
 }) => {
+  const [pw2SectionView, setPw2SectionView] = useState<'tugas_1_4' | 'penilaian_pelatih'>('tugas_1_4');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterActivity, setFilterActivity] = useState('Semua');
   const [filterCompletion, setFilterCompletion] = useState<'Semua' | 'lengkap' | 'proses' | 'belum'>('Semua');
@@ -151,6 +154,40 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
 
   return (
     <div className="space-y-4 text-left">
+      {/* Sub-navigation Penugasan Wajib 2: 1-4 Syiar/Refleksi/RTL vs 5. Penilaian Pelatih */}
+      {trainerEvaluationContent && (
+        <div className="bg-white border border-slate-200 rounded-xl p-2 shadow-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setPw2SectionView('tugas_1_4')}
+            className={`px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              pw2SectionView === 'tugas_1_4'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <ClipboardCheck size={15} />
+            <span>1–4. Rekap Syiar, Refleksi &amp; RTL</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPw2SectionView('penilaian_pelatih')}
+            className={`px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              pw2SectionView === 'penilaian_pelatih'
+                ? 'bg-emerald-700 text-white shadow-xs'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <Star size={15} />
+            <span>5. Penilaian Pelatih</span>
+          </button>
+        </div>
+      )}
+
+      {pw2SectionView === 'penilaian_pelatih' && trainerEvaluationContent ? (
+        trainerEvaluationContent
+      ) : (
+        <>
       {/* Header & Controls */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -759,6 +796,8 @@ export const AdminPenugasanWajib2Panel: React.FC<AdminPenugasanWajib2PanelProps>
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

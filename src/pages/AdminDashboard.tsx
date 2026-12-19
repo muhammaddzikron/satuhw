@@ -263,7 +263,8 @@ import {
   ArrowRightLeft,
   AlignJustify,
   Bot,
-  ClipboardList
+  ClipboardList,
+  Star
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
 import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
@@ -320,6 +321,8 @@ import { DataPesertaPelatihanPanel } from '../components/training/DataPesertaPel
 import { RekapPresensiPanel } from '../components/training/RekapPresensiPanel';
 import { RekapEvaluasiPanel } from '../components/training/RekapEvaluasiPanel';
 import { AdminPenugasanWajib2Panel } from '../components/training/AdminPenugasanWajib2Panel';
+import { AdminTrainerEvaluationPanel } from '../components/training/AdminTrainerEvaluationPanel';
+import { TrainerSelfEvaluationDashboard } from '../components/training/TrainerSelfEvaluationDashboard';
 import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
 import {
   SOSMED_PLATFORM_OPTIONS,
@@ -612,7 +615,7 @@ export default function AdminDashboard() {
         setActiveTabState('pelatihan');
       }
       const subtabParam = searchParams.get('subtab');
-      if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(subtabParam)) {
+      if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(subtabParam)) {
         setTrainingSubTab(subtabParam as any);
       }
       if (search) setTrainingSearchQuery(search);
@@ -681,7 +684,7 @@ export default function AdminDashboard() {
       const subtabParam = searchParams.get('subtab');
       if (tab === 'tugas') {
         setTrainingSubTab('ujian');
-      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(subtabParam)) {
+      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(subtabParam)) {
         setTrainingSubTab(subtabParam as any);
       }
       if (search) setTrainingSearchQuery(search);
@@ -1059,9 +1062,9 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'evaluasi'>(() => {
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'evaluasi'>(() => {
     const sub = searchParams.get('subtab');
-    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'evaluasi'].includes(sub)) {
+    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(sub)) {
       return sub as any;
     }
     return searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta';
@@ -9407,14 +9410,22 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       {
                         id: 'tugas2',
                         title: '4. Penugasan Wajib 2',
-                        sub: `Syiar, Refleksi & RTL · ${pw2FullCount} Lengkap`,
+                        sub: `Syiar, Refleksi, RTL & Penilaian · ${pw2FullCount} Lengkap`,
                         icon: ClipboardList,
                         iconBg: 'bg-indigo-600',
                         hoverClass: 'hover:border-indigo-300 hover:bg-indigo-50/40'
                       },
                       {
+                        id: 'penilaian_pelatih',
+                        title: isPelatihOnly ? '5. Penilaian Saya' : '5. Penilaian Pelatih',
+                        sub: isPelatihOnly ? 'Evaluasi Peserta untuk Anda' : 'Rekap, Grafik & Ekspor',
+                        icon: Star,
+                        iconBg: 'bg-emerald-700',
+                        hoverClass: 'hover:border-emerald-300 hover:bg-emerald-50/40'
+                      },
+                      {
                         id: 'evaluasi',
-                        title: '5. Evaluasi & Piagam',
+                        title: '6. Evaluasi & Piagam',
                         sub: `Nilai Akhir · ${piagamIssuedCount} Piagam Terbit`,
                         icon: Award,
                         iconBg: 'bg-amber-600',
@@ -9429,10 +9440,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                             Menu Peserta &amp; Evaluasi Pelatihan
                           </span>
                           <span className="text-slate-500 tabular-nums">
-                            5 Menu · Sinkron Realtime
+                            6 Menu · Sinkron Realtime
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                           {subMenus.map((sub) => {
                             const Icon = sub.icon;
                             const isActive = trainingSubTab === sub.id;
@@ -9791,7 +9802,46 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       }}
                       onOpenSubmissionViewer={(app) => setViewingTestApp(app)}
                       showToast={showToast}
+                      trainerEvaluationContent={
+                        isPelatihOnly ? (
+                          <TrainerSelfEvaluationDashboard
+                            user={user}
+                            assignedTrainingEntries={assignedTrainingEntries}
+                            scopedTrainingApps={scopedTrainingApps}
+                            allTrainingActivities={allTrainingActivitiesList}
+                          />
+                        ) : (
+                          <AdminTrainerEvaluationPanel
+                            trainingApps={scopedTrainingApps}
+                            trainingActivities={scopedTrainingActivities}
+                            memberLookupMap={trainingMemberLookupMap}
+                            members={members}
+                            settings={scopedSettings}
+                            showToast={showToast}
+                          />
+                        )
+                      }
                     />
+                  )}
+
+                  {trainingSubTab === 'penilaian_pelatih' && (
+                    isPelatihOnly ? (
+                      <TrainerSelfEvaluationDashboard
+                        user={user}
+                        assignedTrainingEntries={assignedTrainingEntries}
+                        scopedTrainingApps={scopedTrainingApps}
+                        allTrainingActivities={allTrainingActivitiesList}
+                      />
+                    ) : (
+                      <AdminTrainerEvaluationPanel
+                        trainingApps={scopedTrainingApps}
+                        trainingActivities={scopedTrainingActivities}
+                        memberLookupMap={trainingMemberLookupMap}
+                        members={members}
+                        settings={scopedSettings}
+                        showToast={showToast}
+                      />
+                    )
                   )}
 
                   {trainingSubTab === 'evaluasi' && (
