@@ -265,6 +265,7 @@ import {
   Bot,
   ClipboardList,
   ClipboardCheck,
+  FileCheck2,
   Star
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
@@ -324,6 +325,7 @@ import { RekapEvaluasiPanel } from '../components/training/RekapEvaluasiPanel';
 import { AdminPenugasanWajib2Panel } from '../components/training/AdminPenugasanWajib2Panel';
 import { AdminTrainerEvaluationPanel } from '../components/training/AdminTrainerEvaluationPanel';
 import { AdminTrainingEvaluationPanel } from '../components/training/AdminTrainingEvaluationPanel';
+import { TrainingSupervisorFormPanel } from '../components/training/TrainingSupervisorFormPanel';
 import { TrainerSelfEvaluationDashboard } from '../components/training/TrainerSelfEvaluationDashboard';
 import { ManajemenPelatihanPanel } from '../components/training/ManajemenPelatihanPanel';
 import {
@@ -617,7 +619,7 @@ export default function AdminDashboard() {
         setActiveTabState('pelatihan');
       }
       const subtabParam = searchParams.get('subtab');
-      if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi'].includes(subtabParam)) {
+      if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'evaluasi', 'form_supervisor'].includes(subtabParam)) {
         setTrainingSubTab(subtabParam as any);
       }
       if (search) setTrainingSearchQuery(search);
@@ -648,6 +650,12 @@ export default function AdminDashboard() {
     if (isDiklatAdmin) {
       if (['pelatihan', 'skt-hw', 'akun'].includes(tab)) {
         if (activeTab !== tab) setActiveTabState(tab);
+        if (tab === 'pelatihan') {
+          const subtabParam = searchParams.get('subtab');
+          if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi', 'form_supervisor'].includes(subtabParam)) {
+            setTrainingSubTab(subtabParam as any);
+          }
+        }
       } else {
         setActiveTabState('pelatihan');
       }
@@ -667,7 +675,12 @@ export default function AdminDashboard() {
     if (isPanduAdmin) {
       if (tab === 'pelatihan' || tab === 'tugas') {
         setActiveTabState('pelatihan');
-        if (tab === 'tugas') setTrainingSubTab('ujian');
+        const subtabParam = searchParams.get('subtab');
+        if (tab === 'tugas') {
+          setTrainingSubTab('ujian');
+        } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi', 'form_supervisor'].includes(subtabParam)) {
+          setTrainingSubTab(subtabParam as any);
+        }
         if (search) setTrainingSearchQuery(search);
       } else if (['kegiatan', 'konten', 'skt-hw', 'akun'].includes(tab)) {
         if (activeTab !== tab) setActiveTabState(tab);
@@ -686,7 +699,7 @@ export default function AdminDashboard() {
       const subtabParam = searchParams.get('subtab');
       if (tab === 'tugas') {
         setTrainingSubTab('ujian');
-      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi'].includes(subtabParam)) {
+      } else if (subtabParam && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi', 'form_supervisor'].includes(subtabParam)) {
         setTrainingSubTab(subtabParam as any);
       }
       if (search) setTrainingSearchQuery(search);
@@ -1064,9 +1077,9 @@ export default function AdminDashboard() {
   const [trainingRejectReason, setTrainingRejectReason] = useState('');
   const [isTrainingRejectModalOpen, setIsTrainingRejectModalOpen] = useState(false);
   const [trainingMainTab, setTrainingMainTab] = useState<'peserta_evaluasi' | 'manajemen_pelatihan'>('peserta_evaluasi');
-  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'evaluasi'>(() => {
+  const [trainingSubTab, setTrainingSubTab] = useState<'peserta' | 'presensi' | 'ujian' | 'tugas2' | 'penilaian_pelatih' | 'penilaian_pelatihan' | 'evaluasi' | 'form_supervisor'>(() => {
     const sub = searchParams.get('subtab');
-    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi'].includes(sub)) {
+    if (sub && ['peserta', 'presensi', 'ujian', 'tugas2', 'penilaian_pelatih', 'penilaian_pelatihan', 'evaluasi', 'form_supervisor'].includes(sub)) {
       return sub as any;
     }
     return searchParams.get('tab') === 'tugas' ? 'ujian' : 'peserta';
@@ -6365,9 +6378,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const trainingQueueCount = pendingTrainingApps.length + submittedTaskApps.length;
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-24">
+    <div className="space-y-4 sm:space-y-5 pb-24 print:pb-0 print:space-y-0">
       {/* Executive Header */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-950 via-emerald-950 to-teal-950 border border-emerald-800/40 shadow-md p-4 sm:p-6 text-white">
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-950 via-emerald-950 to-teal-950 border border-emerald-800/40 shadow-md p-4 sm:p-6 text-white print:hidden">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-amber-300/80 via-emerald-400/80 to-teal-300/80" />
         <div className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-amber-400/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-16 w-60 h-60 rounded-full bg-emerald-400/10 blur-3xl" />
@@ -6483,7 +6496,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
 
       {/* Navigation Tabs - Responsive Compact Boxy Menu Grid (Mobile, Tablet & Desktop) */}
       {!isPelatihOnly && (
-        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3">
+        <div className="w-full bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs p-2.5 sm:p-3 print:hidden">
           <div
             className={cn(
               "grid gap-2",
@@ -9252,7 +9265,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               )}
 
               {/* 2 MAIN TABS */}
-              <div className={cn("grid gap-3", isPelatihOnly ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+              <div className={cn("grid gap-3 print:hidden", isPelatihOnly ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
                 <button
                   type="button"
                   onClick={() => setTrainingMainTab('peserta_evaluasi')}
@@ -9452,11 +9465,19 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                         icon: Award,
                         iconBg: 'bg-amber-600',
                         hoverClass: 'hover:border-amber-300 hover:bg-amber-50/40'
+                      },
+                      {
+                        id: 'form_supervisor',
+                        title: '8. Form Supervisor Pelatihan',
+                        sub: 'Monitoring, Administrasi & Cetak',
+                        icon: FileCheck2,
+                        iconBg: 'bg-slate-800',
+                        hoverClass: 'hover:border-slate-300 hover:bg-slate-50/70'
                       }
                     ];
 
                     return (
-                      <div className="space-y-2">
+                      <div className="space-y-2 print:hidden">
                         <div className="flex items-center justify-between px-1 text-xs">
                           <span className="font-semibold text-slate-600">
                             Menu Peserta &amp; Evaluasi Pelatihan
@@ -9469,7 +9490,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           className={cn(
                             'grid grid-cols-2 sm:grid-cols-3 gap-3',
                             subMenus.length >= 7
-                              ? 'lg:grid-cols-7'
+                              ? 'lg:grid-cols-4'
                               : subMenus.length >= 6
                                 ? 'lg:grid-cols-6'
                                 : 'lg:grid-cols-5'
@@ -9918,6 +9939,36 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                       }}
                       onExportExcel={(rows) => exportTrainingGraduationToExcel(rows)}
                       onExportPdf={(rows) => exportTrainingGraduationToPDF(rows)}
+                    />
+                  )}
+
+                  {trainingSubTab === 'form_supervisor' && (
+                    <TrainingSupervisorFormPanel
+                      user={user}
+                      assignedTrainingEntries={assignedTrainingEntries}
+                      trainingActivities={scopedTrainingActivities}
+                      allTrainingActivities={allTrainingActivitiesList}
+                      trainingApps={scopedTrainingApps}
+                      members={members}
+                      memberLookupMap={trainingMemberLookupMap}
+                      settings={settings}
+                      onRefreshLive={async () => {
+                        const [freshApps, freshMembers, freshSettings] = await Promise.all([
+                          sheetsService.getTrainingApplications(true),
+                          sheetsService.getMembers(true),
+                          sheetsService.getSettings()
+                        ]);
+                        if (Array.isArray(freshApps)) {
+                          setTrainingApps(freshApps.filter((t) => isValidTrainingApp(t)));
+                        }
+                        if (Array.isArray(freshMembers)) {
+                          setMembers(freshMembers);
+                        }
+                        if (freshSettings && typeof freshSettings === 'object') {
+                          setSettings(freshSettings);
+                        }
+                      }}
+                      showToast={showToast}
                     />
                   )}
                 </div>

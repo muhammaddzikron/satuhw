@@ -235,7 +235,7 @@ const Header = React.memo(() => {
     );
 
   return (
-    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 h-14 sm:h-15 flex items-center isolate">
+    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 h-14 sm:h-15 flex items-center isolate print:hidden">
       <div className="mx-auto w-full max-w-7xl min-w-0 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 xl:gap-8">
         {/* Zone 1: Protected Brand Logo + Wordmark (never squishes on tablet/mobile) */}
         <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer touch-manipulation shrink-0">
@@ -462,7 +462,7 @@ const Navigation = () => {
   return (
     <nav
       aria-label="Footer Menu"
-      className="fixed bottom-0 inset-x-0 z-40 bg-gradient-to-r from-slate-950/[0.97] via-emerald-950/[0.97] to-slate-950/[0.97] backdrop-blur-xl border-t border-emerald-400/20 shadow-[0_-12px_36px_rgba(2,6,23,0.32)] safe-bottom pointer-events-auto md:bottom-4 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-auto md:max-w-[94vw] md:rounded-2xl md:border md:border-emerald-400/25 md:shadow-[0_18px_44px_rgba(2,6,23,0.38)] md:pb-0 overflow-hidden"
+      className="fixed bottom-0 inset-x-0 z-40 bg-gradient-to-r from-slate-950/[0.97] via-emerald-950/[0.97] to-slate-950/[0.97] backdrop-blur-xl border-t border-emerald-400/20 shadow-[0_-12px_36px_rgba(2,6,23,0.32)] safe-bottom pointer-events-auto md:bottom-4 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-auto md:max-w-[94vw] md:rounded-2xl md:border md:border-emerald-400/25 md:shadow-[0_18px_44px_rgba(2,6,23,0.38)] md:pb-0 overflow-hidden print:hidden"
     >
       <div
         aria-hidden="true"
@@ -718,12 +718,24 @@ const Navigation = () => {
 };
 
 const PageTransition = ({ children, fullWidth }: { children: React.ReactNode, fullWidth?: boolean, homeWidth?: boolean }) => (
-  <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-4 sm:px-6 w-full">
-    <div className={cn("mx-auto w-full", fullWidth ? "max-w-[1440px]" : "max-w-7xl")}>
+  <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-4 sm:px-6 w-full print:p-0">
+    <div className={cn("mx-auto w-full print:max-w-none", fullWidth ? "max-w-[1440px]" : "max-w-7xl")}>
       {children}
     </div>
   </div>
 );
+
+const FormSupervisorRouteGuard = () => {
+  const { isAuthenticated, user } = useAuthStore();
+  const assignedTrainerEntries = useTrainerAssignmentState(user, isAuthenticated);
+  const canAccessSupervisorForm = Boolean(
+    isAuthenticated && user && (isAdminPortalUser(user) || assignedTrainerEntries.length > 0)
+  );
+  if (!canAccessSupervisorForm) {
+    return <Navigate to="/" replace />;
+  }
+  return <Navigate to="/admin?tab=pelatihan&subtab=form_supervisor" replace />;
+};
 
 const AnimatedRoutes = () => {
   const location = useLocation();
@@ -750,6 +762,8 @@ const AnimatedRoutes = () => {
           <Route path="/playlist" element={<PageTransition homeWidth><PlaylistPage /></PageTransition>} />
           <Route path="/daftar-pelatihan" element={<PageTransition><DaftarPelatihanPage /></PageTransition>} />
           <Route path="/pelatihan" element={<PageTransition><PelatihanPage /></PageTransition>} />
+          <Route path="/form-supervisor" element={<FormSupervisorRouteGuard />} />
+          <Route path="/pelatihan/form-supervisor" element={<FormSupervisorRouteGuard />} />
           <Route path="/kegiatan" element={<PageTransition><KegiatanPage /></PageTransition>} />
           <Route path="/pelatih-nasional" element={<PageTransition><PelatihNasionalPage /></PageTransition>} />
           <Route path="/kwarda-ptma" element={<PageTransition fullWidth><KwardaPtmaPage /></PageTransition>} />
@@ -1002,7 +1016,9 @@ export default function App() {
           </ErrorBoundary>
         </main>
         <Navigation />
-        <GPTWidgetRoot />
+        <div className="print:hidden">
+          <GPTWidgetRoot />
+        </div>
       </div>
     </Router>
   );

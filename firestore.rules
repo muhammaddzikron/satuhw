@@ -443,6 +443,239 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // =========================================================================
+    // FORM SUPERVISOR PELATIHAN (training_supervisor_forms)
+    // =========================================================================
+    function validSupervisorChecklistItem(item) {
+      return item is map
+        && item.keys().hasAll(['status', 'note'])
+        && item.keys().hasOnly(['status', 'note'])
+        && item.status in ['', 'ADA', 'TIDAK_ADA']
+        && item.note is string && item.note.size() <= 500;
+    }
+
+    function validSupervisorChecklist(c) {
+      return c is map
+        && c.keys().hasAll([
+          'jadwal_pelatihan',
+          'daftar_peserta',
+          'daftar_pelatih',
+          'daftar_hadir',
+          'kelengkapan_peserta_buku_panduan',
+          'kelengkapan_peserta_atk',
+          'kelengkapan_peserta_tanda_peserta',
+          'kurikulum_silabi',
+          'tanda_penghargaan_piagam',
+          'sk_pendirian_pelatihan',
+          'daftar_hadir_pelatih',
+          'penilaian_pelatihan'
+        ])
+        && c.keys().hasOnly([
+          'jadwal_pelatihan',
+          'daftar_peserta',
+          'daftar_pelatih',
+          'daftar_hadir',
+          'kelengkapan_peserta_buku_panduan',
+          'kelengkapan_peserta_atk',
+          'kelengkapan_peserta_tanda_peserta',
+          'kurikulum_silabi',
+          'tanda_penghargaan_piagam',
+          'sk_pendirian_pelatihan',
+          'daftar_hadir_pelatih',
+          'penilaian_pelatihan'
+        ])
+        && validSupervisorChecklistItem(c.jadwal_pelatihan)
+        && validSupervisorChecklistItem(c.daftar_peserta)
+        && validSupervisorChecklistItem(c.daftar_pelatih)
+        && validSupervisorChecklistItem(c.daftar_hadir)
+        && validSupervisorChecklistItem(c.kelengkapan_peserta_buku_panduan)
+        && validSupervisorChecklistItem(c.kelengkapan_peserta_atk)
+        && validSupervisorChecklistItem(c.kelengkapan_peserta_tanda_peserta)
+        && validSupervisorChecklistItem(c.kurikulum_silabi)
+        && validSupervisorChecklistItem(c.tanda_penghargaan_piagam)
+        && validSupervisorChecklistItem(c.sk_pendirian_pelatihan)
+        && validSupervisorChecklistItem(c.daftar_hadir_pelatih)
+        && validSupervisorChecklistItem(c.penilaian_pelatihan);
+    }
+
+    function validSupervisorParticipantSummary(p) {
+      return p is map
+        && p.keys().hasAll(['male', 'female', 'unknownGender', 'total', 'golongan'])
+        && p.keys().hasOnly(['male', 'female', 'unknownGender', 'total', 'golongan'])
+        && p.male is int && p.male >= 0
+        && p.female is int && p.female >= 0
+        && p.unknownGender is int && p.unknownGender >= 0
+        && p.total is int && p.total >= 0
+        && p.golongan is map
+        && p.golongan.keys().hasAll(['athfal', 'pengenal', 'penghela', 'penuntun', 'unclassified'])
+        && p.golongan.keys().hasOnly(['athfal', 'pengenal', 'penghela', 'penuntun', 'unclassified'])
+        && p.golongan.athfal is int && p.golongan.athfal >= 0
+        && p.golongan.pengenal is int && p.golongan.pengenal >= 0
+        && p.golongan.penghela is int && p.golongan.penghela >= 0
+        && p.golongan.penuntun is int && p.golongan.penuntun >= 0
+        && p.golongan.unclassified is int && p.golongan.unclassified >= 0;
+    }
+
+    function validSupervisorTrainerSummary(t) {
+      return t is map
+        && t.keys().hasAll(['male', 'female', 'unknownGender', 'total', 'pelatihCount', 'asistenCount'])
+        && t.keys().hasOnly(['male', 'female', 'unknownGender', 'total', 'pelatihCount', 'asistenCount'])
+        && t.male is int && t.male >= 0
+        && t.female is int && t.female >= 0
+        && t.unknownGender is int && t.unknownGender >= 0
+        && t.total is int && t.total >= 0
+        && t.pelatihCount is int && t.pelatihCount >= 0
+        && t.asistenCount is int && t.asistenCount >= 0;
+    }
+
+    function validSupervisorSuccessSummary(s) {
+      return s is map
+        && s.keys().hasAll(['passedUnconditional', 'passedConditional', 'failed'])
+        && s.keys().hasOnly(['passedUnconditional', 'passedConditional', 'failed'])
+        && s.passedUnconditional is int && s.passedUnconditional >= 0
+        && s.passedConditional is int && s.passedConditional >= 0
+        && s.failed is int && s.failed >= 0;
+    }
+
+    function validSupervisorApprovalBlock(a) {
+      return a is map
+        && a.keys().hasAll(['roleTitle', 'signerName', 'signerDate', 'confirmed'])
+        && a.keys().hasOnly(['roleTitle', 'signerName', 'signerDate', 'confirmed', 'confirmedAt'])
+        && a.roleTitle is string && a.roleTitle.size() <= 120
+        && a.signerName is string && a.signerName.size() <= 160
+        && a.signerDate is string && a.signerDate.size() <= 64
+        && a.confirmed is bool
+        && (!('confirmedAt' in a) || (a.confirmedAt is string && a.confirmedAt.size() <= 64));
+    }
+
+    function validTrainingSupervisorForm(data, formId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'trainingId',
+          'version',
+          'periodLabel',
+          'trainingName',
+          'trainingLocation',
+          'trainingStartDate',
+          'trainingEndDate',
+          'trainingDateLabel',
+          'organizer',
+          'organizerIsManual',
+          'participantSummary',
+          'trainerSummary',
+          'documentChecklist',
+          'successSummary',
+          'problemsFound',
+          'conclusion',
+          'recommendations',
+          'organizerApproval',
+          'supervisorApproval',
+          'status',
+          'supervisorUserId',
+          'supervisorName',
+          'supervisorRole',
+          'lastSyncedAt',
+          'createdAt',
+          'updatedAt',
+          'createdById',
+          'createdByName',
+          'updatedById',
+          'updatedByName',
+          'changeHistory'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'trainingId',
+          'version',
+          'periodLabel',
+          'trainingName',
+          'trainingLocation',
+          'trainingStartDate',
+          'trainingEndDate',
+          'trainingDateLabel',
+          'organizer',
+          'organizerIsManual',
+          'participantSummary',
+          'trainerSummary',
+          'documentChecklist',
+          'successSummary',
+          'problemsFound',
+          'conclusion',
+          'recommendations',
+          'organizerApproval',
+          'supervisorApproval',
+          'status',
+          'supervisorUserId',
+          'supervisorName',
+          'supervisorRole',
+          'lastSyncedAt',
+          'createdAt',
+          'updatedAt',
+          'createdById',
+          'createdByName',
+          'updatedById',
+          'updatedByName',
+          'approvedAt',
+          'approvedById',
+          'approvedByName',
+          'changeHistory'
+        ])
+        && data.id is string && data.id == formId
+        && data.trainingId is string && data.trainingId.size() > 0 && data.trainingId.size() <= 120
+        && data.version is int && data.version >= 1 && data.version <= 99
+        && data.periodLabel is string && data.periodLabel.size() <= 100
+        && data.trainingName is string && data.trainingName.size() > 0 && data.trainingName.size() <= 240
+        && data.trainingLocation is string && data.trainingLocation.size() <= 240
+        && data.trainingStartDate is string && data.trainingStartDate.size() <= 64
+        && data.trainingEndDate is string && data.trainingEndDate.size() <= 64
+        && data.trainingDateLabel is string && data.trainingDateLabel.size() <= 160
+        && data.organizer is string && data.organizer.size() <= 240
+        && data.organizerIsManual is bool
+        && validSupervisorParticipantSummary(data.participantSummary)
+        && validSupervisorTrainerSummary(data.trainerSummary)
+        && validSupervisorChecklist(data.documentChecklist)
+        && validSupervisorSuccessSummary(data.successSummary)
+        && data.problemsFound is string && data.problemsFound.size() <= 6000
+        && data.conclusion is string && data.conclusion.size() <= 6000
+        && data.recommendations is string && data.recommendations.size() <= 6000
+        && validSupervisorApprovalBlock(data.organizerApproval)
+        && validSupervisorApprovalBlock(data.supervisorApproval)
+        && data.status in ['draft', 'dalam_pemeriksaan', 'lengkap', 'disahkan']
+        && data.supervisorUserId is string && data.supervisorUserId.size() > 0 && data.supervisorUserId.size() <= 128
+        && data.supervisorName is string && data.supervisorName.size() > 0 && data.supervisorName.size() <= 160
+        && data.supervisorRole in ['superadmin', 'admin', 'diklat', 'admin_pandu', 'pelatih', 'asisten_pelatih']
+        && data.lastSyncedAt is string && data.lastSyncedAt.size() <= 64
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 64
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 64
+        && data.createdById is string && data.createdById.size() <= 128
+        && data.createdByName is string && data.createdByName.size() <= 160
+        && data.updatedById is string && data.updatedById.size() <= 128
+        && data.updatedByName is string && data.updatedByName.size() <= 160
+        && data.changeHistory is list && data.changeHistory.size() <= 50
+        && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 64))
+        && (!('approvedById' in data) || (data.approvedById is string && data.approvedById.size() <= 128))
+        && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 160));
+    }
+
+    match /training_supervisor_forms/{formId} {
+      allow read: if true;
+      allow create: if formId.size() > 0
+        && formId.size() <= 160
+        && formId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validTrainingSupervisorForm(request.resource.data, formId);
+      allow update: if formId.size() > 0
+        && formId.size() <= 160
+        && formId.matches('^[a-zA-Z0-9_\\-]+$')
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.trainingId == resource.data.trainingId
+        && request.resource.data.version == resource.data.version
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdById == resource.data.createdById
+        && validTrainingSupervisorForm(request.resource.data, formId);
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

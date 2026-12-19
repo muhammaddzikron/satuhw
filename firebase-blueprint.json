@@ -546,6 +546,82 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "trainingId", "trainingName", "participantId", "participantName", "evaluationDate", "answers", "remarks", "suggestions", "completionStatus", "createdAt", "updatedAt"]
+    },
+    "training_supervisor_forms": {
+      "title": "Training Supervisor Forms",
+      "description": "Official training supervision, administrative checklist, participant/trainer recap, and ratification records (Admin, Pelatih, Asisten Pelatih only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainingId": { "type": "string", "maxLength": 120 },
+        "version": { "type": "integer", "minimum": 1 },
+        "periodLabel": { "type": "string", "maxLength": 100 },
+        "trainingName": { "type": "string", "maxLength": 240 },
+        "trainingLocation": { "type": "string", "maxLength": 240 },
+        "trainingStartDate": { "type": "string", "maxLength": 64 },
+        "trainingEndDate": { "type": "string", "maxLength": 64 },
+        "trainingDateLabel": { "type": "string", "maxLength": 160 },
+        "organizer": { "type": "string", "maxLength": 240 },
+        "organizerIsManual": { "type": "boolean" },
+        "participantSummary": { "type": "object" },
+        "trainerSummary": { "type": "object" },
+        "documentChecklist": { "type": "object" },
+        "successSummary": { "type": "object" },
+        "problemsFound": { "type": "string", "maxLength": 6000 },
+        "conclusion": { "type": "string", "maxLength": 6000 },
+        "recommendations": { "type": "string", "maxLength": 6000 },
+        "organizerApproval": { "type": "object" },
+        "supervisorApproval": { "type": "object" },
+        "status": { "type": "string", "enum": ["draft", "dalam_pemeriksaan", "lengkap", "disahkan"] },
+        "supervisorUserId": { "type": "string", "maxLength": 128 },
+        "supervisorName": { "type": "string", "maxLength": 160 },
+        "supervisorRole": { "type": "string", "enum": ["superadmin", "admin", "diklat", "admin_pandu", "pelatih", "asisten_pelatih"] },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 },
+        "createdById": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 160 },
+        "updatedById": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 160 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "approvedById": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 160 },
+        "changeHistory": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "trainingId",
+        "version",
+        "periodLabel",
+        "trainingName",
+        "trainingLocation",
+        "trainingStartDate",
+        "trainingEndDate",
+        "trainingDateLabel",
+        "organizer",
+        "organizerIsManual",
+        "participantSummary",
+        "trainerSummary",
+        "documentChecklist",
+        "successSummary",
+        "problemsFound",
+        "conclusion",
+        "recommendations",
+        "organizerApproval",
+        "supervisorApproval",
+        "status",
+        "supervisorUserId",
+        "supervisorName",
+        "supervisorRole",
+        "lastSyncedAt",
+        "createdAt",
+        "updatedAt",
+        "createdById",
+        "createdByName",
+        "updatedById",
+        "updatedByName",
+        "changeHistory"
+      ]
     }
   },
   "firestore": {
@@ -584,6 +660,10 @@
     "/training_evaluations/{evaluationId}": {
       "schema": { "$ref": "#/entities/training_evaluations" },
       "description": "Evaluasi penyelenggaraan dan pelaksanaan pelatihan oleh peserta (38 indikator A/B/C/D, keterangan, dan saran)"
+    },
+    "/training_supervisor_forms/{formId}": {
+      "schema": { "$ref": "#/entities/training_supervisor_forms" },
+      "description": "Formulir monitoring, pemeriksaan administrasi, rekap peserta/pelatih, dan pengesahan supervisor pelatihan (Khusus Admin, Pelatih, dan Asisten Pelatih)"
     }
   }
 }

@@ -1877,7 +1877,7 @@ export default function PelatihanPage() {
                 {(() => {
                   const hasPelatihRole = assignedEntries.some((entry) => entry.isPelatih);
                   return (
-                    <div className={cn('grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1', hasPelatihRole ? 'lg:grid-cols-6' : 'lg:grid-cols-5')}>
+                    <div className={cn('grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1', hasPelatihRole ? 'lg:grid-cols-7' : 'lg:grid-cols-6')}>
                       <Link
                         to="/admin?tab=pelatihan&subtab=peserta"
                         className="p-2.5 bg-white/10 hover:bg-white/20 rounded-xl backdrop-blur-xs border border-white/15 flex flex-col items-center text-center transition-all group"
@@ -1922,6 +1922,15 @@ export default function PelatihanPage() {
                         <span className="text-lg group-hover:scale-110 transition-transform">⭐</span>
                         <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-amber-100">
                           {hasPelatihRole ? '6. Evaluasi & Piagam' : '5. Evaluasi & Piagam'}
+                        </span>
+                      </Link>
+                      <Link
+                        to="/admin?tab=pelatihan&subtab=form_supervisor"
+                        className="p-2.5 bg-white/15 hover:bg-white/25 rounded-xl backdrop-blur-xs border border-amber-200/40 flex flex-col items-center text-center transition-all group"
+                      >
+                        <span className="text-lg group-hover:scale-110 transition-transform">📑</span>
+                        <span className="text-[9px] font-black uppercase tracking-wider mt-1 text-white">
+                          8. Form Supervisor
                         </span>
                       </Link>
                     </div>
