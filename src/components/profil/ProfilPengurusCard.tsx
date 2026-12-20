@@ -41,100 +41,100 @@ interface CardColorTheme {
 
 const CARD_COLOR_THEMES: CardColorTheme[] = [
   {
-    // Emerald Botanical (Hijau HW)
+    // 1. Hijau Zamrud Khas HW (Pure HW Emerald)
     cardSurface:
-      'bg-gradient-to-b from-white via-white to-emerald-50/55 border-emerald-200/85 hover:border-emerald-400 hover:shadow-emerald-200/50',
-    bannerBg: 'bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500',
+      'bg-gradient-to-b from-white via-white to-emerald-50/60 border-emerald-200/90 hover:border-emerald-400 hover:shadow-emerald-200/50',
+    bannerBg: 'bg-gradient-to-br from-emerald-700 via-emerald-600 to-green-500',
     bannerAccentLeft: 'bg-lime-300/25',
-    bannerAccentRight: 'bg-teal-200/25',
-    avatarFallback: 'bg-gradient-to-br from-emerald-600 to-teal-700',
-    avatarRingGlow: 'shadow-emerald-600/20',
+    bannerAccentRight: 'bg-emerald-200/25',
+    avatarFallback: 'bg-gradient-to-br from-emerald-700 to-green-600',
+    avatarRingGlow: 'shadow-emerald-700/20',
     roleText: 'text-emerald-700',
     divider: 'border-emerald-100/90',
     waButton:
-      'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-emerald-600/20',
+      'bg-gradient-to-r from-emerald-700 to-emerald-600 hover:from-emerald-800 hover:to-emerald-700 text-white shadow-emerald-700/20',
     viewButton:
       'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200/90',
   },
   {
-    // Royal Sky Blue (Biru Samudra)
+    // 2. Hijau Gradasi Emas (HW Green + Subtle Gold)
     cardSurface:
-      'bg-gradient-to-b from-white via-white to-sky-50/55 border-sky-200/85 hover:border-sky-400 hover:shadow-sky-200/50',
-    bannerBg: 'bg-gradient-to-br from-blue-600 via-sky-500 to-cyan-500',
-    bannerAccentLeft: 'bg-cyan-200/30',
-    bannerAccentRight: 'bg-indigo-300/25',
-    avatarFallback: 'bg-gradient-to-br from-blue-600 to-sky-700',
-    avatarRingGlow: 'shadow-blue-600/20',
-    roleText: 'text-blue-700',
-    divider: 'border-sky-100/90',
+      'bg-gradient-to-b from-white via-white to-amber-50/45 border-emerald-200/85 hover:border-amber-400 hover:shadow-amber-200/45',
+    bannerBg: 'bg-gradient-to-br from-emerald-700 via-emerald-600 to-amber-400',
+    bannerAccentLeft: 'bg-emerald-200/25',
+    bannerAccentRight: 'bg-yellow-200/35',
+    avatarFallback: 'bg-gradient-to-br from-emerald-700 to-amber-500',
+    avatarRingGlow: 'shadow-emerald-700/20',
+    roleText: 'text-emerald-800',
+    divider: 'border-emerald-100/90',
     waButton:
-      'bg-gradient-to-r from-blue-600 to-sky-600 hover:from-blue-700 hover:to-sky-700 text-white shadow-blue-600/20',
+      'bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 hover:from-emerald-800 hover:via-emerald-700 hover:to-amber-600 text-white shadow-emerald-700/20',
     viewButton:
-      'bg-sky-50 hover:bg-sky-100 text-blue-700 border-sky-200/90',
+      'bg-amber-50/80 hover:bg-amber-100 text-emerald-800 border-amber-200/90',
   },
   {
-    // Golden Sun Amber (Matahari HW)
+    // 3. Hijau Gradasi Biru (HW Green + Subtle Ocean Blue)
     cardSurface:
-      'bg-gradient-to-b from-white via-white to-amber-50/60 border-amber-200/90 hover:border-amber-400 hover:shadow-amber-200/50',
-    bannerBg: 'bg-gradient-to-br from-amber-500 via-orange-500 to-yellow-500',
-    bannerAccentLeft: 'bg-yellow-200/35',
-    bannerAccentRight: 'bg-rose-300/25',
-    avatarFallback: 'bg-gradient-to-br from-amber-500 to-orange-600',
-    avatarRingGlow: 'shadow-amber-600/20',
-    roleText: 'text-amber-700',
-    divider: 'border-amber-100/90',
-    waButton:
-      'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white shadow-amber-600/20',
-    viewButton:
-      'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200/90',
-  },
-  {
-    // Indigo Iris (Nila Elegan)
-    cardSurface:
-      'bg-gradient-to-b from-white via-white to-indigo-50/55 border-indigo-200/85 hover:border-indigo-400 hover:shadow-indigo-200/50',
-    bannerBg: 'bg-gradient-to-br from-indigo-600 via-violet-500 to-purple-500',
-    bannerAccentLeft: 'bg-fuchsia-200/25',
-    bannerAccentRight: 'bg-sky-200/25',
-    avatarFallback: 'bg-gradient-to-br from-indigo-600 to-violet-700',
-    avatarRingGlow: 'shadow-indigo-600/20',
-    roleText: 'text-indigo-700',
-    divider: 'border-indigo-100/90',
-    waButton:
-      'bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white shadow-indigo-600/20',
-    viewButton:
-      'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200/90',
-  },
-  {
-    // Rose Coral (Merah Delima)
-    cardSurface:
-      'bg-gradient-to-b from-white via-white to-rose-50/55 border-rose-200/85 hover:border-rose-400 hover:shadow-rose-200/50',
-    bannerBg: 'bg-gradient-to-br from-rose-500 via-pink-500 to-orange-400',
-    bannerAccentLeft: 'bg-amber-200/30',
-    bannerAccentRight: 'bg-pink-200/30',
-    avatarFallback: 'bg-gradient-to-br from-rose-600 to-pink-600',
-    avatarRingGlow: 'shadow-rose-600/20',
-    roleText: 'text-rose-700',
-    divider: 'border-rose-100/90',
-    waButton:
-      'bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 text-white shadow-rose-600/20',
-    viewButton:
-      'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200/90',
-  },
-  {
-    // Ocean Teal (Toska Cerah)
-    cardSurface:
-      'bg-gradient-to-b from-white via-white to-teal-50/55 border-teal-200/85 hover:border-teal-400 hover:shadow-teal-200/50',
-    bannerBg: 'bg-gradient-to-br from-teal-600 via-cyan-600 to-emerald-500',
-    bannerAccentLeft: 'bg-emerald-200/30',
-    bannerAccentRight: 'bg-sky-200/25',
-    avatarFallback: 'bg-gradient-to-br from-teal-600 to-cyan-700',
-    avatarRingGlow: 'shadow-teal-600/20',
+      'bg-gradient-to-b from-white via-white to-sky-50/45 border-teal-200/85 hover:border-sky-400 hover:shadow-sky-200/45',
+    bannerBg: 'bg-gradient-to-br from-emerald-700 via-teal-600 to-sky-500',
+    bannerAccentLeft: 'bg-emerald-200/25',
+    bannerAccentRight: 'bg-sky-200/30',
+    avatarFallback: 'bg-gradient-to-br from-emerald-700 to-sky-600',
+    avatarRingGlow: 'shadow-teal-700/20',
     roleText: 'text-teal-700',
     divider: 'border-teal-100/90',
     waButton:
-      'bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 text-white shadow-teal-600/20',
+      'bg-gradient-to-r from-emerald-700 via-teal-600 to-sky-600 hover:from-emerald-800 hover:via-teal-700 hover:to-sky-700 text-white shadow-teal-700/20',
     viewButton:
-      'bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200/90',
+      'bg-sky-50/80 hover:bg-sky-100 text-teal-800 border-sky-200/90',
+  },
+  {
+    // 4. Hijau Gradasi Oranye (HW Green + Subtle Warm Orange)
+    cardSurface:
+      'bg-gradient-to-b from-white via-white to-orange-50/40 border-emerald-200/85 hover:border-orange-300 hover:shadow-orange-200/40',
+    bannerBg: 'bg-gradient-to-br from-emerald-700 via-green-600 to-orange-400',
+    bannerAccentLeft: 'bg-emerald-200/25',
+    bannerAccentRight: 'bg-orange-200/35',
+    avatarFallback: 'bg-gradient-to-br from-emerald-700 to-orange-500',
+    avatarRingGlow: 'shadow-emerald-700/20',
+    roleText: 'text-emerald-700',
+    divider: 'border-emerald-100/90',
+    waButton:
+      'bg-gradient-to-r from-emerald-700 via-emerald-600 to-orange-500 hover:from-emerald-800 hover:via-emerald-700 hover:to-orange-600 text-white shadow-emerald-700/20',
+    viewButton:
+      'bg-orange-50/80 hover:bg-orange-100 text-emerald-800 border-orange-200/90',
+  },
+  {
+    // 5. Hijau Toska Gradasi Biru (HW Teal-Green + Blue)
+    cardSurface:
+      'bg-gradient-to-b from-white via-white to-teal-50/55 border-teal-200/90 hover:border-blue-400 hover:shadow-teal-200/50',
+    bannerBg: 'bg-gradient-to-br from-teal-700 via-emerald-600 to-blue-500',
+    bannerAccentLeft: 'bg-teal-200/25',
+    bannerAccentRight: 'bg-blue-200/30',
+    avatarFallback: 'bg-gradient-to-br from-teal-700 to-blue-600',
+    avatarRingGlow: 'shadow-teal-700/20',
+    roleText: 'text-teal-800',
+    divider: 'border-teal-100/90',
+    waButton:
+      'bg-gradient-to-r from-teal-700 via-emerald-600 to-blue-600 hover:from-teal-800 hover:via-emerald-700 hover:to-blue-700 text-white shadow-teal-700/20',
+    viewButton:
+      'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-200/90',
+  },
+  {
+    // 6. Hijau Daun Gradasi Emas Hangat (HW Forest Green + Warm Gold)
+    cardSurface:
+      'bg-gradient-to-b from-white via-white to-emerald-50/55 border-emerald-200/90 hover:border-amber-400 hover:shadow-emerald-200/50',
+    bannerBg: 'bg-gradient-to-br from-green-700 via-emerald-600 to-yellow-500',
+    bannerAccentLeft: 'bg-lime-200/25',
+    bannerAccentRight: 'bg-amber-200/35',
+    avatarFallback: 'bg-gradient-to-br from-green-700 to-amber-500',
+    avatarRingGlow: 'shadow-green-700/20',
+    roleText: 'text-green-800',
+    divider: 'border-emerald-100/90',
+    waButton:
+      'bg-gradient-to-r from-green-700 via-emerald-600 to-amber-500 hover:from-green-800 hover:via-emerald-700 hover:to-amber-600 text-white shadow-green-700/20',
+    viewButton:
+      'bg-emerald-50 hover:bg-emerald-100 text-green-800 border-emerald-200/90',
   },
 ];
 

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
-import { HashRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
   Home as HomeIcon, 
   User as UserIcon, 
@@ -23,7 +23,9 @@ import {
   X,
   Music,
   Video,
-  PhoneCall
+  PhoneCall,
+  Eye,
+  ArrowLeft
 } from 'lucide-react';
 import { useAuthStore } from './store/useAuthStore';
 import { cn } from './lib/utils';
@@ -199,11 +201,91 @@ const useTrainerAssignmentState = (user: any, isAuthenticated: boolean) => {
   );
 };
 
+const MemberPreviewBanner = React.memo(() => {
+  const { user, adminImpersonator, exitMemberPreview } = useAuthStore();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  if (!adminImpersonator || !user) return null;
+
+  const handleExitPreview = () => {
+    const returnPath = exitMemberPreview();
+    navigate(returnPath || '/admin?tab=anggota');
+  };
+
+  const quickLinks = [
+    { to: '/profile', label: 'Profil & KTA' },
+    { to: '/pelatihan', label: 'Pelatihan' },
+    { to: '/kegiatan', label: 'Kegiatan' },
+    { to: '/materi', label: 'Materi' },
+    { to: '/', label: 'Beranda' },
+  ];
+
+  return (
+    <div
+      role="region"
+      aria-label="Mode Tampilan Dasbor Anggota"
+      className="w-full bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white border-b border-amber-400/40 px-3 sm:px-5 lg:px-6 py-2 shadow-sm print:hidden"
+    >
+      <div className="mx-auto w-full max-w-7xl flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/45 text-amber-200 text-[11px] font-bold uppercase tracking-wide shrink-0">
+            <Eye size={13} className="shrink-0" />
+            <span>Mode Dasbor Anggota</span>
+          </span>
+          <div className="min-w-0 text-xs leading-tight">
+            <span className="font-bold text-white truncate block sm:inline">
+              {user.namaLengkap || user.nama || 'Anggota'}
+            </span>
+            {user.email && (
+              <span className="hidden md:inline text-emerald-200/85 ml-1.5 text-[11px]">
+                ({user.email})
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <div className="hidden lg:flex items-center gap-1 mr-1">
+            {quickLinks.map((item) => {
+              const active = location.pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap',
+                    active
+                      ? 'bg-white/20 text-white border border-white/25'
+                      : 'text-emerald-100/85 hover:text-white hover:bg-white/10 border border-transparent'
+                  )}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExitPreview}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-bold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft size={14} className="shrink-0" />
+            <span>Kembali ke Admin</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
 const Header = React.memo(() => {
   const location = useLocation();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated, user, adminImpersonator } = useAuthStore();
   const assignedTrainerEntries = useTrainerAssignmentState(user, isAuthenticated);
-  const isRealAdmin = isAdminPortalUser(user);
+  const isMemberPreview = Boolean(adminImpersonator);
+  const isRealAdmin = !isMemberPreview && isAdminPortalUser(user);
   const isPelatihOnly = Boolean(isAuthenticated && !isRealAdmin && assignedTrainerEntries.length > 0);
   const primaryTrainerRole = assignedTrainerEntries.some((e) => e.isPelatih) ? 'Pelatih' : 'Asisten Pelatih';
   const [tabletMenuOpen, setTabletMenuOpen] = useState(false);
@@ -235,7 +317,7 @@ const Header = React.memo(() => {
     );
 
   return (
-    <header className="sticky top-0 z-40 w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 h-14 sm:h-15 flex items-center isolate print:hidden">
+    <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-5 lg:px-6 h-14 sm:h-15 flex items-center isolate print:hidden">
       <div className="mx-auto w-full max-w-7xl min-w-0 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 xl:gap-8">
         {/* Zone 1: Protected Brand Logo + Wordmark (never squishes on tablet/mobile) */}
         <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group cursor-pointer touch-manipulation shrink-0">
@@ -443,18 +525,19 @@ const NavigationLink = React.memo(({
 ));
 
 const Navigation = () => {
-  const { isAuthenticated, user, logout, activeRole } = useAuthStore();
+  const { isAuthenticated, user, logout, activeRole, adminImpersonator } = useAuthStore();
   const location = useLocation();
   const assignedTrainerEntries = useTrainerAssignmentState(user, isAuthenticated);
 
-  const isSuperOrAdmin = isAdminPortalUser(user);
-  const isDiklatAdmin = isDiklatAdminUser(user);
-  const isPanduAdmin = isPanduAdminUser(user);
-  const isBendaharaAdmin = isBendaharaAdminUser(user);
+  const isMemberPreview = Boolean(adminImpersonator);
+  const isSuperOrAdmin = !isMemberPreview && isAdminPortalUser(user);
+  const isDiklatAdmin = !isMemberPreview && isDiklatAdminUser(user);
+  const isPanduAdmin = !isMemberPreview && isPanduAdminUser(user);
+  const isBendaharaAdmin = !isMemberPreview && isBendaharaAdminUser(user);
 
   const isPelatihOnly = Boolean(isAuthenticated && user && !isSuperOrAdmin && assignedTrainerEntries.length > 0);
   const canAccessAdmin = Boolean(isSuperOrAdmin || isPelatihOnly);
-  const isMemberView = !canAccessAdmin || (!isSuperOrAdmin && !isPelatihOnly && activeRole === 'umum') || (isPelatihOnly && location.pathname !== '/admin');
+  const isMemberView = isMemberPreview || !canAccessAdmin || (!isSuperOrAdmin && !isPelatihOnly && activeRole === 'umum') || (isPelatihOnly && location.pathname !== '/admin');
 
   const logoutBtnClass =
     "group flex flex-col md:flex-row items-center justify-center gap-1 md:gap-2 min-h-[46px] flex-1 md:flex-initial md:min-w-0 px-1.5 sm:px-2.5 md:px-3.5 py-1.5 rounded-xl text-slate-300/80 hover:text-rose-200 hover:bg-rose-500/15 transition-all duration-150 cursor-pointer touch-manipulation select-none whitespace-nowrap shrink-0 active:scale-[0.97]";
@@ -1009,7 +1092,10 @@ export default function App() {
   return (
     <Router>
       <div className="min-h-screen w-full max-w-full overflow-x-clip bg-gray-50 flex flex-col relative">
-        <Header />
+        <div className="sticky top-0 z-40 w-full max-w-full print:hidden">
+          <MemberPreviewBanner />
+          <Header />
+        </div>
         <main className="flex-1 relative w-full max-w-full min-w-0 overflow-x-clip">
           <ErrorBoundary>
             <AnimatedRoutes />

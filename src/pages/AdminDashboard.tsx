@@ -4363,6 +4363,38 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     }
   };
 
+  const handleOpenMemberDashboard = (member: any) => {
+    if (!member || !member.id) return;
+    if (!isAdminPortalUser(user)) {
+      showToast('error', 'Hanya Admin yang dapat membuka mode tampilan dasbor anggota.');
+      return;
+    }
+
+    const parsedRoles = parseRolesField(member.roles, member.role);
+    const isAct = Boolean(member.isVerified || member.statusAktivasi === 'Aktif' || member.status === 'approved');
+    const cleanMember: any = { ...member };
+    delete cleanMember.password;
+
+    const normalizedUser: User = {
+      ...cleanMember,
+      id: String(member.id),
+      namaLengkap: member.namaLengkap || member.nama || 'Anggota HW',
+      email: member.email || '',
+      role: (parsedRoles[0] || member.role || 'umum') as any,
+      roles: parsedRoles as any,
+      isVerified: isAct,
+      statusAktivasi: member.statusAktivasi || (isAct ? 'Aktif' : 'Belum Aktif'),
+      status: member.status || (isAct ? 'approved' : 'pending'),
+    };
+
+    const entered = useAuthStore.getState().enterMemberPreview(normalizedUser, '/admin?tab=anggota');
+    if (!entered) {
+      showToast('error', 'Gagal membuka mode tampilan dasbor anggota.');
+      return;
+    }
+    navigate('/profile');
+  };
+
   const handleOpenModal = (member?: any, defaultRole: string = 'umum') => {
     if (member) {
       setEditingMember(member);
@@ -7184,6 +7216,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
                                 <button
                                   type="button"
+                                  onClick={() => handleOpenMemberDashboard(m)}
+                                  className="col-span-2 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200/80 text-xs font-bold cursor-pointer transition-colors"
+                                >
+                                  <Eye size={14} />
+                                  <span>Buka Dasbor Anggota</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleOpenModal(m)}
                                   className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200/80 text-xs font-semibold cursor-pointer transition-colors"
                                 >
@@ -7409,6 +7449,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                               </td>
                               <td className="py-3.5 px-3 text-right">
                                 <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenMemberDashboard(m)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200/80 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                                    title={`Buka tampilan dasbor anggota (${m.namaLengkap || 'Anggota'})`}
+                                  >
+                                    <Eye size={14} className="shrink-0" />
+                                    <span>Dasbor</span>
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={() => handleOpenModal(m)}

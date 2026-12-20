@@ -57,49 +57,49 @@ export function getJenjangColorStyle(rawJenjang: string): JenjangColorStyle {
   if (norm.includes('matahari 2')) {
     return {
       badge: 'bg-amber-50 text-amber-800 border-amber-200/90',
-      activeTab: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-amber-200/80 text-amber-800 hover:bg-amber-50 hover:border-amber-300',
+      activeTab: 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-amber-500 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-amber-200/90 text-amber-800 hover:bg-amber-50 hover:border-amber-300',
       dot: 'bg-amber-500',
     };
   }
   if (norm.includes('matahari 1') || norm.includes('matahari')) {
     return {
       badge: 'bg-emerald-50 text-emerald-800 border-emerald-200/90',
-      activeTab: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-emerald-200/80 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300',
-      dot: 'bg-emerald-500',
+      activeTab: 'bg-gradient-to-r from-emerald-700 to-green-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-emerald-200/90 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300',
+      dot: 'bg-emerald-600',
     };
   }
   if (norm.includes('pertiwi')) {
     return {
-      badge: 'bg-rose-50 text-rose-800 border-rose-200/90',
-      activeTab: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-rose-200/80 text-rose-800 hover:bg-rose-50 hover:border-rose-300',
-      dot: 'bg-rose-500',
+      badge: 'bg-orange-50 text-orange-800 border-orange-200/90',
+      activeTab: 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-orange-500 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-orange-200/90 text-orange-800 hover:bg-orange-50 hover:border-orange-300',
+      dot: 'bg-orange-500',
     };
   }
   if (norm.includes('melati 2')) {
     return {
-      badge: 'bg-blue-50 text-blue-800 border-blue-200/90',
-      activeTab: 'bg-gradient-to-r from-blue-600 to-sky-600 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-blue-200/80 text-blue-800 hover:bg-blue-50 hover:border-blue-300',
-      dot: 'bg-blue-500',
+      badge: 'bg-sky-50 text-sky-800 border-sky-200/90',
+      activeTab: 'bg-gradient-to-r from-emerald-700 via-teal-600 to-blue-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-sky-200/90 text-sky-800 hover:bg-sky-50 hover:border-sky-300',
+      dot: 'bg-sky-500',
     };
   }
   if (norm.includes('melati 1') || norm.includes('melati')) {
     return {
-      badge: 'bg-cyan-50 text-cyan-800 border-cyan-200/90',
-      activeTab: 'bg-gradient-to-r from-teal-600 to-cyan-600 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-cyan-200/80 text-cyan-800 hover:bg-cyan-50 hover:border-cyan-300',
-      dot: 'bg-cyan-500',
+      badge: 'bg-teal-50 text-teal-800 border-teal-200/90',
+      activeTab: 'bg-gradient-to-r from-teal-700 to-emerald-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-teal-200/90 text-teal-800 hover:bg-teal-50 hover:border-teal-300',
+      dot: 'bg-teal-500',
     };
   }
   if (norm.includes('pelatih')) {
     return {
-      badge: 'bg-indigo-50 text-indigo-800 border-indigo-200/90',
-      activeTab: 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-transparent shadow-xs',
-      inactiveTab: 'bg-white border-indigo-200/80 text-indigo-800 hover:bg-indigo-50 hover:border-indigo-300',
-      dot: 'bg-indigo-500',
+      badge: 'bg-green-50 text-green-800 border-green-200/90',
+      activeTab: 'bg-gradient-to-r from-green-700 to-emerald-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-green-200/90 text-green-800 hover:bg-green-50 hover:border-green-300',
+      dot: 'bg-green-600',
     };
   }
   if (norm.includes('belum')) {
@@ -111,10 +111,10 @@ export function getJenjangColorStyle(rawJenjang: string): JenjangColorStyle {
     };
   }
   return {
-    badge: 'bg-violet-50 text-violet-800 border-violet-200/90',
-    activeTab: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-transparent shadow-xs',
-    inactiveTab: 'bg-white border-violet-200/80 text-violet-800 hover:bg-violet-50 hover:border-violet-300',
-    dot: 'bg-violet-500',
+    badge: 'bg-emerald-50 text-emerald-800 border-emerald-200/90',
+    activeTab: 'bg-gradient-to-r from-emerald-700 to-teal-600 text-white border-transparent shadow-xs',
+    inactiveTab: 'bg-white border-emerald-200/90 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300',
+    dot: 'bg-emerald-500',
   };
 }
 
