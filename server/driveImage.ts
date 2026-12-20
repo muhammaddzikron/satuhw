@@ -125,6 +125,7 @@ export function createDriveImageRouter() {
       const candidates = [
         `https://drive.usercontent.google.com/download?id=${encId}&export=download&confirm=t${rkQuery}`,
         `https://lh3.googleusercontent.com/d/${encId}=w2400`,
+        `https://drive.google.com/thumbnail?id=${encId}&sz=w1200${rkQuery}`,
         `https://drive.google.com/uc?export=view&id=${encId}${rkQuery}`
       ];
 

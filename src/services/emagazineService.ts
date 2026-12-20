@@ -98,13 +98,16 @@ export function normalizeEmagazineRecord(raw: any): EMagazine {
     ? String(raw.resource_key).trim()
     : extracted.resourceKey;
 
+  const rawCover = String(raw?.cover_url || '').trim();
+  const cleanCover = rawCover.includes('[truncated-local-cache]') ? '' : rawCover;
+
   return {
     id: String(raw?.id || '').trim(),
     title: String(raw?.title || '').trim(),
     google_drive_url: rawUrl,
     google_drive_file_id: resolvedFileId,
     resource_key: resolvedResourceKey || undefined,
-    cover_url: String(raw?.cover_url || '').trim(),
+    cover_url: cleanCover,
     cover_aspect_ratio: Number(raw?.cover_aspect_ratio || 0) > 0 ? Number(raw.cover_aspect_ratio) : 0.707,
     total_pages: Math.max(1, Math.floor(Number(raw?.total_pages || 1) || 1)),
     is_published: Boolean(raw?.is_published),

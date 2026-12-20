@@ -4,10 +4,12 @@ import type * as PdfJsTypes from 'pdfjs-dist';
 import {
   AlertTriangle,
   BookOpen,
+  BookOpenText,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Columns2,
   LayoutGrid,
   Loader2,
   Maximize2,
@@ -21,10 +23,12 @@ import {
 import type { EMagazine } from '../../types';
 import { emagazineService } from '../../services/emagazineService';
 import {
+  buildEmagazineWhatsappUrl,
   classifyEmagazineError,
   openDrivePdfDocument,
   type EMagazineFriendlyError
 } from '../../utils/emagazineUtils';
+import { EmagazineCover, WhatsAppShareIcon } from './EmagazineCover';
 import { cn } from '../../lib/utils';
 
 interface FlipbookReaderModalProps {
@@ -81,6 +85,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
   const [pageRatio, setPageRatio] = useState<number>(magazine?.cover_aspect_ratio || 0.707);
 
   const [zoom, setZoom] = useState<number>(1);
+  const [viewMode, setViewMode] = useState<'auto' | 'single' | 'spread'>('auto');
   const [showThumbnails, setShowThumbnails] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
@@ -220,13 +225,23 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const canUseSpread = stageSize.width >= 768;
+
   const layoutMetrics = useMemo(() => {
-    const padX = stageSize.width < 640 ? 20 : 48;
+    const padX = stageSize.width < 640 ? 16 : 96;
     const padY = stageSize.height < 520 ? 16 : 32;
     const availW = Math.max(240, stageSize.width - padX);
     const availH = Math.max(260, stageSize.height - padY);
 
-    const isPortraitMode = stageSize.width < 768 || stageSize.width < stageSize.height * 0.92;
+    const autoPortrait = stageSize.width < 768 || stageSize.width < stageSize.height * 0.92;
+    const isPortraitMode =
+      !canUseSpread
+        ? true
+        : viewMode === 'single'
+          ? true
+          : viewMode === 'spread'
+            ? false
+            : autoPortrait;
     const safeRatio = Math.max(0.45, Math.min(1.45, pageRatio || 0.707));
 
     let singleW: number;
@@ -249,7 +264,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       singleH: finalSingleH,
       spreadW: isPortraitMode ? finalSingleW : finalSingleW * 2
     };
-  }, [stageSize, pageRatio]);
+  }, [stageSize, pageRatio, viewMode, canUseSpread]);
 
   const renderPageIntoSlot = useCallback(
     async (pageNum: number, singleW: number, forceUpgrade = false) => {
@@ -831,6 +846,17 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
   const scaledBookW = Math.ceil(layoutMetrics.spreadW * zoom);
   const scaledBookH = Math.ceil(layoutMetrics.singleH * zoom);
+  const whatsappShareUrl = buildEmagazineWhatsappUrl(magazine);
+
+  // Visually center single front cover (page 1) and single back cover (even totalPages) when in 2-page spread mode
+  const coverCenterShiftPercent =
+    !layoutMetrics.isPortraitMode && zoom <= 1.01 && totalPages > 1
+      ? currentPage === 1
+        ? -25
+        : currentPage === totalPages && totalPages % 2 === 0
+          ? 25
+          : 0
+      : 0;
 
   return (
     <div
@@ -841,7 +867,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       className="fixed inset-0 z-[120] flex flex-col bg-slate-950/95 backdrop-blur-md text-slate-100 select-none"
     >
       {/* Top Minimalist Reader Header */}
-      <header className="shrink-0 flex items-center justify-between gap-3 px-3 sm:px-6 h-14 bg-slate-950/90 border-b border-white/10">
+      <header className="shrink-0 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 h-14 bg-slate-950/90 border-b border-white/10">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
             <BookOpen size={16} />
@@ -864,6 +890,45 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {magazine.is_published && (
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Bagikan "${magazine.title}" ke WhatsApp`}
+              aria-label={`Bagikan ${magazine.title} ke WhatsApp`}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-[#25D366]/20 hover:bg-[#25D366] border border-[#25D366]/45 text-[#4ADE80] hover:text-white text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <WhatsAppShareIcon size={15} />
+              <span className="hidden md:inline">WhatsApp</span>
+            </a>
+          )}
+
+          {canUseSpread && (
+            <button
+              type="button"
+              onClick={() =>
+                setViewMode((prev) =>
+                  prev === 'auto'
+                    ? layoutMetrics.isPortraitMode
+                      ? 'spread'
+                      : 'single'
+                    : prev === 'single'
+                      ? 'spread'
+                      : 'single'
+                )
+              }
+              disabled={loading || Boolean(error)}
+              title={layoutMetrics.isPortraitMode ? 'Ubah ke Tampilan 2 Halaman' : 'Ubah ke Tampilan 1 Halaman'}
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+            >
+              {layoutMetrics.isPortraitMode ? <Columns2 size={15} /> : <BookOpenText size={15} />}
+              <span className="hidden lg:inline">
+                {layoutMetrics.isPortraitMode ? '2 Halaman' : '1 Halaman'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowThumbnails((prev) => !prev)}
@@ -906,6 +971,34 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
       {/* Center Book Reading Stage */}
       <div className="relative flex-1 min-h-0 flex overflow-hidden">
+        {!loading && !error && (
+          <>
+            <button
+              type="button"
+              onClick={handleGoPrev}
+              disabled={currentPage <= 1}
+              aria-label="Halaman Sebelumnya"
+              title="Halaman Sebelumnya (Panah Kiri)"
+              className="hidden sm:flex items-center justify-center absolute left-3 top-1/2 -translate-y-1/2 z-30 w-10 h-14 rounded-2xl bg-slate-900/75 hover:bg-emerald-600/90 border border-white/15 text-white shadow-lg backdrop-blur-xs transition-all cursor-pointer disabled:opacity-20 disabled:pointer-events-none"
+            >
+              <ChevronLeft size={22} />
+            </button>
+            <button
+              type="button"
+              onClick={handleGoNext}
+              disabled={currentPage >= totalPages}
+              aria-label="Halaman Berikutnya"
+              title="Halaman Berikutnya (Panah Kanan)"
+              className={cn(
+                'hidden sm:flex items-center justify-center absolute top-1/2 -translate-y-1/2 z-30 w-10 h-14 rounded-2xl bg-slate-900/75 hover:bg-emerald-600/90 border border-white/15 text-white shadow-lg backdrop-blur-xs transition-all cursor-pointer disabled:opacity-20 disabled:pointer-events-none',
+                showThumbnails ? 'right-[190px] md:right-[236px]' : 'right-3'
+              )}
+            >
+              <ChevronRight size={22} />
+            </button>
+          </>
+        )}
+
         <div
           ref={stageViewportRef}
           className={cn(
@@ -914,9 +1007,14 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
           )}
         >
           {loading && (
-            <div className="m-auto flex flex-col items-center justify-center gap-3 p-6 text-center max-w-sm">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
-                <Loader2 size={24} className="animate-spin" />
+            <div className="m-auto flex flex-col items-center justify-center gap-4 p-6 text-center max-w-sm">
+              <div className="relative w-28 aspect-[3/4] rounded-xl overflow-hidden ring-1 ring-white/20 shadow-2xl">
+                <EmagazineCover magazine={magazine} enablePdfFallback={false} compactFallback />
+                <div className="absolute inset-0 bg-slate-950/40 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-full bg-slate-950/75 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
+                    <Loader2 size={20} className="animate-spin" />
+                  </div>
+                </div>
               </div>
               <div className="space-y-1.5 w-full">
                 <p className="text-sm font-bold text-white">
@@ -981,9 +1079,9 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
             }
           >
             <div
-              className="transition-transform duration-150"
+              className="transition-transform duration-300 ease-out"
               style={{
-                transform: `scale(${zoom})`,
+                transform: `translateX(${coverCenterShiftPercent}%) scale(${zoom})`,
                 transformOrigin: zoom > 1.01 ? 'top left' : 'center center'
               }}
             >

@@ -916,8 +916,8 @@ export async function inspectAndExtractDrivePdfCover(
       ? Number((baseViewport.width / baseViewport.height).toFixed(4))
       : 0.707;
 
-    const targetWidth = 520;
-    const scale = Math.min(2.2, Math.max(0.4, targetWidth / Math.max(1, baseViewport.width)));
+    const targetWidth = 420;
+    const scale = Math.min(2.0, Math.max(0.4, targetWidth / Math.max(1, baseViewport.width)));
     const viewport = page1.getViewport({ scale });
 
     canvas.width = Math.max(1, Math.floor(viewport.width));
@@ -939,12 +939,12 @@ export async function inspectAndExtractDrivePdfCover(
 
     page1.cleanup();
 
-    let coverDataUrl = canvas.toDataURL('image/webp', 0.84);
-    if (!coverDataUrl.startsWith('data:image/webp') || coverDataUrl.length > 420_000) {
-      coverDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    let coverDataUrl = canvas.toDataURL('image/webp', 0.8);
+    if (!coverDataUrl.startsWith('data:image/webp') || coverDataUrl.length > 180_000) {
+      coverDataUrl = canvas.toDataURL('image/jpeg', 0.78);
     }
-    if (coverDataUrl.length > 420_000) {
-      coverDataUrl = canvas.toDataURL('image/jpeg', 0.68);
+    if (coverDataUrl.length > 180_000) {
+      coverDataUrl = canvas.toDataURL('image/jpeg', 0.64);
     }
 
     return {
@@ -970,6 +970,84 @@ export async function inspectAndExtractDrivePdfCover(
       await loadingTask.destroy().catch(() => {});
     }
   }
+}
+
+export function isUsableCoverUrl(raw?: string | null): boolean {
+  const value = String(raw || '').trim();
+  if (!value) return false;
+  if (value.includes('[truncated-local-cache]')) return false;
+  if (value.startsWith('data:image/')) {
+    return value.includes(';base64,') && value.length > 100;
+  }
+  return value.startsWith('https://') || value.startsWith('http://') || value.startsWith('/');
+}
+
+export function buildEmagazineCoverCandidates(magazine: {
+  cover_url?: string;
+  google_drive_file_id?: string;
+  google_drive_url?: string;
+  resource_key?: string;
+}): string[] {
+  const candidates: string[] = [];
+  const pushUnique = (url?: string) => {
+    const clean = String(url || '').trim();
+    if (clean && !candidates.includes(clean)) {
+      candidates.push(clean);
+    }
+  };
+
+  if (isUsableCoverUrl(magazine.cover_url)) {
+    pushUnique(magazine.cover_url);
+  }
+
+  let fileId = String(magazine.google_drive_file_id || '').trim();
+  let resourceKey = magazine.resource_key ? String(magazine.resource_key).trim() : undefined;
+
+  if ((!fileId || fileId.startsWith('local-')) && magazine.google_drive_url) {
+    const parsed = parseEmagazinePdfSource(magazine.google_drive_url);
+    if (parsed.ok && !parsed.data.fileId.startsWith('local-')) {
+      fileId = parsed.data.fileId;
+      resourceKey = resourceKey || parsed.data.resourceKey;
+    }
+  }
+
+  const isDriveId = Boolean(fileId) && !fileId.startsWith('local-') && /^[a-zA-Z0-9_-]{10,120}$/.test(fileId);
+  if (isDriveId) {
+    const encId = encodeURIComponent(fileId);
+    const rkQuery = resourceKey ? `&rk=${encodeURIComponent(resourceKey)}` : '';
+    const rkDrive = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : '';
+    pushUnique(`/api/emagazine/cover?fileId=${encId}${rkQuery}&w=720`);
+    pushUnique(`https://drive.google.com/thumbnail?id=${encId}&sz=w800${rkDrive}`);
+    pushUnique(`https://lh3.googleusercontent.com/d/${encId}=w800`);
+  }
+
+  return candidates;
+}
+
+export function buildEmagazineShareLink(magazine: { id: string }): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin.replace(/\/+$/, '')
+      : 'https://satuhw.com';
+  return `${origin}/e-majalah?id=${encodeURIComponent(magazine.id)}`;
+}
+
+export function buildEmagazineWhatsappUrl(magazine: {
+  id: string;
+  title: string;
+  total_pages?: number;
+}): string {
+  const shareLink = buildEmagazineShareLink(magazine);
+  const pageInfo =
+    magazine.total_pages && magazine.total_pages > 0 ? ` (${magazine.total_pages} Halaman)` : '';
+  const message = [
+    `📖 *E-Majalah Hizbul Wathan*`,
+    `*${magazine.title}*${pageInfo}`,
+    ``,
+    `Baca dalam tampilan flipbook interaktif di SATU HW Jateng:`,
+    shareLink
+  ].join('\n');
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }
 
 export function formatMagazineDate(iso?: string): string {

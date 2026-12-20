@@ -20,12 +20,14 @@ import {
 import type { EMagazine } from '../../types';
 import { emagazineService } from '../../services/emagazineService';
 import {
+  buildEmagazineWhatsappUrl,
   formatMagazineDate,
   inspectAndExtractDrivePdfCover,
   parseEmagazinePdfSource,
   type EMagazineFriendlyError,
   type InspectedDrivePdfResult
 } from '../../utils/emagazineUtils';
+import { EmagazineCover, WhatsAppShareIcon } from './EmagazineCover';
 import { FlipbookReaderModal } from './FlipbookReaderModal';
 import { cn } from '../../lib/utils';
 
@@ -496,20 +498,9 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                             type="button"
                             onClick={() => setPreviewItem(item)}
                             title="Klik untuk Preview Flipbook"
-                            className="w-12 shrink-0 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden shadow-2xs hover:ring-2 hover:ring-emerald-500/40 transition-all cursor-pointer"
-                            style={{ aspectRatio: String(item.cover_aspect_ratio || 0.707) }}
+                            className="w-12 aspect-[3/4] shrink-0 rounded-lg border border-slate-200 bg-slate-100 overflow-hidden shadow-2xs hover:ring-2 hover:ring-emerald-500/40 transition-all cursor-pointer"
                           >
-                            {item.cover_url ? (
-                              <img
-                                src={item.cover_url}
-                                alt={item.title}
-                                className="w-full h-full object-contain bg-white"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                <FileText size={18} />
-                              </div>
-                            )}
+                            <EmagazineCover magazine={item} compactFallback />
                           </button>
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 line-clamp-2 leading-snug">
@@ -584,6 +575,19 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                             <span>{item.is_published ? 'Sembunyikan' : 'Publikasikan'}</span>
                           </button>
 
+                          {item.is_published && (
+                            <a
+                              href={buildEmagazineWhatsappUrl(item)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={`Bagikan "${item.title}" ke WhatsApp`}
+                              aria-label={`Bagikan ${item.title} ke WhatsApp`}
+                              className="p-1.5 rounded-lg bg-[#25D366]/12 hover:bg-[#25D366] border border-[#25D366]/35 text-[#128C7E] hover:text-white transition-colors"
+                            >
+                              <WhatsAppShareIcon size={14} />
+                            </a>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => openEditModal(item)}
@@ -621,16 +625,9 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                     type="button"
                     onClick={() => setPreviewItem(item)}
                     title="Klik untuk Preview Flipbook"
-                    className="w-16 sm:w-20 shrink-0 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shadow-2xs hover:ring-2 hover:ring-emerald-500/40 transition-all cursor-pointer"
-                    style={{ aspectRatio: String(item.cover_aspect_ratio || 0.707) }}
+                    className="w-16 sm:w-20 aspect-[3/4] shrink-0 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shadow-2xs hover:ring-2 hover:ring-emerald-500/40 transition-all cursor-pointer"
                   >
-                    {item.cover_url ? (
-                      <img src={item.cover_url} alt={item.title} className="w-full h-full object-contain bg-white" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-400">
-                        <FileText size={22} />
-                      </div>
-                    )}
+                    <EmagazineCover magazine={item} compactFallback />
                   </button>
 
                   <div className="min-w-0 flex-1 space-y-2">
@@ -700,6 +697,18 @@ export const AdminEmagazineManager: React.FC<AdminEmagazineManagerProps> = ({
                     )}
                     <span>{item.is_published ? 'Sembunyikan' : 'Publikasikan'}</span>
                   </button>
+                  {item.is_published && (
+                    <a
+                      href={buildEmagazineWhatsappUrl(item)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Bagikan ${item.title} ke WhatsApp`}
+                      title={`Bagikan "${item.title}" ke WhatsApp`}
+                      className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-[#25D366]/12 hover:bg-[#25D366] border border-[#25D366]/35 text-[#128C7E] hover:text-white transition-colors shrink-0"
+                    >
+                      <WhatsAppShareIcon size={16} />
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEditModal(item)}

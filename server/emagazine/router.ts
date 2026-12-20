@@ -337,6 +337,105 @@ export function createEmagazineRouter() {
     }
   });
 
+  router.get('/cover', async (req: Request, res: Response) => {
+    const rawFileId = Array.isArray(req.query.fileId) ? req.query.fileId[0] : req.query.fileId;
+    const fileId = sanitizeText(rawFileId, 120);
+
+    if (!DRIVE_FILE_ID_RE.test(fileId)) {
+      res.status(400).json({ error: 'ID file Google Drive tidak valid.' });
+      return;
+    }
+
+    const rawRk = Array.isArray(req.query.rk) ? req.query.rk[0] : req.query.rk;
+    const resourceKey = rawRk && RESOURCE_KEY_RE.test(String(rawRk).trim()) ? String(rawRk).trim() : undefined;
+    const rawW = Number(Array.isArray(req.query.w) ? req.query.w[0] : req.query.w);
+    const width = Number.isFinite(rawW) ? Math.max(240, Math.min(1200, Math.round(rawW))) : 720;
+
+    const encId = encodeURIComponent(fileId);
+    const rkParam = resourceKey ? `&resourcekey=${encodeURIComponent(resourceKey)}` : '';
+    const candidates = [
+      `https://drive.google.com/thumbnail?id=${encId}&sz=w${width}${rkParam}`,
+      `https://lh3.googleusercontent.com/d/${encId}=w${width}`
+    ];
+
+    const controller = new AbortController();
+    const onClientClose = () => controller.abort();
+    req.on('close', onClientClose);
+    const timeoutTimer = setTimeout(() => controller.abort(), 14_000);
+
+    try {
+      for (const candidateUrl of candidates) {
+        let currentUrl = candidateUrl;
+        let resolved: { buffer: Buffer; contentType: string } | null = null;
+
+        for (let hop = 0; hop < 6; hop++) {
+          const parsed = new URL(currentUrl);
+          if (parsed.protocol !== 'https:' || !isAllowedGoogleDriveHost(parsed.hostname)) {
+            break;
+          }
+
+          const upstream = await fetch(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: controller.signal,
+            headers: {
+              'User-Agent': DRIVE_FETCH_UA,
+              Accept: 'image/webp,image/avif,image/png,image/jpeg,image/*;q=0.8'
+            }
+          });
+
+          if (upstream.status >= 300 && upstream.status < 400) {
+            const loc = upstream.headers.get('location');
+            if (!loc) break;
+            currentUrl = new URL(loc, currentUrl).toString();
+            continue;
+          }
+
+          if (!upstream.ok) break;
+
+          const ct = String(upstream.headers.get('content-type') || '')
+            .split(';')[0]
+            .trim()
+            .toLowerCase();
+          if (!ct.startsWith('image/')) break;
+
+          const contentLength = Number(upstream.headers.get('content-length') || 0);
+          if (Number.isFinite(contentLength) && contentLength > 5 * 1024 * 1024) break;
+
+          const arr = await upstream.arrayBuffer();
+          if (arr.byteLength > 0 && arr.byteLength <= 5 * 1024 * 1024) {
+            resolved = { buffer: Buffer.from(arr), contentType: ct };
+          }
+          break;
+        }
+
+        if (resolved) {
+          clearTimeout(timeoutTimer);
+          res.setHeader('Content-Type', resolved.contentType);
+          res.setHeader('Content-Length', String(resolved.buffer.byteLength));
+          res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.status(200).send(resolved.buffer);
+          return;
+        }
+      }
+
+      clearTimeout(timeoutTimer);
+      if (!res.headersSent) {
+        res.status(404).json({ error: 'Sampul E-Majalah belum tersedia dari Google Drive.' });
+      }
+    } catch (err: any) {
+      clearTimeout(timeoutTimer);
+      if (err?.name === 'AbortError') return;
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Gagal memuat sampul E-Majalah.' });
+      }
+    } finally {
+      req.off('close', onClientClose);
+    }
+  });
+
   router.get('/pdf', async (req: Request, res: Response) => {
     const rawFileId = Array.isArray(req.query.fileId) ? req.query.fileId[0] : req.query.fileId;
     const fileId = sanitizeText(rawFileId, 120);

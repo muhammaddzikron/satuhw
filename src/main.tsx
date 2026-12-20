@@ -14,7 +14,8 @@ if (typeof window !== 'undefined') {
       pathname.startsWith('/artikel/') ||
       pathname === '/kegiatan' ||
       pathname === '/pelatihan' ||
-      pathname === '/daftar-pelatihan'
+      pathname === '/daftar-pelatihan' ||
+      pathname === '/e-majalah'
     )
   ) {
     const targetHash = `#${pathname}${search}`;
