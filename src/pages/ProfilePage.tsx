@@ -25,7 +25,8 @@ import {
   QrCode,
   RefreshCw,
   IdCard,
-  Compass
+  Compass,
+  Headphones
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { sheetsService } from '../services/sheetsService';
@@ -921,6 +922,13 @@ export default function ProfilePage() {
                     <span>Portal Kwarda &amp; PTMA</span>
                   </Link>
                 )}
+                <Link
+                  to="/pesan-lagu"
+                  className="w-full min-h-[44px] bg-gradient-to-r from-emerald-50 to-amber-50/70 hover:from-emerald-100 hover:to-amber-100/70 text-emerald-950 border border-emerald-200/90 font-semibold py-3 px-4 rounded-2xl flex items-center justify-center gap-2 transition-colors text-xs sm:text-sm whitespace-nowrap"
+                >
+                  <Headphones size={16} className="text-emerald-700" />
+                  <span>Pesan Lagu</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => {

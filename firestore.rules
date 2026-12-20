@@ -964,6 +964,187 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // =========================================================================
+    // PESAN LAGU — Song Requests & Dynamic Donation Bank Settings
+    // Strict schema, key allowlists, enum/length checks, archival snapshot
+    // immutability, and append-only status audit trail.
+    // =========================================================================
+    function validSongNullableAmount(val) {
+      return val == null || (val is number && val >= 0 && val <= 1000000000);
+    }
+
+    function validSongRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id',
+          'order_number',
+          'user_id',
+          'member_name',
+          'member_number',
+          'member_email',
+          'member_phone',
+          'kwarda_qabilah',
+          'song_genre',
+          'vocalist_type',
+          'song_title',
+          'song_description',
+          'additional_notes',
+          'donation_amount',
+          'bank_name_snapshot',
+          'account_number_snapshot',
+          'account_holder_snapshot',
+          'payment_instruction_snapshot',
+          'donation_available_snapshot',
+          'payment_status',
+          'order_status',
+          'admin_notes',
+          'status_history',
+          'created_at',
+          'updated_at',
+          'updated_by'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'order_number',
+          'user_id',
+          'member_name',
+          'member_number',
+          'member_email',
+          'member_phone',
+          'kwarda_qabilah',
+          'song_genre',
+          'vocalist_type',
+          'song_title',
+          'song_description',
+          'additional_notes',
+          'donation_amount',
+          'bank_name_snapshot',
+          'account_number_snapshot',
+          'account_holder_snapshot',
+          'payment_instruction_snapshot',
+          'donation_available_snapshot',
+          'payment_status',
+          'order_status',
+          'admin_notes',
+          'status_history',
+          'created_at',
+          'updated_at',
+          'updated_by'
+        ])
+        && data.id is string && data.id == requestId
+        && data.order_number is string && data.order_number.size() >= 6 && data.order_number.size() <= 64
+        && data.user_id is string && data.user_id.size() > 0 && data.user_id.size() <= 128
+        && data.member_name is string && data.member_name.size() > 0 && data.member_name.size() <= 160
+        && data.member_number is string && data.member_number.size() <= 80
+        && data.member_email is string && data.member_email.size() <= 160
+        && data.member_phone is string && data.member_phone.size() <= 40
+        && data.kwarda_qabilah is string && data.kwarda_qabilah.size() <= 240
+        && data.song_genre in ['Pop Rock', 'Pop Slow', 'Lagu Anak']
+        && data.vocalist_type in ['Perempuan', 'Laki-laki', 'Duet']
+        && data.song_title is string && data.song_title.size() <= 200
+        && data.song_description is string && data.song_description.size() <= 2000
+        && data.additional_notes is string && data.additional_notes.size() <= 1000
+        && validSongNullableAmount(data.donation_amount)
+        && data.bank_name_snapshot is string && data.bank_name_snapshot.size() <= 120
+        && data.account_number_snapshot is string && data.account_number_snapshot.size() <= 60
+        && data.account_holder_snapshot is string && data.account_holder_snapshot.size() <= 160
+        && data.payment_instruction_snapshot is string && data.payment_instruction_snapshot.size() <= 2000
+        && data.donation_available_snapshot is bool
+        && data.payment_status in ['menunggu_donasi', 'donasi_dikonfirmasi', 'belum_tersedia', 'dibatalkan']
+        && data.order_status in ['pesanan_baru', 'menunggu_donasi', 'donasi_dikonfirmasi', 'sedang_diproses', 'selesai', 'ditolak_dibatalkan']
+        && data.admin_notes is string && data.admin_notes.size() <= 2000
+        && data.status_history is list && data.status_history.size() >= 1 && data.status_history.size() <= 30
+        && data.status_history[0] is map
+        && data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() > 0 && data.updated_at.size() <= 64
+        && data.updated_by is string && data.updated_by.size() <= 160;
+    }
+
+    function validSongDonationSetting(data, settingId) {
+      return data.keys().hasAll([
+          'id',
+          'bank_name',
+          'account_number',
+          'account_holder',
+          'donation_amount',
+          'payment_instruction',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'updated_by'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'bank_name',
+          'account_number',
+          'account_holder',
+          'donation_amount',
+          'payment_instruction',
+          'is_active',
+          'created_at',
+          'updated_at',
+          'updated_by'
+        ])
+        && data.id is string && data.id == settingId
+        && data.bank_name is string && data.bank_name.size() > 0 && data.bank_name.size() <= 120
+        && data.account_number is string && data.account_number.size() >= 4 && data.account_number.size() <= 60
+        && data.account_holder is string && data.account_holder.size() > 0 && data.account_holder.size() <= 160
+        && validSongNullableAmount(data.donation_amount)
+        && data.payment_instruction is string && data.payment_instruction.size() <= 2000
+        && data.is_active is bool
+        && data.created_at is string && data.created_at.size() > 0 && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() > 0 && data.updated_at.size() <= 64
+        && data.updated_by is string && data.updated_by.size() <= 160;
+    }
+
+    match /song_requests/{requestId} {
+      allow read: if true;
+      allow create: if requestId.size() > 0
+        && requestId.size() <= 160
+        && requestId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validSongRequest(request.resource.data, requestId)
+        && request.resource.data.order_status == 'pesanan_baru'
+        && request.resource.data.payment_status in ['menunggu_donasi', 'belum_tersedia']
+        && request.resource.data.admin_notes == '';
+      allow update: if requestId.size() > 0
+        && requestId.size() <= 160
+        && requestId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validSongRequest(request.resource.data, requestId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'order_status',
+          'payment_status',
+          'admin_notes',
+          'status_history',
+          'updated_at',
+          'updated_by'
+        ])
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.order_number == resource.data.order_number
+        && request.resource.data.user_id == resource.data.user_id
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.bank_name_snapshot == resource.data.bank_name_snapshot
+        && request.resource.data.account_number_snapshot == resource.data.account_number_snapshot
+        && request.resource.data.account_holder_snapshot == resource.data.account_holder_snapshot;
+      allow delete: if false;
+    }
+
+    match /song_donation_settings/{settingId} {
+      allow read: if true;
+      allow create: if settingId.size() > 0
+        && settingId.size() <= 160
+        && settingId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validSongDonationSetting(request.resource.data, settingId);
+      allow update: if settingId.size() > 0
+        && settingId.size() <= 160
+        && settingId.matches('^[a-zA-Z0-9_\\-]+$')
+        && validSongDonationSetting(request.resource.data, settingId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if settingId.size() > 0
+        && settingId.size() <= 160
+        && settingId.matches('^[a-zA-Z0-9_\\-]+$')
+        && resource.data.is_active == false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

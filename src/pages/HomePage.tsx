@@ -63,7 +63,8 @@ import {
   Store,
   IdCard,
   BookPlus,
-  Hand
+  Hand,
+  Headphones
 } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
@@ -1997,7 +1998,7 @@ export default function HomePage() {
           : 'Asisten Pelatih';
 
         const memberMenuCount =
-          6 +
+          7 +
           (hasKwardaPtmaRole ? 1 : 0) +
           (hasPelatihQabilahRole ? 1 : 0) +
           (isStaffMemberAdmin ? 1 : 0) +
@@ -2127,6 +2128,7 @@ export default function HomePage() {
                 {isStaffMemberAdmin && (
                   <MenuCard surface="onDark" to={staffAdminTo} icon={Shield} label={staffAdminLabel} gradient="from-slate-900 to-emerald-950 text-amber-300" />
                 )}
+                <MenuCard surface="onDark" to="/pesan-lagu" icon={Headphones} label="Pesan Lagu" gradient="from-teal-700 via-emerald-800 to-amber-700 text-amber-200" />
                 <MenuCard surface="onDark" to="/upgrade" icon={ArrowUpCircle} label="Upgrade" gradient="from-amber-500 to-orange-600 text-white" />
                 <MenuCard surface="onDark" to="/profile" icon={UserIcon} label="Akun Saya" gradient="from-emerald-700 to-teal-800 text-white" />
               </div>

@@ -721,6 +721,96 @@
         "updated_at",
         "audit_log"
       ]
+    },
+    "song_requests": {
+      "title": "Song Requests (Pesanan Lagu Anggota HW)",
+      "description": "Member song order requests with genre, vocalist type, optional concept notes, archival donation bank snapshot at order creation time, manual admin payment/order status workflow, and audit history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "order_number": { "type": "string", "maxLength": 64 },
+        "user_id": { "type": "string", "maxLength": 128 },
+        "member_name": { "type": "string", "maxLength": 160 },
+        "member_number": { "type": "string", "maxLength": 80 },
+        "member_email": { "type": "string", "maxLength": 160 },
+        "member_phone": { "type": "string", "maxLength": 40 },
+        "kwarda_qabilah": { "type": "string", "maxLength": 240 },
+        "song_genre": { "type": "string", "enum": ["Pop Rock", "Pop Slow", "Lagu Anak"] },
+        "vocalist_type": { "type": "string", "enum": ["Perempuan", "Laki-laki", "Duet"] },
+        "song_title": { "type": "string", "maxLength": 200 },
+        "song_description": { "type": "string", "maxLength": 2000 },
+        "additional_notes": { "type": "string", "maxLength": 1000 },
+        "donation_amount": { "type": ["number", "null"] },
+        "bank_name_snapshot": { "type": "string", "maxLength": 120 },
+        "account_number_snapshot": { "type": "string", "maxLength": 60 },
+        "account_holder_snapshot": { "type": "string", "maxLength": 160 },
+        "payment_instruction_snapshot": { "type": "string", "maxLength": 2000 },
+        "donation_available_snapshot": { "type": "boolean" },
+        "payment_status": { "type": "string", "enum": ["menunggu_donasi", "donasi_dikonfirmasi", "belum_tersedia", "dibatalkan"] },
+        "order_status": { "type": "string", "enum": ["pesanan_baru", "menunggu_donasi", "donasi_dikonfirmasi", "sedang_diproses", "selesai", "ditolak_dibatalkan"] },
+        "admin_notes": { "type": "string", "maxLength": 2000 },
+        "status_history": { "type": "array" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 },
+        "updated_by": { "type": "string", "maxLength": 160 }
+      },
+      "required": [
+        "id",
+        "order_number",
+        "user_id",
+        "member_name",
+        "member_number",
+        "member_email",
+        "member_phone",
+        "kwarda_qabilah",
+        "song_genre",
+        "vocalist_type",
+        "song_title",
+        "song_description",
+        "additional_notes",
+        "donation_amount",
+        "bank_name_snapshot",
+        "account_number_snapshot",
+        "account_holder_snapshot",
+        "payment_instruction_snapshot",
+        "donation_available_snapshot",
+        "payment_status",
+        "order_status",
+        "admin_notes",
+        "status_history",
+        "created_at",
+        "updated_at",
+        "updated_by"
+      ]
+    },
+    "song_donation_settings": {
+      "title": "Song Donation Bank Account Settings",
+      "description": "Dynamic admin-managed donation bank account details shown to members after submitting a Pesan Lagu order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bank_name": { "type": "string", "maxLength": 120 },
+        "account_number": { "type": "string", "maxLength": 60 },
+        "account_holder": { "type": "string", "maxLength": 160 },
+        "donation_amount": { "type": ["number", "null"] },
+        "payment_instruction": { "type": "string", "maxLength": 2000 },
+        "is_active": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 },
+        "updated_by": { "type": "string", "maxLength": 160 }
+      },
+      "required": [
+        "id",
+        "bank_name",
+        "account_number",
+        "account_holder",
+        "donation_amount",
+        "payment_instruction",
+        "is_active",
+        "created_at",
+        "updated_at",
+        "updated_by"
+      ]
     }
   },
   "firestore": {
@@ -771,6 +861,14 @@
     "/training_travel_permits/{permitId}": {
       "schema": { "$ref": "#/entities/training_travel_permits" },
       "description": "Buku Bepergian Peserta pelatihan — pencatatan izin keluar-masuk zona pelatihan, durasi, keterlambatan, dan audit log"
+    },
+    "/song_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/song_requests" },
+      "description": "Pesanan lagu anggota Hizbul Wathan beserta snapshot rekening donasi dan status produksi"
+    },
+    "/song_donation_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/song_donation_settings" },
+      "description": "Pengaturan dinamis rekening donasi produksi lagu oleh Admin"
     }
   }
 }
