@@ -22,6 +22,19 @@ import { User } from '../types';
 import { isAdminPortalUser } from '../utils/authRoles';
 import { safeStorageSet } from '../utils/safeStorage';
 import {
+  fetchSheetsApi,
+  IS_API_VALID,
+  postSheetsApi,
+  updateApiUrlFromStorage,
+} from '../utils/sheetsClient';
+import {
+  enqueuePendingSheetMutation,
+  flushPendingTrainingSpreadsheetWrites,
+  postTrainingSheetMutationReliable,
+  removePendingSheetMutation,
+} from './trainingSpreadsheetSync';
+import { broadcastSpreadsheetSync } from './trainingRealtimeService';
+import {
   CreateSongRequestInput,
   SaveDonationSettingInput,
   SONG_FIELD_LIMITS,
@@ -40,11 +53,17 @@ import {
 const SONG_REQUESTS_COLLECTION = 'song_requests';
 const SONG_DONATION_SETTINGS_COLLECTION = 'song_donation_settings';
 
+export const SONG_REQUESTS_SYNC_CHANNEL = 'hw_song_requests_sync';
+export const SONG_DONATION_SYNC_CHANNEL = 'hw_song_donation_settings_sync';
+
 const REQUESTS_CACHE_KEY = 'hw_song_requests_cache_v1';
 const SETTINGS_CACHE_KEY = 'hw_song_donation_settings_cache_v1';
 
 const VALID_GENRES: SongGenre[] = ['Pop Rock', 'Pop Slow', 'Lagu Anak'];
 const VALID_VOCALISTS: VocalistType[] = ['Perempuan', 'Laki-laki', 'Duet'];
+
+const sessionMirroredOrderKeys = new Set<string>();
+const sessionMirroredSettingKeys = new Set<string>();
 
 const sanitizeText = (val: unknown, maxLen: number): string =>
   String(val ?? '')
@@ -68,8 +87,19 @@ const generateOrderNumber = (date = new Date()): string => {
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
   const dd = String(date.getDate()).padStart(2, '0');
-  const suffix = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(4, 'X');
+  const suffix = Math.random()
+    .toString(36)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 4)
+    .padEnd(4, 'X');
   return `HW-LAGU-${yyyy}${mm}${dd}-${suffix}`;
+};
+
+const parseIsoMs = (val?: string | null): number => {
+  if (!val) return 0;
+  const ms = Date.parse(String(val));
+  return Number.isFinite(ms) ? ms : 0;
 };
 
 const readLocalCache = <T,>(key: string): T[] => {
@@ -90,10 +120,44 @@ const writeLocalCache = <T,>(key: string, items: T[]): void => {
 
 const sortByNewest = <T extends { created_at?: string; updated_at?: string }>(items: T[]): T[] =>
   [...items].sort((a, b) => {
-    const ta = new Date(a.created_at || a.updated_at || 0).getTime();
-    const tb = new Date(b.created_at || b.updated_at || 0).getTime();
+    const ta = parseIsoMs(a.created_at || a.updated_at);
+    const tb = parseIsoMs(b.created_at || b.updated_at);
     return tb - ta;
   });
+
+const mergeRecordsById = <T extends { id: string; updated_at?: string; created_at?: string }>(
+  sources: T[][]
+): T[] => {
+  const map = new Map<string, T>();
+  for (const list of sources) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || !item.id) continue;
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+        continue;
+      }
+      const exMs = parseIsoMs(existing.updated_at || existing.created_at);
+      const inMs = parseIsoMs(item.updated_at || item.created_at);
+      if (inMs >= exMs) {
+        map.set(item.id, item);
+      }
+    }
+  }
+  return sortByNewest(Array.from(map.values()));
+};
+
+const dispatchSongEvent = (channel: string) => {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(channel));
+  }
+  try {
+    broadcastSpreadsheetSync(channel, { type: 'updated', at: Date.now() });
+  } catch {
+    // ignore broadcast failures
+  }
+};
 
 export const resolveMemberIdentity = (user: User | null | undefined) => {
   const userId = sanitizeText(user?.id || user?.uid || user?.email || '', 128);
@@ -126,23 +190,39 @@ export const resolveMemberIdentity = (user: User | null | undefined) => {
   };
 };
 
-const normalizeDonationSetting = (raw: any, docId: string): SongDonationSetting => ({
-  id: sanitizeText(raw?.id || docId, 160),
-  bank_name: sanitizeText(raw?.bank_name || '', SONG_FIELD_LIMITS.BANK_NAME_MAX),
-  account_number: sanitizeText(raw?.account_number || '', SONG_FIELD_LIMITS.ACCOUNT_NUMBER_MAX),
-  account_holder: sanitizeText(raw?.account_holder || '', SONG_FIELD_LIMITS.ACCOUNT_HOLDER_MAX),
-  donation_amount:
-    typeof raw?.donation_amount === 'number' && Number.isFinite(raw.donation_amount) && raw.donation_amount > 0
-      ? Math.round(raw.donation_amount)
-      : null,
-  payment_instruction: sanitizeText(raw?.payment_instruction || '', SONG_FIELD_LIMITS.PAYMENT_INSTRUCTION_MAX),
-  is_active: Boolean(raw?.is_active),
-  created_at: sanitizeText(raw?.created_at || new Date().toISOString(), 64),
-  updated_at: sanitizeText(raw?.updated_at || new Date().toISOString(), 64),
-  updated_by: sanitizeText(raw?.updated_by || '', 160),
-});
+const normalizeDonationSetting = (raw: any, docId?: string): SongDonationSetting | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeText(raw?.id || docId || '', 160);
+  if (!id) return null;
+  return {
+    id,
+    bank_name: sanitizeText(raw?.bank_name || '', SONG_FIELD_LIMITS.BANK_NAME_MAX),
+    account_number: sanitizeText(raw?.account_number || '', SONG_FIELD_LIMITS.ACCOUNT_NUMBER_MAX),
+    account_holder: sanitizeText(raw?.account_holder || '', SONG_FIELD_LIMITS.ACCOUNT_HOLDER_MAX),
+    donation_amount:
+      raw?.donation_amount !== null &&
+      raw?.donation_amount !== undefined &&
+      raw?.donation_amount !== '' &&
+      Number.isFinite(Number(raw.donation_amount)) &&
+      Number(raw.donation_amount) > 0
+        ? Math.round(Number(raw.donation_amount))
+        : null,
+    payment_instruction: sanitizeText(raw?.payment_instruction || '', SONG_FIELD_LIMITS.PAYMENT_INSTRUCTION_MAX),
+    is_active:
+      raw?.is_active === true ||
+      raw?.is_active === 1 ||
+      String(raw?.is_active || '').toLowerCase() === 'true',
+    created_at: sanitizeText(raw?.created_at || new Date().toISOString(), 64),
+    updated_at: sanitizeText(raw?.updated_at || new Date().toISOString(), 64),
+    updated_by: sanitizeText(raw?.updated_by || '', 160),
+  };
+};
 
-const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
+const normalizeSongRequest = (raw: any, docId?: string): SongRequestRecord | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = sanitizeText(raw?.id || docId || '', 160);
+  if (!id) return null;
+
   const genre: SongGenre = VALID_GENRES.includes(raw?.song_genre) ? raw.song_genre : 'Pop Slow';
   const vocalist: VocalistType = VALID_VOCALISTS.includes(raw?.vocalist_type) ? raw.vocalist_type : 'Perempuan';
   const orderStatus: SongOrderStatus = SONG_ORDER_STATUS_LIST.includes(raw?.order_status)
@@ -152,7 +232,18 @@ const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
     ? raw.payment_status
     : 'menunggu_donasi';
 
-  const historyRaw = Array.isArray(raw?.status_history) ? raw.status_history : [];
+  let historyRaw: any[] = [];
+  if (Array.isArray(raw?.status_history)) {
+    historyRaw = raw.status_history;
+  } else if (typeof raw?.status_history === 'string') {
+    try {
+      const parsed = JSON.parse(raw.status_history);
+      if (Array.isArray(parsed)) historyRaw = parsed;
+    } catch {
+      historyRaw = [];
+    }
+  }
+
   const status_history: SongStatusHistoryEntry[] = historyRaw
     .filter((entry: any) => entry && typeof entry === 'object')
     .slice(0, 30)
@@ -165,8 +256,8 @@ const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
     }));
 
   return {
-    id: sanitizeText(raw?.id || docId, 160),
-    order_number: sanitizeText(raw?.order_number || docId, 64),
+    id,
+    order_number: sanitizeText(raw?.order_number || id, 64),
     user_id: sanitizeText(raw?.user_id || '', 128),
     member_name: sanitizeText(raw?.member_name || '', 160),
     member_number: sanitizeText(raw?.member_number || '', 80),
@@ -179,8 +270,12 @@ const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
     song_description: sanitizeText(raw?.song_description || '', SONG_FIELD_LIMITS.DESCRIPTION_MAX),
     additional_notes: sanitizeText(raw?.additional_notes || '', SONG_FIELD_LIMITS.NOTES_MAX),
     donation_amount:
-      typeof raw?.donation_amount === 'number' && Number.isFinite(raw.donation_amount) && raw.donation_amount > 0
-        ? Math.round(raw.donation_amount)
+      raw?.donation_amount !== null &&
+      raw?.donation_amount !== undefined &&
+      raw?.donation_amount !== '' &&
+      Number.isFinite(Number(raw.donation_amount)) &&
+      Number(raw.donation_amount) > 0
+        ? Math.round(Number(raw.donation_amount))
         : null,
     bank_name_snapshot: sanitizeText(raw?.bank_name_snapshot || '', SONG_FIELD_LIMITS.BANK_NAME_MAX),
     account_number_snapshot: sanitizeText(raw?.account_number_snapshot || '', SONG_FIELD_LIMITS.ACCOUNT_NUMBER_MAX),
@@ -189,7 +284,10 @@ const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
       raw?.payment_instruction_snapshot || '',
       SONG_FIELD_LIMITS.PAYMENT_INSTRUCTION_MAX
     ),
-    donation_available_snapshot: Boolean(raw?.donation_available_snapshot),
+    donation_available_snapshot:
+      raw?.donation_available_snapshot === true ||
+      raw?.donation_available_snapshot === 1 ||
+      String(raw?.donation_available_snapshot || '').toLowerCase() === 'true',
     payment_status: paymentStatus,
     order_status: orderStatus,
     admin_notes: sanitizeText(raw?.admin_notes || '', SONG_FIELD_LIMITS.ADMIN_NOTES_MAX),
@@ -200,27 +298,258 @@ const normalizeSongRequest = (raw: any, docId: string): SongRequestRecord => {
   };
 };
 
+// ============================================================================
+// GOOGLE SPREADSHEET BRIDGE (REALTIME UPSERT + RETRY QUEUE + AUTO-BACKFILL)
+// ============================================================================
+
+const fetchSongRequestsFromSheets = async (userId?: string): Promise<SongRequestRecord[] | null> => {
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) return null;
+  try {
+    const res = await fetchSheetsApi(
+      'getSongRequests',
+      userId ? { userId } : {},
+      12000
+    );
+    if (!res) return null;
+    const rawList = Array.isArray(res) ? res : Array.isArray(res.items) ? res.items : null;
+    if (!rawList) return null;
+    return rawList
+      .map((item: any) => normalizeSongRequest(item))
+      .filter((x): x is SongRequestRecord => Boolean(x));
+  } catch {
+    return null;
+  }
+};
+
+const pushSongRequestToSheets = async (record: SongRequestRecord) => {
+  const res = await postTrainingSheetMutationReliable(
+    `saveSongRequest::${record.id}`,
+    {
+      action: 'saveSongRequest',
+      record,
+    },
+    SONG_REQUESTS_SYNC_CHANNEL
+  );
+  if (res.synced) {
+    sessionMirroredOrderKeys.add(`${record.id}::${record.updated_at}`);
+  }
+  return res;
+};
+
+const pushSongRequestsBatchToSheets = async (
+  records: SongRequestRecord[]
+): Promise<{ synced: number; queued: number }> => {
+  if (!records || records.length === 0) return { synced: 0, queued: 0 };
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) {
+    for (const rec of records) {
+      enqueuePendingSheetMutation(
+        `saveSongRequest::${rec.id}`,
+        { action: 'saveSongRequest', record: rec },
+        SONG_REQUESTS_SYNC_CHANNEL,
+        'API URL not configured'
+      );
+    }
+    return { synced: 0, queued: records.length };
+  }
+
+  let synced = 0;
+  let queued = 0;
+  const CHUNK_SIZE = 20;
+
+  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+    const chunk = records.slice(i, i + CHUNK_SIZE);
+    try {
+      await postSheetsApi(
+        {
+          action: 'syncSongRequestsBatch',
+          records: chunk,
+        },
+        22000
+      );
+      chunk.forEach((rec) => {
+        removePendingSheetMutation(`saveSongRequest::${rec.id}`);
+        sessionMirroredOrderKeys.add(`${rec.id}::${rec.updated_at}`);
+      });
+      synced += chunk.length;
+    } catch {
+      for (const rec of chunk) {
+        const single = await pushSongRequestToSheets(rec);
+        if (single.synced) synced += 1;
+        else if (single.queued) queued += 1;
+      }
+    }
+  }
+
+  return { synced, queued };
+};
+
+const fetchDonationSettingsFromSheets = async (): Promise<SongDonationSetting[] | null> => {
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) return null;
+  try {
+    const res = await fetchSheetsApi('getSongDonationSettings', {}, 12000);
+    if (!res) return null;
+    const rawList = Array.isArray(res) ? res : Array.isArray(res.items) ? res.items : null;
+    if (!rawList) return null;
+    return rawList
+      .map((item: any) => normalizeDonationSetting(item))
+      .filter((x): x is SongDonationSetting => Boolean(x));
+  } catch {
+    return null;
+  }
+};
+
+const pushDonationSettingToSheets = async (record: SongDonationSetting) => {
+  const res = await postTrainingSheetMutationReliable(
+    `saveSongDonationSetting::${record.id}`,
+    {
+      action: 'saveSongDonationSetting',
+      record,
+    },
+    SONG_DONATION_SYNC_CHANNEL
+  );
+  if (res.synced) {
+    sessionMirroredSettingKeys.add(`${record.id}::${record.updated_at}`);
+  }
+  return res;
+};
+
+const pushDonationSettingsBatchToSheets = async (
+  records: SongDonationSetting[]
+): Promise<{ synced: number; queued: number }> => {
+  if (!records || records.length === 0) return { synced: 0, queued: 0 };
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) {
+    for (const rec of records) {
+      enqueuePendingSheetMutation(
+        `saveSongDonationSetting::${rec.id}`,
+        { action: 'saveSongDonationSetting', record: rec },
+        SONG_DONATION_SYNC_CHANNEL,
+        'API URL not configured'
+      );
+    }
+    return { synced: 0, queued: records.length };
+  }
+
+  try {
+    await postSheetsApi(
+      {
+        action: 'syncSongDonationSettingsBatch',
+        records,
+      },
+      20000
+    );
+    records.forEach((rec) => {
+      removePendingSheetMutation(`saveSongDonationSetting::${rec.id}`);
+      sessionMirroredSettingKeys.add(`${rec.id}::${rec.updated_at}`);
+    });
+    return { synced: records.length, queued: 0 };
+  } catch {
+    let synced = 0;
+    let queued = 0;
+    for (const rec of records) {
+      const single = await pushDonationSettingToSheets(rec);
+      if (single.synced) synced += 1;
+      else if (single.queued) queued += 1;
+    }
+    return { synced, queued };
+  }
+};
+
+const mirrorMissingOrdersToSheets = async (
+  merged: SongRequestRecord[],
+  sheetItems: SongRequestRecord[] | null,
+  forceAll = false
+): Promise<{ synced: number; queued: number }> => {
+  if (sheetItems === null && !forceAll) return { synced: 0, queued: 0 };
+  const sheetMap = new Map<string, SongRequestRecord>();
+  for (const s of sheetItems || []) {
+    sheetMap.set(s.id, s);
+  }
+
+  const toMirror: SongRequestRecord[] = [];
+  for (const rec of merged) {
+    const guardKey = `${rec.id}::${rec.updated_at}`;
+    if (!forceAll && sessionMirroredOrderKeys.has(guardKey)) continue;
+    const existing = sheetMap.get(rec.id);
+    const srcMs = parseIsoMs(rec.updated_at || rec.created_at);
+    const shMs = existing ? parseIsoMs(existing.updated_at || existing.created_at) : -1;
+    if (forceAll || !existing || srcMs > shMs + 1000) {
+      toMirror.push(rec);
+    }
+  }
+
+  if (toMirror.length === 0) return { synced: 0, queued: 0 };
+  return pushSongRequestsBatchToSheets(toMirror);
+};
+
+const mirrorMissingSettingsToSheets = async (
+  merged: SongDonationSetting[],
+  sheetItems: SongDonationSetting[] | null,
+  forceAll = false
+): Promise<{ synced: number; queued: number }> => {
+  if (sheetItems === null && !forceAll) return { synced: 0, queued: 0 };
+  const sheetMap = new Map<string, SongDonationSetting>();
+  for (const s of sheetItems || []) {
+    sheetMap.set(s.id, s);
+  }
+
+  const toMirror: SongDonationSetting[] = [];
+  for (const rec of merged) {
+    const guardKey = `${rec.id}::${rec.updated_at}`;
+    if (!forceAll && sessionMirroredSettingKeys.has(guardKey)) continue;
+    const existing = sheetMap.get(rec.id);
+    const srcMs = parseIsoMs(rec.updated_at || rec.created_at);
+    const shMs = existing ? parseIsoMs(existing.updated_at || existing.created_at) : -1;
+    if (forceAll || !existing || srcMs > shMs + 1000) {
+      toMirror.push(rec);
+    }
+  }
+
+  if (toMirror.length === 0) return { synced: 0, queued: 0 };
+  return pushDonationSettingsBatchToSheets(toMirror);
+};
+
+// ============================================================================
+// PUBLIC SERVICE API
+// ============================================================================
+
 export const songRequestService = {
   async listDonationSettings(): Promise<SongDonationSetting[]> {
     const cached = sortByNewest(readLocalCache<SongDonationSetting>(SETTINGS_CACHE_KEY));
-    if (isFirestoreQuotaPaused()) {
-      return cached;
+    flushPendingTrainingSpreadsheetWrites().catch(() => {});
+
+    const [sheetResult, firestoreResult] = await Promise.all([
+      fetchDonationSettingsFromSheets(),
+      (async (): Promise<SongDonationSetting[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(collection(db, SONG_DONATION_SETTINGS_COLLECTION), limit(50));
+          const snap = await getDocs(q);
+          return snap.docs
+            .map((d) => normalizeDonationSetting(d.data(), d.id))
+            .filter((x): x is SongDonationSetting => Boolean(x));
+        } catch (error) {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+            return [];
+          }
+          return [];
+        }
+      })(),
+    ]);
+
+    const merged = mergeRecordsById([cached, firestoreResult, sheetResult || []]);
+    writeLocalCache(SETTINGS_CACHE_KEY, merged);
+
+    // Non-blocking auto-mirror of any settings not yet in Spreadsheet
+    if (sheetResult !== null && merged.length > 0) {
+      mirrorMissingSettingsToSheets(merged, sheetResult, false).catch(() => {});
     }
 
-    try {
-      const q = query(collection(db, SONG_DONATION_SETTINGS_COLLECTION), limit(50));
-      const snap = await getDocs(q);
-      const items = sortByNewest(snap.docs.map((d) => normalizeDonationSetting(d.data(), d.id)));
-      writeLocalCache(SETTINGS_CACHE_KEY, items);
-      return items;
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        return cached;
-      }
-      if (cached.length > 0) return cached;
-      handleFirestoreError(error, OperationType.LIST, SONG_DONATION_SETTINGS_COLLECTION);
-    }
+    return merged;
   },
 
   async getActiveDonationSetting(): Promise<SongDonationSetting | null> {
@@ -263,7 +592,9 @@ export const songRequestService = {
 
     const now = new Date().toISOString();
     const actorName = sanitizeText(adminUser?.namaLengkap || adminUser?.email || 'Admin SATU HW', 160);
-    const existingList = await this.listDonationSettings().catch(() => readLocalCache<SongDonationSetting>(SETTINGS_CACHE_KEY));
+    const existingList = await this.listDonationSettings().catch(() =>
+      readLocalCache<SongDonationSetting>(SETTINGS_CACHE_KEY)
+    );
     const existingItem = input.id ? existingList.find((x) => x.id === input.id) : undefined;
     const targetId = existingItem ? existingItem.id : generateSafeId('donbank');
 
@@ -280,28 +611,42 @@ export const songRequestService = {
       updated_by: actorName,
     };
 
-    try {
-      const batch = writeBatch(db);
-      if (record.is_active) {
-        // Ensure only one primary bank account is active at a time
-        for (const item of existingList) {
-          if (item.id !== targetId && item.is_active) {
-            batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, item.id), {
-              is_active: false,
-              updated_at: now,
-              updated_by: actorName,
-            });
+    // Dual realtime write: Firestore + Google Spreadsheet in parallel
+    const firestorePromise = (async () => {
+      if (isFirestoreQuotaPaused()) return false;
+      try {
+        const batch = writeBatch(db);
+        if (record.is_active) {
+          for (const item of existingList) {
+            if (item.id !== targetId && item.is_active) {
+              batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, item.id), {
+                is_active: false,
+                updated_at: now,
+                updated_by: actorName,
+              });
+            }
           }
         }
+        batch.set(doc(db, SONG_DONATION_SETTINGS_COLLECTION, targetId), record);
+        await batch.commit();
+        return true;
+      } catch (error) {
+        if (isFirestoreQuotaError(error)) {
+          markFirestoreQuotaExceeded();
+          return false;
+        }
+        handleFirestoreError(error, OperationType.WRITE, `${SONG_DONATION_SETTINGS_COLLECTION}/${targetId}`);
       }
-      batch.set(doc(db, SONG_DONATION_SETTINGS_COLLECTION, targetId), record);
-      await batch.commit();
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        throw new Error('Kuota Firestore sedang penuh sementara. Coba lagi beberapa saat.');
-      }
-      handleFirestoreError(error, OperationType.WRITE, `${SONG_DONATION_SETTINGS_COLLECTION}/${targetId}`);
+    })();
+
+    const sheetPromise = pushDonationSettingToSheets(record);
+
+    const [fsRes, shRes] = await Promise.allSettled([firestorePromise, sheetPromise]);
+    const fsOk = fsRes.status === 'fulfilled' && fsRes.value === true;
+    const shOk = shRes.status === 'fulfilled' && (shRes.value.synced || shRes.value.queued);
+
+    if (!fsOk && !shOk) {
+      throw new Error('Gagal menyimpan pengaturan rekening donasi ke server.');
     }
 
     const updatedCache = sortByNewest([
@@ -311,6 +656,7 @@ export const songRequestService = {
         .map((x) => (record.is_active ? { ...x, is_active: false, updated_at: now, updated_by: actorName } : x)),
     ]);
     writeLocalCache(SETTINGS_CACHE_KEY, updatedCache);
+    dispatchSongEvent(SONG_DONATION_SYNC_CHANNEL);
     return record;
   },
 
@@ -328,40 +674,56 @@ export const songRequestService = {
 
     const now = new Date().toISOString();
     const actorName = sanitizeText(adminUser?.namaLengkap || adminUser?.email || 'Admin SATU HW', 160);
+    const updatedTarget: SongDonationSetting = {
+      ...target,
+      is_active: isActive,
+      updated_at: now,
+      updated_by: actorName,
+    };
 
-    try {
-      const batch = writeBatch(db);
-      if (isActive) {
-        for (const item of list) {
-          if (item.id !== settingId && item.is_active) {
-            batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, item.id), {
-              is_active: false,
-              updated_at: now,
-              updated_by: actorName,
-            });
+    const firestorePromise = (async () => {
+      if (isFirestoreQuotaPaused()) return false;
+      try {
+        const batch = writeBatch(db);
+        if (isActive) {
+          for (const item of list) {
+            if (item.id !== settingId && item.is_active) {
+              batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, item.id), {
+                is_active: false,
+                updated_at: now,
+                updated_by: actorName,
+              });
+            }
           }
         }
+        batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, settingId), {
+          is_active: isActive,
+          updated_at: now,
+          updated_by: actorName,
+        });
+        await batch.commit();
+        return true;
+      } catch (error) {
+        if (isFirestoreQuotaError(error)) {
+          markFirestoreQuotaExceeded();
+          return false;
+        }
+        handleFirestoreError(error, OperationType.UPDATE, `${SONG_DONATION_SETTINGS_COLLECTION}/${settingId}`);
       }
-      batch.update(doc(db, SONG_DONATION_SETTINGS_COLLECTION, settingId), {
-        is_active: isActive,
-        updated_at: now,
-        updated_by: actorName,
-      });
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `${SONG_DONATION_SETTINGS_COLLECTION}/${settingId}`);
-    }
+    })();
+
+    const sheetPromise = pushDonationSettingToSheets(updatedTarget);
+    await Promise.allSettled([firestorePromise, sheetPromise]);
 
     const nextList = list.map((item) => {
-      if (item.id === settingId) {
-        return { ...item, is_active: isActive, updated_at: now, updated_by: actorName };
-      }
+      if (item.id === settingId) return updatedTarget;
       if (isActive && item.is_active) {
         return { ...item, is_active: false, updated_at: now, updated_by: actorName };
       }
       return item;
     });
     writeLocalCache(SETTINGS_CACHE_KEY, nextList);
+    dispatchSongEvent(SONG_DONATION_SYNC_CHANNEL);
     return nextList;
   },
 
@@ -379,14 +741,34 @@ export const songRequestService = {
       throw new Error('Nonaktifkan rekening terlebih dahulu sebelum menghapusnya.');
     }
 
-    try {
-      await deleteDoc(doc(db, SONG_DONATION_SETTINGS_COLLECTION, settingId));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `${SONG_DONATION_SETTINGS_COLLECTION}/${settingId}`);
-    }
+    const firestorePromise = (async () => {
+      if (isFirestoreQuotaPaused()) return;
+      try {
+        await deleteDoc(doc(db, SONG_DONATION_SETTINGS_COLLECTION, settingId));
+      } catch (error) {
+        if (isFirestoreQuotaError(error)) {
+          markFirestoreQuotaExceeded();
+        } else {
+          handleFirestoreError(error, OperationType.DELETE, `${SONG_DONATION_SETTINGS_COLLECTION}/${settingId}`);
+        }
+      }
+    })();
+
+    const sheetPromise = (async () => {
+      updateApiUrlFromStorage();
+      if (!IS_API_VALID) return;
+      try {
+        await postSheetsApi({ action: 'deleteInactiveSongDonationSetting', id: settingId }, 15000);
+      } catch {
+        // Ignore if Apps Script hasn't been updated yet
+      }
+    })();
+
+    await Promise.allSettled([firestorePromise, sheetPromise]);
 
     const nextList = list.filter((s) => s.id !== settingId);
     writeLocalCache(SETTINGS_CACHE_KEY, nextList);
+    dispatchSongEvent(SONG_DONATION_SYNC_CHANNEL);
     return nextList;
   },
 
@@ -406,7 +788,6 @@ export const songRequestService = {
       throw new Error('Silakan pilih salah satu jenis vokalis (Perempuan, Laki-laki, atau Duet).');
     }
 
-    // Fetch current active bank setting dynamically at submission time for archival snapshot
     const activeBank = await this.getActiveDonationSetting().catch(() => null);
     const hasDonationInfo = Boolean(
       activeBank &&
@@ -460,18 +841,39 @@ export const songRequestService = {
       updated_by: identity.memberName,
     };
 
-    try {
-      await setDoc(doc(db, SONG_REQUESTS_COLLECTION, id), record);
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        throw new Error('Kuota database sementara penuh. Mohon coba kirim pesanan kembali beberapa saat lagi.');
+    // Immediate local cache update for zero-lag responsiveness
+    const cached = readLocalCache<SongRequestRecord>(REQUESTS_CACHE_KEY);
+    writeLocalCache(
+      REQUESTS_CACHE_KEY,
+      sortByNewest([record, ...cached.filter((x) => x.id !== id)]).slice(0, 500)
+    );
+
+    // Realtime Dual Write: Google Spreadsheet + Firestore in parallel
+    const firestorePromise = (async () => {
+      if (isFirestoreQuotaPaused()) return false;
+      try {
+        await setDoc(doc(db, SONG_REQUESTS_COLLECTION, id), record);
+        return true;
+      } catch (error) {
+        if (isFirestoreQuotaError(error)) {
+          markFirestoreQuotaExceeded();
+          return false;
+        }
+        handleFirestoreError(error, OperationType.CREATE, `${SONG_REQUESTS_COLLECTION}/${id}`);
       }
-      handleFirestoreError(error, OperationType.CREATE, `${SONG_REQUESTS_COLLECTION}/${id}`);
+    })();
+
+    const spreadsheetPromise = pushSongRequestToSheets(record);
+
+    const [fsRes, shRes] = await Promise.allSettled([firestorePromise, spreadsheetPromise]);
+    const fsOk = fsRes.status === 'fulfilled' && fsRes.value === true;
+    const shOk = shRes.status === 'fulfilled' && (shRes.value.synced || shRes.value.queued);
+
+    if (!fsOk && !shOk) {
+      throw new Error('Gagal menyimpan pesanan lagu. Mohon periksa koneksi internet Anda lalu coba kembali.');
     }
 
-    const cached = readLocalCache<SongRequestRecord>(REQUESTS_CACHE_KEY);
-    writeLocalCache(REQUESTS_CACHE_KEY, sortByNewest([record, ...cached.filter((x) => x.id !== id)]).slice(0, 300));
+    dispatchSongEvent(SONG_REQUESTS_SYNC_CHANNEL);
     return record;
   },
 
@@ -479,32 +881,48 @@ export const songRequestService = {
     const cleanUid = sanitizeText(userId, 128);
     if (!cleanUid) return [];
 
+    flushPendingTrainingSpreadsheetWrites().catch(() => {});
+
     const cachedAll = readLocalCache<SongRequestRecord>(REQUESTS_CACHE_KEY);
     const cachedOwn = sortByNewest(cachedAll.filter((item) => item.user_id === cleanUid));
 
-    if (isFirestoreQuotaPaused()) {
-      return cachedOwn;
+    const [sheetResult, firestoreResult] = await Promise.all([
+      fetchSongRequestsFromSheets(cleanUid),
+      (async (): Promise<SongRequestRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(
+            collection(db, SONG_REQUESTS_COLLECTION),
+            where('user_id', '==', cleanUid),
+            limit(150)
+          );
+          const snap = await getDocs(q);
+          return snap.docs
+            .map((d) => normalizeSongRequest(d.data(), d.id))
+            .filter((x): x is SongRequestRecord => Boolean(x));
+        } catch (error) {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+            return [];
+          }
+          return [];
+        }
+      })(),
+    ]);
+
+    const mergedOwn = mergeRecordsById([cachedOwn, firestoreResult, sheetResult || []]).filter(
+      (item) => item.user_id === cleanUid
+    );
+
+    const mergedOthers = cachedAll.filter((item) => item.user_id !== cleanUid);
+    writeLocalCache(REQUESTS_CACHE_KEY, sortByNewest([...mergedOwn, ...mergedOthers]).slice(0, 500));
+
+    // Mirror any member orders not yet present in Spreadsheet automatically
+    if (sheetResult !== null && mergedOwn.length > 0) {
+      mirrorMissingOrdersToSheets(mergedOwn, sheetResult, false).catch(() => {});
     }
 
-    try {
-      const q = query(
-        collection(db, SONG_REQUESTS_COLLECTION),
-        where('user_id', '==', cleanUid),
-        limit(150)
-      );
-      const snap = await getDocs(q);
-      const items = sortByNewest(snap.docs.map((d) => normalizeSongRequest(d.data(), d.id)));
-      const mergedOthers = cachedAll.filter((item) => item.user_id !== cleanUid);
-      writeLocalCache(REQUESTS_CACHE_KEY, sortByNewest([...items, ...mergedOthers]).slice(0, 300));
-      return items;
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        return cachedOwn;
-      }
-      if (cachedOwn.length > 0) return cachedOwn;
-      handleFirestoreError(error, OperationType.LIST, SONG_REQUESTS_COLLECTION);
-    }
+    return mergedOwn;
   },
 
   async listAllSongRequests(adminUser: User | null | undefined): Promise<SongRequestRecord[]> {
@@ -512,25 +930,39 @@ export const songRequestService = {
       throw new Error('Akses ditolak. Hanya Admin yang dapat melihat seluruh pesanan lagu.');
     }
 
+    flushPendingTrainingSpreadsheetWrites().catch(() => {});
+
     const cached = sortByNewest(readLocalCache<SongRequestRecord>(REQUESTS_CACHE_KEY));
-    if (isFirestoreQuotaPaused()) {
-      return cached;
+
+    const [sheetResult, firestoreResult] = await Promise.all([
+      fetchSongRequestsFromSheets(),
+      (async (): Promise<SongRequestRecord[]> => {
+        if (isFirestoreQuotaPaused()) return [];
+        try {
+          const q = query(collection(db, SONG_REQUESTS_COLLECTION), limit(500));
+          const snap = await getDocs(q);
+          return snap.docs
+            .map((d) => normalizeSongRequest(d.data(), d.id))
+            .filter((x): x is SongRequestRecord => Boolean(x));
+        } catch (error) {
+          if (isFirestoreQuotaError(error)) {
+            markFirestoreQuotaExceeded();
+            return [];
+          }
+          return [];
+        }
+      })(),
+    ]);
+
+    const merged = mergeRecordsById([cached, firestoreResult, sheetResult || []]);
+    writeLocalCache(REQUESTS_CACHE_KEY, merged.slice(0, 500));
+
+    // Automatically backfill any Firestore/local orders that are missing in Spreadsheet
+    if (sheetResult !== null && merged.length > 0) {
+      mirrorMissingOrdersToSheets(merged, sheetResult, false).catch(() => {});
     }
 
-    try {
-      const q = query(collection(db, SONG_REQUESTS_COLLECTION), limit(500));
-      const snap = await getDocs(q);
-      const items = sortByNewest(snap.docs.map((d) => normalizeSongRequest(d.data(), d.id)));
-      writeLocalCache(REQUESTS_CACHE_KEY, items.slice(0, 500));
-      return items;
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        return cached;
-      }
-      if (cached.length > 0) return cached;
-      handleFirestoreError(error, OperationType.LIST, SONG_REQUESTS_COLLECTION);
-    }
+    return merged;
   },
 
   async updateSongRequestByAdmin(
@@ -574,27 +1006,79 @@ export const songRequestService = {
       updated_by: actorName,
     };
 
-    try {
-      await updateDoc(doc(db, SONG_REQUESTS_COLLECTION, existingRecord.id), updatePayload);
-    } catch (error) {
-      if (isFirestoreQuotaError(error)) {
-        markFirestoreQuotaExceeded();
-        throw new Error('Kuota Firestore sedang penuh sementara. Mohon coba kembali beberapa saat lagi.');
-      }
-      handleFirestoreError(error, OperationType.UPDATE, `${SONG_REQUESTS_COLLECTION}/${existingRecord.id}`);
-    }
-
     const updatedRecord: SongRequestRecord = {
       ...existingRecord,
       ...updatePayload,
     };
 
+    // Update local cache immediately
     const cached = readLocalCache<SongRequestRecord>(REQUESTS_CACHE_KEY);
     writeLocalCache(
       REQUESTS_CACHE_KEY,
       sortByNewest([updatedRecord, ...cached.filter((x) => x.id !== existingRecord.id)]).slice(0, 500)
     );
 
+    // Realtime Dual Write: Firestore + Google Spreadsheet in parallel
+    const firestorePromise = (async () => {
+      if (isFirestoreQuotaPaused()) return false;
+      try {
+        await updateDoc(doc(db, SONG_REQUESTS_COLLECTION, existingRecord.id), updatePayload);
+        return true;
+      } catch (error) {
+        if (isFirestoreQuotaError(error)) {
+          markFirestoreQuotaExceeded();
+          return false;
+        }
+        // If doc didn't exist in Firestore (e.g., created during quota pause), try setDoc
+        try {
+          await setDoc(doc(db, SONG_REQUESTS_COLLECTION, existingRecord.id), updatedRecord);
+          return true;
+        } catch (setErr) {
+          if (isFirestoreQuotaError(setErr)) {
+            markFirestoreQuotaExceeded();
+            return false;
+          }
+          handleFirestoreError(setErr, OperationType.UPDATE, `${SONG_REQUESTS_COLLECTION}/${existingRecord.id}`);
+        }
+      }
+    })();
+
+    const spreadsheetPromise = pushSongRequestToSheets(updatedRecord);
+
+    const [fsRes, shRes] = await Promise.allSettled([firestorePromise, spreadsheetPromise]);
+    const fsOk = fsRes.status === 'fulfilled' && fsRes.value === true;
+    const shOk = shRes.status === 'fulfilled' && (shRes.value.synced || shRes.value.queued);
+
+    if (!fsOk && !shOk) {
+      throw new Error('Gagal memperbarui status pesanan lagu ke server.');
+    }
+
+    dispatchSongEvent(SONG_REQUESTS_SYNC_CHANNEL);
     return updatedRecord;
+  },
+
+  async forceSyncAllToSpreadsheet(
+    adminUser: User | null | undefined
+  ): Promise<{ ordersSynced: number; settingsSynced: number; queued: number }> {
+    if (!isAdminPortalUser(adminUser)) {
+      throw new Error('Akses ditolak. Hanya Admin yang dapat menjalankan sinkronisasi Spreadsheet.');
+    }
+
+    await flushPendingTrainingSpreadsheetWrites().catch(() => {});
+    const [orders, settings] = await Promise.all([
+      this.listAllSongRequests(adminUser),
+      this.listDonationSettings(),
+    ]);
+
+    const [ordersRes, settingsRes] = await Promise.all([
+      mirrorMissingOrdersToSheets(orders, null, true),
+      mirrorMissingSettingsToSheets(settings, null, true),
+    ]);
+
+    return {
+      ordersSynced: ordersRes.synced,
+      settingsSynced: settingsRes.synced,
+      queued: ordersRes.queued + settingsRes.queued,
+    };
   },
 };

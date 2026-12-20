@@ -43,7 +43,11 @@ import {
   VOCALIST_TYPE_OPTIONS,
   VocalistType,
 } from '../types/songRequest';
-import { resolveMemberIdentity, songRequestService } from '../services/songRequestService';
+import {
+  resolveMemberIdentity,
+  SONG_REQUESTS_SYNC_CHANNEL,
+  songRequestService,
+} from '../services/songRequestService';
 import { DonationBankCard } from '../components/songRequests/DonationBankCard';
 
 const GENRE_ICONS: Record<SongGenre, React.ElementType> = {
@@ -103,9 +107,24 @@ export default function PesanLaguPage() {
   }, [identity.userId]);
 
   useEffect(() => {
-    if (isAuthenticated && identity.userId) {
+    if (!isAuthenticated || !identity.userId) return;
+    loadMyOrders();
+
+    const handleSync = () => {
       loadMyOrders();
-    }
+    };
+    window.addEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+
+    const intervalId = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadMyOrders();
+      }
+    }, 20000);
+
+    return () => {
+      window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+      window.clearInterval(intervalId);
+    };
   }, [isAuthenticated, identity.userId, loadMyOrders]);
 
   const handleOpenConfirmation = (e: React.FormEvent) => {

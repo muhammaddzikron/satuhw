@@ -179,6 +179,14 @@ function doGet(e) {
     return handleGetTravelPermits(e.parameter.trainingProgramId, e.parameter.participantId);
   }
 
+  if (action == 'getSongRequests') {
+    return handleGetSongRequests(e.parameter.userId);
+  }
+
+  if (action == 'getSongDonationSettings') {
+    return handleGetSongDonationSettings();
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -557,6 +565,35 @@ function doPost(e) {
     if (action == 'syncTravelPermitsBatch') {
       return handleSyncTravelPermitsBatch(data);
     }
+
+    // === FITUR PESAN LAGU & REKENING DONASI LAGU (ADDITIVE, REALTIME SPREADSHEET) ===
+    if (action == 'getSongRequests') {
+      return handleGetSongRequests(data.userId);
+    }
+
+    if (action == 'saveSongRequest') {
+      return handleSaveSongRequest(data);
+    }
+
+    if (action == 'syncSongRequestsBatch') {
+      return handleSyncSongRequestsBatch(data);
+    }
+
+    if (action == 'getSongDonationSettings') {
+      return handleGetSongDonationSettings();
+    }
+
+    if (action == 'saveSongDonationSetting') {
+      return handleSaveSongDonationSetting(data);
+    }
+
+    if (action == 'syncSongDonationSettingsBatch') {
+      return handleSyncSongDonationSettingsBatch(data);
+    }
+
+    if (action == 'deleteInactiveSongDonationSetting') {
+      return handleDeleteInactiveSongDonationSetting(data.id);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -599,7 +636,9 @@ function getSheet(name) {
     'penilaianpelatih': ['penilaianpelatih', 'penilaian_pelatih', 'trainerevaluations', 'trainer_evaluations'],
     'penilaianpelatihan': ['penilaianpelatihan', 'penilaian_pelatihan', 'trainingevaluations', 'training_evaluations'],
     'penilaianpeserta': ['penilaianpeserta', 'penilaian_peserta', 'peerevaluations', 'peer_evaluations', 'participantpeerevaluations', 'participant_peer_evaluations'],
-    'formsupervisorpelatihan': ['formsupervisorpelatihan', 'form_supervisor_pelatihan', 'supervisorforms', 'training_supervisor_forms']
+    'formsupervisorpelatihan': ['formsupervisorpelatihan', 'form_supervisor_pelatihan', 'supervisorforms', 'training_supervisor_forms'],
+    'pesananlagu': ['pesananlagu', 'pesanan_lagu', 'songrequests', 'song_requests'],
+    'rekeningdonasilagu': ['rekeningdonasilagu', 'rekening_donasi_lagu', 'songdonationsettings', 'song_donation_settings']
   };
 
   var targetAliases = aliases[nameClean] || [nameClean];
@@ -680,6 +719,10 @@ function getSheet(name) {
     sheet.appendRow(FORM_SUPERVISOR_PELATIHAN_HEADERS_);
   } else if (name == 'Buku_Bepergian_Peserta') {
     sheet.appendRow(BUKU_BEPERGIAN_PESERTA_HEADERS_);
+  } else if (name == 'Pesanan_Lagu') {
+    sheet.appendRow(PESANAN_LAGU_HEADERS_);
+  } else if (name == 'Rekening_Donasi_Lagu') {
+    sheet.appendRow(REKENING_DONASI_LAGU_HEADERS_);
   }
   return sheet;
 }
@@ -743,6 +786,8 @@ function handleSyncDatabase() {
   ensureHeaders('Penilaian_Peserta', PENILAIAN_PESERTA_HEADERS_);
   ensureHeaders('Form_Supervisor_Pelatihan', FORM_SUPERVISOR_PELATIHAN_HEADERS_);
   ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
+  ensureHeaders('Pesanan_Lagu', PESANAN_LAGU_HEADERS_);
+  ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -8573,6 +8618,22 @@ var BUKU_BEPERGIAN_PESERTA_HEADERS_ = [
   'created_at', 'updated_at', 'audit_log_json'
 ];
 
+var PESANAN_LAGU_HEADERS_ = [
+  'id', 'order_number', 'user_id', 'member_name', 'member_number',
+  'member_email', 'member_phone', 'kwarda_qabilah',
+  'song_genre', 'vocalist_type', 'song_title', 'song_description', 'additional_notes',
+  'donation_amount', 'bank_name_snapshot', 'account_number_snapshot', 'account_holder_snapshot',
+  'payment_instruction_snapshot', 'donation_available_snapshot',
+  'payment_status', 'payment_status_label', 'order_status', 'order_status_label',
+  'admin_notes', 'status_history_json', 'created_at', 'updated_at', 'updated_by'
+];
+
+var REKENING_DONASI_LAGU_HEADERS_ = [
+  'id', 'bank_name', 'account_number', 'account_holder',
+  'donation_amount', 'payment_instruction', 'is_active', 'status_label',
+  'created_at', 'updated_at', 'updated_by'
+];
+
 function buildClientTrainingAppFromRow_(rawHeaders, rowData) {
   var keyMap = {
     'userid': 'userId',
@@ -9406,3 +9467,400 @@ function handleSyncTravelPermitsBatch(data) {
 
   return responseOk({ success: true, synced: synced });
 }
+
+// --- FITUR PESAN LAGU & REKENING DONASI LAGU (REALTIME SPREADSHEET) ---
+function formatSongOrderStatusLabel_(status) {
+  var s = String(status || '').toLowerCase().trim();
+  if (s === 'menunggu_donasi') return 'Menunggu Donasi';
+  if (s === 'donasi_dikonfirmasi') return 'Donasi Dikonfirmasi';
+  if (s === 'sedang_diproses') return 'Sedang Diproses';
+  if (s === 'selesai') return 'Selesai';
+  if (s === 'ditolak_dibatalkan') return 'Ditolak / Dibatalkan';
+  return 'Pesanan Baru';
+}
+
+function formatSongPaymentStatusLabel_(status) {
+  var s = String(status || '').toLowerCase().trim();
+  if (s === 'donasi_dikonfirmasi') return 'Donasi Dikonfirmasi';
+  if (s === 'belum_tersedia') return 'Info Donasi Belum Tersedia';
+  if (s === 'dibatalkan') return 'Dibatalkan';
+  return 'Menunggu Donasi';
+}
+
+function ensureSongSheetTextColumns_(sheet, textCols) {
+  try {
+    var lastCol = Math.max(1, sheet.getLastColumn());
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    var maxRows = Math.max(2, sheet.getLastRow() + 5);
+    for (var c = 0; c < headers.length; c++) {
+      var norm = headers[c] ? headers[c].toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : '';
+      if (textCols.indexOf(norm) !== -1) {
+        sheet.getRange(2, c + 1, maxRows - 1, 1).setNumberFormat('@');
+      }
+    }
+  } catch (e) {}
+}
+
+function parseSongBoolCell_(val) {
+  if (val === true || val === 1) return true;
+  var s = String(val || '').toLowerCase().trim();
+  return s === 'true' || s === '1' || s === 'ya' || s === 'aktif';
+}
+
+function buildSongRequestSheetPatch_(rec, existingRec) {
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  var recId = String(rec.id || '').trim().substring(0, 160);
+  var orderStatus = String(rec.order_status || 'pesanan_baru').trim();
+  var paymentStatus = String(rec.payment_status || 'menunggu_donasi').trim();
+  var validOrderStatuses = ['pesanan_baru', 'menunggu_donasi', 'donasi_dikonfirmasi', 'sedang_diproses', 'selesai', 'ditolak_dibatalkan'];
+  var validPaymentStatuses = ['menunggu_donasi', 'donasi_dikonfirmasi', 'belum_tersedia', 'dibatalkan'];
+  if (validOrderStatuses.indexOf(orderStatus) === -1) orderStatus = 'pesanan_baru';
+  if (validPaymentStatuses.indexOf(paymentStatus) === -1) paymentStatus = 'menunggu_donasi';
+
+  var existingCreatedAt = existingRec ? formatTravelIsoCell_(existingRec.created_at || existingRec.createdAt) : '';
+  var existingOrderNum = existingRec ? String(existingRec.order_number || '').trim() : '';
+  var existingUserId = existingRec ? String(existingRec.user_id || '').trim() : '';
+
+  // Preserve archival bank snapshot once created
+  var snapAvailable = existingRec ? parseSongBoolCell_(existingRec.donation_available_snapshot) : Boolean(rec.donation_available_snapshot);
+  var snapBank = existingRec ? String(existingRec.bank_name_snapshot || '').trim() : String(rec.bank_name_snapshot || '').trim();
+  var snapAccNum = existingRec ? String(existingRec.account_number_snapshot || '').trim() : String(rec.account_number_snapshot || '').trim();
+  var snapAccHolder = existingRec ? String(existingRec.account_holder_snapshot || '').trim() : String(rec.account_holder_snapshot || '').trim();
+  var snapInstruction = existingRec ? String(existingRec.payment_instruction_snapshot || '').trim() : String(rec.payment_instruction_snapshot || '').trim();
+  var rawAmount = existingRec ? existingRec.donation_amount : rec.donation_amount;
+  var amountVal = (rawAmount === null || rawAmount === undefined || rawAmount === '' || isNaN(Number(rawAmount)) || Number(rawAmount) <= 0)
+    ? ''
+    : Math.min(Math.round(Number(rawAmount)), 1000000000);
+
+  var historyList = Array.isArray(rec.status_history) ? rec.status_history.slice(-30) : [];
+
+  return {
+    id: recId,
+    order_number: (existingOrderNum || String(rec.order_number || recId).trim()).substring(0, 64),
+    user_id: (existingUserId || String(rec.user_id || '').trim()).substring(0, 128),
+    member_name: (existingRec && existingRec.member_name ? String(existingRec.member_name) : String(rec.member_name || '').trim()).substring(0, 160),
+    member_number: (existingRec && existingRec.member_number !== undefined && existingRec.member_number !== '' ? String(existingRec.member_number) : String(rec.member_number || '').trim()).substring(0, 80),
+    member_email: (existingRec && existingRec.member_email !== undefined && existingRec.member_email !== '' ? String(existingRec.member_email) : String(rec.member_email || '').trim()).substring(0, 160),
+    member_phone: (existingRec && existingRec.member_phone !== undefined && existingRec.member_phone !== '' ? String(existingRec.member_phone) : String(rec.member_phone || '').trim()).substring(0, 40),
+    kwarda_qabilah: (existingRec && existingRec.kwarda_qabilah ? String(existingRec.kwarda_qabilah) : String(rec.kwarda_qabilah || '-').trim()).substring(0, 240),
+    song_genre: (existingRec && existingRec.song_genre ? String(existingRec.song_genre) : String(rec.song_genre || 'Pop Slow').trim()).substring(0, 40),
+    vocalist_type: (existingRec && existingRec.vocalist_type ? String(existingRec.vocalist_type) : String(rec.vocalist_type || 'Perempuan').trim()).substring(0, 40),
+    song_title: (existingRec && existingRec.song_title !== undefined && existingRec.song_title !== '' ? String(existingRec.song_title) : String(rec.song_title || '').trim()).substring(0, 200),
+    song_description: (existingRec && existingRec.song_description !== undefined && existingRec.song_description !== '' ? String(existingRec.song_description) : String(rec.song_description || '').trim()).substring(0, 2000),
+    additional_notes: (existingRec && existingRec.additional_notes !== undefined && existingRec.additional_notes !== '' ? String(existingRec.additional_notes) : String(rec.additional_notes || '').trim()).substring(0, 1000),
+    donation_amount: amountVal,
+    bank_name_snapshot: snapBank.substring(0, 120),
+    account_number_snapshot: snapAccNum.substring(0, 60),
+    account_holder_snapshot: snapAccHolder.substring(0, 160),
+    payment_instruction_snapshot: snapInstruction.substring(0, 2000),
+    donation_available_snapshot: snapAvailable ? 'true' : 'false',
+    payment_status: paymentStatus,
+    payment_status_label: formatSongPaymentStatusLabel_(paymentStatus),
+    order_status: orderStatus,
+    order_status_label: formatSongOrderStatusLabel_(orderStatus),
+    admin_notes: String(rec.admin_notes || '').trim().substring(0, 2000),
+    status_history_json: safeJsonStringifyCell_(historyList, 30000),
+    created_at: existingCreatedAt || formatTravelIsoCell_(rec.created_at) || nowIso,
+    updated_at: formatTravelIsoCell_(rec.updated_at) || nowIso,
+    updated_by: String(rec.updated_by || '').trim().substring(0, 160)
+  };
+}
+
+function handleGetSongRequests(userId) {
+  ensureHeaders('Pesanan_Lagu', PESANAN_LAGU_HEADERS_);
+  var sheet = getSheet('Pesanan_Lagu');
+  var rows = getRowsAsObjects(sheet);
+  var filterUser = String(userId || '').trim();
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+    var rUserId = String(getRobustValue(row, ['user_id', 'userId']) || '').trim();
+    if (filterUser && rUserId !== filterUser) continue;
+
+    var amtRaw = getRobustValue(row, ['donation_amount', 'donationAmount']);
+    var amtNum = (amtRaw === '' || amtRaw === null || amtRaw === undefined || isNaN(Number(amtRaw)) || Number(amtRaw) <= 0)
+      ? null
+      : Math.round(Number(amtRaw));
+
+    items.push({
+      id: rId,
+      order_number: String(getRobustValue(row, ['order_number', 'orderNumber']) || rId),
+      user_id: rUserId,
+      member_name: String(getRobustValue(row, ['member_name', 'memberName']) || ''),
+      member_number: String(getRobustValue(row, ['member_number', 'memberNumber']) || ''),
+      member_email: String(getRobustValue(row, ['member_email', 'memberEmail']) || ''),
+      member_phone: String(getRobustValue(row, ['member_phone', 'memberPhone']) || ''),
+      kwarda_qabilah: String(getRobustValue(row, ['kwarda_qabilah', 'kwardaQabilah']) || '-'),
+      song_genre: String(getRobustValue(row, ['song_genre', 'songGenre']) || 'Pop Slow'),
+      vocalist_type: String(getRobustValue(row, ['vocalist_type', 'vocalistType']) || 'Perempuan'),
+      song_title: String(getRobustValue(row, ['song_title', 'songTitle']) || ''),
+      song_description: String(getRobustValue(row, ['song_description', 'songDescription']) || ''),
+      additional_notes: String(getRobustValue(row, ['additional_notes', 'additionalNotes']) || ''),
+      donation_amount: amtNum,
+      bank_name_snapshot: String(getRobustValue(row, ['bank_name_snapshot', 'bankNameSnapshot']) || ''),
+      account_number_snapshot: String(getRobustValue(row, ['account_number_snapshot', 'accountNumberSnapshot']) || ''),
+      account_holder_snapshot: String(getRobustValue(row, ['account_holder_snapshot', 'accountHolderSnapshot']) || ''),
+      payment_instruction_snapshot: String(getRobustValue(row, ['payment_instruction_snapshot', 'paymentInstructionSnapshot']) || ''),
+      donation_available_snapshot: parseSongBoolCell_(getRobustValue(row, ['donation_available_snapshot', 'donationAvailableSnapshot'])),
+      payment_status: String(getRobustValue(row, ['payment_status', 'paymentStatus']) || 'menunggu_donasi'),
+      order_status: String(getRobustValue(row, ['order_status', 'orderStatus']) || 'pesanan_baru'),
+      admin_notes: String(getRobustValue(row, ['admin_notes', 'adminNotes']) || ''),
+      status_history: safeJsonParseCell_(getRobustValue(row, ['status_history_json', 'status_history']), []),
+      created_at: formatTravelIsoCell_(getRobustValue(row, ['created_at', 'createdAt'])),
+      updated_at: formatTravelIsoCell_(getRobustValue(row, ['updated_at', 'updatedAt'])),
+      updated_by: String(getRobustValue(row, ['updated_by', 'updatedBy']) || '')
+    });
+  }
+
+  return responseOk({ items: items });
+}
+
+function handleSaveSongRequest(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : data;
+  if (!rec || typeof rec !== 'object') {
+    return responseError('Payload pesanan lagu tidak valid.');
+  }
+
+  var recId = String(rec.id || '').trim();
+  var userId = String(rec.user_id || '').trim();
+  var memberName = String(rec.member_name || '').trim();
+  if (!recId || !userId || !memberName) {
+    return responseError('id, user_id, dan member_name wajib diisi.');
+  }
+  if (!/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) {
+    return responseError('Format ID pesanan lagu tidak valid.');
+  }
+
+  ensureHeaders('Pesanan_Lagu', PESANAN_LAGU_HEADERS_);
+  var sheet = getSheet('Pesanan_Lagu');
+  ensureSongSheetTextColumns_(sheet, [
+    'ordernumber', 'membernumber', 'memberphone', 'accountnumbersnapshot', 'createdat', 'updatedat'
+  ]);
+
+  var rows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].id || rows[i].Id || '').trim() === recId) {
+      existingRec = rows[i];
+      break;
+    }
+  }
+
+  var patch = buildSongRequestSheetPatch_(rec, existingRec);
+  var res = upsertRowByIdNonDestructive_('Pesanan_Lagu', PESANAN_LAGU_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+function handleSyncSongRequestsBatch(data) {
+  var list = (data && Array.isArray(data.records)) ? data.records : [];
+  if (list.length === 0) {
+    return responseOk({ success: true, synced: 0 });
+  }
+
+  ensureHeaders('Pesanan_Lagu', PESANAN_LAGU_HEADERS_);
+  var sheet = getSheet('Pesanan_Lagu');
+  ensureSongSheetTextColumns_(sheet, [
+    'ordernumber', 'membernumber', 'memberphone', 'accountnumbersnapshot', 'createdat', 'updatedat'
+  ]);
+
+  var existingRows = getRowsAsObjects(sheet);
+  var existingById = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var eid = String(existingRows[i].id || existingRows[i].Id || '').trim();
+    if (eid) existingById[eid] = existingRows[i];
+  }
+
+  var synced = 0;
+  for (var k = 0; k < list.length; k++) {
+    var rec = list[k];
+    if (!rec || typeof rec !== 'object') continue;
+    var recId = String(rec.id || '').trim();
+    var userId = String(rec.user_id || '').trim();
+    var memberName = String(rec.member_name || '').trim();
+    if (!recId || !userId || !memberName) continue;
+    if (!/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) continue;
+
+    var patch = buildSongRequestSheetPatch_(rec, existingById[recId] || null);
+    upsertRowByIdNonDestructive_('Pesanan_Lagu', PESANAN_LAGU_HEADERS_, recId, patch);
+    existingById[recId] = patch;
+    synced += 1;
+  }
+
+  return responseOk({ success: true, synced: synced });
+}
+
+function buildSongDonationSettingPatch_(rec, existingRec) {
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  var recId = String(rec.id || '').trim().substring(0, 160);
+  var isActive = Boolean(rec.is_active);
+  var existingCreatedAt = existingRec ? formatTravelIsoCell_(existingRec.created_at || existingRec.createdAt) : '';
+  var rawAmt = rec.donation_amount;
+  var amtVal = (rawAmt === null || rawAmt === undefined || rawAmt === '' || isNaN(Number(rawAmt)) || Number(rawAmt) <= 0)
+    ? ''
+    : Math.min(Math.round(Number(rawAmt)), 1000000000);
+
+  return {
+    id: recId,
+    bank_name: String(rec.bank_name || '').trim().substring(0, 120),
+    account_number: String(rec.account_number || '').trim().substring(0, 60),
+    account_holder: String(rec.account_holder || '').trim().substring(0, 160),
+    donation_amount: amtVal,
+    payment_instruction: String(rec.payment_instruction || '').trim().substring(0, 2000),
+    is_active: isActive ? 'true' : 'false',
+    status_label: isActive ? 'Aktif Utama' : 'Nonaktif',
+    created_at: existingCreatedAt || formatTravelIsoCell_(rec.created_at) || nowIso,
+    updated_at: formatTravelIsoCell_(rec.updated_at) || nowIso,
+    updated_by: String(rec.updated_by || '').trim().substring(0, 160)
+  };
+}
+
+function handleGetSongDonationSettings() {
+  ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
+  var sheet = getSheet('Rekening_Donasi_Lagu');
+  var rows = getRowsAsObjects(sheet);
+  var items = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    var rId = String(getRobustValue(row, ['id', 'Id']) || '').trim();
+    if (!rId) continue;
+
+    var amtRaw = getRobustValue(row, ['donation_amount', 'donationAmount']);
+    var amtNum = (amtRaw === '' || amtRaw === null || amtRaw === undefined || isNaN(Number(amtRaw)) || Number(amtRaw) <= 0)
+      ? null
+      : Math.round(Number(amtRaw));
+
+    items.push({
+      id: rId,
+      bank_name: String(getRobustValue(row, ['bank_name', 'bankName']) || ''),
+      account_number: String(getRobustValue(row, ['account_number', 'accountNumber']) || ''),
+      account_holder: String(getRobustValue(row, ['account_holder', 'accountHolder']) || ''),
+      donation_amount: amtNum,
+      payment_instruction: String(getRobustValue(row, ['payment_instruction', 'paymentInstruction']) || ''),
+      is_active: parseSongBoolCell_(getRobustValue(row, ['is_active', 'isActive'])),
+      created_at: formatTravelIsoCell_(getRobustValue(row, ['created_at', 'createdAt'])),
+      updated_at: formatTravelIsoCell_(getRobustValue(row, ['updated_at', 'updatedAt'])),
+      updated_by: String(getRobustValue(row, ['updated_by', 'updatedBy']) || '')
+    });
+  }
+
+  return responseOk({ items: items });
+}
+
+function handleSaveSongDonationSetting(data) {
+  var rec = (data && data.record && typeof data.record === 'object') ? data.record : data;
+  if (!rec || typeof rec !== 'object') {
+    return responseError('Payload rekening donasi lagu tidak valid.');
+  }
+
+  var recId = String(rec.id || '').trim();
+  var bankName = String(rec.bank_name || '').trim();
+  var accountNumber = String(rec.account_number || '').trim();
+  var accountHolder = String(rec.account_holder || '').trim();
+  if (!recId || !bankName || !accountNumber || !accountHolder) {
+    return responseError('id, bank_name, account_number, dan account_holder wajib diisi.');
+  }
+  if (!/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) {
+    return responseError('Format ID rekening donasi tidak valid.');
+  }
+
+  ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
+  var sheet = getSheet('Rekening_Donasi_Lagu');
+  ensureSongSheetTextColumns_(sheet, ['accountnumber', 'createdat', 'updatedat']);
+
+  var rows = getRowsAsObjects(sheet);
+  var existingRec = null;
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  var actorName = String(rec.updated_by || 'Admin SATU HW').trim().substring(0, 160);
+
+  for (var i = 0; i < rows.length; i++) {
+    var rid = String(rows[i].id || rows[i].Id || '').trim();
+    if (rid === recId) {
+      existingRec = rows[i];
+    } else if (Boolean(rec.is_active) && parseSongBoolCell_(rows[i].is_active)) {
+      var deactivatedPatch = buildSongDonationSettingPatch_({
+        id: rid,
+        bank_name: rows[i].bank_name,
+        account_number: rows[i].account_number,
+        account_holder: rows[i].account_holder,
+        donation_amount: rows[i].donation_amount,
+        payment_instruction: rows[i].payment_instruction,
+        is_active: false,
+        created_at: rows[i].created_at,
+        updated_at: nowIso,
+        updated_by: actorName
+      }, rows[i]);
+      upsertRowByIdNonDestructive_('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_, rid, deactivatedPatch);
+    }
+  }
+
+  var patch = buildSongDonationSettingPatch_(rec, existingRec);
+  var res = upsertRowByIdNonDestructive_('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_, recId, patch);
+  return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+function handleSyncSongDonationSettingsBatch(data) {
+  var list = (data && Array.isArray(data.records)) ? data.records : [];
+  if (list.length === 0) {
+    return responseOk({ success: true, synced: 0 });
+  }
+
+  ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
+  var sheet = getSheet('Rekening_Donasi_Lagu');
+  ensureSongSheetTextColumns_(sheet, ['accountnumber', 'createdat', 'updatedat']);
+
+  var existingRows = getRowsAsObjects(sheet);
+  var existingById = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var eid = String(existingRows[i].id || existingRows[i].Id || '').trim();
+    if (eid) existingById[eid] = existingRows[i];
+  }
+
+  var synced = 0;
+  for (var k = 0; k < list.length; k++) {
+    var rec = list[k];
+    if (!rec || typeof rec !== 'object') continue;
+    var recId = String(rec.id || '').trim();
+    if (!recId || !/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) continue;
+    if (!String(rec.bank_name || '').trim() || !String(rec.account_number || '').trim() || !String(rec.account_holder || '').trim()) continue;
+
+    var patch = buildSongDonationSettingPatch_(rec, existingById[recId] || null);
+    upsertRowByIdNonDestructive_('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_, recId, patch);
+    existingById[recId] = patch;
+    synced += 1;
+  }
+
+  return responseOk({ success: true, synced: synced });
+}
+
+function handleDeleteInactiveSongDonationSetting(settingId) {
+  var targetId = String(settingId || '').trim();
+  if (!targetId) return responseError('ID rekening donasi tidak valid.');
+
+  ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
+  var sheet = getSheet('Rekening_Donasi_Lagu');
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return responseOk({ success: true, deleted: false });
+
+  var headers = values[0].map(function(h) { return h ? h.toString().trim().toLowerCase() : ''; });
+  var idCol = headers.indexOf('id');
+  var activeCol = headers.indexOf('is_active');
+  if (idCol === -1) return responseError('Kolom id tidak ditemukan.');
+
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idCol] || '').trim() === targetId) {
+      if (activeCol !== -1 && parseSongBoolCell_(values[r][activeCol])) {
+        return responseError('Rekening donasi aktif tidak dapat dihapus. Nonaktifkan terlebih dahulu.');
+      }
+      sheet.deleteRow(r + 1);
+      SpreadsheetApp.flush();
+      return responseOk({ success: true, deleted: true, id: targetId });
+    }
+  }
+
+  return responseOk({ success: true, deleted: false });
+}
+

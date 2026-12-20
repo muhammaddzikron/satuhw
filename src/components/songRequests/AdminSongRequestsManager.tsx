@@ -48,7 +48,11 @@ import {
   SongRequestRecord,
   VOCALIST_TYPE_OPTIONS,
 } from '../../types/songRequest';
-import { songRequestService } from '../../services/songRequestService';
+import {
+  SONG_DONATION_SYNC_CHANNEL,
+  SONG_REQUESTS_SYNC_CHANNEL,
+  songRequestService,
+} from '../../services/songRequestService';
 import { DonationBankCard } from './DonationBankCard';
 
 interface AdminSongRequestsManagerProps {
@@ -71,6 +75,7 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
   // Orders state
   const [orders, setOrders] = useState<SongRequestRecord[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [syncingSpreadsheet, setSyncingSpreadsheet] = useState(false);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -131,11 +136,53 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
   }, [isAuthorizedAdmin, showToast]);
 
   useEffect(() => {
-    if (isAuthorizedAdmin) {
+    if (!isAuthorizedAdmin) return;
+    loadOrders();
+    loadDonationSettings();
+
+    const handleRealtimeEvent = () => {
       loadOrders();
       loadDonationSettings();
-    }
+    };
+    window.addEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleRealtimeEvent);
+    window.addEventListener(SONG_DONATION_SYNC_CHANNEL, handleRealtimeEvent);
+
+    const intervalId = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadOrders();
+      }
+    }, 20000);
+
+    return () => {
+      window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleRealtimeEvent);
+      window.removeEventListener(SONG_DONATION_SYNC_CHANNEL, handleRealtimeEvent);
+      window.clearInterval(intervalId);
+    };
   }, [isAuthorizedAdmin, loadOrders, loadDonationSettings]);
+
+  const handleForceSyncSpreadsheet = async () => {
+    if (syncingSpreadsheet) return;
+    setSyncingSpreadsheet(true);
+    try {
+      const res = await songRequestService.forceSyncAllToSpreadsheet(currentUser);
+      await Promise.all([loadOrders(), loadDonationSettings()]);
+      if (res.queued > 0) {
+        showToast(
+          'info',
+          `Disinkronkan: ${res.ordersSynced} pesanan & ${res.settingsSynced} rekening (${res.queued} masuk antrean otomatis).`
+        );
+      } else {
+        showToast(
+          'success',
+          `Sinkronisasi Spreadsheet selesai: ${res.ordersSynced} pesanan & ${res.settingsSynced} rekening tersimpan.`
+        );
+      }
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal menyinkronkan data ke Spreadsheet.');
+    } finally {
+      setSyncingSpreadsheet(false);
+    }
+  };
 
   const stats = useMemo(() => {
     return {
@@ -587,6 +634,15 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                 >
                   <RefreshCw size={14} className={loadingOrders ? 'animate-spin' : ''} />
                   <span>Refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleForceSyncSpreadsheet}
+                  disabled={syncingSpreadsheet}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw size={14} className={syncingSpreadsheet ? 'animate-spin' : ''} />
+                  <span>{syncingSpreadsheet ? 'Menyinkronkan...' : 'Sinkron Spreadsheet'}</span>
                 </button>
                 <button
                   type="button"
