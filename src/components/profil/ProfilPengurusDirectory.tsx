@@ -21,6 +21,9 @@ import { ProfilPengurusCard } from './ProfilPengurusCard';
 import { SmartAvatarImg } from '../common/SmartAvatarImg';
 import {
   buildWhatsappUrl,
+  formatJenjangDisplay,
+  formatJenjangListDisplay,
+  getJenjangColorStyle,
   getProfileInitials,
   isSafeDisplayUrl,
 } from '../../utils/profilPengurusUtils';
@@ -97,27 +100,35 @@ export const ProfilPengurusDirectory: React.FC = () => {
   }, []);
 
   const availableJenjang = useMemo(() => {
-    const set = new Set<string>();
+    const seen = new Map<string, string>();
     profiles.forEach((p) => {
       (Array.isArray(p.jenjang_pelatihan) ? p.jenjang_pelatihan : []).forEach((j) => {
-        if (j) set.add(j);
+        const clean = formatJenjangDisplay(j);
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) seen.set(key, clean);
       });
     });
-    return Array.from(set);
+    return Array.from(seen.values());
   }, [profiles]);
 
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const selectedNorm = selectedJenjang.toLowerCase();
     return profiles.filter((p) => {
       if (selectedJenjang !== 'semua') {
-        const hasMatch = (p.jenjang_pelatihan || []).includes(selectedJenjang);
+        const hasMatch = (p.jenjang_pelatihan || []).some(
+          (j) => formatJenjangDisplay(j).toLowerCase() === selectedNorm
+        );
         if (!hasMatch) return false;
       }
       if (!q) return true;
       return (
         p.nama.toLowerCase().includes(q) ||
         p.jabatan.toLowerCase().includes(q) ||
-        (p.jenjang_pelatihan || []).some((j) => j.toLowerCase().includes(q))
+        (p.jenjang_pelatihan || []).some(
+          (j) => j.toLowerCase().includes(q) || formatJenjangDisplay(j).toLowerCase().includes(q)
+        )
       );
     });
   }, [profiles, searchQuery, selectedJenjang]);
@@ -256,7 +267,7 @@ export const ProfilPengurusDirectory: React.FC = () => {
   const detailWaUrl = selectedProfile ? buildWhatsappUrl(selectedProfile.whatsapp) : '';
   const detailJenjangList = useMemo(() => {
     if (!selectedProfile || !Array.isArray(selectedProfile.jenjang_pelatihan)) return [];
-    return selectedProfile.jenjang_pelatihan.filter(Boolean);
+    return formatJenjangListDisplay(selectedProfile.jenjang_pelatihan);
   }, [selectedProfile]);
 
   return (
@@ -351,28 +362,30 @@ export const ProfilPengurusDirectory: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSelectedJenjang('semua')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                   selectedJenjang === 'semua'
-                    ? 'bg-emerald-700 text-white shadow-2xs'
-                    : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-800'
+                    ? 'bg-gradient-to-r from-emerald-700 to-teal-600 text-white border-transparent shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-800'
                 }`}
               >
                 Semua Jenjang
               </button>
-              {availableJenjang.map((jenjang) => (
-                <button
-                  key={jenjang}
-                  type="button"
-                  onClick={() => setSelectedJenjang(jenjang)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    selectedJenjang === jenjang
-                      ? 'bg-emerald-700 text-white shadow-2xs'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-800'
-                  }`}
-                >
-                  {jenjang}
-                </button>
-              ))}
+              {availableJenjang.map((jenjang) => {
+                const levelStyle = getJenjangColorStyle(jenjang);
+                const isSelected = selectedJenjang === jenjang;
+                return (
+                  <button
+                    key={jenjang}
+                    type="button"
+                    onClick={() => setSelectedJenjang(jenjang)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                      isSelected ? levelStyle.activeTab : levelStyle.inactiveTab
+                    }`}
+                  >
+                    {jenjang}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -452,13 +465,14 @@ export const ProfilPengurusDirectory: React.FC = () => {
               onScroll={syncScrollMetrics}
               className="flex flex-nowrap items-stretch gap-3 overflow-x-auto scroll-smooth snap-x snap-mandatory py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
-              {filteredProfiles.map((profile) => (
+              {filteredProfiles.map((profile, idx) => (
                 <div
                   key={profile.id}
                   className="shrink-0 snap-start flex w-[72%] sm:w-[calc((100%-24px)/3)] md:w-[calc((100%-36px)/4)] lg:w-[calc((100%-60px)/6)]"
                 >
                   <ProfilPengurusCard
                     profile={profile}
+                    colorIndex={idx}
                     compact
                     onViewDetail={setSelectedProfile}
                   />
@@ -619,14 +633,17 @@ export const ProfilPengurusDirectory: React.FC = () => {
                         <span>Jenjang Pelatihan</span>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {detailJenjangList.map((jenjang) => (
-                          <span
-                            key={jenjang}
-                            className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-50/80 text-emerald-900 border border-emerald-200/70 text-xs font-semibold"
-                          >
-                            {jenjang}
-                          </span>
-                        ))}
+                        {detailJenjangList.map((jenjang) => {
+                          const levelStyle = getJenjangColorStyle(jenjang);
+                          return (
+                            <span
+                              key={jenjang}
+                              className={`inline-flex items-center px-3 py-1.5 rounded-lg border text-xs font-semibold ${levelStyle.badge}`}
+                            >
+                              {jenjang}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   )}

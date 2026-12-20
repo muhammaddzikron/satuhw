@@ -25,7 +25,10 @@ import { profilPengurusService } from '../../services/profilPengurusService';
 import {
   buildWhatsappUrl,
   DEFAULT_JENJANG_PELATIHAN_OPTIONS,
+  formatJenjangDisplay,
+  formatJenjangListDisplay,
   formatWhatsappDisplay,
+  getJenjangColorStyle,
   getProfileInitials,
   mergeJenjangOptions,
   sanitizeSocialUrl,
@@ -201,9 +204,15 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
 
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const jenjangFilterNorm = formatJenjangDisplay(jenjangFilter).toLowerCase();
     return profiles.filter((p) => {
       if (statusFilter !== 'semua' && p.status !== statusFilter) return false;
-      if (jenjangFilter !== 'semua' && !(p.jenjang_pelatihan || []).includes(jenjangFilter)) {
+      if (
+        jenjangFilter !== 'semua' &&
+        !(p.jenjang_pelatihan || []).some(
+          (j) => formatJenjangDisplay(j).toLowerCase() === jenjangFilterNorm
+        )
+      ) {
         return false;
       }
       if (jabatanFilter !== 'semua' && p.jabatan.trim() !== jabatanFilter) return false;
@@ -212,7 +221,9 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
         p.nama.toLowerCase().includes(q) ||
         p.jabatan.toLowerCase().includes(q) ||
         (p.whatsapp || '').includes(q) ||
-        (p.jenjang_pelatihan || []).some((j) => j.toLowerCase().includes(q))
+        (p.jenjang_pelatihan || []).some(
+          (j) => j.toLowerCase().includes(q) || formatJenjangDisplay(j).toLowerCase().includes(q)
+        )
       );
     });
   }, [profiles, searchQuery, statusFilter, jenjangFilter, jabatanFilter]);
@@ -253,7 +264,7 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
       youtube: p.youtube || '',
       website: p.website || '',
       sosial_media_lain: p.sosial_media_lain || '',
-      jenjang_pelatihan: Array.isArray(p.jenjang_pelatihan) ? [...p.jenjang_pelatihan] : [],
+      jenjang_pelatihan: formatJenjangListDisplay(p.jenjang_pelatihan),
       status: p.status,
       urutan: Number(p.urutan) || 1,
     });
@@ -297,7 +308,7 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
   };
 
   const handleAddCustomJenjang = async (selectInForm = false) => {
-    const clean = newJenjangText.trim();
+    const clean = formatJenjangDisplay(newJenjangText);
     if (!clean) return;
     if (jenjangOptions.some((o) => o.toLowerCase() === clean.toLowerCase())) {
       showToast('info', `Jenjang "${clean}" sudah tersedia dalam daftar.`);
@@ -855,14 +866,17 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
                         <td className="py-3 px-3">
                           {p.jenjang_pelatihan.length > 0 ? (
                             <div className="flex flex-wrap gap-1 max-w-[240px]">
-                              {p.jenjang_pelatihan.map((j) => (
-                                <span
-                                  key={j}
-                                  className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/70 text-[11px] font-medium"
-                                >
-                                  {j}
-                                </span>
-                              ))}
+                              {formatJenjangListDisplay(p.jenjang_pelatihan).map((j) => {
+                                const levelStyle = getJenjangColorStyle(j);
+                                return (
+                                  <span
+                                    key={j}
+                                    className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${levelStyle.badge}`}
+                                  >
+                                    {j}
+                                  </span>
+                                );
+                              })}
                             </div>
                           ) : (
                             <span className="text-slate-400">-</span>
@@ -970,14 +984,17 @@ export const AdminProfilPengurusManager: React.FC<AdminProfilPengurusManagerProp
 
                     {p.jenjang_pelatihan.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
-                        {p.jenjang_pelatihan.map((j) => (
-                          <span
-                            key={j}
-                            className="px-2 py-0.5 rounded-md bg-white border border-emerald-200/80 text-emerald-800 text-[11px] font-medium"
-                          >
-                            {j}
-                          </span>
-                        ))}
+                        {formatJenjangListDisplay(p.jenjang_pelatihan).map((j) => {
+                          const levelStyle = getJenjangColorStyle(j);
+                          return (
+                            <span
+                              key={j}
+                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${levelStyle.badge}`}
+                            >
+                              {j}
+                            </span>
+                          );
+                        })}
                       </div>
                     )}
 

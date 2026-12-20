@@ -1,12 +1,122 @@
 import { ProfilPengurus } from '../types';
 
 export const DEFAULT_JENJANG_PELATIHAN_OPTIONS: string[] = [
-  'Jaya Matahari 1 (Jati 1)',
-  'Jaya Matahari 2 (Jati 2)',
-  'Jaya Pertiwi (Jawi)',
+  'Jaya Matahari 1',
+  'Jaya Matahari 2',
+  'Jaya Melati 1',
+  'Jaya Melati 2',
+  'Jaya Pertiwi',
   'Pelatih HW',
   'Belum Memiliki Jenjang Pelatihan',
 ];
+
+/**
+ * Removes parenthetical abbreviations from training level labels for clean display & filtering.
+ * Example: "Jaya Matahari 1 (Jari 1)" -> "Jaya Matahari 1", "Jaya Pertiwi (Jawi)" -> "Jaya Pertiwi".
+ */
+export function formatJenjangDisplay(raw?: string | null): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  const stripped = clean
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return stripped || clean;
+}
+
+/**
+ * Formats and deduplicates a list of training levels using clean display names (without abbreviations).
+ */
+export function formatJenjangListDisplay(list?: string[] | null): string[] {
+  if (!Array.isArray(list)) return [];
+  const seen = new Map<string, string>();
+  list.forEach((item) => {
+    const formatted = formatJenjangDisplay(item);
+    if (!formatted) return;
+    const key = formatted.toLowerCase();
+    if (!seen.has(key)) {
+      seen.set(key, formatted);
+    }
+  });
+  return Array.from(seen.values());
+}
+
+export interface JenjangColorStyle {
+  badge: string;
+  activeTab: string;
+  inactiveTab: string;
+  dot: string;
+}
+
+/**
+ * Returns harmonious, high-contrast color styling per training level.
+ */
+export function getJenjangColorStyle(rawJenjang: string): JenjangColorStyle {
+  const norm = formatJenjangDisplay(rawJenjang).toLowerCase();
+
+  if (norm.includes('matahari 2')) {
+    return {
+      badge: 'bg-amber-50 text-amber-800 border-amber-200/90',
+      activeTab: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-amber-200/80 text-amber-800 hover:bg-amber-50 hover:border-amber-300',
+      dot: 'bg-amber-500',
+    };
+  }
+  if (norm.includes('matahari 1') || norm.includes('matahari')) {
+    return {
+      badge: 'bg-emerald-50 text-emerald-800 border-emerald-200/90',
+      activeTab: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-emerald-200/80 text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300',
+      dot: 'bg-emerald-500',
+    };
+  }
+  if (norm.includes('pertiwi')) {
+    return {
+      badge: 'bg-rose-50 text-rose-800 border-rose-200/90',
+      activeTab: 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-rose-200/80 text-rose-800 hover:bg-rose-50 hover:border-rose-300',
+      dot: 'bg-rose-500',
+    };
+  }
+  if (norm.includes('melati 2')) {
+    return {
+      badge: 'bg-blue-50 text-blue-800 border-blue-200/90',
+      activeTab: 'bg-gradient-to-r from-blue-600 to-sky-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-blue-200/80 text-blue-800 hover:bg-blue-50 hover:border-blue-300',
+      dot: 'bg-blue-500',
+    };
+  }
+  if (norm.includes('melati 1') || norm.includes('melati')) {
+    return {
+      badge: 'bg-cyan-50 text-cyan-800 border-cyan-200/90',
+      activeTab: 'bg-gradient-to-r from-teal-600 to-cyan-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-cyan-200/80 text-cyan-800 hover:bg-cyan-50 hover:border-cyan-300',
+      dot: 'bg-cyan-500',
+    };
+  }
+  if (norm.includes('pelatih')) {
+    return {
+      badge: 'bg-indigo-50 text-indigo-800 border-indigo-200/90',
+      activeTab: 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-indigo-200/80 text-indigo-800 hover:bg-indigo-50 hover:border-indigo-300',
+      dot: 'bg-indigo-500',
+    };
+  }
+  if (norm.includes('belum')) {
+    return {
+      badge: 'bg-slate-100 text-slate-700 border-slate-200/90',
+      activeTab: 'bg-slate-700 text-white border-transparent shadow-xs',
+      inactiveTab: 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300',
+      dot: 'bg-slate-400',
+    };
+  }
+  return {
+    badge: 'bg-violet-50 text-violet-800 border-violet-200/90',
+    activeTab: 'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-transparent shadow-xs',
+    inactiveTab: 'bg-white border-violet-200/80 text-violet-800 hover:bg-violet-50 hover:border-violet-300',
+    dot: 'bg-violet-500',
+  };
+}
 
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
@@ -198,7 +308,7 @@ export function parseJenjangList(raw: unknown): string[] {
 export function mergeJenjangOptions(customOptions: string[], profiles: ProfilPengurus[] = []): string[] {
   const seen = new Map<string, string>();
   const addOption = (opt: string) => {
-    const clean = String(opt || '').trim();
+    const clean = formatJenjangDisplay(opt);
     if (!clean) return;
     const key = clean.toLowerCase();
     if (!seen.has(key)) seen.set(key, clean);
