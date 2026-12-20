@@ -488,10 +488,22 @@ export const AdminTravelBookPanel: React.FC<AdminTravelBookPanelProps> = ({
   const handleRefreshLive = async () => {
     setIsRefreshing(true);
     try {
-      const fresh = await travelBookService.getAllPermits();
-      setAllPermits(fresh);
+      const res = await travelBookService.syncAllToSpreadsheet();
+      setAllPermits(res.records);
       setNowMs(Date.now());
-      showToast?.('success', 'Data Buku Bepergian Peserta berhasil disinkronkan.');
+      if (res.pendingRemaining > 0) {
+        showToast?.(
+          'info',
+          `Data dimuat (${res.records.length} transaksi). ${res.pendingRemaining} antrean menunggu sinkronisasi Spreadsheet (pastikan Code.gs terbaru sudah di-deploy).`
+        );
+      } else if (res.syncedToSheet > 0) {
+        showToast?.(
+          'success',
+          `${res.syncedToSheet} transaksi Buku Bepergian berhasil disinkronkan ke Google Spreadsheet.`
+        );
+      } else {
+        showToast?.('success', 'Data Buku Bepergian Peserta tersinkron realtime dengan Spreadsheet.');
+      }
     } catch (err: any) {
       showToast?.('error', err?.message || 'Gagal menyinkronkan data.');
     } finally {

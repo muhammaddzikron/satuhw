@@ -782,9 +782,11 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
                       onClick={() => setConfirmDeleteFee(ft)}
                       className="min-h-[44px] sm:min-h-0 px-3 py-2.5 sm:py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200/80 sm:border-transparent text-rose-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation active:scale-[0.98]"
                       title={
-                        st.txCount > 0
-                          ? 'Tidak dapat dihapus karena sudah ada riwayat transaksi'
-                          : 'Hapus jenis iuran'
+                        isAktif && st.txCount > 0
+                          ? 'Nonaktifkan jenis iuran terlebih dahulu sebelum menghapus karena sudah ada riwayat transaksi'
+                          : !isAktif && st.txCount > 0
+                            ? 'Hapus jenis iuran non-aktif beserta data tagihan dan pembayarannya'
+                            : 'Hapus jenis iuran'
                       }
                     >
                       <Trash2 size={14} className="shrink-0" />
@@ -936,57 +938,75 @@ export const AdminFeeTypesPanel: React.FC<AdminFeeTypesPanelProps> = ({
       )}
 
       {/* Delete Confirmation Modal */}
-      {confirmDeleteFee && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setConfirmDeleteFee(null)}
-        >
+      {confirmDeleteFee && (() => {
+        const deleteStats = feeStatsMap.get(confirmDeleteFee.id);
+        const txCount = deleteStats?.txCount || 0;
+        const isInactive = confirmDeleteFee.status === 'tidak_aktif';
+        const isDeleteBlocked = !isInactive && txCount > 0;
+
+        return (
           <div
-            className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setConfirmDeleteFee(null)}
           >
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-2xl bg-rose-50 text-rose-600 shrink-0">
-                <AlertCircle size={20} />
+            <div
+              className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-50 text-rose-600 shrink-0">
+                  <AlertCircle size={20} />
+                </div>
+                <div>
+                  <h4 className="text-base font-display font-black text-slate-900">
+                    Hapus Jenis Iuran?
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Anda akan menghapus jenis iuran <strong>{confirmDeleteFee.namaIuran}</strong> (Periode{' '}
+                    {confirmDeleteFee.periode}) dengan status{' '}
+                    <strong>{isInactive ? 'Tidak Aktif' : 'Aktif'}</strong>.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-base font-display font-black text-slate-900">
-                  Hapus Jenis Iuran?
-                </h4>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Anda akan menghapus jenis iuran <strong>{confirmDeleteFee.namaIuran}</strong> (Periode{' '}
-                  {confirmDeleteFee.periode}). Penghapusan hanya diizinkan apabila belum ada satupun transaksi pembayaran.
-                </p>
-              </div>
-            </div>
 
-            {(feeStatsMap.get(confirmDeleteFee.id)?.txCount || 0) > 0 && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
-                Iuran ini sudah memiliki riwayat pembayaran. Sistem tidak akan menghapusnya — gunakan tombol{' '}
-                <strong>Nonaktifkan</strong> agar riwayat tetap aman.
-              </div>
-            )}
+              {isDeleteBlocked && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium leading-relaxed">
+                  Iuran ini berstatus <strong>Aktif</strong> dan sudah memiliki{' '}
+                  <strong>{txCount} transaksi pembayaran</strong>. Klik tombol{' '}
+                  <strong>Nonaktifkan</strong> terlebih dahulu apabila Anda tetap ingin menghapusnya.
+                </div>
+              )}
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteFee(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleting || (feeStatsMap.get(confirmDeleteFee.id)?.txCount || 0) > 0}
-                onClick={handleConfirmDelete}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-              >
-                {deleting ? 'Menghapus...' : 'Hapus Permanen'}
-              </button>
+              {isInactive && txCount > 0 && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-medium leading-relaxed">
+                  Iuran ini berstatus <strong>Tidak Aktif</strong> dan memiliki{' '}
+                  <strong>{txCount} transaksi pembayaran</strong> (terkumpul{' '}
+                  <strong>{formatRupiah(deleteStats?.collected || 0)}</strong>). Penghapusan permanen akan
+                  turut menghapus seluruh tagihan dan riwayat pembayaran terkait jenis iuran ini.
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteFee(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting || isDeleteBlocked}
+                  onClick={handleConfirmDelete}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  {deleting ? 'Menghapus...' : 'Hapus Permanen'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

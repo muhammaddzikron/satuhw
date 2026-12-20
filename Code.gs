@@ -553,6 +553,10 @@ function doPost(e) {
     if (action == 'saveTravelPermit') {
       return handleSaveTravelPermit(data);
     }
+
+    if (action == 'syncTravelPermitsBatch') {
+      return handleSyncTravelPermitsBatch(data);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -6364,15 +6368,32 @@ function handleDeleteFinanceFeeType(data) {
   var feeTypeId = String(data.feeTypeId || data.id || '').trim();
   if (!feeTypeId) return responseError('ID jenis iuran wajib diisi.');
 
-  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
-  var payments = getRowsAsObjects(paySheet).map(mapFinancePaymentRow_);
-  var hasTx = payments.some(function(p) { return p.feeTypeId === feeTypeId; });
-  if (hasTx) {
-    return responseError('Jenis iuran sudah memiliki riwayat transaksi pembayaran sehingga tidak dapat dihapus. Nonaktifkan jenis iuran sebagai gantinya.');
-  }
-
   var feeSheet = getSheet('KwardaPtma_Keuangan_Iuran');
   var feeRows = getRowsAsObjects(feeSheet);
+  var targetFee = null;
+  for (var f = 0; f < feeRows.length; f++) {
+    if (String(getFinVal_(feeRows[f], 'id') || '').trim() === feeTypeId) {
+      targetFee = mapFinanceFeeTypeRow_(feeRows[f]);
+      break;
+    }
+  }
+
+  var isInactive = (targetFee && String(targetFee.status || '').trim().toLowerCase() === 'tidak_aktif')
+    || (!targetFee && data.allowDeleteWithTransactions === true);
+
+  var paySheet = getSheet('KwardaPtma_Keuangan_Pembayaran');
+  var payRows = getRowsAsObjects(paySheet);
+  var matchingPayCount = 0;
+  for (var p = 0; p < payRows.length; p++) {
+    if (String(getFinVal_(payRows[p], 'feeTypeId') || '').trim() === feeTypeId) {
+      matchingPayCount++;
+    }
+  }
+
+  if (matchingPayCount > 0 && !isInactive) {
+    return responseError('Jenis iuran aktif yang sudah memiliki riwayat transaksi pembayaran tidak dapat dihapus. Nonaktifkan jenis iuran terlebih dahulu.');
+  }
+
   var deletedFee = null;
   for (var i = feeRows.length - 1; i >= 0; i--) {
     if (String(getFinVal_(feeRows[i], 'id') || '').trim() === feeTypeId) {
@@ -6381,21 +6402,38 @@ function handleDeleteFinanceFeeType(data) {
     }
   }
 
-  // Delete unpaid bills tied to this feeTypeId (no transactions exist)
+  // Delete bills tied to this feeTypeId
   var billSheet = getSheet('KwardaPtma_Keuangan_Tagihan');
   var billRows = getRowsAsObjects(billSheet);
+  var deletedBillsCount = 0;
   for (var j = billRows.length - 1; j >= 0; j--) {
     if (String(getFinVal_(billRows[j], 'feeTypeId') || '').trim() === feeTypeId) {
       billSheet.deleteRow(j + 2);
+      deletedBillsCount++;
+    }
+  }
+
+  // If inactive fee type had payments, cascade delete its payment rows too
+  var deletedPaymentsCount = 0;
+  if (matchingPayCount > 0 && isInactive) {
+    for (var k = payRows.length - 1; k >= 0; k--) {
+      if (String(getFinVal_(payRows[k], 'feeTypeId') || '').trim() === feeTypeId) {
+        paySheet.deleteRow(k + 2);
+        deletedPaymentsCount++;
+      }
     }
   }
   SpreadsheetApp.flush();
+
+  var auditSummary = deletedPaymentsCount > 0
+    ? 'Hapus jenis iuran non-aktif "' + (deletedFee ? deletedFee.namaIuran : feeTypeId) + '" (' + deletedBillsCount + ' tagihan & ' + deletedPaymentsCount + ' transaksi pembayaran ikut dihapus)'
+    : 'Hapus jenis iuran "' + (deletedFee ? deletedFee.namaIuran : feeTypeId) + '" (belum ada transaksi)';
 
   appendFinanceAudit_({
     entityType: 'fee_type',
     entityId: feeTypeId,
     action: 'DELETE_FEE_TYPE',
-    summary: 'Hapus jenis iuran "' + (deletedFee ? deletedFee.namaIuran : feeTypeId) + '" (belum ada transaksi)',
+    summary: auditSummary,
     beforeJson: deletedFee ? JSON.stringify(deletedFee) : '',
     actorId: auth.actorId,
     actorName: auth.actorName,
@@ -6403,7 +6441,12 @@ function handleDeleteFinanceFeeType(data) {
     actorRole: auth.actorRole
   });
 
-  return responseOk({ success: true, deletedId: feeTypeId });
+  return responseOk({
+    success: true,
+    deletedId: feeTypeId,
+    deletedBillsCount: deletedBillsCount,
+    deletedPaymentsCount: deletedPaymentsCount
+  });
 }
 
 function handleSaveFinanceBill(data) {
@@ -8520,8 +8563,8 @@ var BUKU_BEPERGIAN_PESERTA_HEADERS_ = [
   'participant_id', 'participant_app_id', 'participant_name_snapshot',
   'participant_registration_no', 'participant_origin', 'participant_phone',
   'travel_date', 'destination', 'reason', 'departure_time', 'estimated_return_time',
-  'actual_departure_time', 'actual_return_time', 'total_duration_minutes',
-  'status', 'approval_status',
+  'actual_departure_time', 'actual_return_time', 'total_duration_minutes', 'durasi_label',
+  'status', 'status_label', 'approval_status',
   'approved_by', 'approved_by_name', 'approved_at',
   'departure_confirmed_by', 'departure_confirmed_by_name',
   'return_confirmed_by', 'return_confirmed_by_name', 'return_confirmed_at',
@@ -9088,6 +9131,118 @@ function handleSaveSupervisorForm(data) {
 }
 
 // --- MODUL 10: BUKU BEPERGIAN PESERTA ---
+function formatTravelDateCell_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, 'Asia/Jakarta', 'yyyy-MM-dd');
+  }
+  var s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+  return s;
+}
+
+function formatTravelIsoCell_(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  }
+  return String(val).trim();
+}
+
+function formatTravelDurationLabel_(mins) {
+  if (mins === null || mins === undefined || mins === '' || isNaN(Number(mins))) return '';
+  var safe = Math.max(0, Math.round(Number(mins)));
+  if (safe < 60) return safe + ' menit';
+  var h = Math.floor(safe / 60);
+  var m = safe % 60;
+  return m === 0 ? (h + ' jam') : (h + ' jam ' + m + ' menit');
+}
+
+function formatTravelStatusLabel_(status) {
+  var s = String(status || '').toLowerCase().trim();
+  if (s === 'returned') return 'Sudah Kembali';
+  if (s === 'out') return 'Sedang Bepergian';
+  if (s === 'approved') return 'Disetujui (Belum Keluar)';
+  if (s === 'rejected') return 'Ditolak';
+  if (s === 'cancelled') return 'Dibatalkan';
+  return 'Menunggu Persetujuan';
+}
+
+function ensureTravelPermitTextColumns_(sheet) {
+  try {
+    var lastCol = Math.max(1, sheet.getLastColumn());
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    var textCols = [
+      'participantregistrationno', 'participantphone', 'traveldate',
+      'departuretime', 'estimatedreturntime', 'actualdeparturetime',
+      'actualreturntime', 'approvedat', 'returnconfirmedat', 'createdat', 'updatedat'
+    ];
+    var maxRows = Math.max(2, sheet.getLastRow() + 5);
+    for (var c = 0; c < headers.length; c++) {
+      var norm = headers[c] ? headers[c].toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : '';
+      if (textCols.indexOf(norm) !== -1) {
+        sheet.getRange(2, c + 1, maxRows - 1, 1).setNumberFormat('@');
+      }
+    }
+  } catch (e) {}
+}
+
+function buildTravelPermitSheetPatch_(rec, existingRec) {
+  var recId = String(rec.id || '').trim();
+  var trainingProgramId = String(rec.training_program_id || '').trim();
+  var participantId = String(rec.participant_id || '').trim();
+  var incomingAudit = Array.isArray(rec.audit_log) ? rec.audit_log.slice(-50) : [];
+  var nowIso = Utilities.formatDate(new Date(), 'Asia/Jakarta', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  var durVal = (rec.total_duration_minutes === null || rec.total_duration_minutes === undefined || rec.total_duration_minutes === '' || isNaN(Number(rec.total_duration_minutes)))
+    ? ''
+    : Math.max(0, Math.round(Number(rec.total_duration_minutes)));
+  var statusVal = String(rec.status || 'pending').trim();
+
+  var existingCreatedAt = existingRec ? formatTravelIsoCell_(existingRec.created_at || existingRec.createdAt) : '';
+
+  return {
+    id: recId,
+    training_program_id: trainingProgramId.substring(0, 120),
+    training_program_name: String(rec.training_program_name || '').trim().substring(0, 240),
+    training_jenjang: String(rec.training_jenjang || '').trim().substring(0, 120),
+    participant_id: participantId.substring(0, 128),
+    participant_app_id: String(rec.participant_app_id || '').trim().substring(0, 128),
+    participant_name_snapshot: String(rec.participant_name_snapshot || '').trim().substring(0, 160),
+    participant_registration_no: String(rec.participant_registration_no || '-').trim().substring(0, 80),
+    participant_origin: String(rec.participant_origin || '-').trim().substring(0, 240),
+    participant_phone: String(rec.participant_phone || '').trim().substring(0, 40),
+    travel_date: formatTravelDateCell_(rec.travel_date).substring(0, 20),
+    destination: String(rec.destination || '').trim().substring(0, 300),
+    reason: String(rec.reason || '').trim().substring(0, 1000),
+    departure_time: formatTravelIsoCell_(rec.departure_time).substring(0, 64),
+    estimated_return_time: formatTravelIsoCell_(rec.estimated_return_time).substring(0, 64),
+    actual_departure_time: rec.actual_departure_time ? formatTravelIsoCell_(rec.actual_departure_time).substring(0, 64) : '',
+    actual_return_time: rec.actual_return_time ? formatTravelIsoCell_(rec.actual_return_time).substring(0, 64) : '',
+    total_duration_minutes: durVal,
+    durasi_label: formatTravelDurationLabel_(durVal),
+    status: statusVal,
+    status_label: formatTravelStatusLabel_(statusVal),
+    approval_status: String(rec.approval_status || 'pending').trim(),
+    approved_by: rec.approved_by ? String(rec.approved_by).trim().substring(0, 128) : '',
+    approved_by_name: rec.approved_by_name ? String(rec.approved_by_name).trim().substring(0, 160) : '',
+    approved_at: rec.approved_at ? formatTravelIsoCell_(rec.approved_at).substring(0, 64) : '',
+    departure_confirmed_by: rec.departure_confirmed_by ? String(rec.departure_confirmed_by).trim().substring(0, 128) : '',
+    departure_confirmed_by_name: rec.departure_confirmed_by_name ? String(rec.departure_confirmed_by_name).trim().substring(0, 160) : '',
+    return_confirmed_by: rec.return_confirmed_by ? String(rec.return_confirmed_by).trim().substring(0, 128) : '',
+    return_confirmed_by_name: rec.return_confirmed_by_name ? String(rec.return_confirmed_by_name).trim().substring(0, 160) : '',
+    return_confirmed_at: rec.return_confirmed_at ? formatTravelIsoCell_(rec.return_confirmed_at).substring(0, 64) : '',
+    notes: String(rec.notes || '').trim().substring(0, 2000),
+    follow_up_note: String(rec.follow_up_note || '').trim().substring(0, 1000),
+    rejection_or_cancel_reason: String(rec.rejection_or_cancel_reason || '').trim().substring(0, 1000),
+    created_by: existingRec && existingRec.created_by ? String(existingRec.created_by) : String(rec.created_by || '').trim().substring(0, 128),
+    created_by_name: existingRec && existingRec.created_by_name ? String(existingRec.created_by_name) : String(rec.created_by_name || '').trim().substring(0, 160),
+    created_by_role: existingRec && existingRec.created_by_role ? String(existingRec.created_by_role) : String(rec.created_by_role || 'admin').trim(),
+    created_at: existingCreatedAt || formatTravelIsoCell_(rec.created_at) || nowIso,
+    updated_at: formatTravelIsoCell_(rec.updated_at) || nowIso,
+    audit_log_json: safeJsonStringifyCell_(incomingAudit, 30000)
+  };
+}
+
 function handleGetTravelPermits(trainingProgramId, participantId) {
   ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
   var sheet = getSheet('Buku_Bepergian_Peserta');
@@ -9107,16 +9262,16 @@ function handleGetTravelPermits(trainingProgramId, participantId) {
 
     var durRaw = getRobustValue(row, ['total_duration_minutes', 'totalDurationMinutes']);
     var durNum = (durRaw === '' || durRaw === null || durRaw === undefined || isNaN(Number(durRaw))) ? null : Math.max(0, Math.round(Number(durRaw)));
-    var actDep = String(getRobustValue(row, ['actual_departure_time', 'actualDepartureTime']) || '').trim();
-    var actRet = String(getRobustValue(row, ['actual_return_time', 'actualReturnTime']) || '').trim();
+    var actDep = formatTravelIsoCell_(getRobustValue(row, ['actual_departure_time', 'actualDepartureTime']));
+    var actRet = formatTravelIsoCell_(getRobustValue(row, ['actual_return_time', 'actualReturnTime']));
     var appBy = String(getRobustValue(row, ['approved_by', 'approvedBy']) || '').trim();
     var appByName = String(getRobustValue(row, ['approved_by_name', 'approvedByName']) || '').trim();
-    var appAt = String(getRobustValue(row, ['approved_at', 'approvedAt']) || '').trim();
+    var appAt = formatTravelIsoCell_(getRobustValue(row, ['approved_at', 'approvedAt']));
     var depBy = String(getRobustValue(row, ['departure_confirmed_by', 'departureConfirmedBy']) || '').trim();
     var depByName = String(getRobustValue(row, ['departure_confirmed_by_name', 'departureConfirmedByName']) || '').trim();
     var retBy = String(getRobustValue(row, ['return_confirmed_by', 'returnConfirmedBy']) || '').trim();
     var retByName = String(getRobustValue(row, ['return_confirmed_by_name', 'returnConfirmedByName']) || '').trim();
-    var retAt = String(getRobustValue(row, ['return_confirmed_at', 'returnConfirmedAt']) || '').trim();
+    var retAt = formatTravelIsoCell_(getRobustValue(row, ['return_confirmed_at', 'returnConfirmedAt']));
 
     items.push({
       id: rId,
@@ -9129,11 +9284,11 @@ function handleGetTravelPermits(trainingProgramId, participantId) {
       participant_registration_no: String(getRobustValue(row, ['participant_registration_no', 'participantRegistrationNo']) || '-'),
       participant_origin: String(getRobustValue(row, ['participant_origin', 'participantOrigin']) || '-'),
       participant_phone: String(getRobustValue(row, ['participant_phone', 'participantPhone']) || ''),
-      travel_date: String(getRobustValue(row, ['travel_date', 'travelDate']) || ''),
+      travel_date: formatTravelDateCell_(getRobustValue(row, ['travel_date', 'travelDate'])),
       destination: String(getRobustValue(row, ['destination']) || ''),
       reason: String(getRobustValue(row, ['reason']) || ''),
-      departure_time: String(getRobustValue(row, ['departure_time', 'departureTime']) || ''),
-      estimated_return_time: String(getRobustValue(row, ['estimated_return_time', 'estimatedReturnTime']) || ''),
+      departure_time: formatTravelIsoCell_(getRobustValue(row, ['departure_time', 'departureTime'])),
+      estimated_return_time: formatTravelIsoCell_(getRobustValue(row, ['estimated_return_time', 'estimatedReturnTime'])),
       actual_departure_time: actDep || null,
       actual_return_time: actRet || null,
       total_duration_minutes: durNum,
@@ -9153,8 +9308,8 @@ function handleGetTravelPermits(trainingProgramId, participantId) {
       created_by: String(getRobustValue(row, ['created_by', 'createdBy']) || ''),
       created_by_name: String(getRobustValue(row, ['created_by_name', 'createdByName']) || ''),
       created_by_role: String(getRobustValue(row, ['created_by_role', 'createdByRole']) || 'admin'),
-      created_at: String(getRobustValue(row, ['created_at', 'createdAt']) || ''),
-      updated_at: String(getRobustValue(row, ['updated_at', 'updatedAt']) || ''),
+      created_at: formatTravelIsoCell_(getRobustValue(row, ['created_at', 'createdAt'])),
+      updated_at: formatTravelIsoCell_(getRobustValue(row, ['updated_at', 'updatedAt'])),
       audit_log: safeJsonParseCell_(getRobustValue(row, ['audit_log_json', 'audit_log']), [])
     });
   }
@@ -9180,6 +9335,8 @@ function handleSaveTravelPermit(data) {
 
   ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
   var sheet = getSheet('Buku_Bepergian_Peserta');
+  ensureTravelPermitTextColumns_(sheet);
+
   var rows = getRowsAsObjects(sheet);
   var existingRec = null;
   for (var i = 0; i < rows.length; i++) {
@@ -9200,47 +9357,52 @@ function handleSaveTravelPermit(data) {
     return responseOk({ success: true, id: recId, preservedReturned: true });
   }
 
-  var nowIso = new Date().toISOString();
-  var patch = {
-    id: recId,
-    training_program_id: trainingProgramId.substring(0, 120),
-    training_program_name: String(rec.training_program_name || '').trim().substring(0, 240),
-    training_jenjang: String(rec.training_jenjang || '').trim().substring(0, 120),
-    participant_id: participantId.substring(0, 128),
-    participant_app_id: String(rec.participant_app_id || '').trim().substring(0, 128),
-    participant_name_snapshot: String(rec.participant_name_snapshot || '').trim().substring(0, 160),
-    participant_registration_no: String(rec.participant_registration_no || '-').trim().substring(0, 80),
-    participant_origin: String(rec.participant_origin || '-').trim().substring(0, 240),
-    participant_phone: String(rec.participant_phone || '').trim().substring(0, 40),
-    travel_date: String(rec.travel_date || '').trim().substring(0, 20),
-    destination: String(rec.destination || '').trim().substring(0, 300),
-    reason: String(rec.reason || '').trim().substring(0, 1000),
-    departure_time: String(rec.departure_time || '').trim().substring(0, 64),
-    estimated_return_time: String(rec.estimated_return_time || '').trim().substring(0, 64),
-    actual_departure_time: rec.actual_departure_time ? String(rec.actual_departure_time).trim().substring(0, 64) : '',
-    actual_return_time: rec.actual_return_time ? String(rec.actual_return_time).trim().substring(0, 64) : '',
-    total_duration_minutes: (rec.total_duration_minutes === null || rec.total_duration_minutes === undefined || isNaN(Number(rec.total_duration_minutes))) ? '' : Math.max(0, Math.round(Number(rec.total_duration_minutes))),
-    status: String(rec.status || 'pending').trim(),
-    approval_status: String(rec.approval_status || 'pending').trim(),
-    approved_by: rec.approved_by ? String(rec.approved_by).trim().substring(0, 128) : '',
-    approved_by_name: rec.approved_by_name ? String(rec.approved_by_name).trim().substring(0, 160) : '',
-    approved_at: rec.approved_at ? String(rec.approved_at).trim().substring(0, 64) : '',
-    departure_confirmed_by: rec.departure_confirmed_by ? String(rec.departure_confirmed_by).trim().substring(0, 128) : '',
-    departure_confirmed_by_name: rec.departure_confirmed_by_name ? String(rec.departure_confirmed_by_name).trim().substring(0, 160) : '',
-    return_confirmed_by: rec.return_confirmed_by ? String(rec.return_confirmed_by).trim().substring(0, 128) : '',
-    return_confirmed_by_name: rec.return_confirmed_by_name ? String(rec.return_confirmed_by_name).trim().substring(0, 160) : '',
-    return_confirmed_at: rec.return_confirmed_at ? String(rec.return_confirmed_at).trim().substring(0, 64) : '',
-    notes: String(rec.notes || '').trim().substring(0, 2000),
-    follow_up_note: String(rec.follow_up_note || '').trim().substring(0, 1000),
-    rejection_or_cancel_reason: String(rec.rejection_or_cancel_reason || '').trim().substring(0, 1000),
-    created_by: existingRec && existingRec.created_by ? String(existingRec.created_by) : String(rec.created_by || '').trim().substring(0, 128),
-    created_by_name: existingRec && existingRec.created_by_name ? String(existingRec.created_by_name) : String(rec.created_by_name || '').trim().substring(0, 160),
-    created_by_role: existingRec && existingRec.created_by_role ? String(existingRec.created_by_role) : String(rec.created_by_role || 'admin').trim(),
-    created_at: existingRec && existingRec.created_at ? String(existingRec.created_at) : String(rec.created_at || nowIso),
-    updated_at: String(rec.updated_at || nowIso),
-    audit_log_json: safeJsonStringifyCell_(incomingAudit, 30000)
-  };
-
+  var patch = buildTravelPermitSheetPatch_(rec, existingRec);
   var res = upsertRowByIdNonDestructive_('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_, recId, patch);
   return responseOk({ success: true, id: recId, updated: res.isUpdate });
+}
+
+function handleSyncTravelPermitsBatch(data) {
+  var list = (data && Array.isArray(data.records)) ? data.records : [];
+  if (list.length === 0) {
+    return responseOk({ success: true, synced: 0 });
+  }
+
+  ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
+  var sheet = getSheet('Buku_Bepergian_Peserta');
+  ensureTravelPermitTextColumns_(sheet);
+
+  var existingRows = getRowsAsObjects(sheet);
+  var existingById = {};
+  for (var i = 0; i < existingRows.length; i++) {
+    var eid = String(existingRows[i].id || existingRows[i].Id || '').trim();
+    if (eid) existingById[eid] = existingRows[i];
+  }
+
+  var synced = 0;
+  for (var k = 0; k < list.length; k++) {
+    var rec = list[k];
+    if (!rec || typeof rec !== 'object') continue;
+    var recId = String(rec.id || '').trim();
+    var trainingProgramId = String(rec.training_program_id || '').trim();
+    var participantId = String(rec.participant_id || '').trim();
+    if (!recId || !trainingProgramId || !participantId) continue;
+    if (!/^[a-zA-Z0-9_\-]+$/.test(recId) || recId.length > 160) continue;
+
+    var existingRec = existingById[recId] || null;
+    var existingStatus = existingRec ? String(existingRec.status || '').toLowerCase().trim() : '';
+    var incomingAudit = Array.isArray(rec.audit_log) ? rec.audit_log.slice(-50) : [];
+    var lastAudit = incomingAudit.length > 0 ? incomingAudit[incomingAudit.length - 1] : null;
+    var isAdminCorrection = lastAudit && lastAudit.action === 'admin_corrected' &&
+      ['superadmin', 'admin', 'diklat', 'admin_pandu'].indexOf(String(lastAudit.actor_role || '').toLowerCase()) !== -1;
+
+    if (existingStatus === 'returned' && !isAdminCorrection) continue;
+
+    var patch = buildTravelPermitSheetPatch_(rec, existingRec);
+    upsertRowByIdNonDestructive_('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_, recId, patch);
+    existingById[recId] = patch;
+    synced += 1;
+  }
+
+  return responseOk({ success: true, synced: synced });
 }

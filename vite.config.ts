@@ -18,11 +18,14 @@ export default defineConfig(({mode}) => {
       dedupe: [
         'react',
         'react-dom',
+        'zustand',
       ],
     },
     optimizeDeps: {
       include: [
         'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
         'react-dom',
         'react-dom/client',
         'react-router-dom',
@@ -43,6 +46,9 @@ export default defineConfig(({mode}) => {
         'qrcode',
         'xlsx',
         'axios',
+        '@google/genai',
+        'page-flip',
+        'pdfjs-dist',
       ],
     },
     build: {

@@ -166,7 +166,7 @@ service cloud.firestore {
     match /kwarda_keuangan_payments/{paymentId} {
       allow read: if true;
       allow create, update: if validFinancePayment(request.resource.data);
-      allow delete: if false;
+      allow delete: if true;
     }
 
     match /kwarda_keuangan_settings/{settingId} {

@@ -467,6 +467,58 @@ export const pushTravelPermitToSheets = async (record: Record<string, any>) => {
   );
 };
 
+export const pushTravelPermitsBatchToSheets = async (
+  records: Record<string, any>[]
+): Promise<{ synced: number; queued: number }> => {
+  const valid = (records || []).filter((r) => r && String(r.id || '').trim());
+  if (valid.length === 0) return { synced: 0, queued: 0 };
+
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) {
+    for (const rec of valid) {
+      enqueuePendingSheetMutation(
+        `saveTravelPermit::${String(rec.id).trim()}`,
+        { action: 'saveTravelPermit', record: rec },
+        TRAVEL_BOOK_SYNC_CHANNEL,
+        'API URL not configured'
+      );
+    }
+    return { synced: 0, queued: valid.length };
+  }
+
+  let synced = 0;
+  let queued = 0;
+  const CHUNK_SIZE = 20;
+
+  for (let i = 0; i < valid.length; i += CHUNK_SIZE) {
+    const chunk = valid.slice(i, i + CHUNK_SIZE);
+    try {
+      await postSheetsApi(
+        {
+          action: 'syncTravelPermitsBatch',
+          records: chunk,
+        },
+        22000
+      );
+      chunk.forEach((rec) => removePendingSheetMutation(`saveTravelPermit::${String(rec.id).trim()}`));
+      synced += chunk.length;
+      broadcastSpreadsheetSync(TRAVEL_BOOK_SYNC_CHANNEL, {
+        type: 'batch_synced',
+        count: chunk.length,
+      });
+    } catch {
+      // Fallback to single reliable upserts (also handles older Code.gs before batch action is deployed)
+      for (const rec of chunk) {
+        const res = await pushTravelPermitToSheets(rec);
+        if (res.synced) synced += 1;
+        else if (res.queued) queued += 1;
+      }
+    }
+  }
+
+  return { synced, queued };
+};
+
 /**
  * Non-destructively mirrors existing Firestore records that are missing in Google Spreadsheet
  * (upsert-by-ID only, throttled, max once per session per record ID, never overwrites newer sheet data).

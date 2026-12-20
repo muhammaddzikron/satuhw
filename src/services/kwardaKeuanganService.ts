@@ -61,6 +61,7 @@ interface SubscriberEntry {
 interface DeletedTombstones {
   feeTypeIds: Record<string, number>;
   billIds: Record<string, number>;
+  paymentIds: Record<string, number>;
 }
 
 interface PendingSyncState {
@@ -70,6 +71,7 @@ interface PendingSyncState {
   treasurer: boolean;
   deletedFeeTypeIds: string[];
   deletedBillIds: string[];
+  deletedPaymentIds: string[];
 }
 
 interface PendingSheetMutation {
@@ -372,20 +374,24 @@ function normalizeBundleOrgNames(bundle: FinanceBundleData): FinanceBundleData {
 function readTombstones(): DeletedTombstones {
   try {
     const raw = localStorage.getItem(DELETED_TOMBSTONE_KEY);
-    if (!raw) return { feeTypeIds: {}, billIds: {} };
+    if (!raw) return { feeTypeIds: {}, billIds: {}, paymentIds: {} };
     const parsed = JSON.parse(raw);
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const feeTypeIds: Record<string, number> = {};
     const billIds: Record<string, number> = {};
+    const paymentIds: Record<string, number> = {};
     Object.entries(parsed?.feeTypeIds || {}).forEach(([k, v]) => {
       if (Number(v) > cutoff) feeTypeIds[k] = Number(v);
     });
     Object.entries(parsed?.billIds || {}).forEach(([k, v]) => {
       if (Number(v) > cutoff) billIds[k] = Number(v);
     });
-    return { feeTypeIds, billIds };
+    Object.entries(parsed?.paymentIds || {}).forEach(([k, v]) => {
+      if (Number(v) > cutoff) paymentIds[k] = Number(v);
+    });
+    return { feeTypeIds, billIds, paymentIds };
   } catch {
-    return { feeTypeIds: {}, billIds: {} };
+    return { feeTypeIds: {}, billIds: {}, paymentIds: {} };
   }
 }
 
@@ -397,17 +403,20 @@ function writeTombstones(t: DeletedTombstones): void {
   }
 }
 
-function recordDeletedTombstones(feeTypeId: string, billIds: string[]): void {
+function recordDeletedTombstones(feeTypeId: string, billIds: string[], paymentIds: string[] = []): void {
   const t = readTombstones();
   const now = Date.now();
   t.feeTypeIds[feeTypeId] = now;
   billIds.forEach((id) => {
     t.billIds[id] = now;
   });
+  paymentIds.forEach((id) => {
+    t.paymentIds[id] = now;
+  });
   writeTombstones(t);
 }
 
-function clearDeletedTombstone(feeTypeId: string, billIds: string[] = []): void {
+function clearDeletedTombstone(feeTypeId: string, billIds: string[] = [], paymentIds: string[] = []): void {
   const t = readTombstones();
   let changed = false;
   if (t.feeTypeIds[feeTypeId]) {
@@ -417,6 +426,12 @@ function clearDeletedTombstone(feeTypeId: string, billIds: string[] = []): void 
   billIds.forEach((id) => {
     if (t.billIds[id]) {
       delete t.billIds[id];
+      changed = true;
+    }
+  });
+  paymentIds.forEach((id) => {
+    if (t.paymentIds[id]) {
+      delete t.paymentIds[id];
       changed = true;
     }
   });
@@ -434,6 +449,7 @@ function readPendingSync(): PendingSyncState {
         treasurer: false,
         deletedFeeTypeIds: [],
         deletedBillIds: [],
+        deletedPaymentIds: [],
       };
     }
     const parsed = JSON.parse(raw);
@@ -444,6 +460,7 @@ function readPendingSync(): PendingSyncState {
       treasurer: Boolean(parsed.treasurer),
       deletedFeeTypeIds: Array.isArray(parsed.deletedFeeTypeIds) ? parsed.deletedFeeTypeIds : [],
       deletedBillIds: Array.isArray(parsed.deletedBillIds) ? parsed.deletedBillIds : [],
+      deletedPaymentIds: Array.isArray(parsed.deletedPaymentIds) ? parsed.deletedPaymentIds : [],
     };
   } catch {
     return {
@@ -453,6 +470,7 @@ function readPendingSync(): PendingSyncState {
       treasurer: false,
       deletedFeeTypeIds: [],
       deletedBillIds: [],
+      deletedPaymentIds: [],
     };
   }
 }
@@ -475,6 +493,7 @@ function markPending(patch: Partial<PendingSyncState>): void {
     treasurer: cur.treasurer || Boolean(patch.treasurer),
     deletedFeeTypeIds: mergeUnique(cur.deletedFeeTypeIds, patch.deletedFeeTypeIds),
     deletedBillIds: mergeUnique(cur.deletedBillIds, patch.deletedBillIds),
+    deletedPaymentIds: mergeUnique(cur.deletedPaymentIds, patch.deletedPaymentIds),
   });
 }
 
@@ -492,6 +511,7 @@ function clearPending(patch: Partial<PendingSyncState>): void {
     treasurer: patch.treasurer ? false : cur.treasurer,
     deletedFeeTypeIds: removeSet(cur.deletedFeeTypeIds, patch.deletedFeeTypeIds),
     deletedBillIds: removeSet(cur.deletedBillIds, patch.deletedBillIds),
+    deletedPaymentIds: removeSet(cur.deletedPaymentIds, patch.deletedPaymentIds),
   });
 }
 
@@ -503,7 +523,8 @@ function hasAnyPendingSync(): boolean {
     p.paymentIds.length > 0 ||
     p.treasurer ||
     p.deletedFeeTypeIds.length > 0 ||
-    p.deletedBillIds.length > 0
+    p.deletedBillIds.length > 0 ||
+    p.deletedPaymentIds.length > 0
   );
 }
 
@@ -720,6 +741,7 @@ function mergeBundlesNonDestructive(local: FinanceBundleData, remote: FinanceBun
   const tombstones = readTombstones();
   const deletedFeeIds = new Set(Object.keys(tombstones.feeTypeIds));
   const deletedBillIds = new Set(Object.keys(tombstones.billIds));
+  const deletedPaymentIds = new Set(Object.keys(tombstones.paymentIds));
 
   const pickTreasurer = (): FinanceTreasurerContact | null => {
     if (cleanRemote.treasurer && cleanLocal.treasurer) {
@@ -733,7 +755,7 @@ function mergeBundlesNonDestructive(local: FinanceBundleData, remote: FinanceBun
   return sortBundleStable({
     feeTypes: mergeById(cleanRemote.feeTypes, cleanLocal.feeTypes, deletedFeeIds),
     bills: mergeById(cleanRemote.bills, cleanLocal.bills, deletedBillIds),
-    payments: mergeById(cleanRemote.payments, cleanLocal.payments),
+    payments: mergeById(cleanRemote.payments, cleanLocal.payments, deletedPaymentIds),
     treasurer: pickTreasurer(),
     auditLogs: mergeById(cleanRemote.auditLogs, cleanLocal.auditLogs),
   });
@@ -957,6 +979,7 @@ async function backfillMissingToFirestore(
     const tombstones = readTombstones();
     const deletedFees = new Set(Object.keys(tombstones.feeTypeIds));
     const deletedBills = new Set(Object.keys(tombstones.billIds));
+    const deletedPayments = new Set(Object.keys(tombstones.paymentIds));
 
     const fsFeeMap = new Map(firestoreBundle.feeTypes.map((f) => [f.id, f]));
     const fsBillMap = new Map(firestoreBundle.bills.map((b) => [b.id, b]));
@@ -978,7 +1001,7 @@ async function backfillMissingToFirestore(
       }
     });
     sourceBundle.payments.forEach((p) => {
-      if (!isValidPayment(p)) return;
+      if (!isValidPayment(p) || deletedPayments.has(p.id)) return;
       const existing = fsPayMap.get(p.id);
       if (!existing || recordTimestamp(p) > recordTimestamp(existing)) {
         ops.push({ type: 'set', col: COL_PAYMENTS, id: p.id, data: sanitizePayment(p) as unknown as Record<string, unknown> });
@@ -1192,6 +1215,9 @@ async function flushPendingSyncToFirestore(): Promise<void> {
   pending.deletedBillIds.forEach((id) => {
     ops.push({ type: 'delete', col: COL_BILLS, id });
   });
+  pending.deletedPaymentIds.forEach((id) => {
+    ops.push({ type: 'delete', col: COL_PAYMENTS, id });
+  });
 
   if (ops.length === 0) {
     clearPending(pending);
@@ -1218,6 +1244,7 @@ function applyAuthoritativeCollectionUpdate(
   const pendingPaySet = new Set(pending.paymentIds);
   const deletedFeeSet = new Set(pending.deletedFeeTypeIds);
   const deletedBillSet = new Set(pending.deletedBillIds);
+  const deletedPaySet = new Set(pending.deletedPaymentIds);
 
   const isMigrated = (() => {
     try {
@@ -1255,7 +1282,8 @@ function applyAuthoritativeCollectionUpdate(
     firestoreHydrated.bills = true;
   } else if (kind === 'payments') {
     const incoming: FinancePayment[] = (payload as any[]).filter(isValidPayment).map(sanitizePayment);
-    if (!isMigrated && cur.payments.length > 0 && incoming.length === 0) {
+    const filteredIncoming = incoming.filter((p) => !deletedPaySet.has(p.id));
+    if (!isMigrated && cur.payments.length > 0 && filteredIncoming.length === 0) {
       return;
     }
     if (scopedOrgCode) {
@@ -1263,10 +1291,10 @@ function applyAuthoritativeCollectionUpdate(
       const unsyncedOwn = cur.payments.filter(
         (p) => normalizeOrgCode(p.orgCode) === scopedOrgCode && pendingPaySet.has(p.id)
       );
-      cur.payments = [...otherOrgs, ...mergeById(unsyncedOwn, incoming)];
+      cur.payments = [...otherOrgs, ...mergeById(unsyncedOwn, filteredIncoming, deletedPaySet)];
     } else {
       const unsyncedLocal = cur.payments.filter((p) => pendingPaySet.has(p.id));
-      cur.payments = mergeById(unsyncedLocal, incoming);
+      cur.payments = mergeById(unsyncedLocal, filteredIncoming, deletedPaySet);
     }
     firestoreHydrated.payments = true;
   } else if (kind === 'treasurer') {
@@ -2016,7 +2044,10 @@ export const kwardaKeuanganService = {
   },
 
   /**
-   * Deletes a fee type ONLY if zero payment transactions exist for it.
+   * Deletes a fee type:
+   * - If status === 'aktif', deletion is only allowed when zero payment transactions exist.
+   * - If status === 'tidak_aktif', deletion is allowed even when bills & payment transactions exist,
+   *   cascading deletion cleanly across local cache, Firestore, and Google Spreadsheet.
    */
   async deleteFeeType(feeTypeId: string, actor: User | null): Promise<void> {
     if (!canManageKwardaFinance(actor)) {
@@ -2025,41 +2056,60 @@ export const kwardaKeuanganService = {
     if (actor) lastActiveActor = actor;
 
     const bundle = readLocalBundle();
-    const hasTx = bundle.payments.some((p) => p.feeTypeId === feeTypeId);
-    if (hasTx) {
+    const prev = bundle.feeTypes.find((f) => f.id === feeTypeId);
+    const isInactive = prev?.status === 'tidak_aktif';
+    const removedPaymentIds = bundle.payments.filter((p) => p.feeTypeId === feeTypeId).map((p) => p.id);
+    const hasTx = removedPaymentIds.length > 0;
+
+    if (hasTx && !isInactive) {
       throw new Error(
-        'Jenis iuran ini sudah memiliki riwayat transaksi pembayaran sehingga tidak dapat dihapus. Silakan nonaktifkan jenis iuran sebagai gantinya agar data historis tetap aman.'
+        'Jenis iuran aktif yang sudah memiliki riwayat transaksi pembayaran tidak dapat dihapus. Nonaktifkan jenis iuran terlebih dahulu apabila ingin menghapusnya.'
       );
     }
 
-    const prev = bundle.feeTypes.find((f) => f.id === feeTypeId);
     const removedBillIds = bundle.bills.filter((b) => b.feeTypeId === feeTypeId).map((b) => b.id);
     bundle.feeTypes = bundle.feeTypes.filter((f) => f.id !== feeTypeId);
     bundle.bills = bundle.bills.filter((b) => b.feeTypeId !== feeTypeId);
+    if (hasTx) {
+      bundle.payments = bundle.payments.filter((p) => p.feeTypeId !== feeTypeId);
+    }
+
+    const auditSummary = hasTx
+      ? `Hapus jenis iuran non-aktif "${prev?.namaIuran || feeTypeId}" (${removedBillIds.length} tagihan & ${removedPaymentIds.length} transaksi pembayaran ikut dihapus)`
+      : `Hapus jenis iuran "${prev?.namaIuran || feeTypeId}" (belum ada transaksi)`;
 
     const auditLog = appendLocalAudit(bundle, actor, {
       entityType: 'fee_type',
       entityId: feeTypeId,
       action: 'DELETE_FEE_TYPE',
-      summary: `Hapus jenis iuran "${prev?.namaIuran || feeTypeId}" (belum ada transaksi)`,
+      summary: auditSummary,
       beforeJson: prev ? JSON.stringify(prev) : '',
     });
 
-    recordDeletedTombstones(feeTypeId, removedBillIds);
-    markPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
+    recordDeletedTombstones(feeTypeId, removedBillIds, removedPaymentIds);
+    markPending({
+      deletedFeeTypeIds: [feeTypeId],
+      deletedBillIds: removedBillIds,
+      deletedPaymentIds: removedPaymentIds,
+    });
     writeLocalBundle(sortBundleStable(bundle));
     broadcastChange(false, 'local');
 
     const fsOps: BatchOp[] = [
       { type: 'delete', col: COL_FEE_TYPES, id: feeTypeId },
       ...removedBillIds.map((bid) => ({ type: 'delete' as const, col: COL_BILLS, id: bid })),
+      ...removedPaymentIds.map((pid) => ({ type: 'delete' as const, col: COL_PAYMENTS, id: pid })),
       { type: 'set', col: COL_AUDIT_LOGS, id: auditLog.id, data: auditLog as unknown as Record<string, unknown> },
     ];
 
     const [firestoreSaved, sheetsRes] = await Promise.all([
       commitFirestoreOps(fsOps)
         .then(() => {
-          clearPending({ deletedFeeTypeIds: [feeTypeId], deletedBillIds: removedBillIds });
+          clearPending({
+            deletedFeeTypeIds: [feeTypeId],
+            deletedBillIds: removedBillIds,
+            deletedPaymentIds: removedPaymentIds,
+          });
           return true;
         })
         .catch((err) => {
@@ -2068,6 +2118,7 @@ export const kwardaKeuanganService = {
         }),
       postFinanceSheetActionWithRetry('deleteFinanceFeeType', {
         feeTypeId,
+        allowDeleteWithTransactions: isInactive,
         actor: buildActorPayload(actor),
       }),
     ]);
@@ -2545,7 +2596,7 @@ export const kwardaKeuanganService = {
     });
 
     // Clear stale tombstones & pending queues then write restored local bundle
-    writeTombstones({ feeTypeIds: {}, billIds: {} });
+    writeTombstones({ feeTypeIds: {}, billIds: {}, paymentIds: {} });
     writePendingSync({
       feeTypeIds: [],
       billIds: [],
@@ -2553,6 +2604,7 @@ export const kwardaKeuanganService = {
       treasurer: false,
       deletedFeeTypeIds: [],
       deletedBillIds: [],
+      deletedPaymentIds: [],
     });
     writeLocalBundle(nextBundle);
     try {

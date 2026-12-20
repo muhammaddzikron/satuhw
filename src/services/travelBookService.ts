@@ -43,8 +43,11 @@ import {
 import { createSpreadsheetRealtimeChannel } from './trainingRealtimeService';
 import {
   TRAVEL_BOOK_SYNC_CHANNEL,
+  ensureAutoFlushListeners,
   fetchTravelPermitsFromSheets,
+  flushPendingTrainingSpreadsheetWrites,
   pushTravelPermitToSheets,
+  pushTravelPermitsBatchToSheets,
 } from './trainingSpreadsheetSync';
 
 export const TRAVEL_PERMITS_COLLECTION = 'training_travel_permits';
@@ -504,8 +507,9 @@ const persistRecordDual = async (record: TravelPermitRecord): Promise<TravelPerm
   // 1. Update local cache immediately for instant UI responsiveness
   upsertCacheRecord(record);
 
-  // 2. Write to Firestore (primary realtime store)
-  if (!isFirestoreQuotaPaused()) {
+  // 2. Write to Google Spreadsheet AND Firestore in parallel for true realtime persistence
+  const firestorePromise = (async () => {
+    if (isFirestoreQuotaPaused()) return;
     try {
       const ref = doc(db, TRAVEL_PERMITS_COLLECTION, record.id);
       await setDoc(ref, payload);
@@ -516,45 +520,58 @@ const persistRecordDual = async (record: TravelPermitRecord): Promise<TravelPerm
         handleFirestoreError(err, OperationType.WRITE, `${TRAVEL_PERMITS_COLLECTION}/${record.id}`);
       }
     }
-  }
+  })();
 
-  // 3. Push realtime to Google Spreadsheet (reliable queued fallback)
-  try {
-    await pushTravelPermitToSheets(payload);
-  } catch {
-    // queued automatically inside pushTravelPermitToSheets
-  }
+  const spreadsheetPromise = (async () => {
+    try {
+      const res = await pushTravelPermitToSheets(payload);
+      if (res?.synced) {
+        sessionMirroredIds.add(`${record.id}::${record.updated_at}`);
+        travelBookSheetChannel.triggerImmediateRefresh();
+      }
+      return res;
+    } catch {
+      return { synced: false, queued: true };
+    }
+  })();
+
+  await Promise.allSettled([firestorePromise, spreadsheetPromise]);
 
   return record;
 };
 
 const mirrorMissingToSheets = async (
-  fsRecords: TravelPermitRecord[],
-  sheetRecords: TravelPermitRecord[] | null
-) => {
-  if (!sheetRecords) return;
+  sourceRecords: TravelPermitRecord[],
+  sheetRecords: TravelPermitRecord[] | null,
+  forceAll = false
+): Promise<{ synced: number; queued: number }> => {
+  if (sheetRecords === null) return { synced: 0, queued: 0 };
   const sheetMap = new Map<string, TravelPermitRecord>();
   for (const s of sheetRecords) {
     sheetMap.set(s.id, s);
   }
-  let mirrored = 0;
-  for (const rec of fsRecords) {
+
+  const toMirror: TravelPermitRecord[] = [];
+  for (const rec of sourceRecords) {
     const guardKey = `${rec.id}::${rec.updated_at}`;
-    if (sessionMirroredIds.has(guardKey)) continue;
+    if (!forceAll && sessionMirroredIds.has(guardKey)) continue;
     const existing = sheetMap.get(rec.id);
-    const fsMs = parseIsoTimestampMs(rec.updated_at) ?? 0;
+    const srcMs = parseIsoTimestampMs(rec.updated_at) ?? 0;
     const shMs = existing ? (parseIsoTimestampMs(existing.updated_at) ?? 0) : -1;
-    if (!existing || fsMs > shMs + 1000) {
+    if (!existing || srcMs > shMs + 1000) {
       sessionMirroredIds.add(guardKey);
-      try {
-        await pushTravelPermitToSheets(sanitizeForFirestore(rec));
-      } catch {
-        // queued
-      }
-      mirrored += 1;
-      if (mirrored >= 8) break;
+      toMirror.push(rec);
     }
   }
+
+  if (toMirror.length === 0) return { synced: 0, queued: 0 };
+
+  const payloads = toMirror.map(sanitizeForFirestore);
+  const res = await pushTravelPermitsBatchToSheets(payloads);
+  if (res.synced > 0) {
+    travelBookSheetChannel.triggerImmediateRefresh();
+  }
+  return res;
 };
 
 const fetchSheetPermits = async (): Promise<TravelPermitRecord[] | null> => {
@@ -634,6 +651,9 @@ const travelBookSheetChannel = createSpreadsheetRealtimeChannel<TravelPermitReco
 
 export const travelBookService = {
   async getAllPermits(): Promise<TravelPermitRecord[]> {
+    ensureAutoFlushListeners();
+    void flushPendingTrainingSpreadsheetWrites().catch(() => {});
+
     const cached = readLocalCache();
     const [fsList, sheetList] = await Promise.all([
       fetchFirestorePermits(),
@@ -641,10 +661,53 @@ export const travelBookService = {
     ]);
     const merged = mergePermitsNonDestructive([cached, fsList, sheetList || []]);
     writeLocalCache(merged);
-    if (fsList.length > 0 && sheetList !== null) {
-      void mirrorMissingToSheets(fsList, sheetList);
+    if (merged.length > 0 && sheetList !== null) {
+      void mirrorMissingToSheets(merged, sheetList);
     }
     return merged;
+  },
+
+  async syncAllToSpreadsheet(): Promise<{
+    records: TravelPermitRecord[];
+    syncedToSheet: number;
+    pendingRemaining: number;
+    sheetReachable: boolean;
+  }> {
+    ensureAutoFlushListeners();
+    const flushRes = await flushPendingTrainingSpreadsheetWrites().catch(() => ({
+      flushed: 0,
+      remaining: 0,
+    }));
+
+    const cached = readLocalCache();
+    const [fsList, sheetList] = await Promise.all([
+      fetchFirestorePermits(),
+      fetchSheetPermits().catch(() => null),
+    ]);
+
+    const merged = mergePermitsNonDestructive([cached, fsList, sheetList || []]);
+    writeLocalCache(merged);
+
+    let syncedToSheet = flushRes.flushed;
+    let pendingRemaining = flushRes.remaining;
+    const sheetReachable = sheetList !== null;
+
+    if (merged.length > 0) {
+      const mirrorRes = await mirrorMissingToSheets(
+        merged,
+        sheetList !== null ? sheetList : [],
+        true
+      );
+      syncedToSheet += mirrorRes.synced;
+      pendingRemaining += mirrorRes.queued;
+    }
+
+    return {
+      records: merged,
+      syncedToSheet,
+      pendingRemaining,
+      sheetReachable,
+    };
   },
 
   subscribeAllPermits(
@@ -653,6 +716,9 @@ export const travelBookService = {
     let active = true;
     let fsRecords: TravelPermitRecord[] = [];
     let sheetRecords: TravelPermitRecord[] | null = null;
+
+    ensureAutoFlushListeners();
+    void flushPendingTrainingSpreadsheetWrites().catch(() => {});
 
     const emitMerged = () => {
       if (!active) return;
@@ -663,6 +729,9 @@ export const travelBookService = {
       ]);
       writeLocalCache(merged);
       callback(merged);
+      if (sheetRecords !== null && merged.length > 0) {
+        void mirrorMissingToSheets(merged, sheetRecords);
+      }
     };
 
     // Emit local cache immediately
@@ -680,9 +749,6 @@ export const travelBookService = {
               .map((d) => normalizeTravelPermitRecord({ id: d.id, ...d.data() }))
               .filter((x): x is TravelPermitRecord => Boolean(x));
             emitMerged();
-            if (sheetRecords !== null && fsRecords.length > 0) {
-              void mirrorMissingToSheets(fsRecords, sheetRecords);
-            }
           },
           (err) => {
             if (isFirestoreQuotaError(err)) {
@@ -699,9 +765,6 @@ export const travelBookService = {
     const unsubSheet = travelBookSheetChannel.subscribe((rows) => {
       sheetRecords = rows;
       emitMerged();
-      if (fsRecords.length > 0) {
-        void mirrorMissingToSheets(fsRecords, rows);
-      }
     });
 
     // 3. Same-tab mutation event
