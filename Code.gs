@@ -765,21 +765,40 @@ function getSheet(name) {
     sheet.appendRow(PESANAN_LAGU_HEADERS_);
   } else if (name == 'Rekening_Donasi_Lagu') {
     sheet.appendRow(REKENING_DONASI_LAGU_HEADERS_);
+  } else if (name == 'ESURAT_MASUK') {
+    sheet.appendRow(ESURAT_MASUK_HEADERS_);
+  } else if (name == 'ESURAT_KELUAR') {
+    sheet.appendRow(ESURAT_KELUAR_HEADERS_);
+  } else if (name == 'ESURAT_PENGAJUAN') {
+    sheet.appendRow(ESURAT_PENGAJUAN_HEADERS_);
+  } else if (name == 'ESURAT_DISTRIBUSI') {
+    sheet.appendRow(ESURAT_DISTRIBUSI_HEADERS_);
+  } else if (name == 'ESURAT_PENERIMA') {
+    sheet.appendRow(ESURAT_PENERIMA_HEADERS_);
+  } else if (name == 'ESURAT_KONFIGURASI') {
+    sheet.appendRow(ESURAT_KONFIGURASI_HEADERS_);
+  } else if (name == 'ESURAT_LOG') {
+    sheet.appendRow(ESURAT_LOG_HEADERS_);
   }
   return sheet;
 }
 
 function ensureHeaders(sheetName, requiredHeaders) {
   var sheet = getSheet(sheetName);
-  var lastCol = Math.max(1, sheet.getLastColumn());
+  var rawLastCol = sheet.getLastColumn();
+  var lastCol = Math.max(1, rawLastCol);
   var range = sheet.getRange(1, 1, 1, lastCol);
   var rawHeaders = range.getValues()[0];
   var currentNormHeaders = rawHeaders.map(function(h) {
     return h ? h.toString().trim().toLowerCase().replace(/[\s_-]+/g, '') : "";
   });
 
+  var isEmptyHeaderRow = rawLastCol === 0 || currentNormHeaders.every(function(h) { return !h; });
   var modified = false;
-  var nextCol = lastCol;
+  var nextCol = isEmptyHeaderRow ? 0 : lastCol;
+  if (isEmptyHeaderRow) {
+    currentNormHeaders = [];
+  }
   requiredHeaders.forEach(function(header) {
     var normTarget = header.toString().trim().toLowerCase().replace(/[\s_-]+/g, '');
     if (currentNormHeaders.indexOf(normTarget) === -1) {
@@ -9998,9 +10017,11 @@ function esuratUpsertRow_(sheetName, headers, record) {
   var id = String(record.id || '').trim();
   if (!id) throw new Error('ID wajib diisi untuk ' + sheetName);
   var values = sheet.getDataRange().getValues();
-  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
-  var idIdx = headerRow.indexOf('id');
-  var rowData = headers.map(function(h) {
+  var headerRow = (values[0] || []).map(function(h) { return String(h || '').trim(); });
+  var effectiveHeaders = headerRow.length > 0 ? headerRow : headers;
+  var idIdx = effectiveHeaders.indexOf('id');
+  var rowData = effectiveHeaders.map(function(h) {
+    if (!h) return '';
     if (h === 'org_code' || h === 'org_code_terkait') {
       var oc = esuratNormalizeOrgCode_(record[h]);
       return oc ? "'" + oc : '';
@@ -10008,15 +10029,19 @@ function esuratUpsertRow_(sheetName, headers, record) {
     return esuratSerializeCell_(record[h]);
   });
   if (idIdx !== -1) {
+    var hasLeadingBlank = effectiveHeaders.length > 1 && effectiveHeaders[0] === '' && effectiveHeaders[1] === 'id';
     for (var r = 1; r < values.length; r++) {
-      if (String(values[r][idIdx] || '').trim() === id) {
+      var cellId = String(values[r][idIdx] || '').trim();
+      var shiftedId = hasLeadingBlank ? String(values[r][0] || '').trim() : '';
+      if (cellId === id || (shiftedId && shiftedId === id)) {
         sheet.getRange(r + 1, 1, 1, rowData.length).setValues([rowData]);
         SpreadsheetApp.flush();
         return record;
       }
     }
   }
-  sheet.appendRow(rowData);
+  var appendRowIdx = Math.max(2, sheet.getLastRow() + 1);
+  sheet.getRange(appendRowIdx, 1, 1, rowData.length).setValues([rowData]);
   SpreadsheetApp.flush();
   return record;
 }
@@ -10026,13 +10051,19 @@ function esuratBatchUpsertRows_(sheetName, headers, records) {
   ensureHeaders(sheetName, headers);
   var sheet = getSheet(sheetName);
   var values = sheet.getDataRange().getValues();
-  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
-  var idIdx = headerRow.indexOf('id');
+  var headerRow = (values[0] || []).map(function(h) { return String(h || '').trim(); });
+  var effectiveHeaders = headerRow.length > 0 ? headerRow : headers;
+  var idIdx = effectiveHeaders.indexOf('id');
+  var hasLeadingBlank = effectiveHeaders.length > 1 && effectiveHeaders[0] === '' && effectiveHeaders[1] === 'id';
   var rowIndexById = {};
   if (idIdx !== -1) {
     for (var r = 1; r < values.length; r++) {
       var existingId = String(values[r][idIdx] || '').trim();
       if (existingId) rowIndexById[existingId] = r + 1;
+      if (hasLeadingBlank) {
+        var shiftedId = String(values[r][0] || '').trim();
+        if (shiftedId && !rowIndexById[shiftedId]) rowIndexById[shiftedId] = r + 1;
+      }
     }
   }
   var toAppend = [];
@@ -10041,7 +10072,8 @@ function esuratBatchUpsertRows_(sheetName, headers, records) {
     var rec = records[i];
     if (!rec || !rec.id) continue;
     var id = String(rec.id).trim();
-    var rowData = headers.map(function(h) {
+    var rowData = effectiveHeaders.map(function(h) {
+      if (!h) return '';
       if (h === 'org_code' || h === 'org_code_terkait') {
         var oc = esuratNormalizeOrgCode_(rec[h]);
         return oc ? "'" + oc : '';
@@ -10056,8 +10088,8 @@ function esuratBatchUpsertRows_(sheetName, headers, records) {
     count += 1;
   }
   if (toAppend.length > 0) {
-    var startRow = sheet.getLastRow() + 1;
-    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+    var startRow = Math.max(2, sheet.getLastRow() + 1);
+    sheet.getRange(startRow, 1, toAppend.length, effectiveHeaders.length).setValues(toAppend);
   }
   SpreadsheetApp.flush();
   return count;
@@ -10066,7 +10098,30 @@ function esuratBatchUpsertRows_(sheetName, headers, records) {
 function esuratReadAll_(sheetName, headers) {
   ensureHeaders(sheetName, headers);
   var sheet = getSheet(sheetName);
-  return getRowsAsObjects(sheet);
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+  var headerRow = data[0].map(function(h) { return h ? h.toString().trim() : ''; });
+  var hasLeadingBlank = headerRow.length > 1 && headerRow[0] === '' && headerRow[1] === 'id';
+  var results = [];
+  for (var r = 1; r < data.length; r++) {
+    var row = data[r];
+    var isLegacyShifted = hasLeadingBlank && String(row[0] || '').trim() !== '';
+    var obj = {};
+    for (var c = 0; c < headerRow.length; c++) {
+      var header = headerRow[c];
+      if (!header) continue;
+      var val = isLegacyShifted ? (c > 0 ? row[c - 1] : '') : row[c];
+      var hasExisting = obj.hasOwnProperty(header) && obj[header] !== '' && obj[header] !== null && obj[header] !== undefined;
+      var isIncomingEmpty = (val === '' || val === null || val === undefined);
+      if (!hasExisting || !isIncomingEmpty) {
+        obj[header] = val;
+      }
+    }
+    if (String(obj.id || '').trim()) {
+      results.push(obj);
+    }
+  }
+  return results;
 }
 
 function esuratRomanMonth_(month1to12) {
@@ -10245,9 +10300,13 @@ function handleDeleteEsuratRow(sheetName, headers, id, forbidLocked) {
   var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
   var idIdx = headerRow.indexOf('id');
   var lockIdx = headerRow.indexOf('nomor_terkunci');
+  var hasLeadingBlank = headerRow.length > 1 && headerRow[0] === '' && headerRow[1] === 'id';
   for (var r = values.length - 1; r >= 1; r--) {
-    if (String(values[r][idIdx] || '').trim() === targetId) {
-      if (forbidLocked && lockIdx !== -1 && (values[r][lockIdx] === true || String(values[r][lockIdx]) === 'true')) {
+    var isShifted = hasLeadingBlank && String(values[r][0] || '').trim() !== '';
+    var rowIdVal = String((isShifted ? values[r][0] : values[r][idIdx]) || '').trim();
+    if (rowIdVal === targetId) {
+      var lockCol = isShifted && lockIdx > 0 ? lockIdx - 1 : lockIdx;
+      if (forbidLocked && lockCol !== -1 && (values[r][lockCol] === true || String(values[r][lockCol]) === 'true')) {
         return responseError('Surat yang sudah terbit dan bernomor resmi tidak dapat dihapus.');
       }
       sheet.deleteRow(r + 1);
@@ -10268,9 +10327,12 @@ function esuratDeleteRowsByField_(sheetName, headers, fieldName, targetVal) {
   var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
   var colIdx = headerRow.indexOf(fieldName);
   if (colIdx === -1) return 0;
+  var hasLeadingBlank = headerRow.length > 1 && headerRow[0] === '' && headerRow[1] === 'id';
   var deleted = 0;
   for (var r = values.length - 1; r >= 1; r--) {
-    if (String(values[r][colIdx] || '').trim() === cleanTarget) {
+    var isShifted = hasLeadingBlank && String(values[r][0] || '').trim() !== '';
+    var effectiveIdx = isShifted && colIdx > 0 ? colIdx - 1 : colIdx;
+    if (String(values[r][effectiveIdx] || '').trim() === cleanTarget) {
       sheet.deleteRow(r + 1);
       deleted++;
     }

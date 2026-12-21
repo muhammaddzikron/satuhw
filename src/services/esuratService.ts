@@ -194,6 +194,97 @@ const emptyBundle = (): EsuratBundle => ({
   logs: [],
 });
 
+function isCorruptRawDistribusi(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  const suratKeluarId = String(raw.surat_keluar_id || '').trim();
+  const nomor = String(raw.nomor_surat || '').trim();
+  const judul = String(raw.judul_surat || '').trim();
+  const kategori = String(raw.kategori || '').trim();
+  const klasRaw = String(raw.klasifikasi || '').trim();
+  const tanggalRaw = String(raw.tanggal_surat || '').trim();
+
+  if (!id) return true;
+  // Classic 1-column left shift in ESURAT_DISTRIBUSI:
+  // - id received surat_keluar_id (esk_*)
+  // - surat_keluar_id received nomor_surat (contains '/')
+  // - klasifikasi received tanggal_surat (YYYY-MM-DD)
+  // - tanggal_surat received tahun (bare 4 digits, renders as 01 Jan YYYY)
+  // - kategori received single klasifikasi letter (A-K) while nomor_surat == judul_surat
+  if (id.startsWith('esk_')) return true;
+  if (suratKeluarId.includes('/') && !nomor.includes('/')) return true;
+  if (/^\d{4}-\d{2}-\d{2}/.test(klasRaw)) return true;
+  if (/^\d{4}$/.test(tanggalRaw)) return true;
+  if (/^[A-K]$/i.test(kategori) && judul && nomor === judul && !nomor.includes('/')) return true;
+  return false;
+}
+
+function isMalformedNormalizedDistribusi(d: EsuratDistribusi | null | undefined): boolean {
+  if (!d || !d.id) return true;
+  if (d.id.startsWith('esk_')) return true;
+  if (d.surat_keluar_id && d.surat_keluar_id.includes('/') && !d.nomor_surat.includes('/')) return true;
+  const tanggal = String(d.tanggal_surat || '').trim();
+  const kategori = String(d.kategori || '').trim();
+  const nomor = String(d.nomor_surat || '').trim();
+  const judul = String(d.judul_surat || '').trim();
+  if (/^\d{4}$/.test(tanggal)) return true;
+  if (/^[A-K]$/i.test(kategori) && judul && nomor === judul && !nomor.includes('/')) return true;
+  return false;
+}
+
+function isCorruptRawMasuk(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  if (!id || id.includes('/')) return true;
+  const nomor = String(raw.nomor_surat || '').trim();
+  const klas = String(raw.klasifikasi || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(nomor) && /^\d{4}$/.test(klas)) return true;
+  return false;
+}
+
+function isCorruptRawKeluar(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  if (!id || id.includes('/')) return true;
+  const urutRaw = String(raw.nomor_urut ?? '').trim();
+  const tahunRaw = String(raw.tahun ?? '').trim();
+  if (urutRaw && /^[A-Za-z]+$/.test(urutRaw)) return true;
+  if (/^\d{4}-\d{2}-\d{2}/.test(tahunRaw)) return true;
+  return false;
+}
+
+function isCorruptRawPengajuan(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  if (!id || id.startsWith('REQ-') || id.includes('/')) return true;
+  const orgName = String(raw.org_name || '').trim();
+  const orgCode = String(raw.org_code || '').trim();
+  if ((orgName === 'Kwarda' || orgName === 'Qabilah PTMA') && orgCode.length > 10) return true;
+  return false;
+}
+
+function isCorruptRawPenerima(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  if (!id) return true;
+  const distId = String(raw.distribusi_id || '').trim();
+  const keluarId = String(raw.surat_keluar_id || '').trim();
+  const orgName = String(raw.org_name || '').trim();
+  const orgCode = String(raw.org_code || '').trim();
+  if (distId.startsWith('esk_')) return true;
+  if (keluarId.includes('/')) return true;
+  if ((orgName === 'Kwarda' || orgName === 'Qabilah PTMA') && orgCode.length > 6) return true;
+  return false;
+}
+
+function isCorruptRawLog(raw: Record<string, any> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return true;
+  const id = String(raw.id || '').trim();
+  if (!id) return true;
+  if (['masuk', 'keluar', 'pengajuan', 'distribusi', 'konfigurasi'].includes(id.toLowerCase())) return true;
+  return false;
+}
+
 export function getCachedEsuratBundle(): EsuratBundle {
   if (typeof window === 'undefined') return emptyBundle();
   try {
@@ -201,15 +292,17 @@ export function getCachedEsuratBundle(): EsuratBundle {
     if (!raw) return emptyBundle();
     const parsed = JSON.parse(raw) as Partial<EsuratBundle>;
     return {
-      masuk: Array.isArray(parsed.masuk) ? parsed.masuk : [],
-      keluar: Array.isArray(parsed.keluar) ? parsed.keluar : [],
-      pengajuan: Array.isArray(parsed.pengajuan) ? parsed.pengajuan : [],
-      distribusi: Array.isArray(parsed.distribusi) ? parsed.distribusi : [],
-      penerima: Array.isArray(parsed.penerima) ? parsed.penerima : [],
+      masuk: Array.isArray(parsed.masuk) ? parsed.masuk.filter((m) => !isCorruptRawMasuk(m)) : [],
+      keluar: Array.isArray(parsed.keluar) ? parsed.keluar.filter((k) => !isCorruptRawKeluar(k)) : [],
+      pengajuan: Array.isArray(parsed.pengajuan) ? parsed.pengajuan.filter((p) => !isCorruptRawPengajuan(p)) : [],
+      distribusi: Array.isArray(parsed.distribusi)
+        ? parsed.distribusi.filter((d) => !isMalformedNormalizedDistribusi(d))
+        : [],
+      penerima: Array.isArray(parsed.penerima) ? parsed.penerima.filter((r) => !isCorruptRawPenerima(r)) : [],
       konfigurasi: parsed.konfigurasi && parsed.konfigurasi.kode_wilayah
         ? { ...createDefaultEsuratKonfigurasi(), ...parsed.konfigurasi }
         : createDefaultEsuratKonfigurasi(),
-      logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+      logs: Array.isArray(parsed.logs) ? parsed.logs.filter((l) => !isCorruptRawLog(l)) : [],
     };
   } catch {
     return emptyBundle();
@@ -219,7 +312,13 @@ export function getCachedEsuratBundle(): EsuratBundle {
 function writeCachedEsuratBundle(bundle: EsuratBundle): void {
   if (typeof window === 'undefined') return;
   try {
-    safeStorageSet(CACHE_KEY_BUNDLE, JSON.stringify(bundle));
+    const sanitized: EsuratBundle = {
+      ...bundle,
+      distribusi: Array.isArray(bundle.distribusi)
+        ? bundle.distribusi.filter((d) => !isMalformedNormalizedDistribusi(d))
+        : [],
+    };
+    safeStorageSet(CACHE_KEY_BUNDLE, JSON.stringify(sanitized));
   } catch {
     // ignore quota errors
   }
@@ -527,12 +626,24 @@ export function inferKeluarTargetScope(
 }
 
 function dedupeDistribusiList(list: EsuratDistribusi[]): EsuratDistribusi[] {
+  const clean = list.filter((d) => !isMalformedNormalizedDistribusi(d));
   const realKeluarIds = new Set(
-    list
+    clean
       .filter((d) => !isAutoDistribusiId(d.id) && d.surat_keluar_id)
       .map((d) => d.surat_keluar_id),
   );
-  return list.filter((d) => !isAutoDistribusiId(d.id) || !realKeluarIds.has(d.surat_keluar_id));
+  const realNomorSet = new Set(
+    clean
+      .filter((d) => !isAutoDistribusiId(d.id) && d.nomor_surat && d.nomor_surat !== '(Tanpa Nomor)')
+      .map((d) => d.nomor_surat.trim().toLowerCase()),
+  );
+  return clean.filter((d) => {
+    if (!isAutoDistribusiId(d.id)) return true;
+    if (d.surat_keluar_id && realKeluarIds.has(d.surat_keluar_id)) return false;
+    const normNomor = String(d.nomor_surat || '').trim().toLowerCase();
+    if (normNomor && normNomor !== '(tanpa nomor)' && realNomorSet.has(normNomor)) return false;
+    return true;
+  });
 }
 
 function buildAutoDistribusiFromKeluar(
@@ -700,17 +811,26 @@ export async function fetchEsuratBundle(options?: {
         ]);
         const [pengRes, distRes, penRes, cfgRes, kelRes] = results;
         if (pengRes.status === 'fulfilled') {
-          fsPengajuan = pengRes.value.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() }));
+          fsPengajuan = pengRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((raw) => !isCorruptRawPengajuan(raw))
+            .map((raw) => normalizePengajuan(raw));
         } else if (isFirestoreQuotaError(pengRes.reason)) {
           markFirestoreQuotaExceeded();
         }
         if (distRes.status === 'fulfilled') {
-          fsDistribusi = distRes.value.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() }));
+          fsDistribusi = distRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((raw) => !isCorruptRawDistribusi(raw))
+            .map((raw) => normalizeDistribusi(raw));
         } else if (isFirestoreQuotaError(distRes.reason)) {
           markFirestoreQuotaExceeded();
         }
         if (penRes.status === 'fulfilled') {
-          fsPenerima = penRes.value.docs.map((d) => normalizePenerima({ id: d.id, ...d.data() }));
+          fsPenerima = penRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((raw) => !isCorruptRawPenerima(raw))
+            .map((raw) => normalizePenerima(raw));
         } else if (isFirestoreQuotaError(penRes.reason)) {
           markFirestoreQuotaExceeded();
         }
@@ -720,7 +840,10 @@ export async function fetchEsuratBundle(options?: {
           markFirestoreQuotaExceeded();
         }
         if (kelRes.status === 'fulfilled') {
-          fsKeluar = kelRes.value.docs.map((d) => normalizeKeluar({ id: d.id, ...d.data() }));
+          fsKeluar = kelRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((raw) => !isCorruptRawKeluar(raw))
+            .map((raw) => normalizeKeluar(raw));
         } else if (isFirestoreQuotaError(kelRes.reason)) {
           markFirestoreQuotaExceeded();
         }
@@ -738,7 +861,12 @@ export async function fetchEsuratBundle(options?: {
         if (mRes.status === 'fulfilled') fsMasuk = mRes.value.docs.map((d) => normalizeMasuk({ id: d.id, ...d.data() }));
         if (kRes.status === 'fulfilled') fsKeluar = kRes.value.docs.map((d) => normalizeKeluar({ id: d.id, ...d.data() }));
         if (pRes.status === 'fulfilled') fsPengajuan = pRes.value.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() }));
-        if (dRes.status === 'fulfilled') fsDistribusi = dRes.value.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() }));
+        if (dRes.status === 'fulfilled') {
+          fsDistribusi = dRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((raw) => !isCorruptRawDistribusi(raw))
+            .map((raw) => normalizeDistribusi(raw));
+        }
         if (rRes.status === 'fulfilled') fsPenerima = rRes.value.docs.map((d) => normalizePenerima({ id: d.id, ...d.data() }));
         if (cRes.status === 'fulfilled' && cRes.value.exists()) fsKonfig = normalizeKonfigurasi(cRes.value.data());
         if (lRes.status === 'fulfilled') fsLogs = lRes.value.docs.map((d) => normalizeLog({ id: d.id, ...d.data() }));
@@ -767,13 +895,29 @@ export async function fetchEsuratBundle(options?: {
       const resp = await fetchSheetsApi('getEsuratBundle', {}, 15000);
       const data = resp?.data || resp;
       if (data && typeof data === 'object' && !resp?.error) {
-        if (Array.isArray(data.masuk)) shMasuk = data.masuk.map((x: any) => normalizeMasuk(x));
-        if (Array.isArray(data.keluar)) shKeluar = data.keluar.map((x: any) => normalizeKeluar(x));
-        if (Array.isArray(data.pengajuan)) shPengajuan = data.pengajuan.map((x: any) => normalizePengajuan(x));
-        if (Array.isArray(data.distribusi)) shDistribusi = data.distribusi.map((x: any) => normalizeDistribusi(x));
-        if (Array.isArray(data.penerima)) shPenerima = data.penerima.map((x: any) => normalizePenerima(x));
-        if (data.konfigurasi && typeof data.konfigurasi === 'object') shKonfig = normalizeKonfigurasi(data.konfigurasi);
-        if (Array.isArray(data.logs)) shLogs = data.logs.map((x: any) => normalizeLog(x));
+        if (Array.isArray(data.masuk)) {
+          shMasuk = data.masuk.filter((x: any) => !isCorruptRawMasuk(x)).map((x: any) => normalizeMasuk(x));
+        }
+        if (Array.isArray(data.keluar)) {
+          shKeluar = data.keluar.filter((x: any) => !isCorruptRawKeluar(x)).map((x: any) => normalizeKeluar(x));
+        }
+        if (Array.isArray(data.pengajuan)) {
+          shPengajuan = data.pengajuan.filter((x: any) => !isCorruptRawPengajuan(x)).map((x: any) => normalizePengajuan(x));
+        }
+        if (Array.isArray(data.distribusi)) {
+          shDistribusi = data.distribusi
+            .filter((x: any) => !isCorruptRawDistribusi(x))
+            .map((x: any) => normalizeDistribusi(x));
+        }
+        if (Array.isArray(data.penerima)) {
+          shPenerima = data.penerima.filter((x: any) => !isCorruptRawPenerima(x)).map((x: any) => normalizePenerima(x));
+        }
+        if (data.konfigurasi && typeof data.konfigurasi === 'object' && String(data.konfigurasi.kode_wilayah || '').trim()) {
+          shKonfig = normalizeKonfigurasi(data.konfigurasi);
+        }
+        if (Array.isArray(data.logs)) {
+          shLogs = data.logs.filter((x: any) => !isCorruptRawLog(x)).map((x: any) => normalizeLog(x));
+        }
       }
     } catch {
       // fallback gracefully
@@ -902,7 +1046,10 @@ export function subscribeToOrgEsuratRealtime(
           if (change.type === 'removed') {
             removedIds.add(change.doc.id);
           } else {
-            upserts.push(normalizeDistribusi({ id: change.doc.id, ...change.doc.data() }));
+            const rawDist = { id: change.doc.id, ...change.doc.data() };
+            if (!isCorruptRawDistribusi(rawDist)) {
+              upserts.push(normalizeDistribusi(rawDist));
+            }
           }
         });
         if (upserts.length === 0 && removedIds.size === 0) return;

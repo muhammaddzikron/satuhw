@@ -484,8 +484,10 @@ export function isValidSafeHttpUrl(url?: string): boolean {
 
 export function formatEsuratDate(dateStr?: string, includeTime = false): string {
   if (!dateStr) return '-';
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return String(dateStr);
+  const clean = String(dateStr).trim();
+  if (/^\d{4}$/.test(clean)) return clean;
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return clean;
   const options: Intl.DateTimeFormatOptions = includeTime
     ? { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
     : { day: '2-digit', month: 'short', year: 'numeric' };
