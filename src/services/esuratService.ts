@@ -68,8 +68,11 @@ const COL_KONFIG = 'esurat_konfigurasi';
 const COL_LOG = 'esurat_log';
 
 export const ESURAT_SYNC_CHANNEL = 'hw_esurat_sync';
+export const AUTO_DIST_PREFIX = 'esd_auto_';
 const CACHE_KEY_BUNDLE = 'hw_esurat_bundle_cache_v1';
 const CACHE_KEY_DELETED = 'hw_esurat_deleted_ids_v1';
+
+export const isAutoDistribusiId = (id?: string): boolean => Boolean(id && id.startsWith(AUTO_DIST_PREFIX));
 
 type EsuratDeletableEntity = 'masuk' | 'keluar' | 'pengajuan' | 'distribusi' | 'penerima';
 
@@ -493,8 +496,97 @@ export function matchesOrgTarget(dist: EsuratDistribusi, orgCode: string, orgTyp
   return normalizedTargets.includes(cleanCode);
 }
 
+export function inferKeluarTargetScope(
+  k: EsuratKeluar,
+): { scope: EsuratTargetScope; orgCodes: string[]; orgNames: string[] } | null {
+  if (!k || k.status !== 'terbit') return null;
+  const linkedCode = normalizeEsuratOrgCode(k.org_code_terkait || '');
+  if (linkedCode) {
+    return {
+      scope: 'selected',
+      orgCodes: [linkedCode],
+      orgNames: k.org_name_terkait ? [k.org_name_terkait] : [],
+    };
+  }
+  const t = String(k.tujuan || '').toLowerCase().replace(/[–—]/g, '-');
+  const hasKwarda = t.includes('kwarda') || t.includes('kwartir daerah');
+  const hasPtma = t.includes('ptma') || t.includes('perguruan tinggi');
+  if (hasKwarda && hasPtma) {
+    return { scope: 'all', orgCodes: [], orgNames: [] };
+  }
+  if (hasPtma) {
+    return { scope: 'ptma', orgCodes: [], orgNames: [] };
+  }
+  if (hasKwarda) {
+    return { scope: 'kwarda', orgCodes: [], orgNames: [] };
+  }
+  if (/(se\s*-?\s*(jawa tengah|jateng)|seluruh|semua)/.test(t) && /(hw|hizbul wathan|qabilah)/.test(t)) {
+    return { scope: 'all', orgCodes: [], orgNames: [] };
+  }
+  return null;
+}
+
+function dedupeDistribusiList(list: EsuratDistribusi[]): EsuratDistribusi[] {
+  const realKeluarIds = new Set(
+    list
+      .filter((d) => !isAutoDistribusiId(d.id) && d.surat_keluar_id)
+      .map((d) => d.surat_keluar_id),
+  );
+  return list.filter((d) => !isAutoDistribusiId(d.id) || !realKeluarIds.has(d.surat_keluar_id));
+}
+
+function buildAutoDistribusiFromKeluar(
+  keluarList: EsuratKeluar[],
+  existingDist: EsuratDistribusi[],
+): EsuratDistribusi[] {
+  const realKeluarIds = new Set(
+    existingDist
+      .filter((d) => !isAutoDistribusiId(d.id) && d.surat_keluar_id)
+      .map((d) => d.surat_keluar_id),
+  );
+  const masterOrgs = getKwardaPtmaMasterList();
+  const autoItems: EsuratDistribusi[] = [];
+  for (const k of keluarList) {
+    if (!k || !k.id || k.status !== 'terbit') continue;
+    if (realKeluarIds.has(k.id)) continue;
+    const inferred = inferKeluarTargetScope(k);
+    if (!inferred) continue;
+    let total = inferred.orgCodes.length;
+    if (inferred.scope === 'all') total = masterOrgs.length;
+    else if (inferred.scope === 'kwarda') total = masterOrgs.filter((o) => o.type === 'Kwarda').length;
+    else if (inferred.scope === 'ptma') total = masterOrgs.filter((o) => o.type === 'Qabilah PTMA').length;
+    const ts = k.published_at || k.updated_at || k.created_at || nowIso();
+    autoItems.push(
+      normalizeDistribusi({
+        id: `${AUTO_DIST_PREFIX}${k.id}`,
+        surat_keluar_id: k.id,
+        nomor_surat: k.nomor_surat || '(Tanpa Nomor)',
+        judul_surat: k.perihal,
+        perihal: k.perihal,
+        kategori: k.jenis_surat || k.kode_surat,
+        klasifikasi: k.klasifikasi,
+        tanggal_surat: k.tanggal_surat,
+        tahun: k.tahun,
+        catatan: k.ringkasan || k.catatan || '',
+        drive_url: k.drive_url || '',
+        drive_file_name: k.drive_file_name || '',
+        target_scope: inferred.scope,
+        target_org_codes: inferred.orgCodes,
+        target_org_names: inferred.orgNames,
+        total_penerima: total,
+        distributed_by_id: k.created_by_id || '',
+        distributed_by_name: k.published_by || k.created_by_name || 'Kwarwil HW Jateng',
+        distributed_at: ts,
+        created_at: ts,
+        updated_at: ts,
+      }),
+    );
+  }
+  return autoItems;
+}
+
 export function filterDistribusiForOrg(distribusi: EsuratDistribusi[], orgCode: string, orgType?: string): EsuratDistribusi[] {
-  return distribusi.filter((d) => matchesOrgTarget(d, orgCode, orgType));
+  return dedupeDistribusiList(distribusi).filter((d) => matchesOrgTarget(d, orgCode, orgType));
 }
 
 export function filterPengajuanForOrg(pengajuan: EsuratPengajuan[], orgCode: string): EsuratPengajuan[] {
@@ -604,19 +696,16 @@ export async function fetchEsuratBundle(options?: {
             ? getDocs(query(collection(db, COL_PENERIMA), where('org_code', 'in', orgCodeVariants)))
             : getDocs(query(collection(db, COL_PENERIMA), where('org_code', '==', orgCode))),
           getDoc(doc(db, COL_KONFIG, 'default')),
+          getDocs(query(collection(db, COL_KELUAR), where('status', '==', 'terbit'), limit(100))),
         ]);
-        const [pengRes, distRes, penRes, cfgRes] = results;
+        const [pengRes, distRes, penRes, cfgRes, kelRes] = results;
         if (pengRes.status === 'fulfilled') {
           fsPengajuan = pengRes.value.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() }));
         } else if (isFirestoreQuotaError(pengRes.reason)) {
           markFirestoreQuotaExceeded();
         }
         if (distRes.status === 'fulfilled') {
-          fsDistribusi = filterDistribusiForOrg(
-            distRes.value.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() })),
-            orgCode,
-            orgType,
-          );
+          fsDistribusi = distRes.value.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() }));
         } else if (isFirestoreQuotaError(distRes.reason)) {
           markFirestoreQuotaExceeded();
         }
@@ -628,6 +717,11 @@ export async function fetchEsuratBundle(options?: {
         if (cfgRes.status === 'fulfilled' && cfgRes.value.exists()) {
           fsKonfig = normalizeKonfigurasi(cfgRes.value.data());
         } else if (cfgRes.status === 'rejected' && isFirestoreQuotaError(cfgRes.reason)) {
+          markFirestoreQuotaExceeded();
+        }
+        if (kelRes.status === 'fulfilled') {
+          fsKeluar = kelRes.value.docs.map((d) => normalizeKeluar({ id: d.id, ...d.data() }));
+        } else if (isFirestoreQuotaError(kelRes.reason)) {
           markFirestoreQuotaExceeded();
         }
       } else {
@@ -670,11 +764,7 @@ export async function fetchEsuratBundle(options?: {
 
   if (IS_API_VALID) {
     try {
-      const resp = await fetchSheetsApi(
-        'getEsuratBundle',
-        orgCode ? { orgCode, orgType } : {},
-        15000,
-      );
+      const resp = await fetchSheetsApi('getEsuratBundle', {}, 15000);
       const data = resp?.data || resp;
       if (data && typeof data === 'object' && !resp?.error) {
         if (Array.isArray(data.masuk)) shMasuk = data.masuk.map((x: any) => normalizeMasuk(x));
@@ -707,14 +797,26 @@ export async function fetchEsuratBundle(options?: {
         orgCode,
       ),
     );
-    const mergedDist = filterOutDeleted(
+    const mergedKeluarForAuto = filterOutDeleted(
+      'keluar',
+      mergeById(fsKeluar, mergeById(shKeluar, options?.skipCache ? [] : cached.keluar)),
+    );
+    const realDistAll = filterOutDeleted(
       'distribusi',
-      filterDistribusiForOrg(
-        mergeById(fsDistribusi, mergeById(shDistribusi, options?.skipCache ? [] : cached.distribusi)),
-        orgCode,
-        orgType,
+      mergeById(
+        fsDistribusi,
+        mergeById(
+          shDistribusi,
+          (options?.skipCache ? [] : cached.distribusi).filter((d) => !isAutoDistribusiId(d.id)),
+        ),
       ),
     );
+    const autoDist = filterOutDeleted(
+      'distribusi',
+      buildAutoDistribusiFromKeluar(mergedKeluarForAuto, realDistAll),
+    );
+    const combinedDistAll = dedupeDistribusiList(mergeById(realDistAll, autoDist));
+    const mergedDist = filterDistribusiForOrg(combinedDistAll, orgCode, orgType);
     const mergedPenerima = filterOutDeleted(
       'penerima',
       mergeById(
@@ -737,7 +839,9 @@ export async function fetchEsuratBundle(options?: {
     writeCachedEsuratBundle({
       ...cached,
       pengajuan: filterOutDeleted('pengajuan', mergeById(mergedPengajuan, cached.pengajuan)),
-      distribusi: filterOutDeleted('distribusi', mergeById(mergedDist, cached.distribusi)),
+      distribusi: dedupeDistribusiList(
+        filterOutDeleted('distribusi', mergeById(combinedDistAll, cached.distribusi)),
+      ),
       penerima: filterOutDeleted('penerima', mergeById(mergedPenerima, cached.penerima)),
       konfigurasi: partialBundle.konfigurasi,
     });
@@ -748,7 +852,13 @@ export async function fetchEsuratBundle(options?: {
     masuk: filterOutDeleted('masuk', mergeById(fsMasuk, mergeById(shMasuk, options?.skipCache ? [] : cached.masuk))),
     keluar: filterOutDeleted('keluar', mergeById(fsKeluar, mergeById(shKeluar, options?.skipCache ? [] : cached.keluar))),
     pengajuan: filterOutDeleted('pengajuan', mergeById(fsPengajuan, mergeById(shPengajuan, options?.skipCache ? [] : cached.pengajuan))),
-    distribusi: filterOutDeleted('distribusi', mergeById(fsDistribusi, mergeById(shDistribusi, options?.skipCache ? [] : cached.distribusi))),
+    distribusi: filterOutDeleted(
+      'distribusi',
+      mergeById(
+        fsDistribusi,
+        mergeById(shDistribusi, options?.skipCache ? [] : cached.distribusi),
+      ).filter((d) => !isAutoDistribusiId(d.id)),
+    ),
     penerima: filterOutDeleted('penerima', mergeById(fsPenerima, mergeById(shPenerima, options?.skipCache ? [] : cached.penerima))),
     konfigurasi: pickKonfig(),
     logs: mergeById(fsLogs, mergeById(shLogs, options?.skipCache ? [] : cached.logs)).slice(0, 400),
@@ -801,7 +911,9 @@ export function subscribeToOrgEsuratRealtime(
         const remaining = cached.distribusi.filter((d) => !removedIds.has(d.id));
         writeCachedEsuratBundle({
           ...cached,
-          distribusi: filterOutDeleted('distribusi', mergeById(filteredUpserts, remaining)),
+          distribusi: dedupeDistribusiList(
+            filterOutDeleted('distribusi', mergeById(filteredUpserts, remaining)),
+          ),
         });
         emitFromCache();
       },
@@ -872,6 +984,40 @@ export function subscribeToOrgEsuratRealtime(
       },
     );
     unsubs.push(pengUnsub);
+
+    const kelUnsub = onSnapshot(
+      query(collection(db, COL_KELUAR), where('status', '==', 'terbit'), limit(100)),
+      (snap) => {
+        const upserts: EsuratKeluar[] = [];
+        const removedAutoIds = new Set<string>();
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') {
+            removedAutoIds.add(`${AUTO_DIST_PREFIX}${change.doc.id}`);
+          } else {
+            upserts.push(normalizeKeluar({ id: change.doc.id, ...change.doc.data() }));
+          }
+        });
+        if (upserts.length === 0 && removedAutoIds.size === 0) return;
+        const cached = getCachedEsuratBundle();
+        const remaining = cached.distribusi.filter((d) => !removedAutoIds.has(d.id));
+        const activeKeluar = filterOutDeleted('keluar', upserts);
+        const autoDist = filterOutDeleted(
+          'distribusi',
+          buildAutoDistribusiFromKeluar(activeKeluar, remaining),
+        );
+        writeCachedEsuratBundle({
+          ...cached,
+          distribusi: dedupeDistribusiList(
+            filterOutDeleted('distribusi', mergeById(autoDist, remaining)),
+          ),
+        });
+        emitFromCache();
+      },
+      (err) => {
+        if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      },
+    );
+    unsubs.push(kelUnsub);
   } catch (err) {
     if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
   }

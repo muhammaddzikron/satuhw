@@ -4,14 +4,22 @@ import { User } from '../../types';
 import {
   ESURAT_KLASIFIKASI_LIST,
   ESURAT_KODE_KHUSUS_LIST,
+  ESURAT_TARGET_SCOPE_LABELS,
+  EsuratDistribusi,
   EsuratKeluar,
   EsuratKlasifikasiCode,
   EsuratKodeKhusus,
   EsuratKonfigurasi,
+  EsuratTargetScope,
   formatEsuratDate,
   getTodayIsoDate,
 } from '../../types/esurat';
-import { deleteEsuratKeluar, saveEsuratKeluar } from '../../services/esuratService';
+import {
+  deleteEsuratKeluar,
+  distributeEsurat,
+  isAutoDistribusiId,
+  saveEsuratKeluar,
+} from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
 import {
   EsuratConfirmModal,
@@ -24,6 +32,7 @@ import {
 
 interface Props {
   items: EsuratKeluar[];
+  distribusiItems?: EsuratDistribusi[];
   konfigurasi: EsuratKonfigurasi;
   currentUser?: User | null;
   onRefresh: () => Promise<void>;
@@ -48,21 +57,38 @@ const emptyForm = () => ({
   drive_file_name: '',
 });
 
-export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUser, onRefresh, onNotify, onDistribute }) => {
+type PublishDistOption = EsuratTargetScope | 'none';
+
+export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], konfigurasi, currentUser, onRefresh, onNotify, onDistribute }) => {
   const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [formDistOption, setFormDistOption] = useState<PublishDistOption>('all');
   const [editingLocked, setEditingLocked] = useState<EsuratKeluar | null>(null);
   const [saving, setSaving] = useState(false);
   const [detail, setDetail] = useState<EsuratKeluar | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<EsuratKeluar | null>(null);
   const [confirmPublish, setConfirmPublish] = useState<EsuratKeluar | null>(null);
   const [publishManualNomor, setPublishManualNomor] = useState('');
+  const [publishDistOption, setPublishDistOption] = useState<PublishDistOption>('all');
   const [confirmArchive, setConfirmArchive] = useState<EsuratKeluar | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const realDistributedKeluarIds = useMemo(() => {
+    const set = new Set<string>();
+    distribusiItems.forEach((d) => {
+      if (!isAutoDistribusiId(d.id) && d.surat_keluar_id) set.add(d.surat_keluar_id);
+    });
+    return set;
+  }, [distribusiItems]);
+
+  const undistributedPublished = useMemo(
+    () => items.filter((k) => k.status === 'terbit' && !realDistributedKeluarIds.has(k.id)),
+    [items, realDistributedKeluarIds],
+  );
 
   const years = useMemo(
     () => Array.from(new Set<number>(items.map((i) => i.tahun))).sort((a, b) => b - a),
@@ -87,6 +113,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
   const openCreate = () => {
     setEditingLocked(null);
     setForm(emptyForm());
+    setFormDistOption('all');
     setShowForm(true);
   };
 
@@ -108,12 +135,31 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
       drive_url: item.drive_url,
       drive_file_name: item.drive_file_name,
     });
+    setFormDistOption(item.org_code_terkait ? 'selected' : 'all');
     setShowForm(true);
   };
 
   const openPublishModal = (item: EsuratKeluar) => {
     setPublishManualNomor(item.nomor_surat || '');
+    setPublishDistOption(item.org_code_terkait ? 'selected' : 'all');
     setConfirmPublish(item);
+  };
+
+  const maybeAutoDistribute = async (
+    surat: EsuratKeluar,
+    option: PublishDistOption,
+  ): Promise<number | null> => {
+    if (option === 'none') return null;
+    if (option === 'selected' && !surat.org_code_terkait) return null;
+    const res = await distributeEsurat({
+      surat,
+      target_scope: option,
+      selected_org_codes: option === 'selected' && surat.org_code_terkait ? [surat.org_code_terkait] : undefined,
+      catatan: surat.ringkasan || surat.catatan || '',
+      drive_url: surat.drive_url || '',
+      user: currentUser,
+    });
+    return res.recipients.length;
   };
 
   const handleSave = async (publish: boolean) => {
@@ -139,12 +185,22 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
         },
         currentUser,
       );
+      let distributedCount: number | null = null;
+      if (publish && !editingLocked && formDistOption !== 'none') {
+        try {
+          distributedCount = await maybeAutoDistribute(saved, formDistOption);
+        } catch {
+          // letter is still published and auto-readable; warn subtly
+        }
+      }
       setShowForm(false);
       await onRefresh();
       onNotify(
         'success',
         publish && !editingLocked
-          ? `Surat resmi diterbitkan dengan nomor ${saved.nomor_surat}.`
+          ? distributedCount
+            ? `Surat resmi diterbitkan (${saved.nomor_surat}) dan didistribusikan ke ${distributedCount} organisasi.`
+            : `Surat resmi diterbitkan dengan nomor ${saved.nomor_surat}.`
           : editingLocked
           ? 'Perubahan metadata surat keluar berhasil disimpan (nomor resmi tetap terkunci).'
           : 'Draft surat keluar berhasil disimpan.',
@@ -188,10 +244,23 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
         },
         currentUser,
       );
+      let distributedCount: number | null = null;
+      if (publishDistOption !== 'none') {
+        try {
+          distributedCount = await maybeAutoDistribute(saved, publishDistOption);
+        } catch {
+          // non-fatal
+        }
+      }
       setConfirmPublish(null);
       setPublishManualNomor('');
       await onRefresh();
-      onNotify('success', `Draft berhasil diterbitkan dengan nomor resmi ${saved.nomor_surat}.`);
+      onNotify(
+        'success',
+        distributedCount
+          ? `Draft diterbitkan (${saved.nomor_surat}) dan didistribusikan ke ${distributedCount} organisasi.`
+          : `Draft berhasil diterbitkan dengan nomor resmi ${saved.nomor_surat}.`,
+      );
     } catch (err: any) {
       onNotify('error', err?.message || 'Gagal menerbitkan surat keluar.');
     } finally {
@@ -279,6 +348,22 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
         </button>
       </div>
 
+      {undistributedPublished.length > 0 && onDistribute && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <strong>{undistributedPublished.length} surat keluar terbit</strong> belum tercatat di rekap <strong>Distribusi Surat</strong> resmi. Surat yang ditujukan ke Kwarda/PTMA sudah dapat dibaca otomatis di dasbor terkait; klik tombol di samping untuk mencatat distribusi &amp; rekap pembacaan penuh.
+          </div>
+          <button
+            type="button"
+            onClick={() => onDistribute(undistributedPublished[0])}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            <Send className="h-3.5 w-3.5" />
+            Catat Distribusi
+          </button>
+        </div>
+      )}
+
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -329,7 +414,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
                           <button type="button" onClick={() => openPublishModal(item)} className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100" title="Terbitkan dengan Nomor Manual"><Send className="h-4 w-4" /></button>
                         )}
                         {item.status === 'terbit' && onDistribute && (
-                          <button type="button" onClick={() => onDistribute(item)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100" title="Distribusikan ke Kwarda / PTMA"><Send className="h-3.5 w-3.5" /><span className="hidden xl:inline">Kirim</span></button>
+                          <button type="button" onClick={() => onDistribute(item)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100" title="Distribusikan ke Kwarda / PTMA"><Send className="h-3.5 w-3.5" /><span>{realDistributedKeluarIds.has(item.id) ? 'Kirim Lagi' : 'Kirim'}</span></button>
                         )}
                         <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700" title={item.nomor_terkunci ? 'Edit Metadata' : 'Edit Draft'}><Pencil className="h-4 w-4" /></button>
                         {item.status === 'terbit' && (
@@ -414,6 +499,21 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
             </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Ringkasan / Isi Pokok</label><textarea rows={2} value={form.ringkasan} onChange={(e) => setForm({ ...form, ringkasan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Catatan Internal</label><textarea rows={2} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+            {!editingLocked && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
+                <label className="mb-1 block text-xs font-bold text-sky-900">Distribusi Otomatis Saat Diterbitkan</label>
+                <select value={formDistOption} onChange={(e) => setFormDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm text-slate-800">
+                  <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
+                  <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
+                  <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
+                  {form.org_code_terkait && (
+                    <option value="selected">Hanya {form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</option>
+                  )}
+                  <option value="none">Jangan distribusikan dulu (Internal)</option>
+                </select>
+                <p className="mt-1 text-[11px] text-sky-800">Saat Anda menekan <strong>Terbitkan Resmi</strong>, surat akan langsung dikirim ke dasbor tujuan lengkap dengan notifikasi belum dibaca.</p>
+              </div>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
               <button type="button" onClick={() => setShowForm(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
               {editingLocked ? (
@@ -465,6 +565,18 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
                 placeholder={`Contoh: 002/${confirmPublish.kode_surat}.Kwarwil-${konfigurasi.kode_wilayah || 'JTG'}/${confirmPublish.klasifikasi}/XII/${confirmPublish.tahun}`}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
               />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Distribusi ke Dasbor Kwarda / PTMA</label>
+              <select value={publishDistOption} onChange={(e) => setPublishDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
+                <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
+                <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
+                <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
+                {confirmPublish.org_code_terkait && (
+                  <option value="selected">Hanya {confirmPublish.org_name_terkait || `Organisasi [${confirmPublish.org_code_terkait}]`}</option>
+                )}
+                <option value="none">Jangan distribusikan dulu (Internal)</option>
+              </select>
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">
               <button type="button" disabled={busy} onClick={() => setConfirmPublish(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Batal</button>

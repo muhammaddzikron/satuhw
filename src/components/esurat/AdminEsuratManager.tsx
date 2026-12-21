@@ -22,6 +22,7 @@ import {
   countAdminPendingPengajuan,
   fetchEsuratBundle,
   getCachedEsuratBundle,
+  isAutoDistribusiId,
   saveEsuratKonfigurasi,
 } from '../../services/esuratService';
 import { EsuratMasukTab } from './EsuratMasukTab';
@@ -40,7 +41,10 @@ interface Props {
 }
 
 export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCountChange }) => {
-  const [bundle, setBundle] = useState<EsuratBundle>(() => getCachedEsuratBundle());
+  const [bundle, setBundle] = useState<EsuratBundle>(() => {
+    const cached = getCachedEsuratBundle();
+    return { ...cached, distribusi: cached.distribusi.filter((d) => !isAutoDistribusiId(d.id)) };
+  });
   const [activeTab, setActiveTab] = useState<AdminEsuratSubTab>('pengajuan');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
@@ -69,7 +73,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
     refresh();
     const onSync = () => {
       const cached = getCachedEsuratBundle();
-      setBundle(cached);
+      setBundle({ ...cached, distribusi: cached.distribusi.filter((d) => !isAutoDistribusiId(d.id)) });
       onPendingCountChange?.(countAdminPendingPengajuan(cached.pengajuan));
     };
     window.addEventListener(ESURAT_SYNC_CHANNEL, onSync);
@@ -173,6 +177,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
         {activeTab === 'keluar' && (
           <EsuratKeluarTab
             items={bundle.keluar}
+            distribusiItems={bundle.distribusi}
             konfigurasi={bundle.konfigurasi}
             currentUser={currentUser}
             onRefresh={refresh}
