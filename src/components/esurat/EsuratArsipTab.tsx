@@ -1,23 +1,46 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, Search } from 'lucide-react';
+import { Archive, Search, Trash2 } from 'lucide-react';
+import { User } from '../../types';
 import { ESURAT_KLASIFIKASI_LIST, EsuratKeluar, EsuratMasuk, formatEsuratDate } from '../../types/esurat';
-import { EsuratCopyButton, EsuratDriveLinks } from './EsuratShared';
+import { deleteEsuratKeluar, deleteEsuratMasuk } from '../../services/esuratService';
+import { EsuratConfirmModal, EsuratCopyButton, EsuratDriveLinks } from './EsuratShared';
 
 interface Props {
   masuk: EsuratMasuk[];
   keluar: EsuratKeluar[];
+  currentUser?: User | null;
+  onRefresh: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
-export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar }) => {
+type ArsipRow = {
+  id: string;
+  rawId: string;
+  sumber: 'masuk' | 'keluar';
+  nomor_surat: string;
+  tanggal: string;
+  tahun: number;
+  klasifikasi: string;
+  perihal: string;
+  pihak: string;
+  status: string;
+  drive_url: string;
+  drive_file_name: string;
+  keluarRef?: EsuratKeluar;
+};
+
+export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar, currentUser, onRefresh, onNotify }) => {
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'masuk' | 'keluar'>('all');
   const [yearFilter, setYearFilter] = useState('all');
   const [klasFilter, setKlasFilter] = useState('all');
+  const [confirmDelete, setConfirmDelete] = useState<ArsipRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const combined = useMemo(() => {
-    const list: Array<{ id: string; sumber: 'masuk' | 'keluar'; nomor_surat: string; tanggal: string; tahun: number; klasifikasi: string; perihal: string; pihak: string; status: string; drive_url: string; drive_file_name: string }> = [];
-    masuk.forEach((m) => list.push({ id: `m-${m.id}`, sumber: 'masuk', nomor_surat: m.nomor_surat, tanggal: m.tanggal_surat, tahun: m.tahun, klasifikasi: m.klasifikasi, perihal: m.perihal, pihak: `Dari: ${m.pengirim}`, status: m.status_arsip === 'arsip' ? 'Arsip' : 'Aktif', drive_url: m.drive_url, drive_file_name: m.drive_file_name }));
-    keluar.forEach((k) => { if (k.status !== 'draft') list.push({ id: `k-${k.id}`, sumber: 'keluar', nomor_surat: k.nomor_surat || '(Draft)', tanggal: k.tanggal_surat, tahun: k.tahun, klasifikasi: k.klasifikasi, perihal: k.perihal, pihak: `Kepada: ${k.tujuan}`, status: k.status === 'arsip' ? 'Arsip' : 'Terbit', drive_url: k.drive_url, drive_file_name: k.drive_file_name }); });
+    const list: ArsipRow[] = [];
+    masuk.forEach((m) => list.push({ id: `m-${m.id}`, rawId: m.id, sumber: 'masuk', nomor_surat: m.nomor_surat, tanggal: m.tanggal_surat, tahun: m.tahun, klasifikasi: m.klasifikasi, perihal: m.perihal, pihak: `Dari: ${m.pengirim}`, status: m.status_arsip === 'arsip' ? 'Arsip' : 'Aktif', drive_url: m.drive_url, drive_file_name: m.drive_file_name }));
+    keluar.forEach((k) => { if (k.status !== 'draft') list.push({ id: `k-${k.id}`, rawId: k.id, sumber: 'keluar', nomor_surat: k.nomor_surat || '(Draft)', tanggal: k.tanggal_surat, tahun: k.tahun, klasifikasi: k.klasifikasi, perihal: k.perihal, pihak: `Kepada: ${k.tujuan}`, status: k.status === 'arsip' ? 'Arsip' : 'Terbit', drive_url: k.drive_url, drive_file_name: k.drive_file_name, keluarRef: k }); });
     return list.sort((a, b) => (Date.parse(b.tanggal) || 0) - (Date.parse(a.tanggal) || 0));
   }, [masuk, keluar]);
 
@@ -32,6 +55,25 @@ export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar }) => {
       return !q || row.nomor_surat.toLowerCase().includes(q) || row.perihal.toLowerCase().includes(q) || row.pihak.toLowerCase().includes(q);
     });
   }, [combined, search, sourceFilter, yearFilter, klasFilter]);
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      if (confirmDelete.sumber === 'masuk') {
+        await deleteEsuratMasuk(confirmDelete.rawId, currentUser);
+      } else if (confirmDelete.keluarRef) {
+        await deleteEsuratKeluar(confirmDelete.keluarRef, currentUser);
+      }
+      setConfirmDelete(null);
+      await onRefresh();
+      onNotify('success', `Dokumen arsip "${confirmDelete.nomor_surat}" berhasil dihapus.`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menghapus dokumen arsip.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -48,10 +90,10 @@ export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar }) => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600"><tr><th className="px-4 py-3">Jenis & Tahun</th><th className="px-4 py-3">Nomor Surat</th><th className="px-4 py-3">Perihal & Pihak</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Dokumen Drive</th></tr></thead>
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600"><tr><th className="px-4 py-3">Jenis & Tahun</th><th className="px-4 py-3">Nomor Surat</th><th className="px-4 py-3">Perihal & Pihak</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Dokumen Drive</th><th className="px-4 py-3 text-right">Aksi</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">Arsip digital belum memiliki dokumen yang cocok.</td></tr>
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">Arsip digital belum memiliki dokumen yang cocok.</td></tr>
               ) : (
                 filtered.map((row) => (
                   <tr key={row.id} className="hover:bg-emerald-50/40">
@@ -60,6 +102,9 @@ export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar }) => {
                     <td className="px-4 py-3 align-top"><div className="font-semibold text-slate-900">{row.perihal}</div><div className="text-xs text-slate-500">{row.pihak}</div></td>
                     <td className="px-4 py-3 align-top"><span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-700">{row.status}</span></td>
                     <td className="px-4 py-3 align-top"><EsuratDriveLinks url={row.drive_url} fileName={row.drive_file_name} compact /></td>
+                    <td className="px-4 py-3 text-right align-top">
+                      <button type="button" onClick={() => setConfirmDelete(row)} className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50" title="Hapus dari Arsip"><Trash2 className="h-4 w-4" /></button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -67,6 +112,22 @@ export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar }) => {
           </table>
         </div>
       </div>
+
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title="Hapus Dokumen Arsip?"
+          message={
+            confirmDelete.sumber === 'masuk'
+              ? `Arsip surat masuk "${confirmDelete.nomor_surat} — ${confirmDelete.perihal}" akan dihapus permanen dari sistem dan Spreadsheet.`
+              : `Arsip surat keluar "${confirmDelete.nomor_surat} — ${confirmDelete.perihal}" beserta riwayat distribusi terkait (jika ada) akan dihapus permanen.`
+          }
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={deleting}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </div>
   );
 };

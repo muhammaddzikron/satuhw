@@ -386,10 +386,28 @@ export function createDefaultEsuratKonfigurasi(): EsuratKonfigurasi {
     folder_drive_masuk_url: '',
     folder_drive_keluar_url: '',
     folder_drive_pengajuan_url: '',
-    catatan_konfigurasi: 'Kode wilayah bersifat dinamis dan dapat diubah oleh Super Admin sesuai ketetapan resmi Kwarwil HW Jateng.',
+    catatan_konfigurasi: 'Sistem penomoran menggunakan input manual oleh Admin Kwarwil. Kode wilayah bersifat dinamis dan dapat diubah oleh Super Admin sesuai ketetapan resmi.',
     updated_at: new Date().toISOString(),
     updated_by: 'Sistem SATU HW',
   };
+}
+
+export function normalizeEsuratOrgCode(code?: string | number | null): string {
+  const raw = String(code ?? '').trim();
+  if (!raw) return '';
+  if (/^\d+$/.test(raw)) return raw.padStart(2, '0');
+  return raw.toUpperCase();
+}
+
+export function getEsuratOrgCodeVariants(code?: string | number | null): string[] {
+  const raw = String(code ?? '').trim();
+  if (!raw) return [];
+  const norm = normalizeEsuratOrgCode(raw);
+  const set = new Set<string>([raw, norm]);
+  if (/^\d+$/.test(raw)) {
+    set.add(String(parseInt(raw, 10)));
+  }
+  return Array.from(set).filter(Boolean);
 }
 
 export function monthToRoman(month1to12: number): string {

@@ -34,7 +34,15 @@ import { KwardaFinanceSection } from './keuangan/KwardaFinanceSection';
 import { KwardaUktQabilahPanel } from '../skt/KwardaUktQabilahPanel';
 import { KwardaSubmitArticleModal } from '../articles/KwardaSubmitArticleModal';
 import { KwardaEsuratPanel } from '../esurat/KwardaEsuratPanel';
-import { ESURAT_SYNC_CHANNEL, getOrgUnreadEsuratBadge } from '../../services/esuratService';
+import {
+  ESURAT_SYNC_CHANNEL,
+  countUnreadDistribusiForOrg,
+  fetchEsuratBundle,
+  filterPengajuanForOrg,
+  getCachedEsuratBundle,
+  getOrgUnreadEsuratBadge,
+  subscribeToOrgEsuratRealtime,
+} from '../../services/esuratService';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { getKwardaPtmaByCode } from '../../utils/kwardaPtmaUtils';
 import { formatDate } from '../../lib/utils';
@@ -53,17 +61,49 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   showBack = false
 }) => {
   const { user } = useAuthStore();
-  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah' | 'e_surat'>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah' | 'e_surat'>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('subtab') === 'e_surat') return 'e_surat';
+    }
+    return 'dashboard';
+  });
   const [isKirimBeritaOpen, setIsKirimBeritaOpen] = useState(false);
   const [esuratBadge, setEsuratBadge] = useState<number>(() => getOrgUnreadEsuratBadge(org.code, org.type));
+  const [esuratUnreadInbox, setEsuratUnreadInbox] = useState<number>(() => {
+    const cached = getCachedEsuratBundle();
+    return countUnreadDistribusiForOrg(cached.distribusi, cached.penerima, org.code, org.type);
+  });
 
   useEffect(() => {
-    setEsuratBadge(getOrgUnreadEsuratBadge(org.code, org.type));
+    let active = true;
+    const syncCounts = (bundleData?: ReturnType<typeof getCachedEsuratBundle>) => {
+      if (!active) return;
+      const data = bundleData || getCachedEsuratBundle();
+      const unread = countUnreadDistribusiForOrg(data.distribusi, data.penerima, org.code, org.type);
+      const rev = filterPengajuanForOrg(data.pengajuan, org.code).filter((p) => p.status === 'Perlu Perbaikan').length;
+      setEsuratUnreadInbox(unread);
+      setEsuratBadge(unread + rev);
+    };
+
+    syncCounts();
+    fetchEsuratBundle({ orgCode: org.code, orgType: org.type })
+      .then((fresh) => syncCounts(fresh))
+      .catch(() => {});
+
+    const unsubRealtime = subscribeToOrgEsuratRealtime(org.code, org.type, (liveBundle) => {
+      syncCounts(liveBundle);
+    });
+
     const onEsuratSync = () => {
-      setEsuratBadge(getOrgUnreadEsuratBadge(org.code, org.type));
+      syncCounts();
     };
     window.addEventListener(ESURAT_SYNC_CHANNEL, onEsuratSync);
-    return () => window.removeEventListener(ESURAT_SYNC_CHANNEL, onEsuratSync);
+    return () => {
+      active = false;
+      unsubRealtime();
+      window.removeEventListener(ESURAT_SYNC_CHANNEL, onEsuratSync);
+    };
   }, [org.code, org.type]);
 
   // Stats state
@@ -427,6 +467,36 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           )}
         </button>
       </div>
+
+      {/* Banner Notifikasi Surat Masuk Baru dari Kwarwil (otomatis hilang saat semua surat sudah dibuka) */}
+      {esuratUnreadInbox > 0 && activeSubTab !== 'e_surat' && (
+        <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-amber-300 bg-gradient-to-r from-amber-50 via-white to-emerald-50 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs">
+              <Mail size={18} />
+              <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-extrabold text-white ring-2 ring-white">
+                {esuratUnreadInbox}
+              </span>
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                Ada {esuratUnreadInbox} Surat Masuk Baru dari Kwarwil HW Jawa Tengah
+              </p>
+              <p className="text-xs text-slate-600">
+                Buka menu <strong>E-Surat</strong> untuk membaca dan mengunduh surat resmi. Notifikasi akan hilang otomatis setelah surat dibuka.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('e_surat')}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-800 cursor-pointer"
+          >
+            <Mail size={14} />
+            Buka E-Surat
+          </button>
+        </div>
+      )}
 
       {/* Main Tab Content */}
       <div className="mt-4">

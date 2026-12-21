@@ -6,6 +6,7 @@ import {
   filterPengajuanForOrg,
   getCachedEsuratBundle,
 } from '../services/esuratService';
+import { normalizeEsuratOrgCode } from '../types/esurat';
 import { resolveUserOrgAccess } from './kwardaPtmaUtils';
 
 export interface NotificationItem {
@@ -413,9 +414,12 @@ export function buildAllNotifications(options: {
     const orgAccess = resolveUserOrgAccess(user);
     if (orgAccess.assignedOrg) {
       const org = orgAccess.assignedOrg;
+      const normOrgCode = normalizeEsuratOrgCode(org.code);
       const esuratCache = getCachedEsuratBundle();
       const readDistIds = new Set(
-        esuratCache.penerima.filter((p) => p.org_code === org.code && p.is_read).map((p) => p.distribusi_id)
+        esuratCache.penerima
+          .filter((p) => normalizeEsuratOrgCode(p.org_code) === normOrgCode && p.is_read)
+          .map((p) => p.distribusi_id)
       );
       const targetedDist = filterDistribusiForOrg(esuratCache.distribusi, org.code, org.type);
       targetedDist.filter((d) => !readDistIds.has(d.id)).slice(0, 10).forEach((d) => {
@@ -425,7 +429,7 @@ export function buildAllNotifications(options: {
           title: `Surat Baru dari Kwarwil: ${d.judul_surat || d.perihal}`,
           message: `Nomor ${d.nomor_surat} telah didistribusikan ke ${org.type} ${org.name}.`,
           timestamp: 'E-Surat',
-          link: '/kwarda-ptma'
+          link: '/kwarda-ptma?subtab=e_surat'
         });
       });
 
@@ -442,7 +446,7 @@ export function buildAllNotifications(options: {
               ? `Nomor resmi terbit: ${pg.nomor_surat_terbit}`
               : pg.alasan_penolakan || pg.catatan_admin || `Status pengajuan ${pg.nomor_pengajuan} diperbarui menjadi ${pg.status}.`,
             timestamp: pg.status,
-            link: '/kwarda-ptma'
+            link: '/kwarda-ptma?subtab=e_surat'
           });
         });
     }

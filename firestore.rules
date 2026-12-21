@@ -1222,7 +1222,7 @@ service cloud.firestore {
           && request.resource.data.tahun == resource.data.tahun
           && request.resource.data.bulan_romawi == resource.data.bulan_romawi
         ));
-      allow delete: if validEsuratId(docId) && resource.data.nomor_terkunci == false;
+      allow delete: if validEsuratId(docId);
     }
 
     match /esurat_pengajuan/{docId} {
@@ -1236,7 +1236,7 @@ service cloud.firestore {
         && request.resource.data.nomor_pengajuan == resource.data.nomor_pengajuan
         && request.resource.data.org_code == resource.data.org_code
         && request.resource.data.created_at == resource.data.created_at;
-      allow delete: if false;
+      allow delete: if validEsuratId(docId);
     }
 
     match /esurat_distribusi/{docId} {
@@ -1246,7 +1246,7 @@ service cloud.firestore {
         && request.resource.data.surat_keluar_id is string
         && request.resource.data.target_scope in ['all', 'kwarda', 'ptma', 'selected']
         && request.resource.data.total_penerima is number;
-      allow delete: if false;
+      allow delete: if validEsuratId(docId);
     }
 
     match /esurat_penerima/{docId} {
@@ -1256,7 +1256,7 @@ service cloud.firestore {
         && request.resource.data.distribusi_id is string
         && request.resource.data.org_code is string
         && request.resource.data.is_read is bool;
-      allow delete: if false;
+      allow delete: if validEsuratId(docId);
     }
 
     match /esurat_konfigurasi/{docId} {

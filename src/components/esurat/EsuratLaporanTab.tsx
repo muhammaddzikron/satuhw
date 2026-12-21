@@ -1,11 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
+import { FileDown, FileSpreadsheet, Printer, Trash2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { User } from '../../types';
 import { EsuratDistribusi, EsuratKeluar, EsuratMasuk, EsuratPengajuan, formatEsuratDate } from '../../types/esurat';
-import { appendEsuratLog } from '../../services/esuratService';
+import {
+  appendEsuratLog,
+  deleteEsuratDistribusi,
+  deleteEsuratKeluar,
+  deleteEsuratMasuk,
+  deleteEsuratPengajuan,
+} from '../../services/esuratService';
+import { EsuratConfirmModal } from './EsuratShared';
 
 interface Props {
   masuk: EsuratMasuk[];
@@ -13,14 +20,23 @@ interface Props {
   pengajuan: EsuratPengajuan[];
   distribusi: EsuratDistribusi[];
   currentUser?: User | null;
+  onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 type ReportCategory = 'keluar' | 'masuk' | 'pengajuan' | 'distribusi';
 
-export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, distribusi, currentUser, onNotify }) => {
+type DeleteTarget =
+  | { category: 'masuk'; label: string; record: EsuratMasuk }
+  | { category: 'keluar'; label: string; record: EsuratKeluar }
+  | { category: 'pengajuan'; label: string; record: EsuratPengajuan }
+  | { category: 'distribusi'; label: string; record: EsuratDistribusi };
+
+export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, distribusi, currentUser, onRefresh, onNotify }) => {
   const [category, setCategory] = useState<ReportCategory>('keluar');
   const [yearFilter, setYearFilter] = useState('all');
+  const [confirmDelete, setConfirmDelete] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const years = useMemo(() => {
     const s = new Set<number>();
@@ -31,14 +47,45 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
     return Array.from(s).sort((a, b) => b - a);
   }, [masuk, keluar, pengajuan, distribusi]);
 
-  const rows = useMemo(() => {
+  const rowEntries = useMemo(() => {
     const matchYear = (y: number) => yearFilter === 'all' || String(y) === yearFilter;
-    if (category === 'masuk') return masuk.filter((m) => matchYear(m.tahun)).map((m, i) => ({ No: i + 1, 'Nomor Surat': m.nomor_surat, Tanggal: formatEsuratDate(m.tanggal_surat), Pengirim: m.pengirim, Perihal: m.perihal, Klasifikasi: m.klasifikasi, Status: m.status_arsip }));
-    if (category === 'pengajuan') return pengajuan.filter((p) => matchYear(p.tahun)).map((p, i) => ({ No: i + 1, 'No Pengajuan': p.nomor_pengajuan, Organisasi: `${p.org_type} ${p.org_name}`, Pemohon: p.pemohon_nama, Jenis: p.jenis_surat, Perihal: p.perihal, Status: p.status, 'Nomor Resmi Terbit': p.nomor_surat_terbit || '-' }));
-    if (category === 'distribusi') return distribusi.filter((d) => matchYear(d.tahun)).map((d, i) => ({ No: i + 1, 'Nomor Surat': d.nomor_surat, Judul: d.judul_surat, Sasaran: d.target_scope, 'Total Penerima': d.total_penerima, Tanggal: formatEsuratDate(d.distributed_at) }));
-    return keluar.filter((k) => matchYear(k.tahun)).map((k, i) => ({ No: i + 1, 'Nomor Surat': k.nomor_surat || '(Draft)', Tanggal: formatEsuratDate(k.tanggal_surat), Kode: k.kode_surat, Klasifikasi: k.klasifikasi, Tujuan: k.tujuan, Perihal: k.perihal, Status: k.status }));
+    if (category === 'masuk') {
+      return masuk
+        .filter((m) => matchYear(m.tahun))
+        .map((m, i) => ({
+          key: m.id,
+          data: { No: i + 1, 'Nomor Surat': m.nomor_surat, Tanggal: formatEsuratDate(m.tanggal_surat), Pengirim: m.pengirim, Perihal: m.perihal, Klasifikasi: m.klasifikasi, Status: m.status_arsip },
+          target: { category: 'masuk' as const, label: `${m.nomor_surat} — ${m.perihal}`, record: m },
+        }));
+    }
+    if (category === 'pengajuan') {
+      return pengajuan
+        .filter((p) => matchYear(p.tahun))
+        .map((p, i) => ({
+          key: p.id,
+          data: { No: i + 1, 'No Pengajuan': p.nomor_pengajuan, Organisasi: `${p.org_type} ${p.org_name}`, Pemohon: p.pemohon_nama, Jenis: p.jenis_surat, Perihal: p.perihal, Status: p.status, 'Nomor Resmi Terbit': p.nomor_surat_terbit || '-' },
+          target: { category: 'pengajuan' as const, label: `${p.nomor_pengajuan} — ${p.perihal}`, record: p },
+        }));
+    }
+    if (category === 'distribusi') {
+      return distribusi
+        .filter((d) => matchYear(d.tahun))
+        .map((d, i) => ({
+          key: d.id,
+          data: { No: i + 1, 'Nomor Surat': d.nomor_surat, Judul: d.judul_surat, Sasaran: d.target_scope, 'Total Penerima': d.total_penerima, Tanggal: formatEsuratDate(d.distributed_at) },
+          target: { category: 'distribusi' as const, label: `${d.nomor_surat} — ${d.judul_surat}`, record: d },
+        }));
+    }
+    return keluar
+      .filter((k) => matchYear(k.tahun))
+      .map((k, i) => ({
+        key: k.id,
+        data: { No: i + 1, 'Nomor Surat': k.nomor_surat || '(Draft)', Tanggal: formatEsuratDate(k.tanggal_surat), Kode: k.kode_surat, Klasifikasi: k.klasifikasi, Tujuan: k.tujuan, Perihal: k.perihal, Status: k.status },
+        target: { category: 'keluar' as const, label: `${k.nomor_surat || '(Draft)'} — ${k.perihal}`, record: k },
+      }));
   }, [category, yearFilter, masuk, keluar, pengajuan, distribusi]);
 
+  const rows = useMemo(() => rowEntries.map((e) => e.data), [rowEntries]);
   const headers = useMemo(() => (rows.length > 0 ? Object.keys(rows[0]) : []), [rows]);
   const labelMap: Record<ReportCategory, string> = { keluar: 'Laporan Surat Keluar', masuk: 'Laporan Surat Masuk', pengajuan: 'Laporan Pengajuan Surat', distribusi: 'Laporan Distribusi Surat' };
 
@@ -67,6 +114,29 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
     onNotify('success', `Berhasil mengekspor ${filename}.`);
   };
 
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      if (confirmDelete.category === 'masuk') {
+        await deleteEsuratMasuk(confirmDelete.record.id, currentUser);
+      } else if (confirmDelete.category === 'keluar') {
+        await deleteEsuratKeluar(confirmDelete.record, currentUser);
+      } else if (confirmDelete.category === 'pengajuan') {
+        await deleteEsuratPengajuan(confirmDelete.record, currentUser);
+      } else {
+        await deleteEsuratDistribusi(confirmDelete.record, currentUser);
+      }
+      setConfirmDelete(null);
+      await onRefresh();
+      onNotify('success', `Data "${confirmDelete.label}" berhasil dihapus dari laporan.`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menghapus data dari laporan.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -92,13 +162,54 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-800">{labelMap[category]} ({rows.length} baris)</div>
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 font-bold uppercase text-slate-600"><tr>{headers.map((h) => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead>
+            <thead className="bg-slate-50 font-bold uppercase text-slate-600">
+              <tr>
+                {headers.map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+                {headers.length > 0 && <th className="px-4 py-3 text-right print:hidden">Aksi</th>}
+              </tr>
+            </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.length === 0 ? <tr><td colSpan={Math.max(1, headers.length)} className="px-4 py-10 text-center text-sm text-slate-500">Tidak ada data pada kategori dan tahun terpilih.</td></tr> : rows.map((row, idx) => <tr key={idx} className="hover:bg-slate-50">{headers.map((h) => <td key={h} className="px-4 py-2.5 text-slate-700">{String((row as Record<string, any>)[h] ?? '-')}</td>)}</tr>)}
+              {rowEntries.length === 0 ? (
+                <tr><td colSpan={Math.max(1, headers.length + (headers.length > 0 ? 1 : 0))} className="px-4 py-10 text-center text-sm text-slate-500">Tidak ada data pada kategori dan tahun terpilih.</td></tr>
+              ) : (
+                rowEntries.map((entry) => (
+                  <tr key={entry.key} className="hover:bg-slate-50">
+                    {headers.map((h) => <td key={h} className="px-4 py-2.5 text-slate-700">{String((entry.data as Record<string, any>)[h] ?? '-')}</td>)}
+                    <td className="px-4 py-2.5 text-right print:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(entry.target)}
+                        className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                        title="Hapus Data"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title="Hapus Data Laporan?"
+          message={
+            confirmDelete.category === 'keluar'
+              ? `Data surat keluar "${confirmDelete.label}" beserta riwayat distribusi terkait (jika ada) akan dihapus permanen dari sistem dan Spreadsheet.`
+              : confirmDelete.category === 'distribusi'
+              ? `Data distribusi "${confirmDelete.label}" beserta seluruh data penerima akan dihapus permanen dari dasbor Kwarda/PTMA dan Spreadsheet.`
+              : `Data "${confirmDelete.label}" akan dihapus permanen dari sistem dan Spreadsheet.`
+          }
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={deleting}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </div>
   );
 };

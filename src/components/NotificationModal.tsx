@@ -28,6 +28,8 @@ import {
 import { isAdminPortalUser } from '../utils/authRoles';
 import { qrAttendanceService } from '../services/qrAttendanceService';
 import { materialSubmissionService } from '../services/materialSubmissionService';
+import { ESURAT_SYNC_CHANNEL, fetchEsuratBundle } from '../services/esuratService';
+import { resolveUserOrgAccess } from '../utils/kwardaPtmaUtils';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -81,8 +83,16 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       void qrAttendanceService.getMyAttendanceNotifications(false).then(() => refreshItems());
       if (isAdmin) {
         void materialSubmissionService.fetchAdminSubmissions().then(() => refreshItems()).catch(() => {});
+        void fetchEsuratBundle().then(() => refreshItems()).catch(() => {});
       } else {
         void materialSubmissionService.fetchMySubmissions().then(() => refreshItems()).catch(() => {});
+        const orgAccess = resolveUserOrgAccess(user);
+        if (orgAccess.assignedOrg) {
+          void fetchEsuratBundle({
+            orgCode: orgAccess.assignedOrg.code,
+            orgType: orgAccess.assignedOrg.type,
+          }).then(() => refreshItems()).catch(() => {});
+        }
       }
     }
 
@@ -92,6 +102,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
     window.addEventListener('qr_attendance_notifications_updated', handleReadUpdate);
     window.addEventListener('qr_attendance_updated', handleReadUpdate);
     window.addEventListener('material_submissions_updated', handleReadUpdate);
+    window.addEventListener(ESURAT_SYNC_CHANNEL, handleReadUpdate);
     window.addEventListener('member_updated', handleReadUpdate);
     window.addEventListener('storage', handleReadUpdate);
     return () => {
@@ -100,6 +111,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
       window.removeEventListener('qr_attendance_notifications_updated', handleReadUpdate);
       window.removeEventListener('qr_attendance_updated', handleReadUpdate);
       window.removeEventListener('material_submissions_updated', handleReadUpdate);
+      window.removeEventListener(ESURAT_SYNC_CHANNEL, handleReadUpdate);
       window.removeEventListener('member_updated', handleReadUpdate);
       window.removeEventListener('storage', handleReadUpdate);
     };

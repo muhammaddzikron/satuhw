@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Eye, FileCheck2, Search, Send, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, FileCheck2, Search, Send, Trash2, XCircle } from 'lucide-react';
 import { User } from '../../types';
 import {
   ESURAT_KODE_KHUSUS_LIST,
@@ -10,13 +10,13 @@ import {
   EsuratPengajuan,
   EsuratPengajuanStatus,
   formatEsuratDate,
-  formatOfficialLetterNumber,
   getTodayIsoDate,
   mapJenisPengajuanToKodeKhusus,
-  parseDateParts,
 } from '../../types/esurat';
-import { saveEsuratKeluar, updatePengajuanByAdmin } from '../../services/esuratService';
+import { deleteEsuratPengajuan, saveEsuratKeluar, updatePengajuanByAdmin } from '../../services/esuratService';
+import { markNotificationAsRead } from '../../utils/notificationUtils';
 import {
+  EsuratConfirmModal,
   EsuratCopyButton,
   EsuratDriveLinks,
   EsuratHistoryTimeline,
@@ -50,7 +50,10 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
   const [issueKode, setIssueKode] = useState<EsuratKodeKhusus>('SK');
   const [issueKlas, setIssueKlas] = useState<EsuratKlasifikasiCode>('A');
   const [issueDate, setIssueDate] = useState(getTodayIsoDate());
+  const [manualNomorSurat, setManualNomorSurat] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<EsuratPengajuan | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -76,28 +79,10 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
     setIssueKode(mapped.kode);
     setIssueKlas(p.klasifikasi || mapped.klasifikasi);
     setIssueDate(getTodayIsoDate());
+    setManualNomorSurat(p.nomor_surat_terbit || '');
+    const userKey = currentUser?.email || currentUser?.id || '';
+    markNotificationAsRead(`admin-esurat-pengajuan-${p.id}`, userKey);
   };
-
-  const previewIssueNumber = useMemo(() => {
-    const parts = parseDateParts(issueDate);
-    const maxExisting = keluarItems
-      .filter((k) => k.tahun === parts.year && k.nomor_urut > 0)
-      .reduce((acc, k) => Math.max(acc, k.nomor_urut), 0);
-    const cfgLast = Math.max(
-      0,
-      Number(konfigurasi.nomor_urut_per_tahun?.[String(parts.year)]) ||
-        (konfigurasi.tahun_aktif === parts.year ? konfigurasi.nomor_urut_terakhir : 0),
-    );
-    return formatOfficialLetterNumber({
-      seq: Math.max(maxExisting, cfgLast) + 1,
-      kodeSurat: issueKode,
-      kodeWilayah: konfigurasi.kode_wilayah,
-      klasifikasi: issueKlas,
-      tanggalSurat: issueDate,
-      tahun: parts.year,
-      formatTemplate: konfigurasi.format_nomor,
-    });
-  }, [issueKode, issueKlas, issueDate, keluarItems, konfigurasi]);
 
   const handleStatusChange = async (nextStatus: EsuratPengajuanStatus) => {
     if (!selected) return;
@@ -133,10 +118,16 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
 
   const handleIssueOfficialLetter = async () => {
     if (!selected) return;
+    const cleanNomor = manualNomorSurat.trim();
+    if (!cleanNomor) {
+      onNotify('error', 'Harap ketik Nomor Surat Resmi secara manual terlebih dahulu.');
+      return;
+    }
     setBusy(true);
     try {
       const keluar = await saveEsuratKeluar(
         {
+          nomor_surat: cleanNomor,
           kode_surat: issueKode,
           klasifikasi: issueKlas,
           tanggal_surat: issueDate,
@@ -150,6 +141,7 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
           drive_url: fileHasilUrl.trim(),
           pengajuan_id: selected.id,
           publish: true,
+          manual_nomor: true,
           status: 'terbit',
         },
         currentUser,
@@ -175,6 +167,22 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
       onNotify('error', err?.message || 'Gagal menerbitkan surat resmi dari pengajuan.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await deleteEsuratPengajuan(confirmDelete, currentUser);
+      if (selected?.id === confirmDelete.id) setSelected(null);
+      setConfirmDelete(null);
+      await onRefresh();
+      onNotify('success', `Pengajuan ${confirmDelete.nomor_pengajuan} berhasil dihapus.`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menghapus pengajuan surat.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -228,7 +236,10 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
                       {item.nomor_surat_terbit && <div className="mt-1 font-mono text-[11px] font-semibold text-emerald-800">{item.nomor_surat_terbit}</div>}
                     </td>
                     <td className="px-4 py-3 text-right align-top">
-                      <button type="button" onClick={() => openDetail(item)} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"><Eye className="h-3.5 w-3.5" />Periksa</button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button type="button" onClick={() => openDetail(item)} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"><Eye className="h-3.5 w-3.5" />Periksa</button>
+                        <button type="button" onClick={() => setConfirmDelete(item)} className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50" title="Hapus Pengajuan"><Trash2 className="h-4 w-4" /></button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -273,7 +284,7 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
             </div>
             {!selected.nomor_surat_terbit && (
               <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-teal-900">Terbitkan Nomor Surat Resmi ke Surat Keluar</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-teal-900">Terbitkan Surat Resmi ke Surat Keluar (Nomor Manual)</p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">Kode Khusus</label>
@@ -292,15 +303,39 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
                     <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs" />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-white px-3 py-2">
-                  <div><span className="text-[11px] text-slate-500">Pratinjau Nomor Resmi:</span><div className="font-mono text-xs font-bold text-emerald-900">{previewIssueNumber}</div></div>
-                  <button type="button" disabled={busy} onClick={handleIssueOfficialLetter} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Send className="h-3.5 w-3.5" />{busy ? 'Memproses...' : 'Terbitkan Nomor Resmi'}</button>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Nomor Surat Resmi (Input Manual) *</label>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      value={manualNomorSurat}
+                      onChange={(e) => setManualNomorSurat(e.target.value)}
+                      placeholder={`Contoh: 001/${issueKode}.Kwarwil-${konfigurasi.kode_wilayah || 'JTG'}/${issueKlas}/XII/${new Date().getFullYear()}`}
+                      className="flex-1 rounded-xl border border-teal-300 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                    />
+                    <button type="button" disabled={busy || !manualNomorSurat.trim()} onClick={handleIssueOfficialLetter} className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Send className="h-3.5 w-3.5" />{busy ? 'Memproses...' : 'Terbitkan Nomor Resmi'}</button>
+                  </div>
                 </div>
               </div>
             )}
             <div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Timeline Pengajuan</p><EsuratHistoryTimeline entries={selected.history} /></div>
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <button type="button" onClick={() => setConfirmDelete(selected)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><Trash2 className="h-3.5 w-3.5" />Hapus Pengajuan</button>
+            </div>
           </div>
         </EsuratModalShell>
+      )}
+
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title="Hapus Pengajuan Surat?"
+          message={`Pengajuan "${confirmDelete.nomor_pengajuan} — ${confirmDelete.perihal}" dari ${confirmDelete.org_name} akan dihapus permanen dari sistem dan Spreadsheet.`}
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={deleting}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
       )}
     </div>
   );

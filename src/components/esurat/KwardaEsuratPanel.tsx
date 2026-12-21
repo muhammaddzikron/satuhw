@@ -13,6 +13,7 @@ import {
   Eye,
   Edit3,
   FileText,
+  Trash2,
 } from 'lucide-react';
 import { KwardaPtmaEntity, User } from '../../types';
 import {
@@ -29,18 +30,23 @@ import {
   getTodayIsoDate,
   isValidSafeHttpUrl,
   mapJenisPengajuanToKodeKhusus,
+  normalizeEsuratOrgCode,
 } from '../../types/esurat';
 import {
   ESURAT_SYNC_CHANNEL,
   countUnreadDistribusiForOrg,
+  deleteEsuratPengajuan,
   fetchEsuratBundle,
   filterDistribusiForOrg,
   filterPengajuanForOrg,
   getCachedEsuratBundle,
   markEsuratDistribusiRead,
   submitEsuratPengajuan,
+  subscribeToOrgEsuratRealtime,
 } from '../../services/esuratService';
+import { markNotificationAsRead } from '../../utils/notificationUtils';
 import {
+  EsuratConfirmModal,
   EsuratCopyButton,
   EsuratDriveLinks,
   EsuratHistoryTimeline,
@@ -120,6 +126,8 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
   const [selectedDist, setSelectedDist] = useState<EsuratDistribusi | null>(null);
   const [selectedPengajuan, setSelectedPengajuan] = useState<EsuratPengajuan | null>(null);
   const [editingRevision, setEditingRevision] = useState<EsuratPengajuan | null>(null);
+  const [confirmDeletePengajuan, setConfirmDeletePengajuan] = useState<EsuratPengajuan | null>(null);
+  const [deletingPengajuan, setDeletingPengajuan] = useState(false);
   const [form, setForm] = useState<PengajuanFormState>(() => buildInitialForm(currentUser));
 
   const notify = useCallback((type: 'success' | 'error' | 'info', message: string) => {
@@ -136,15 +144,17 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
     [bundle.pengajuan, org.code],
   );
 
+  const normOrgCode = useMemo(() => normalizeEsuratOrgCode(org.code), [org.code]);
+
   const readDistIds = useMemo(() => {
     const set = new Set<string>();
     bundle.penerima.forEach((p) => {
-      if (p.org_code === org.code && p.is_read) {
+      if (normalizeEsuratOrgCode(p.org_code) === normOrgCode && p.is_read) {
         set.add(p.distribusi_id);
       }
     });
     return set;
-  }, [bundle.penerima, org.code]);
+  }, [bundle.penerima, normOrgCode]);
 
   const unreadInboxCount = useMemo(
     () => countUnreadDistribusiForOrg(bundle.distribusi, bundle.penerima, org.code, org.type),
@@ -184,23 +194,39 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
 
   useEffect(() => {
     refresh();
+    const unsubRealtime = subscribeToOrgEsuratRealtime(org.code, org.type, (liveBundle) => {
+      setBundle(liveBundle);
+    });
     const onSync = () => {
-      refresh();
+      const cached = getCachedEsuratBundle();
+      setBundle({
+        masuk: [],
+        keluar: [],
+        pengajuan: filterPengajuanForOrg(cached.pengajuan, org.code),
+        distribusi: filterDistribusiForOrg(cached.distribusi, org.code, org.type),
+        penerima: cached.penerima.filter((p) => normalizeEsuratOrgCode(p.org_code) === normOrgCode),
+        konfigurasi: cached.konfigurasi,
+        logs: [],
+      });
     };
     window.addEventListener(ESURAT_SYNC_CHANNEL, onSync);
     const interval = window.setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         refresh();
       }
-    }, 20000);
+    }, 30000);
     return () => {
+      unsubRealtime();
       window.removeEventListener(ESURAT_SYNC_CHANNEL, onSync);
       window.clearInterval(interval);
     };
-  }, [refresh]);
+  }, [refresh, org.code, org.type, normOrgCode]);
 
   const handleOpenDistribusi = async (dist: EsuratDistribusi) => {
     setSelectedDist(dist);
+    const userKey = currentUser?.email || currentUser?.id || '';
+    markNotificationAsRead(`org-esurat-dist-${dist.id}-${org.code}`, userKey);
+    markNotificationAsRead(`org-esurat-dist-${dist.id}-${normOrgCode}`, userKey);
     if (!readDistIds.has(dist.id)) {
       try {
         const updatedPenerima = await markEsuratDistribusiRead(dist, org, currentUser);
@@ -211,6 +237,35 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
       } catch {
         // ignore non-fatal mark-read failure
       }
+    }
+  };
+
+  const handleOpenPengajuanDetail = (item: EsuratPengajuan) => {
+    setSelectedPengajuan(item);
+    const userKey = currentUser?.email || currentUser?.id || '';
+    markNotificationAsRead(`org-esurat-status-${item.id}-${item.status}`, userKey);
+  };
+
+  const handleDeletePengajuan = async () => {
+    if (!confirmDeletePengajuan) return;
+    setDeletingPengajuan(true);
+    try {
+      await deleteEsuratPengajuan(confirmDeletePengajuan, currentUser);
+      setBundle((prev) => ({
+        ...prev,
+        pengajuan: prev.pengajuan.filter((p) => p.id !== confirmDeletePengajuan.id),
+      }));
+      if (selectedPengajuan?.id === confirmDeletePengajuan.id) setSelectedPengajuan(null);
+      if (editingRevision?.id === confirmDeletePengajuan.id) {
+        setEditingRevision(null);
+        setForm(buildInitialForm(currentUser));
+      }
+      notify('success', `Pengajuan ${confirmDeletePengajuan.nomor_pengajuan} berhasil dihapus.`);
+      setConfirmDeletePengajuan(null);
+    } catch (err: any) {
+      notify('error', err?.message || 'Gagal menghapus pengajuan surat.');
+    } finally {
+      setDeletingPengajuan(false);
     }
   };
 
@@ -387,6 +442,24 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
       </div>
 
       <EsuratToastBanner toast={toast} onDismiss={() => setToast(null)} />
+
+      {unreadInboxCount > 0 && activeTab !== 'inbox' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-2xs">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-400 text-emerald-950 font-extrabold">{unreadInboxCount}</span>
+            <p className="font-semibold">
+              Ada <strong>{unreadInboxCount} surat masuk baru</strong> dari Kwarwil HW Jawa Tengah yang belum dibaca. Notifikasi akan hilang otomatis setelah surat dibuka.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('inbox')}
+            className="rounded-xl bg-emerald-700 px-3 py-1.5 font-bold text-white hover:bg-emerald-800"
+          >
+            Buka Surat Masuk
+          </button>
+        </div>
+      )}
 
       {/* Sub-tab Navigation */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -786,12 +859,22 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
                       )}
                       <button
                         type="button"
-                        onClick={() => setSelectedPengajuan(item)}
+                        onClick={() => handleOpenPengajuanDetail(item)}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Detail
                       </button>
+                      {canManage && !item.nomor_surat_terbit && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePengajuan(item)}
+                          className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-100"
+                          title="Hapus Pengajuan"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -845,13 +928,25 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
                         <EsuratDriveLinks url={item.file_hasil_drive_url} compact />
                       </td>
                       <td className="px-4 py-3 align-top text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPengajuan(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          <Eye className="h-3 w-3" /> Detail
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPengajuanDetail(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Eye className="h-3 w-3" /> Detail
+                          </button>
+                          {canManage && !item.nomor_surat_terbit && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePengajuan(item)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                              title="Hapus Pengajuan"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -998,8 +1093,33 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
               <p className="mb-2 text-xs font-bold text-slate-800">Riwayat Proses</p>
               <EsuratHistoryTimeline entries={selectedPengajuan.history} />
             </div>
+
+            {canManage && !selectedPengajuan.nomor_surat_terbit && (
+              <div className="flex justify-end border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeletePengajuan(selectedPengajuan)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus Pengajuan
+                </button>
+              </div>
+            )}
           </div>
         </EsuratModalShell>
+      )}
+
+      {confirmDeletePengajuan && (
+        <EsuratConfirmModal
+          title="Hapus Pengajuan Surat?"
+          message={`Pengajuan "${confirmDeletePengajuan.nomor_pengajuan} — ${confirmDeletePengajuan.perihal}" akan dihapus permanen dari sistem dan Spreadsheet.`}
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={deletingPengajuan}
+          onConfirm={handleDeletePengajuan}
+          onCancel={() => setConfirmDeletePengajuan(null)}
+        />
       )}
     </div>
   );

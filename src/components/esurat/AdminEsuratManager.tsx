@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { User } from '../../types';
-import { EsuratBundle, formatEsuratDate, formatOfficialLetterNumber } from '../../types/esurat';
+import { EsuratBundle, formatEsuratDate } from '../../types/esurat';
 import {
   ESURAT_SYNC_CHANNEL,
   countAdminPendingPengajuan,
@@ -90,13 +90,19 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cfgForm.kode_wilayah.trim() || !cfgForm.format_nomor.trim()) return notify('error', 'Kode wilayah dan format nomor surat wajib diisi.');
+    if (!cfgForm.kode_wilayah.trim()) return notify('error', 'Kode wilayah wajib diisi.');
     setSavingCfg(true);
     try {
-      const updated = await saveEsuratKonfigurasi(cfgForm, currentUser);
+      const updated = await saveEsuratKonfigurasi(
+        {
+          ...cfgForm,
+          format_nomor: cfgForm.format_nomor?.trim() || 'MANUAL',
+        },
+        currentUser,
+      );
       setBundle((prev) => ({ ...prev, konfigurasi: updated }));
       setShowConfig(false);
-      notify('success', 'Konfigurasi penomoran & Google Drive E-Surat berhasil disimpan.');
+      notify('success', 'Konfigurasi E-Surat & Google Drive berhasil disimpan.');
     } catch (err: any) {
       notify('error', err?.message || 'Gagal menyimpan konfigurasi.');
     } finally {
@@ -113,15 +119,6 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
     { id: 'laporan', label: 'Laporan Persuratan', icon: BarChart3 },
   ];
 
-  const previewConfigFormat = formatOfficialLetterNumber({
-    seq: Math.max(1, (Number(cfgForm.nomor_urut_terakhir) || 0) + 1),
-    kodeSurat: 'SK',
-    kodeWilayah: cfgForm.kode_wilayah || 'JTG',
-    klasifikasi: 'D',
-    tahun: Number(cfgForm.tahun_aktif) || new Date().getFullYear(),
-    formatTemplate: cfgForm.format_nomor,
-  });
-
   return (
     <div className="w-full space-y-5">
       <div className="rounded-2xl border border-emerald-900/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-lg">
@@ -131,7 +128,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Sistem Administrasi Persuratan Terintegrasi</p>
               <h2 className="text-xl sm:text-2xl font-bold">E-Surat Kwarwil HW Jawa Tengah</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-emerald-100/90">Kode wilayah aktif: <strong className="text-white">{bundle.konfigurasi.kode_wilayah}</strong> • Tahun aktif: <strong className="text-white">{bundle.konfigurasi.tahun_aktif}</strong> • Tersinkron realtime ke Google Spreadsheet</p>
+              <p className="mt-0.5 text-xs sm:text-sm text-emerald-100/90">Kode wilayah: <strong className="text-white">{bundle.konfigurasi.kode_wilayah}</strong> • Tahun aktif: <strong className="text-white">{bundle.konfigurasi.tahun_aktif}</strong> • Penomoran: <strong className="text-amber-300">Manual</strong> • Tersinkron realtime</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -175,24 +172,23 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
         {activeTab === 'keluar' && <EsuratKeluarTab items={bundle.keluar} konfigurasi={bundle.konfigurasi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
         {activeTab === 'pengajuan' && <EsuratPengajuanTab items={bundle.pengajuan} keluarItems={bundle.keluar} konfigurasi={bundle.konfigurasi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
         {activeTab === 'distribusi' && <EsuratDistribusiTab items={bundle.distribusi} penerima={bundle.penerima} keluarItems={bundle.keluar} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
-        {activeTab === 'arsip' && <EsuratArsipTab masuk={bundle.masuk} keluar={bundle.keluar} />}
-        {activeTab === 'laporan' && <EsuratLaporanTab masuk={bundle.masuk} keluar={bundle.keluar} pengajuan={bundle.pengajuan} distribusi={bundle.distribusi} currentUser={currentUser} onNotify={notify} />}
+        {activeTab === 'arsip' && <EsuratArsipTab masuk={bundle.masuk} keluar={bundle.keluar} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
+        {activeTab === 'laporan' && <EsuratLaporanTab masuk={bundle.masuk} keluar={bundle.keluar} pengajuan={bundle.pengajuan} distribusi={bundle.distribusi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
       </div>
 
       {showConfig && (
-        <EsuratModalShell title="Konfigurasi Penomoran & Google Drive E-Surat" subtitle="Khusus Super Admin Kwarwil" onClose={() => setShowConfig(false)} maxWidthClass="max-w-2xl">
+        <EsuratModalShell title="Konfigurasi E-Surat & Google Drive" subtitle="Khusus Super Admin Kwarwil" onClose={() => setShowConfig(false)} maxWidthClass="max-w-2xl">
           <form onSubmit={handleSaveConfig} className="space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Pratinjau Format Nomor Surat</p>
-              <p className="mt-0.5 font-mono text-sm font-bold text-emerald-950">{previewConfigFormat}</p>
-              <p className="mt-1 text-[11px] text-emerald-800">Token: <code>{'{NO}'}</code>, <code>{'{KODE}'}</code>, <code>{'{WILAYAH}'}</code>, <code>{'{KLAS}'}</code>, <code>{'{BLN}'}</code>, <code>{'{THN}'}</code>.</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Mode Penomoran Manual Aktif</p>
+              <p className="mt-1 text-xs leading-relaxed text-emerald-900">
+                Sistem tidak lagi membuat nomor surat secara otomatis. Nomor surat resmi diketik secara <strong>manual</strong> oleh Admin saat membuat atau menerbitkan Surat Keluar maupun saat memproses Pengajuan Surat.
+              </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div><label className="mb-1 block text-xs font-semibold text-slate-700">Kode Wilayah Resmi *</label><input required type="text" value={cfgForm.kode_wilayah} onChange={(e) => setCfgForm({ ...cfgForm, kode_wilayah: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
               <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tahun Aktif</label><input type="number" value={cfgForm.tahun_aktif} onChange={(e) => setCfgForm({ ...cfgForm, tahun_aktif: Number(e.target.value) || new Date().getFullYear() })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
-              <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Template Format Nomor *</label><input required type="text" value={cfgForm.format_nomor} onChange={(e) => setCfgForm({ ...cfgForm, format_nomor: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs" /></div>
-              <div><label className="mb-1 block text-xs font-semibold text-slate-700">Nomor Urut Terakhir (Tahun Aktif)</label><input type="number" min={0} value={cfgForm.nomor_urut_terakhir} onChange={(e) => setCfgForm({ ...cfgForm, nomor_urut_terakhir: Math.max(0, Number(e.target.value) || 0) })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
-              <div><label className="mb-1 block text-xs font-semibold text-slate-700">Nama Instansi</label><input type="text" value={cfgForm.nama_instansi} onChange={(e) => setCfgForm({ ...cfgForm, nama_instansi: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+              <div className="sm:col-span-2"><label className="mb-1 block text-xs font-semibold text-slate-700">Nama Instansi</label><input type="text" value={cfgForm.nama_instansi} onChange={(e) => setCfgForm({ ...cfgForm, nama_instansi: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
             </div>
             <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-2">
               <div className="sm:col-span-2 text-xs font-bold text-slate-700">Tautan Folder Google Drive E-Surat (Opsional)</div>

@@ -132,6 +132,7 @@ export const EsuratMasukTab: React.FC<Props> = ({
     setDeleting(true);
     try {
       await deleteEsuratMasuk(confirmDelete.id, currentUser);
+      if (detail?.id === confirmDelete.id) setDetail(null);
       setConfirmDelete(null);
       await onRefresh();
       onNotify('success', 'Surat masuk berhasil dihapus.');
@@ -325,6 +326,9 @@ export const EsuratMasukTab: React.FC<Props> = ({
             {detail.ringkasan && <div><p className="text-xs font-semibold text-slate-500">Ringkasan</p><p className="mt-1 whitespace-pre-line text-slate-700">{detail.ringkasan}</p></div>}
             {detail.catatan && <div><p className="text-xs font-semibold text-slate-500">Catatan / Disposisi</p><p className="mt-1 whitespace-pre-line text-slate-700">{detail.catatan}</p></div>}
             <div><p className="mb-1.5 text-xs font-semibold text-slate-500">Dokumen Surat</p><EsuratDriveLinks url={detail.drive_url} fileName={detail.drive_file_name} /></div>
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <button type="button" onClick={() => setConfirmDelete(detail)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><Trash2 className="h-3.5 w-3.5" />Hapus Surat Masuk</button>
+            </div>
           </div>
         </EsuratModalShell>
       )}

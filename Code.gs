@@ -616,13 +616,19 @@ function doPost(e) {
       return handleSaveEsuratKeluar(data.record || data, Boolean(data.publish));
     }
     if (action == 'deleteEsuratKeluar') {
-      return handleDeleteEsuratRow('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, data.id, true);
+      return handleDeleteEsuratKeluar(data.id);
     }
     if (action == 'saveEsuratPengajuan') {
       return handleSaveEsuratPengajuan(data.record || data);
     }
+    if (action == 'deleteEsuratPengajuan') {
+      return handleDeleteEsuratRow('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_, data.id, false);
+    }
     if (action == 'saveEsuratDistribusi') {
       return handleSaveEsuratDistribusi(data.record || data, data.recipients || []);
+    }
+    if (action == 'deleteEsuratDistribusi') {
+      return handleDeleteEsuratDistribusi(data.id);
     }
     if (action == 'markEsuratRead') {
       return handleMarkEsuratRead(data);
@@ -9976,6 +9982,16 @@ function esuratSerializeCell_(val) {
   return val;
 }
 
+function esuratNormalizeOrgCode_(code) {
+  var raw = String(code === null || code === undefined ? '' : code).trim();
+  if (!raw) return '';
+  if (/^\d+$/.test(raw)) {
+    while (raw.length < 2) raw = '0' + raw;
+    return raw;
+  }
+  return raw.toUpperCase();
+}
+
 function esuratUpsertRow_(sheetName, headers, record) {
   ensureHeaders(sheetName, headers);
   var sheet = getSheet(sheetName);
@@ -9984,7 +10000,13 @@ function esuratUpsertRow_(sheetName, headers, record) {
   var values = sheet.getDataRange().getValues();
   var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
   var idIdx = headerRow.indexOf('id');
-  var rowData = headers.map(function(h) { return esuratSerializeCell_(record[h]); });
+  var rowData = headers.map(function(h) {
+    if (h === 'org_code' || h === 'org_code_terkait') {
+      var oc = esuratNormalizeOrgCode_(record[h]);
+      return oc ? "'" + oc : '';
+    }
+    return esuratSerializeCell_(record[h]);
+  });
   if (idIdx !== -1) {
     for (var r = 1; r < values.length; r++) {
       if (String(values[r][idIdx] || '').trim() === id) {
@@ -9997,6 +10019,48 @@ function esuratUpsertRow_(sheetName, headers, record) {
   sheet.appendRow(rowData);
   SpreadsheetApp.flush();
   return record;
+}
+
+function esuratBatchUpsertRows_(sheetName, headers, records) {
+  if (!Array.isArray(records) || records.length === 0) return 0;
+  ensureHeaders(sheetName, headers);
+  var sheet = getSheet(sheetName);
+  var values = sheet.getDataRange().getValues();
+  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
+  var idIdx = headerRow.indexOf('id');
+  var rowIndexById = {};
+  if (idIdx !== -1) {
+    for (var r = 1; r < values.length; r++) {
+      var existingId = String(values[r][idIdx] || '').trim();
+      if (existingId) rowIndexById[existingId] = r + 1;
+    }
+  }
+  var toAppend = [];
+  var count = 0;
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    if (!rec || !rec.id) continue;
+    var id = String(rec.id).trim();
+    var rowData = headers.map(function(h) {
+      if (h === 'org_code' || h === 'org_code_terkait') {
+        var oc = esuratNormalizeOrgCode_(rec[h]);
+        return oc ? "'" + oc : '';
+      }
+      return esuratSerializeCell_(rec[h]);
+    });
+    if (rowIndexById[id]) {
+      sheet.getRange(rowIndexById[id], 1, 1, rowData.length).setValues([rowData]);
+    } else {
+      toAppend.push(rowData);
+    }
+    count += 1;
+  }
+  if (toAppend.length > 0) {
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, toAppend.length, headers.length).setValues(toAppend);
+  }
+  SpreadsheetApp.flush();
+  return count;
 }
 
 function esuratReadAll_(sheetName, headers) {
@@ -10073,7 +10137,7 @@ function esuratGetKonfigObject_() {
 }
 
 function handleGetEsuratBundle(orgCode, orgType) {
-  var code = String(orgCode || '').trim();
+  var code = esuratNormalizeOrgCode_(orgCode);
   var typeLower = String(orgType || '').toLowerCase();
   var konfigurasi = esuratGetKonfigObject_();
   var pengajuan = esuratReadAll_('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_);
@@ -10081,16 +10145,16 @@ function handleGetEsuratBundle(orgCode, orgType) {
   var penerima = esuratReadAll_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
 
   if (code) {
-    pengajuan = pengajuan.filter(function(p) { return String(p.org_code || '').trim() === code; });
-    penerima = penerima.filter(function(p) { return String(p.org_code || '').trim() === code; });
+    pengajuan = pengajuan.filter(function(p) { return esuratNormalizeOrgCode_(p.org_code) === code; });
+    penerima = penerima.filter(function(p) { return esuratNormalizeOrgCode_(p.org_code) === code; });
     distribusi = distribusi.filter(function(d) {
-      var scope = String(d.target_scope || 'all').toLowerCase();
-      if (scope === 'all') return true;
+      var scope = String(d.target_scope || 'all').toLowerCase().trim();
+      if (scope === 'all' || scope === 'semua') return true;
       if (scope === 'kwarda' && typeLower.indexOf('kwarda') !== -1) return true;
       if (scope === 'ptma' && typeLower.indexOf('ptma') !== -1) return true;
       var codes = [];
       try { codes = typeof d.target_org_codes === 'string' ? JSON.parse(d.target_org_codes) : (d.target_org_codes || []); } catch (e) { codes = []; }
-      return codes.indexOf(code) !== -1;
+      return codes.map(esuratNormalizeOrgCode_).indexOf(code) !== -1;
     });
     return responseOk({
       masuk: [],
@@ -10138,45 +10202,31 @@ function handleSaveEsuratKeluar(record, shouldPublish) {
         break;
       }
     }
-    var alreadyLocked = existing && (existing.nomor_terkunci === true || existing.nomor_terkunci === 'true' || Number(existing.nomor_urut) > 0);
+    var alreadyLocked = existing && (existing.nomor_terkunci === true || existing.nomor_terkunci === 'true');
     if (alreadyLocked) {
       record.nomor_surat = existing.nomor_surat;
-      record.nomor_urut = Number(existing.nomor_urut);
+      record.nomor_urut = Number(existing.nomor_urut) || 0;
       record.kode_surat = existing.kode_surat;
       record.kode_wilayah = existing.kode_wilayah;
       record.tahun = Number(existing.tahun);
       record.bulan_romawi = existing.bulan_romawi;
       record.nomor_terkunci = true;
-    } else if (shouldPublish) {
-      var cfg = esuratGetKonfigObject_();
-      var year = Number(record.tahun) || new Date().getFullYear();
-      var maxSeq = 0;
-      for (var j = 0; j < existingRows.length; j++) {
-        if (Number(existingRows[j].tahun) === year && Number(existingRows[j].nomor_urut) > maxSeq) {
-          maxSeq = Number(existingRows[j].nomor_urut);
+    } else if (record.manual_nomor === true || !shouldPublish) {
+      record.nomor_surat = String(record.nomor_surat || '').trim();
+      record.nomor_urut = Number(record.nomor_urut) || 0;
+      if (record.status === 'terbit' || record.status === 'arsip') {
+        if (!record.nomor_surat) {
+          return responseError('Nomor surat resmi wajib diisi secara manual sebelum diterbitkan.');
         }
+        record.nomor_terkunci = true;
+      } else {
+        record.nomor_terkunci = false;
       }
-      var perTahun = cfg.nomor_urut_per_tahun || {};
-      var cfgSeq = Number(perTahun[String(year)]) || (Number(cfg.tahun_aktif) === year ? Number(cfg.nomor_urut_terakhir) : 0);
-      var nextSeq = Math.max(maxSeq, cfgSeq) + 1;
-      var tglParts = String(record.tanggal_surat || '').split('-');
-      var monthNum = tglParts.length >= 2 ? Number(tglParts[1]) : (new Date().getMonth() + 1);
-      var bulanRomawi = esuratRomanMonth_(monthNum);
-      record.nomor_urut = nextSeq;
-      record.kode_wilayah = cfg.kode_wilayah;
-      record.bulan_romawi = bulanRomawi;
-      record.tahun = year;
-      record.nomor_surat = esuratFormatNumber_(nextSeq, record.kode_surat, cfg.kode_wilayah, record.klasifikasi, bulanRomawi, year, cfg.format_nomor);
+    } else if (shouldPublish && String(record.nomor_surat || '').trim()) {
+      record.nomor_surat = String(record.nomor_surat || '').trim();
+      record.nomor_urut = Number(record.nomor_urut) || 0;
       record.nomor_terkunci = true;
       record.status = record.status === 'arsip' ? 'arsip' : 'terbit';
-      perTahun[String(year)] = nextSeq;
-      cfg.nomor_urut_per_tahun = perTahun;
-      if (year >= Number(cfg.tahun_aktif)) {
-        cfg.tahun_aktif = year;
-        cfg.nomor_urut_terakhir = Math.max(Number(cfg.nomor_urut_terakhir) || 0, nextSeq);
-      }
-      cfg.updated_at = new Date().toISOString();
-      esuratUpsertRow_('ESURAT_KONFIGURASI', ESURAT_KONFIGURASI_HEADERS_, cfg);
     }
     var saved = esuratUpsertRow_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, record);
     return responseOk({ success: true, data: saved });
@@ -10208,6 +10258,36 @@ function handleDeleteEsuratRow(sheetName, headers, id, forbidLocked) {
   return responseOk({ success: true, deleted: false });
 }
 
+function esuratDeleteRowsByField_(sheetName, headers, fieldName, targetVal) {
+  var cleanTarget = String(targetVal || '').trim();
+  if (!cleanTarget) return 0;
+  ensureHeaders(sheetName, headers);
+  var sheet = getSheet(sheetName);
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return 0;
+  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
+  var colIdx = headerRow.indexOf(fieldName);
+  if (colIdx === -1) return 0;
+  var deleted = 0;
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][colIdx] || '').trim() === cleanTarget) {
+      sheet.deleteRow(r + 1);
+      deleted++;
+    }
+  }
+  if (deleted > 0) SpreadsheetApp.flush();
+  return deleted;
+}
+
+function handleDeleteEsuratKeluar(id) {
+  var targetId = String(id || '').trim();
+  if (!targetId) return responseError('ID surat keluar tidak valid.');
+  var deletedKeluar = esuratDeleteRowsByField_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, 'id', targetId);
+  var deletedDist = esuratDeleteRowsByField_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, 'surat_keluar_id', targetId);
+  var deletedPenerima = esuratDeleteRowsByField_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, 'surat_keluar_id', targetId);
+  return responseOk({ success: true, deleted: deletedKeluar > 0, deletedDistribusi: deletedDist, deletedPenerima: deletedPenerima });
+}
+
 function handleSaveEsuratPengajuan(record) {
   var saved = esuratUpsertRow_('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_, record);
   return responseOk({ success: true, data: saved });
@@ -10216,13 +10296,17 @@ function handleSaveEsuratPengajuan(record) {
 function handleSaveEsuratDistribusi(record, recipients) {
   var saved = esuratUpsertRow_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, record);
   if (Array.isArray(recipients) && recipients.length > 0) {
-    recipients.forEach(function(rp) {
-      if (rp && rp.id) {
-        esuratUpsertRow_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, rp);
-      }
-    });
+    esuratBatchUpsertRows_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, recipients);
   }
   return responseOk({ success: true, data: saved });
+}
+
+function handleDeleteEsuratDistribusi(id) {
+  var targetId = String(id || '').trim();
+  if (!targetId) return responseError('ID distribusi tidak valid.');
+  var deletedDist = esuratDeleteRowsByField_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, 'id', targetId);
+  var deletedPenerima = esuratDeleteRowsByField_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, 'distribusi_id', targetId);
+  return responseOk({ success: true, deleted: deletedDist > 0, deletedPenerima: deletedPenerima });
 }
 
 function handleMarkEsuratRead(data) {

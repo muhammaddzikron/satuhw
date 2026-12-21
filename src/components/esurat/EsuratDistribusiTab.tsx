@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Clock, Eye, Plus, Search, Send, Users } from 'lucide-react';
+import { CheckCircle2, Clock, Eye, Plus, Search, Send, Trash2, Users } from 'lucide-react';
 import { User } from '../../types';
 import {
   ESURAT_TARGET_SCOPE_LABELS,
@@ -9,9 +9,9 @@ import {
   EsuratTargetScope,
   formatEsuratDate,
 } from '../../types/esurat';
-import { distributeEsurat } from '../../services/esuratService';
+import { deleteEsuratDistribusi, distributeEsurat } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
-import { EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
+import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
 
 interface Props {
   items: EsuratDistribusi[];
@@ -35,6 +35,8 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
   const [driveUrlOverride, setDriveUrlOverride] = useState('');
   const [sending, setSending] = useState(false);
   const [recapItem, setRecapItem] = useState<EsuratDistribusi | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<EsuratDistribusi | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -76,6 +78,22 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
       onNotify('error', err?.message || 'Gagal mendistribusikan surat.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await deleteEsuratDistribusi(confirmDelete, currentUser);
+      if (recapItem?.id === confirmDelete.id) setRecapItem(null);
+      setConfirmDelete(null);
+      await onRefresh();
+      onNotify('success', `Distribusi surat ${confirmDelete.nomor_surat} berhasil dihapus.`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menghapus distribusi surat.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -131,7 +149,10 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
                       </td>
                       <td className="px-4 py-3 align-top"><EsuratDriveLinks url={item.drive_url} fileName={item.drive_file_name} compact /></td>
                       <td className="px-4 py-3 text-right align-top">
-                        <button type="button" onClick={() => setRecapItem(item)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"><Eye className="h-3.5 w-3.5" />Rekap</button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button type="button" onClick={() => setRecapItem(item)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"><Eye className="h-3.5 w-3.5" />Rekap</button>
+                          <button type="button" onClick={() => setConfirmDelete(item)} className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50" title="Hapus Distribusi"><Trash2 className="h-4 w-4" /></button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -220,8 +241,23 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
                 </tbody>
               </table>
             </div>
+            <div className="flex justify-end border-t border-slate-200 pt-3">
+              <button type="button" onClick={() => setConfirmDelete(recapItem)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><Trash2 className="h-3.5 w-3.5" />Hapus Distribusi</button>
+            </div>
           </div>
         </EsuratModalShell>
+      )}
+
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title="Hapus Distribusi Surat?"
+          message={`Distribusi "${confirmDelete.nomor_surat} — ${confirmDelete.judul_surat}" beserta seluruh data penerima (${confirmDelete.total_penerima} organisasi) akan dihapus permanen dari dasbor Kwarda/PTMA dan Spreadsheet.`}
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={deleting}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
       )}
     </div>
   );

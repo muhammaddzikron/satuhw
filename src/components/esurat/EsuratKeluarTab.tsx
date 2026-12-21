@@ -9,9 +9,7 @@ import {
   EsuratKodeKhusus,
   EsuratKonfigurasi,
   formatEsuratDate,
-  formatOfficialLetterNumber,
   getTodayIsoDate,
-  parseDateParts,
 } from '../../types/esurat';
 import { deleteEsuratKeluar, saveEsuratKeluar } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
@@ -34,6 +32,7 @@ interface Props {
 
 const emptyForm = () => ({
   id: '',
+  nomor_surat: '',
   kode_surat: 'SK' as EsuratKodeKhusus,
   klasifikasi: 'A' as EsuratKlasifikasiCode,
   tanggal_surat: getTodayIsoDate(),
@@ -60,6 +59,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
   const [detail, setDetail] = useState<EsuratKeluar | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<EsuratKeluar | null>(null);
   const [confirmPublish, setConfirmPublish] = useState<EsuratKeluar | null>(null);
+  const [publishManualNomor, setPublishManualNomor] = useState('');
   const [confirmArchive, setConfirmArchive] = useState<EsuratKeluar | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,27 +83,6 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
     });
   }, [items, search, yearFilter, statusFilter]);
 
-  const previewNextNumber = useMemo(() => {
-    const parts = parseDateParts(form.tanggal_surat);
-    const maxFromExisting = items
-      .filter((k) => k.tahun === parts.year && k.nomor_urut > 0)
-      .reduce((acc, k) => Math.max(acc, k.nomor_urut), 0);
-    const cfgLast = Math.max(
-      0,
-      Number(konfigurasi.nomor_urut_per_tahun?.[String(parts.year)]) ||
-        (konfigurasi.tahun_aktif === parts.year ? konfigurasi.nomor_urut_terakhir : 0),
-    );
-    return formatOfficialLetterNumber({
-      seq: Math.max(maxFromExisting, cfgLast) + 1,
-      kodeSurat: form.kode_surat,
-      kodeWilayah: konfigurasi.kode_wilayah,
-      klasifikasi: form.klasifikasi,
-      tanggalSurat: form.tanggal_surat,
-      tahun: parts.year,
-      formatTemplate: konfigurasi.format_nomor,
-    });
-  }, [form, items, konfigurasi]);
-
   const openCreate = () => {
     setEditingLocked(null);
     setForm(emptyForm());
@@ -114,6 +93,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
     setEditingLocked(item.nomor_terkunci ? item : null);
     setForm({
       id: item.id,
+      nomor_surat: item.nomor_surat || '',
       kode_surat: item.kode_surat,
       klasifikasi: item.klasifikasi,
       tanggal_surat: item.tanggal_surat,
@@ -130,9 +110,18 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
     setShowForm(true);
   };
 
+  const openPublishModal = (item: EsuratKeluar) => {
+    setPublishManualNomor(item.nomor_surat || '');
+    setConfirmPublish(item);
+  };
+
   const handleSave = async (publish: boolean) => {
     if (!form.perihal.trim() || !form.tujuan.trim()) {
       onNotify('error', 'Perihal dan tujuan surat keluar wajib diisi.');
+      return;
+    }
+    if (publish && !editingLocked && !form.nomor_surat.trim()) {
+      onNotify('error', 'Nomor surat resmi wajib diisi secara manual sebelum menerbitkan surat.');
       return;
     }
     setSaving(true);
@@ -141,8 +130,10 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
       const saved = await saveEsuratKeluar(
         {
           ...form,
+          nomor_surat: form.nomor_surat.trim(),
           org_name_terkait: selectedOrg ? selectedOrg.name : form.org_name_terkait,
           publish: editingLocked ? false : publish,
+          manual_nomor: true,
           status: editingLocked ? editingLocked.status : publish ? 'terbit' : 'draft',
         },
         currentUser,
@@ -155,7 +146,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
           ? `Surat resmi diterbitkan dengan nomor ${saved.nomor_surat}.`
           : editingLocked
           ? 'Perubahan metadata surat keluar berhasil disimpan (nomor resmi tetap terkunci).'
-          : 'Draft surat keluar berhasil disimpan tanpa mengambil nomor urut resmi.',
+          : 'Draft surat keluar berhasil disimpan.',
       );
     } catch (err: any) {
       onNotify('error', err?.message || 'Gagal menyimpan surat keluar.');
@@ -166,11 +157,17 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
 
   const handlePublishDraft = async () => {
     if (!confirmPublish) return;
+    const cleanNomor = publishManualNomor.trim();
+    if (!cleanNomor) {
+      onNotify('error', 'Nomor surat resmi wajib diisi secara manual sebelum menerbitkan draft.');
+      return;
+    }
     setBusy(true);
     try {
       const saved = await saveEsuratKeluar(
         {
           id: confirmPublish.id,
+          nomor_surat: cleanNomor,
           kode_surat: confirmPublish.kode_surat,
           klasifikasi: confirmPublish.klasifikasi,
           tanggal_surat: confirmPublish.tanggal_surat,
@@ -185,11 +182,13 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
           drive_file_name: confirmPublish.drive_file_name,
           pengajuan_id: confirmPublish.pengajuan_id,
           publish: true,
+          manual_nomor: true,
           status: 'terbit',
         },
         currentUser,
       );
       setConfirmPublish(null);
+      setPublishManualNomor('');
       await onRefresh();
       onNotify('success', `Draft berhasil diterbitkan dengan nomor resmi ${saved.nomor_surat}.`);
     } catch (err: any) {
@@ -238,11 +237,17 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
     setBusy(true);
     try {
       await deleteEsuratKeluar(confirmDelete, currentUser);
+      if (detail?.id === confirmDelete.id) setDetail(null);
       setConfirmDelete(null);
       await onRefresh();
-      onNotify('success', 'Draft surat keluar berhasil dihapus.');
+      onNotify(
+        'success',
+        confirmDelete.status === 'draft'
+          ? 'Draft surat keluar berhasil dihapus.'
+          : `Surat keluar ${confirmDelete.nomor_surat || confirmDelete.perihal} berhasil dihapus.`,
+      );
     } catch (err: any) {
-      onNotify('error', err?.message || 'Gagal menghapus draft surat keluar.');
+      onNotify('error', err?.message || 'Gagal menghapus surat keluar.');
     } finally {
       setBusy(false);
     }
@@ -320,15 +325,20 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
                       <div className="inline-flex items-center gap-1">
                         <button type="button" onClick={() => setDetail(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700" title="Detail & Riwayat"><Eye className="h-4 w-4" /></button>
                         {item.status === 'draft' && !item.nomor_terkunci && (
-                          <button type="button" onClick={() => setConfirmPublish(item)} className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100" title="Terbitkan Nomor Resmi"><Send className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => openPublishModal(item)} className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100" title="Terbitkan dengan Nomor Manual"><Send className="h-4 w-4" /></button>
                         )}
                         <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700" title={item.nomor_terkunci ? 'Edit Metadata' : 'Edit Draft'}><Pencil className="h-4 w-4" /></button>
                         {item.status === 'terbit' && (
                           <button type="button" onClick={() => setConfirmArchive(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100" title="Arsipkan"><Archive className="h-4 w-4" /></button>
                         )}
-                        {!item.nomor_terkunci && (
-                          <button type="button" onClick={() => setConfirmDelete(item)} className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50" title="Hapus Draft"><Trash2 className="h-4 w-4" /></button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(item)}
+                          className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                          title={item.status === 'draft' ? 'Hapus Draft' : 'Hapus Surat Keluar'}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -340,17 +350,31 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
       </div>
 
       {showForm && (
-        <EsuratModalShell title={editingLocked ? 'Edit Metadata Surat Terbit' : form.id ? 'Edit Draft Surat Keluar' : 'Buat Surat Keluar'} subtitle="Penomoran Otomatis & Terkunci Kwarwil" onClose={() => setShowForm(false)} maxWidthClass="max-w-3xl">
+        <EsuratModalShell title={editingLocked ? 'Edit Metadata Surat Terbit' : form.id ? 'Edit Draft Surat Keluar' : 'Buat Surat Keluar'} subtitle="Penomoran Manual Resmi Kwarwil" onClose={() => setShowForm(false)} maxWidthClass="max-w-3xl">
           <div className="space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">{editingLocked ? 'Nomor Resmi Terkunci (Permanen)' : 'Pratinjau Nomor Resmi Berikutnya'}</p>
-                  <p className="mt-0.5 font-mono text-sm font-bold text-emerald-950">{editingLocked ? editingLocked.nomor_surat : previewNextNumber}</p>
-                </div>
-                {editingLocked && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white"><Lock className="h-3 w-3" /> Terkunci</span>}
+                <label className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                  {editingLocked ? 'Nomor Resmi Terkunci (Permanen)' : 'Nomor Surat Resmi (Input Manual)'}
+                </label>
+                {editingLocked && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-0.5 text-[11px] font-semibold text-white"><Lock className="h-3 w-3" /> Terkunci</span>}
               </div>
-              {!editingLocked && <p className="mt-1.5 text-[11px] text-emerald-800">Menyimpan sebagai <strong>Draft</strong> tidak memotong nomor urut. Nomor dikunci permanen hanya saat Anda menekan <strong>Terbitkan Resmi</strong>.</p>}
+              {editingLocked ? (
+                <p className="mt-1 font-mono text-sm font-bold text-emerald-950">{editingLocked.nomor_surat}</p>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={form.nomor_surat}
+                    onChange={(e) => setForm({ ...form, nomor_surat: e.target.value })}
+                    placeholder={`Contoh: 001/${form.kode_surat}.Kwarwil-${konfigurasi.kode_wilayah || 'JTG'}/${form.klasifikasi}/XII/${new Date().getFullYear()}`}
+                    className="mt-2 w-full rounded-xl border border-emerald-300 bg-white px-3 py-2.5 font-mono text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200"
+                  />
+                  <p className="mt-1.5 text-[11px] text-emerald-800">
+                    Ketik nomor surat secara manual sesuai buku agenda resmi. Boleh dikosongkan jika disimpan sebagai <strong>Draft</strong>; <strong>wajib diisi</strong> saat menekan <strong>Terbitkan Resmi</strong>.
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -421,9 +445,46 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
         </EsuratModalShell>
       )}
 
-      {confirmPublish && <EsuratConfirmModal title="Terbitkan Nomor Resmi?" message={`Draft "${confirmPublish.perihal}" akan diterbitkan dan diberi nomor urut resmi permanen yang tidak dapat diubah atau dihapus.`} confirmLabel="Terbitkan Sekarang" loading={busy} onConfirm={handlePublishDraft} onCancel={() => setConfirmPublish(null)} />}
+      {confirmPublish && (
+        <EsuratModalShell title="Terbitkan Surat Resmi (Nomor Manual)" subtitle={confirmPublish.perihal} onClose={() => setConfirmPublish(null)} maxWidthClass="max-w-md">
+          <div className="space-y-4">
+            <p className="text-xs leading-relaxed text-slate-600">
+              Masukkan <strong>Nomor Surat Resmi</strong> secara manual sebelum menerbitkan draft ini. Setelah terbit, nomor resmi akan terkunci agar konsisten di seluruh dokumen distribusi.
+            </p>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">Nomor Surat Resmi *</label>
+              <input
+                type="text"
+                autoFocus
+                value={publishManualNomor}
+                onChange={(e) => setPublishManualNomor(e.target.value)}
+                placeholder={`Contoh: 002/${confirmPublish.kode_surat}.Kwarwil-${konfigurasi.kode_wilayah || 'JTG'}/${confirmPublish.klasifikasi}/XII/${confirmPublish.tahun}`}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm font-semibold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button type="button" disabled={busy} onClick={() => setConfirmPublish(null)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Batal</button>
+              <button type="button" disabled={busy || !publishManualNomor.trim()} onClick={handlePublishDraft} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Send className="h-4 w-4" />{busy ? 'Menerbitkan...' : 'Terbitkan Resmi'}</button>
+            </div>
+          </div>
+        </EsuratModalShell>
+      )}
       {confirmArchive && <EsuratConfirmModal title="Arsipkan Surat Keluar?" message={`Surat resmi ${confirmArchive.nomor_surat} akan dipindahkan ke status Arsip dengan tetap mempertahankan nomor resminya.`} confirmLabel="Arsipkan" loading={busy} onConfirm={handleArchive} onCancel={() => setConfirmArchive(null)} />}
-      {confirmDelete && <EsuratConfirmModal title="Hapus Draft Surat?" message={`Draft "${confirmDelete.perihal}" akan dihapus permanen.`} confirmLabel="Hapus Draft" danger loading={busy} onConfirm={handleDelete} onCancel={() => setConfirmDelete(null)} />}
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title={confirmDelete.status === 'draft' ? 'Hapus Draft Surat?' : 'Hapus Surat Keluar?'}
+          message={
+            confirmDelete.status === 'draft'
+              ? `Draft "${confirmDelete.perihal}" akan dihapus permanen dari sistem dan Spreadsheet.`
+              : `Surat keluar resmi "${confirmDelete.nomor_surat || confirmDelete.perihal} — ${confirmDelete.perihal}" beserta riwayat distribusi terkait (jika ada) akan dihapus permanen.`
+          }
+          confirmLabel="Hapus Permanen"
+          danger
+          loading={busy}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </div>
   );
 };
