@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock, Eye, Plus, Search, Send, Trash2, Users } from 'lucide-react';
 import { User } from '../../types';
 import {
@@ -20,9 +20,11 @@ interface Props {
   currentUser?: User | null;
   onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+  initialKeluarId?: string | null;
+  onConsumeInitialKeluar?: () => void;
 }
 
-export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarItems, currentUser, onRefresh, onNotify }) => {
+export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarItems, currentUser, onRefresh, onNotify, initialKeluarId, onConsumeInitialKeluar }) => {
   const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
   const publishableKeluar = useMemo(() => keluarItems.filter((k) => k.status === 'terbit' || k.status === 'arsip'), [keluarItems]);
   const [search, setSearch] = useState('');
@@ -54,14 +56,26 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
     return { total: rows.length, read: rows.filter((p) => p.is_read).length };
   };
 
-  const openCreate = () => {
-    setSelectedKeluarId(publishableKeluar[0]?.id || '');
+  const openCreate = (preselectId?: string) => {
+    setSelectedKeluarId(preselectId || publishableKeluar[0]?.id || '');
     setTargetScope('all');
     setSelectedOrgCodes([]);
     setCatatan('');
     setDriveUrlOverride('');
     setShowForm(true);
   };
+
+  useEffect(() => {
+    if (initialKeluarId) {
+      setSelectedKeluarId(initialKeluarId);
+      setTargetScope('all');
+      setSelectedOrgCodes([]);
+      setCatatan('');
+      setDriveUrlOverride('');
+      setShowForm(true);
+      onConsumeInitialKeluar?.();
+    }
+  }, [initialKeluarId, onConsumeInitialKeluar]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +123,7 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor surat, perihal, kategori distribusi..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
         </div>
-        <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Plus className="h-4 w-4" />Distribusi Surat Baru</button>
+        <button type="button" onClick={() => openCreate()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Plus className="h-4 w-4" />Distribusi Surat Baru</button>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

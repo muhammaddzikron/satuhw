@@ -48,6 +48,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
   const [showLogs, setShowLogs] = useState(false);
   const [cfgForm, setCfgForm] = useState(() => getCachedEsuratBundle().konfigurasi);
   const [savingCfg, setSavingCfg] = useState(false);
+  const [preselectDistKeluarId, setPreselectDistKeluarId] = useState<string | null>(null);
 
   const notify = useCallback((type: 'success' | 'error' | 'info', message: string) => setToast({ type, message }), []);
 
@@ -169,9 +170,32 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
 
       <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
         {activeTab === 'masuk' && <EsuratMasukTab items={bundle.masuk} currentUser={currentUser} defaultDriveFolderUrl={bundle.konfigurasi.folder_drive_masuk_url} onRefresh={refresh} onNotify={notify} />}
-        {activeTab === 'keluar' && <EsuratKeluarTab items={bundle.keluar} konfigurasi={bundle.konfigurasi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
+        {activeTab === 'keluar' && (
+          <EsuratKeluarTab
+            items={bundle.keluar}
+            konfigurasi={bundle.konfigurasi}
+            currentUser={currentUser}
+            onRefresh={refresh}
+            onNotify={notify}
+            onDistribute={(surat) => {
+              setPreselectDistKeluarId(surat.id);
+              setActiveTab('distribusi');
+            }}
+          />
+        )}
         {activeTab === 'pengajuan' && <EsuratPengajuanTab items={bundle.pengajuan} keluarItems={bundle.keluar} konfigurasi={bundle.konfigurasi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
-        {activeTab === 'distribusi' && <EsuratDistribusiTab items={bundle.distribusi} penerima={bundle.penerima} keluarItems={bundle.keluar} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
+        {activeTab === 'distribusi' && (
+          <EsuratDistribusiTab
+            items={bundle.distribusi}
+            penerima={bundle.penerima}
+            keluarItems={bundle.keluar}
+            currentUser={currentUser}
+            onRefresh={refresh}
+            onNotify={notify}
+            initialKeluarId={preselectDistKeluarId}
+            onConsumeInitialKeluar={() => setPreselectDistKeluarId(null)}
+          />
+        )}
         {activeTab === 'arsip' && <EsuratArsipTab masuk={bundle.masuk} keluar={bundle.keluar} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
         {activeTab === 'laporan' && <EsuratLaporanTab masuk={bundle.masuk} keluar={bundle.keluar} pengajuan={bundle.pengajuan} distribusi={bundle.distribusi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
       </div>

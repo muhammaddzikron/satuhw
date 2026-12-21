@@ -28,6 +28,7 @@ interface Props {
   currentUser?: User | null;
   onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+  onDistribute?: (surat: EsuratKeluar) => void;
 }
 
 const emptyForm = () => ({
@@ -47,7 +48,7 @@ const emptyForm = () => ({
   drive_file_name: '',
 });
 
-export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUser, onRefresh, onNotify }) => {
+export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUser, onRefresh, onNotify, onDistribute }) => {
   const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('all');
@@ -326,6 +327,9 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, konfigurasi, currentUs
                         <button type="button" onClick={() => setDetail(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700" title="Detail & Riwayat"><Eye className="h-4 w-4" /></button>
                         {item.status === 'draft' && !item.nomor_terkunci && (
                           <button type="button" onClick={() => openPublishModal(item)} className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100" title="Terbitkan dengan Nomor Manual"><Send className="h-4 w-4" /></button>
+                        )}
+                        {item.status === 'terbit' && onDistribute && (
+                          <button type="button" onClick={() => onDistribute(item)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100" title="Distribusikan ke Kwarda / PTMA"><Send className="h-3.5 w-3.5" /><span className="hidden xl:inline">Kirim</span></button>
                         )}
                         <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700" title={item.nomor_terkunci ? 'Edit Metadata' : 'Edit Draft'}><Pencil className="h-4 w-4" /></button>
                         {item.status === 'terbit' && (

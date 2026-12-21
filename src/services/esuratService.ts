@@ -483,7 +483,7 @@ export function matchesOrgTarget(dist: EsuratDistribusi, orgCode: string, orgTyp
   const cleanCode = normalizeEsuratOrgCode(orgCode);
   if (!cleanCode) return false;
   const scope = String(dist.target_scope || 'all').toLowerCase().trim();
-  if (scope === 'all' || scope === 'semua') return true;
+  if (scope === 'all' || scope === 'semua' || scope === 'seluruh') return true;
   const normType = String(orgType || '').toLowerCase();
   if (scope === 'kwarda' && normType.includes('kwarda')) return true;
   if (scope === 'ptma' && normType.includes('ptma')) return true;
@@ -670,10 +670,11 @@ export async function fetchEsuratBundle(options?: {
 
   if (IS_API_VALID) {
     try {
-      const qs = orgCode
-        ? `action=getEsuratBundle&orgCode=${encodeURIComponent(orgCode)}&orgType=${encodeURIComponent(orgType)}`
-        : 'action=getEsuratBundle';
-      const resp = await fetchSheetsApi(qs);
+      const resp = await fetchSheetsApi(
+        'getEsuratBundle',
+        orgCode ? { orgCode, orgType } : {},
+        15000,
+      );
       const data = resp?.data || resp;
       if (data && typeof data === 'object' && !resp?.error) {
         if (Array.isArray(data.masuk)) shMasuk = data.masuk.map((x: any) => normalizeMasuk(x));
@@ -785,12 +786,23 @@ export function subscribeToOrgEsuratRealtime(
     const distUnsub = onSnapshot(
       query(collection(db, COL_DISTRIBUSI), limit(200)),
       (snap) => {
-        const incoming = filterOutDeleted(
-          'distribusi',
-          snap.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() })),
-        );
+        const upserts: EsuratDistribusi[] = [];
+        const removedIds = new Set<string>();
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') {
+            removedIds.add(change.doc.id);
+          } else {
+            upserts.push(normalizeDistribusi({ id: change.doc.id, ...change.doc.data() }));
+          }
+        });
+        if (upserts.length === 0 && removedIds.size === 0) return;
+        const filteredUpserts = filterOutDeleted('distribusi', upserts);
         const cached = getCachedEsuratBundle();
-        writeCachedEsuratBundle({ ...cached, distribusi: incoming });
+        const remaining = cached.distribusi.filter((d) => !removedIds.has(d.id));
+        writeCachedEsuratBundle({
+          ...cached,
+          distribusi: filterOutDeleted('distribusi', mergeById(filteredUpserts, remaining)),
+        });
         emitFromCache();
       },
       (err) => {
@@ -805,13 +817,23 @@ export function subscribeToOrgEsuratRealtime(
     const penUnsub = onSnapshot(
       penQuery,
       (snap) => {
-        const incoming = filterOutDeleted(
-          'penerima',
-          snap.docs.map((d) => normalizePenerima({ id: d.id, ...d.data() })),
-        );
+        const upserts: EsuratPenerima[] = [];
+        const removedIds = new Set<string>();
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') {
+            removedIds.add(change.doc.id);
+          } else {
+            upserts.push(normalizePenerima({ id: change.doc.id, ...change.doc.data() }));
+          }
+        });
+        if (upserts.length === 0 && removedIds.size === 0) return;
+        const filteredUpserts = filterOutDeleted('penerima', upserts);
         const cached = getCachedEsuratBundle();
-        const others = cached.penerima.filter((p) => normalizeEsuratOrgCode(p.org_code) !== orgCode);
-        writeCachedEsuratBundle({ ...cached, penerima: mergeById(incoming, others) });
+        const remaining = cached.penerima.filter((p) => !removedIds.has(p.id));
+        writeCachedEsuratBundle({
+          ...cached,
+          penerima: filterOutDeleted('penerima', mergeById(filteredUpserts, remaining)),
+        });
         emitFromCache();
       },
       (err) => {
@@ -826,13 +848,23 @@ export function subscribeToOrgEsuratRealtime(
     const pengUnsub = onSnapshot(
       pengQuery,
       (snap) => {
-        const incoming = filterOutDeleted(
-          'pengajuan',
-          snap.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() })),
-        );
+        const upserts: EsuratPengajuan[] = [];
+        const removedIds = new Set<string>();
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') {
+            removedIds.add(change.doc.id);
+          } else {
+            upserts.push(normalizePengajuan({ id: change.doc.id, ...change.doc.data() }));
+          }
+        });
+        if (upserts.length === 0 && removedIds.size === 0) return;
+        const filteredUpserts = filterOutDeleted('pengajuan', upserts);
         const cached = getCachedEsuratBundle();
-        const others = cached.pengajuan.filter((p) => normalizeEsuratOrgCode(p.org_code) !== orgCode);
-        writeCachedEsuratBundle({ ...cached, pengajuan: mergeById(incoming, others) });
+        const remaining = cached.pengajuan.filter((p) => !removedIds.has(p.id));
+        writeCachedEsuratBundle({
+          ...cached,
+          pengajuan: filterOutDeleted('pengajuan', mergeById(filteredUpserts, remaining)),
+        });
         emitFromCache();
       },
       (err) => {
