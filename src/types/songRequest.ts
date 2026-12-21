@@ -228,7 +228,7 @@ export const SONG_FIELD_LIMITS = {
 } as const;
 
 export const SONG_DONATION_PRESETS = [100_000, 200_000] as const;
-export const SONG_DONATION_CUSTOM_MIN = 1_000;
+export const SONG_DONATION_CUSTOM_MIN = 100_000;
 
 export const formatRupiah = (amount: number | null | undefined): string => {
   if (amount === null || amount === undefined || !Number.isFinite(amount) || amount <= 0) {

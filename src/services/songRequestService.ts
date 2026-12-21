@@ -37,6 +37,7 @@ import { broadcastSpreadsheetSync } from './trainingRealtimeService';
 import {
   CreateSongRequestInput,
   SaveDonationSettingInput,
+  SONG_DONATION_CUSTOM_MIN,
   SONG_FIELD_LIMITS,
   SONG_ORDER_STATUS_LIST,
   SONG_PAYMENT_STATUS_LIST,
@@ -835,8 +836,8 @@ export const songRequestService = {
     let memberDonationAmount: number | null = null;
     if (input.donation_amount !== undefined && input.donation_amount !== null) {
       const parsed = Math.round(Number(input.donation_amount));
-      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > SONG_FIELD_LIMITS.DONATION_AMOUNT_MAX) {
-        throw new Error('Nominal donasi tidak valid. Silakan pilih Rp 100.000, Rp 200.000, atau nominal custom yang sesuai.');
+      if (!Number.isFinite(parsed) || parsed < SONG_DONATION_CUSTOM_MIN || parsed > SONG_FIELD_LIMITS.DONATION_AMOUNT_MAX) {
+        throw new Error('Nominal donasi minimal Rp 100.000. Silakan pilih Rp 100.000, Rp 200.000, atau nominal custom minimal Rp 100.000.');
       }
       memberDonationAmount = parsed;
     } else if (hasDonationInfo && activeBank?.donation_amount && activeBank.donation_amount > 0) {
