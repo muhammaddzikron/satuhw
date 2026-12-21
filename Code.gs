@@ -8625,7 +8625,8 @@ var PESANAN_LAGU_HEADERS_ = [
   'donation_amount', 'bank_name_snapshot', 'account_number_snapshot', 'account_holder_snapshot',
   'payment_instruction_snapshot', 'donation_available_snapshot',
   'payment_status', 'payment_status_label', 'order_status', 'order_status_label',
-  'admin_notes', 'status_history_json', 'created_at', 'updated_at', 'updated_by'
+  'admin_notes', 'status_history_json', 'created_at', 'updated_at', 'updated_by',
+  'donation_amount_label'
 ];
 
 var REKENING_DONASI_LAGU_HEADERS_ = [
@@ -9487,6 +9488,14 @@ function formatSongPaymentStatusLabel_(status) {
   return 'Menunggu Donasi';
 }
 
+function formatSongRupiahLabel_(amount) {
+  if (amount === '' || amount === null || amount === undefined || isNaN(Number(amount)) || Number(amount) <= 0) {
+    return 'Sukarela / Sesuai Kemampuan';
+  }
+  var n = Math.round(Number(amount));
+  return 'Rp ' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 function ensureSongSheetTextColumns_(sheet, textCols) {
   try {
     var lastCol = Math.max(1, sheet.getLastColumn());
@@ -9527,7 +9536,9 @@ function buildSongRequestSheetPatch_(rec, existingRec) {
   var snapAccNum = existingRec ? String(existingRec.account_number_snapshot || '').trim() : String(rec.account_number_snapshot || '').trim();
   var snapAccHolder = existingRec ? String(existingRec.account_holder_snapshot || '').trim() : String(rec.account_holder_snapshot || '').trim();
   var snapInstruction = existingRec ? String(existingRec.payment_instruction_snapshot || '').trim() : String(rec.payment_instruction_snapshot || '').trim();
-  var rawAmount = existingRec ? existingRec.donation_amount : rec.donation_amount;
+  var existingAmtRaw = existingRec ? existingRec.donation_amount : '';
+  var hasExistingAmt = existingAmtRaw !== null && existingAmtRaw !== undefined && existingAmtRaw !== '' && !isNaN(Number(existingAmtRaw)) && Number(existingAmtRaw) > 0;
+  var rawAmount = hasExistingAmt ? existingAmtRaw : rec.donation_amount;
   var amountVal = (rawAmount === null || rawAmount === undefined || rawAmount === '' || isNaN(Number(rawAmount)) || Number(rawAmount) <= 0)
     ? ''
     : Math.min(Math.round(Number(rawAmount)), 1000000000);
@@ -9549,6 +9560,7 @@ function buildSongRequestSheetPatch_(rec, existingRec) {
     song_description: (existingRec && existingRec.song_description !== undefined && existingRec.song_description !== '' ? String(existingRec.song_description) : String(rec.song_description || '').trim()).substring(0, 2000),
     additional_notes: (existingRec && existingRec.additional_notes !== undefined && existingRec.additional_notes !== '' ? String(existingRec.additional_notes) : String(rec.additional_notes || '').trim()).substring(0, 1000),
     donation_amount: amountVal,
+    donation_amount_label: formatSongRupiahLabel_(amountVal),
     bank_name_snapshot: snapBank.substring(0, 120),
     account_number_snapshot: snapAccNum.substring(0, 60),
     account_holder_snapshot: snapAccHolder.substring(0, 160),

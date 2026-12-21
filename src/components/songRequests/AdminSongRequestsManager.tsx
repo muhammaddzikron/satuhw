@@ -794,8 +794,11 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                             <td className="py-3.5 px-4 text-slate-700 max-w-[200px] truncate" title={order.kwarda_qabilah}>
                               {order.kwarda_qabilah}
                             </td>
-                            <td className="py-3.5 px-4 font-semibold text-emerald-900 whitespace-nowrap">
-                              {order.song_genre}
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <p className="font-semibold text-emerald-900">{order.song_genre}</p>
+                              <p className="text-[11px] font-bold text-amber-700 tabular-nums mt-0.5">
+                                {formatRupiah(order.donation_amount)}
+                              </p>
                             </td>
                             <td className="py-3.5 px-4 font-semibold text-slate-700 whitespace-nowrap">
                               {order.vocalist_type}
@@ -856,6 +859,9 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <p className="text-xs text-slate-700">
                             <strong>{order.song_genre}</strong> · {order.vocalist_type}
+                            <span className="block text-[11px] font-bold text-amber-700 tabular-nums mt-0.5">
+                              Donasi: {formatRupiah(order.donation_amount)}
+                            </span>
                           </p>
                           <button
                             type="button"
@@ -1283,12 +1289,17 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                 </div>
               </div>
 
-              {/* Arsip Rekening Donasi Snapshot saat Pemesanan */}
-              <div className="rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-4 space-y-2 text-xs">
-                <p className="font-extrabold text-emerald-950 flex items-center gap-1.5">
-                  <Building2 size={14} className="text-emerald-700" />
-                  Arsip Rekening Donasi Saat Pesanan Dibuat
-                </p>
+              {/* Arsip Rekening Donasi Snapshot & Jumlah Donasi saat Pemesanan */}
+              <div className="rounded-2xl bg-emerald-50/50 border border-emerald-200/80 p-4 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-extrabold text-emerald-950 flex items-center gap-1.5">
+                    <Building2 size={14} className="text-emerald-700" />
+                    Rekapan Donasi &amp; Arsip Rekening Saat Pesanan Dibuat
+                  </p>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-700 text-amber-300 font-display font-extrabold tabular-nums">
+                    {formatRupiah(selectedOrder.donation_amount)}
+                  </span>
+                </div>
                 {selectedOrder.donation_available_snapshot ? (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-slate-800">
                     <div>
@@ -1300,16 +1311,13 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                       <strong className="font-mono">{selectedOrder.account_number_snapshot}</strong>
                     </div>
                     <div>
-                      <span className="text-slate-500 block">Atas Nama &amp; Nominal</span>
-                      <strong>{selectedOrder.account_holder_snapshot}</strong> ·{' '}
-                      <span className="text-emerald-800 font-bold">
-                        {formatRupiah(selectedOrder.donation_amount)}
-                      </span>
+                      <span className="text-slate-500 block">Atas Nama</span>
+                      <strong>{selectedOrder.account_holder_snapshot}</strong>
                     </div>
                   </div>
                 ) : (
                   <p className="text-amber-800 font-medium">
-                    Saat pesanan ini dibuat, rekening donasi belum diaktifkan oleh Admin.
+                    Saat pesanan ini dibuat, rekening donasi belum diaktifkan oleh Admin. Nominal pilihan anggota tetap tersimpan di atas.
                   </p>
                 )}
               </div>

@@ -476,7 +476,12 @@ const mirrorMissingOrdersToSheets = async (
     const existing = sheetMap.get(rec.id);
     const srcMs = parseIsoMs(rec.updated_at || rec.created_at);
     const shMs = existing ? parseIsoMs(existing.updated_at || existing.created_at) : -1;
-    if (forceAll || !existing || srcMs > shMs + 1000) {
+    const missingDonationInSheet =
+      Boolean(existing) &&
+      (existing?.donation_amount === null || existing?.donation_amount === undefined || existing?.donation_amount <= 0) &&
+      typeof rec.donation_amount === 'number' &&
+      rec.donation_amount > 0;
+    if (forceAll || !existing || srcMs > shMs + 1000 || missingDonationInSheet) {
       toMirror.push(rec);
     }
   }
@@ -797,6 +802,17 @@ export const songRequestService = {
         activeBank.account_holder.trim()
     );
 
+    let memberDonationAmount: number | null = null;
+    if (input.donation_amount !== undefined && input.donation_amount !== null) {
+      const parsed = Math.round(Number(input.donation_amount));
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > SONG_FIELD_LIMITS.DONATION_AMOUNT_MAX) {
+        throw new Error('Nominal donasi tidak valid. Silakan pilih Rp 100.000, Rp 200.000, atau nominal custom yang sesuai.');
+      }
+      memberDonationAmount = parsed;
+    } else if (hasDonationInfo && activeBank?.donation_amount && activeBank.donation_amount > 0) {
+      memberDonationAmount = activeBank.donation_amount;
+    }
+
     const now = new Date().toISOString();
     const id = generateSafeId('songreq');
     const orderNumber = generateOrderNumber();
@@ -818,7 +834,7 @@ export const songRequestService = {
       song_title: sanitizeText(input.song_title || '', SONG_FIELD_LIMITS.TITLE_MAX),
       song_description: sanitizeText(input.song_description || '', SONG_FIELD_LIMITS.DESCRIPTION_MAX),
       additional_notes: sanitizeText(input.additional_notes || '', SONG_FIELD_LIMITS.NOTES_MAX),
-      donation_amount: hasDonationInfo ? activeBank?.donation_amount ?? null : null,
+      donation_amount: memberDonationAmount,
       bank_name_snapshot: hasDonationInfo ? activeBank!.bank_name : '',
       account_number_snapshot: hasDonationInfo ? activeBank!.account_number : '',
       account_holder_snapshot: hasDonationInfo ? activeBank!.account_holder : '',

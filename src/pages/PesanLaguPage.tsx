@@ -11,12 +11,14 @@ import {
   FileText,
   Guitar,
   Headphones,
+  HeartHandshake,
   History,
   IdCard,
   Info,
   Loader2,
   LogIn,
   Mail,
+  MessageCircle,
   MessageSquareText,
   Mic,
   Mic2,
@@ -28,12 +30,19 @@ import {
   Sparkles,
   User as UserIcon,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
+import { sheetsService } from '../services/sheetsService';
+import { DEFAULT_MEDKOM_WA } from '../utils/roleUpgradeConfig';
 import {
+  buildSongOrderMedkomWaUrl,
+  formatRupiah,
   formatSongDateOnly,
   formatSongDateTime,
+  SONG_DONATION_CUSTOM_MIN,
+  SONG_DONATION_PRESETS,
   SONG_FIELD_LIMITS,
   SONG_GENRE_OPTIONS,
   SONG_ORDER_STATUS_META,
@@ -72,6 +81,20 @@ export default function PesanLaguPage() {
   const [songTitle, setSongTitle] = useState('');
   const [songDescription, setSongDescription] = useState('');
   const [additionalNotes, setAdditionalNotes] = useState('');
+  const [donationOption, setDonationOption] = useState<'100000' | '200000' | 'custom'>('100000');
+  const [customDonationStr, setCustomDonationStr] = useState('');
+  const [medkomWaNumber, setMedkomWaNumber] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem('hw_settings');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.waConfirmation) return String(parsed.waConfirmation);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_MEDKOM_WA;
+  });
 
   const [formError, setFormError] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -84,6 +107,34 @@ export default function PesanLaguPage() {
   const [detailOrder, setDetailOrder] = useState<SongRequestRecord | null>(null);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const selectedDonationAmount = useMemo<number | null>(() => {
+    if (donationOption === '100000') return 100_000;
+    if (donationOption === '200000') return 200_000;
+    const digits = customDonationStr.replace(/[^\d]/g, '');
+    if (!digits) return null;
+    const num = Math.round(Number(digits));
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }, [donationOption, customDonationStr]);
+
+  useEffect(() => {
+    let active = true;
+    sheetsService
+      .getSettings()
+      .then((res: any) => {
+        if (!active) return;
+        const wa = res?.waConfirmation || res?.settings?.waConfirmation;
+        if (wa && String(wa).replace(/[^\d]/g, '').length >= 8) {
+          setMedkomWaNumber(String(wa));
+        }
+      })
+      .catch(() => {
+        // keep default/cached Medkom WA
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showToast = useCallback((type: 'success' | 'error', message: string) => {
     setToast({ type, message });
@@ -139,11 +190,23 @@ export default function PesanLaguPage() {
       setFormError('Silakan pilih salah satu jenis vokalis terlebih dahulu.');
       return;
     }
+    if (
+      !selectedDonationAmount ||
+      selectedDonationAmount < SONG_DONATION_CUSTOM_MIN ||
+      selectedDonationAmount > SONG_FIELD_LIMITS.DONATION_AMOUNT_MAX
+    ) {
+      setFormError(
+        donationOption === 'custom'
+          ? `Silakan isi nominal donasi custom minimal ${formatRupiah(SONG_DONATION_CUSTOM_MIN)}.`
+          : 'Silakan tentukan jumlah donasi terlebih dahulu.'
+      );
+      return;
+    }
     setShowConfirmModal(true);
   };
 
   const handleConfirmSubmit = async () => {
-    if (!selectedGenre || !selectedVocalist || submitting) return;
+    if (!selectedGenre || !selectedVocalist || !selectedDonationAmount || submitting) return;
     setSubmitting(true);
     setFormError(null);
 
@@ -155,6 +218,7 @@ export default function PesanLaguPage() {
           song_title: songTitle,
           song_description: songDescription,
           additional_notes: additionalNotes,
+          donation_amount: selectedDonationAmount,
         },
         user
       );
@@ -166,6 +230,8 @@ export default function PesanLaguPage() {
       setSongTitle('');
       setSongDescription('');
       setAdditionalNotes('');
+      setDonationOption('100000');
+      setCustomDonationStr('');
       showToast('success', `Pesanan lagu ${created.order_number} berhasil dikirim!`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
@@ -351,22 +417,52 @@ export default function PesanLaguPage() {
                   </div>
                 </div>
 
-                {/* Compact Order Summary */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Jenis Lagu</p>
-                    <p className="text-sm font-bold text-slate-900 mt-0.5">{submittedOrder.song_genre}</p>
+                {/* Rekapan Donasi & Pesanan */}
+                <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/40 p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-100">
+                    <div className="flex items-center gap-2">
+                      <HeartHandshake size={18} className="text-emerald-700" />
+                      <h3 className="text-sm font-display font-extrabold text-emerald-950">
+                        Rekapan Donasi &amp; Pesanan Lagu
+                      </h3>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-emerald-900 bg-white border border-emerald-200 px-2.5 py-0.5 rounded-lg">
+                      {submittedOrder.order_number}
+                    </span>
                   </div>
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Pilihan Vokalis</p>
-                    <p className="text-sm font-bold text-slate-900 mt-0.5">{submittedOrder.vocalist_type}</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="rounded-xl bg-white border border-slate-200/80 p-3">
+                      <p className="text-[11px] font-semibold text-slate-500">Jenis Lagu</p>
+                      <p className="text-sm font-bold text-slate-900 mt-0.5">{submittedOrder.song_genre}</p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-slate-200/80 p-3">
+                      <p className="text-[11px] font-semibold text-slate-500">Pilihan Vokalis</p>
+                      <p className="text-sm font-bold text-slate-900 mt-0.5">{submittedOrder.vocalist_type}</p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-slate-200/80 p-3">
+                      <p className="text-[11px] font-semibold text-slate-500">Judul / Tema</p>
+                      <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
+                        {submittedOrder.song_title || 'Belum ditentukan'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-emerald-700 text-white p-3 shadow-2xs">
+                      <p className="text-[11px] font-semibold text-emerald-100">Jumlah Donasi</p>
+                      <p className="text-sm sm:text-base font-display font-extrabold text-amber-300 mt-0.5 tabular-nums">
+                        {formatRupiah(submittedOrder.donation_amount)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">Judul / Tema</p>
-                    <p className="text-sm font-bold text-slate-900 mt-0.5 truncate">
-                      {submittedOrder.song_title || 'Belum ditentukan'}
-                    </p>
-                  </div>
+
+                  <a
+                    href={buildSongOrderMedkomWaUrl(submittedOrder, medkomWaNumber)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[46px] px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all"
+                  >
+                    <MessageCircle size={18} />
+                    <span>Konfirmasi ke WhatsApp Medkom HW Jateng</span>
+                  </a>
                 </div>
 
                 {/* Dynamic Bank Account Snapshot (Only shown AFTER order submission) */}
@@ -696,12 +792,163 @@ export default function PesanLaguPage() {
                 </div>
               </div>
 
-              {/* E. Submit Bar */}
+              {/* E. Pilihan Jumlah Donasi */}
+              <div className="bg-white rounded-3xl border border-amber-200/90 shadow-xs overflow-hidden">
+                <div className="px-5 py-4 bg-gradient-to-r from-amber-50 via-emerald-50/50 to-white border-b border-amber-100 flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-emerald-700 text-white flex items-center justify-center shrink-0">
+                    <Wallet size={17} />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-display font-bold text-slate-900">
+                      E. Pilihan Jumlah Donasi <span className="text-rose-600">*</span>
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Tentukan dukungan donasi produksi lagu sebelum mengirim pesanan. Saran mulai Rp 100.000, Rp 200.000, atau nominal custom.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-3.5"
+                    role="radiogroup"
+                    aria-label="Pilihan Jumlah Donasi"
+                  >
+                    {SONG_DONATION_PRESETS.map((amount) => {
+                      const val = String(amount) as '100000' | '200000';
+                      const isSelected = donationOption === val;
+                      const subtitle =
+                        amount === 100_000
+                          ? 'Saran mulai produksi lagu'
+                          : 'Saran dukungan optimal produksi';
+                      return (
+                        <button
+                          key={val}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          onClick={() => {
+                            setDonationOption(val);
+                            setFormError(null);
+                          }}
+                          className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isSelected
+                              ? 'border-emerald-600 bg-emerald-50/90 shadow-sm ring-2 ring-emerald-500/15'
+                              : 'border-slate-200 bg-white hover:border-emerald-300 hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wide text-amber-700">
+                              {amount === 100_000 ? 'Saran Mulai' : 'Saran Dukungan'}
+                            </span>
+                            <div
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                isSelected
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {isSelected && <Check size={12} strokeWidth={3} />}
+                            </div>
+                          </div>
+                          <div>
+                            <p className="text-base sm:text-lg font-display font-extrabold text-emerald-950 tabular-nums">
+                              {formatRupiah(amount)}
+                            </p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">{subtitle}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={donationOption === 'custom'}
+                      onClick={() => {
+                        setDonationOption('custom');
+                        setFormError(null);
+                      }}
+                      className={`text-left rounded-2xl p-4 border-2 transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                        donationOption === 'custom'
+                          ? 'border-amber-500 bg-amber-50/80 shadow-sm ring-2 ring-amber-400/20'
+                          : 'border-slate-200 bg-white hover:border-amber-300 hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                          Nominal Bebas
+                        </span>
+                        <div
+                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            donationOption === 'custom'
+                              ? 'border-amber-500 bg-amber-500 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {donationOption === 'custom' && <Check size={12} strokeWidth={3} />}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="text-base sm:text-lg font-display font-extrabold text-slate-900">
+                          Custom
+                        </p>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Masukkan nominal donasi sesuai pilihan Anda
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  {donationOption === 'custom' && (
+                    <div className="rounded-2xl bg-amber-50/60 border border-amber-200 p-4 space-y-2">
+                      <label htmlFor="custom-donation" className="text-xs font-bold text-slate-800 block">
+                        Masukkan Nominal Donasi Custom (Rp) <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">
+                          Rp
+                        </span>
+                        <input
+                          id="custom-donation"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Contoh: 150000"
+                          value={customDonationStr}
+                          onChange={(e) => {
+                            setCustomDonationStr(e.target.value.replace(/[^\d]/g, '').slice(0, 10));
+                            setFormError(null);
+                          }}
+                          className="w-full rounded-xl bg-white border border-amber-300 pl-10 pr-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Minimal {formatRupiah(SONG_DONATION_CUSTOM_MIN)} · Terbaca:{' '}
+                        <strong className="text-emerald-800">
+                          {selectedDonationAmount ? formatRupiah(selectedDonationAmount) : '-'}
+                        </strong>
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-emerald-950 font-medium inline-flex items-center gap-1.5">
+                      <HeartHandshake size={14} className="text-emerald-700 shrink-0" />
+                      Jumlah donasi yang akan dicatat &amp; dikonfirmasi ke WhatsApp Medkom HW Jateng:
+                    </span>
+                    <span className="font-display font-extrabold text-emerald-900 tabular-nums">
+                      {selectedDonationAmount ? formatRupiah(selectedDonationAmount) : 'Belum diisi'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* F. Submit Bar */}
               <div className="bg-white rounded-3xl border border-emerald-200/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
                 <div className="text-xs text-slate-600 space-y-0.5">
                   <p className="font-bold text-slate-800">Siap melanjutkan pesanan lagu?</p>
                   <p>
-                    Anda akan melihat ringkasan pesanan untuk diperiksa ulang sebelum pesanan resmi dikirim.
+                    Setelah kirim, rekapan donasi dan tombol konfirmasi ke WhatsApp Medkom HW Jateng akan langsung tampil.
                   </p>
                 </div>
                 <button
@@ -810,6 +1057,14 @@ export default function PesanLaguPage() {
                         <p className="text-xs text-slate-600">
                           Genre: <strong className="text-slate-800">{order.song_genre}</strong> · Vokalis:{' '}
                           <strong className="text-slate-800">{order.vocalist_type}</strong>
+                          {order.donation_amount && order.donation_amount > 0 ? (
+                            <>
+                              {' '}· Donasi:{' '}
+                              <strong className="text-emerald-800 tabular-nums">
+                                {formatRupiah(order.donation_amount)}
+                              </strong>
+                            </>
+                          ) : null}
                         </p>
                       </div>
 
@@ -909,6 +1164,12 @@ export default function PesanLaguPage() {
                 <div className="px-4 py-3 flex justify-between gap-3">
                   <span className="text-slate-500 font-medium">Pilihan Vokalis</span>
                   <span className="font-extrabold text-teal-800 text-right">{selectedVocalist}</span>
+                </div>
+                <div className="px-4 py-3 flex justify-between gap-3 bg-emerald-50/70">
+                  <span className="text-emerald-900 font-bold">Jumlah Donasi</span>
+                  <span className="font-display font-extrabold text-emerald-900 tabular-nums text-right">
+                    {selectedDonationAmount ? formatRupiah(selectedDonationAmount) : '-'}
+                  </span>
                 </div>
                 <div className="px-4 py-3 space-y-1">
                   <span className="text-slate-500 font-medium block">Tema / Judul Lagu</span>
@@ -1053,7 +1314,7 @@ export default function PesanLaguPage() {
                 </div>
               )}
 
-              {/* Snapshotted Donation Bank Info */}
+              {/* Snapshotted Donation Bank Info + Rekapan Donasi & WA Medkom */}
               <DonationBankCard
                 data={{
                   available: detailOrder.donation_available_snapshot,
@@ -1064,6 +1325,7 @@ export default function PesanLaguPage() {
                   payment_instruction: detailOrder.payment_instruction_snapshot,
                   order_number: detailOrder.order_number,
                 }}
+                waConfirmationUrl={buildSongOrderMedkomWaUrl(detailOrder, medkomWaNumber)}
                 onCopied={() => showToast('success', 'Nomor rekening berhasil disalin!')}
               />
 

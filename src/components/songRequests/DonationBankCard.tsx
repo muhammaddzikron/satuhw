@@ -6,6 +6,7 @@ import {
   HeartHandshake,
   Info,
   Landmark,
+  MessageCircle,
   ShieldCheck,
   AlertCircle,
 } from 'lucide-react';
@@ -24,12 +25,14 @@ export interface DonationBankDisplayData {
 interface DonationBankCardProps {
   data: DonationBankDisplayData;
   isPreview?: boolean;
+  waConfirmationUrl?: string;
   onCopied?: () => void;
 }
 
 export const DonationBankCard: React.FC<DonationBankCardProps> = ({
   data,
   isPreview = false,
+  waConfirmationUrl,
   onCopied,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -61,7 +64,7 @@ export const DonationBankCard: React.FC<DonationBankCardProps> = ({
 
   if (!data.available || !data.bank_name || !data.account_number || !data.account_holder) {
     return (
-      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 space-y-3">
+      <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 space-y-3.5">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
             <AlertCircle size={20} />
@@ -72,17 +75,37 @@ export const DonationBankCard: React.FC<DonationBankCardProps> = ({
             </h4>
             <p className="text-xs text-amber-900/90 leading-relaxed">
               Saat ini Admin belum mengaktifkan atau mengisi informasi rekening donasi untuk produksi lagu.
-              Pesanan Anda tetap tercatat dan akan ditindaklanjuti oleh Admin SATU HW.
+              Pesanan Anda tetap tercatat dan akan ditindaklanjuti oleh Admin / Medkom HW Jateng.
             </p>
           </div>
         </div>
+
+        <div className="rounded-xl bg-white border border-amber-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-600">Rekapan Jumlah Donasi Anda</span>
+          <span className="text-sm sm:text-base font-display font-extrabold text-emerald-800">
+            {formatRupiah(data.donation_amount)}
+          </span>
+        </div>
+
         <div className="rounded-xl bg-white/80 border border-amber-200/70 px-3.5 py-2.5 flex items-start gap-2 text-xs text-slate-600">
           <HeartHandshake size={15} className="text-emerald-700 shrink-0 mt-0.5" />
           <span>
             Donasi merupakan bentuk dukungan sukarela terhadap proses produksi lagu Hizbul Wathan.
-            Konfirmasi donasi dilakukan secara manual oleh Admin.
+            Silakan konfirmasi ke WhatsApp Medkom HW Jateng untuk informasi rekening tujuan &amp; verifikasi.
           </span>
         </div>
+
+        {!isPreview && waConfirmationUrl && (
+          <a
+            href={waConfirmationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all"
+          >
+            <MessageCircle size={17} />
+            <span>Konfirmasi ke WhatsApp Medkom HW Jateng</span>
+          </a>
+        )}
       </div>
     );
   }
@@ -180,6 +203,18 @@ export const DonationBankCard: React.FC<DonationBankCardProps> = ({
               {data.payment_instruction}
             </p>
           </div>
+        )}
+
+        {!isPreview && waConfirmationUrl && (
+          <a
+            href={waConfirmationUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-700 hover:to-green-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-all"
+          >
+            <MessageCircle size={17} />
+            <span>Konfirmasi ke WhatsApp Medkom HW Jateng</span>
+          </a>
         )}
 
         <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-0.5">

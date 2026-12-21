@@ -2,6 +2,7 @@ import { safeStorageSet } from '../utils/safeStorage';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { AdminEmagazineManager } from '../components/emagazine/AdminEmagazineManager';
 import { AdminSongRequestsManager } from '../components/songRequests/AdminSongRequestsManager';
+import { songRequestService, SONG_REQUESTS_SYNC_CHANNEL } from '../services/songRequestService';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -719,6 +720,37 @@ export default function AdminDashboard() {
   }, [searchParams, isDiklatAdmin, isBendaharaAdmin, isPanduAdmin, isPelatihOnly, isSuperAdminAccount, activeTab]);
   const [loading, setLoading] = useState(false);
   const [newSongRequestsCount, setNewSongRequestsCount] = useState(0);
+  useEffect(() => {
+    if (!isAuthenticated || !user || isDiklatAdmin || isPanduAdmin || isBendaharaAdmin || isPelatihOnly) {
+      return;
+    }
+    let cancelled = false;
+    const refreshSongCount = async () => {
+      try {
+        const list = await songRequestService.listAllSongRequests(user);
+        if (!cancelled) {
+          setNewSongRequestsCount(list.filter((item) => item.order_status === 'pesanan_baru').length);
+        }
+      } catch {
+        // ignore background badge refresh errors
+      }
+    };
+    refreshSongCount();
+    const handleSync = () => {
+      refreshSongCount();
+    };
+    window.addEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+    const intervalId = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        refreshSongCount();
+      }
+    }, 20000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, user, isDiklatAdmin, isPanduAdmin, isBendaharaAdmin, isPelatihOnly]);
   const [backgroundProcessingText, setBackgroundProcessingText] = useState<string | null>(null);
   const [toastNotification, setToastNotification] = useState<{
     id: string;
@@ -6391,7 +6423,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'materi', label: 'Materi', icon: BookOpen, badge: pendingMemberMateriCount, activeClass: 'bg-gradient-to-br from-teal-600 to-cyan-700 text-white shadow-sm border-transparent', iconClass: 'bg-teal-50 text-teal-700 border-teal-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-br from-emerald-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'e-majalah', label: 'E-Majalah', icon: BookOpen, activeClass: 'bg-gradient-to-br from-emerald-700 to-teal-900 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
-    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'pesan-lagu', label: 'Pesanan Lagu', icon: Headphones, badge: activeTab === 'pesan-lagu' ? 0 : newSongRequestsCount, activeClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-amber-600 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'pesan-lagu', label: 'Pesanan Lagu', icon: Headphones, badge: newSongRequestsCount, activeClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-amber-600 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-violet-50 text-violet-700 border-violet-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-br from-teal-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-sky-50 text-teal-700 border-sky-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-br from-indigo-600 to-blue-800 text-white shadow-sm border-transparent', iconClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/70' },

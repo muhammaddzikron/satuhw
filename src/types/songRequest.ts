@@ -1,3 +1,5 @@
+import { DEFAULT_MEDKOM_WA, normalizeWhatsAppPhone } from '../utils/roleUpgradeConfig';
+
 export type SongGenre = 'Pop Rock' | 'Pop Slow' | 'Lagu Anak';
 
 export type VocalistType = 'Perempuan' | 'Laki-laki' | 'Duet';
@@ -72,6 +74,7 @@ export interface CreateSongRequestInput {
   song_title?: string;
   song_description?: string;
   additional_notes?: string;
+  donation_amount?: number | null;
 }
 
 export interface UpdateSongRequestAdminInput {
@@ -224,6 +227,9 @@ export const SONG_FIELD_LIMITS = {
   DONATION_AMOUNT_MAX: 1_000_000_000,
 } as const;
 
+export const SONG_DONATION_PRESETS = [100_000, 200_000] as const;
+export const SONG_DONATION_CUSTOM_MIN = 1_000;
+
 export const formatRupiah = (amount: number | null | undefined): string => {
   if (amount === null || amount === undefined || !Number.isFinite(amount) || amount <= 0) {
     return 'Sukarela / Sesuai Kemampuan';
@@ -258,3 +264,52 @@ export const formatSongDateOnly = (iso?: string | null): string => {
     year: 'numeric',
   });
 };
+
+export const buildSongOrderMedkomWaUrl = (
+  order: Pick<
+    SongRequestRecord,
+    | 'order_number'
+    | 'member_name'
+    | 'member_number'
+    | 'kwarda_qabilah'
+    | 'song_genre'
+    | 'vocalist_type'
+    | 'song_title'
+    | 'additional_notes'
+    | 'donation_amount'
+    | 'donation_available_snapshot'
+    | 'bank_name_snapshot'
+    | 'account_number_snapshot'
+    | 'account_holder_snapshot'
+  >,
+  waNumber?: string
+): string => {
+  const normalizedPhone = normalizeWhatsAppPhone(waNumber || DEFAULT_MEDKOM_WA);
+  const bankSummary =
+    order.donation_available_snapshot &&
+    order.bank_name_snapshot &&
+    order.account_number_snapshot
+      ? `${order.bank_name_snapshot} - ${order.account_number_snapshot} (a.n. ${order.account_holder_snapshot || '-'})`
+      : 'Menunggu informasi rekening aktif dari Admin';
+
+  const lines = [
+    `Assalamu'alaikum Medkom HW Jateng,`,
+    `Saya ingin mengonfirmasi *Pesanan Lagu & Donasi Produksi* pada aplikasi SATU HW:`,
+    ``,
+    `• Nomor Pesanan: ${order.order_number}`,
+    `• Nama Pemesan: ${order.member_name || '-'}`,
+    order.member_number ? `• Nomor KTA HW: ${order.member_number}` : '',
+    `• Asal Kwarda/Qabilah: ${order.kwarda_qabilah || '-'}`,
+    `• Jenis Lagu: ${order.song_genre}`,
+    `• Vokalis: ${order.vocalist_type}`,
+    `• Judul / Tema Lagu: ${order.song_title?.trim() || 'Belum ditentukan'}`,
+    order.additional_notes?.trim() ? `• Catatan Tambahan: ${order.additional_notes.trim()}` : '',
+    `• Jumlah Donasi: *${formatRupiah(order.donation_amount)}*`,
+    `• Rekening Tujuan: ${bankSummary}`,
+    ``,
+    `Mohon arahan dan verifikasi untuk tindak lanjut produksi lagu. Terima kasih.`,
+  ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+
+  return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+};
+
