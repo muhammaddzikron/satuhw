@@ -854,7 +854,7 @@ const AnimatedRoutes = () => {
           <Route path="/pelatih-qabilah" element={<PageTransition fullWidth><PelatihQabilahPage /></PageTransition>} />
           <Route path="/artikel" element={<PageTransition><ArticlesListPage /></PageTransition>} />
           <Route path="/artikel/:slug" element={<PageTransition><ArticleDetailPage /></PageTransition>} />
-          <Route path="/pesan-lagu" element={<PageTransition fullWidth><PesanLaguPage /></PageTransition>} />
+          <Route path="/pesan-lagu" element={<PageTransition><PesanLaguPage /></PageTransition>} />
           <Route path="/admin" element={<PageTransition fullWidth><AdminDashboard /></PageTransition>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

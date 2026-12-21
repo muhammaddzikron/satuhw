@@ -252,7 +252,7 @@ export default function PesanLaguPage() {
 
   if (!isAuthenticated || !user) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-10 sm:py-14">
+      <div className="w-full py-6 sm:py-10">
         <div className="bg-white rounded-3xl border border-emerald-200/80 shadow-sm p-6 sm:p-10 text-center space-y-5">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white mx-auto flex items-center justify-center shadow-md">
             <Headphones size={30} />
@@ -288,7 +288,7 @@ export default function PesanLaguPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-8 pb-24 space-y-6">
+    <div className="w-full space-y-6">
       {/* Toast Notification */}
       {toast && (
         <div
