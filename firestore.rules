@@ -1280,6 +1280,106 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ==================== HW GO – SURVIVAL ADVENTURE ====================
+    function validHwGoId(id) {
+      return id is string && id.size() > 0 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    match /hwGoPlayers/{uid} {
+      allow read: if true;
+      allow create, update: if validHwGoId(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 160
+        && request.resource.data.maskedKta is string && request.resource.data.maskedKta.size() <= 64
+        && request.resource.data.totalXP is number && request.resource.data.totalXP >= 0 && request.resource.data.totalXP <= 10000000
+        && request.resource.data.totalScore is number && request.resource.data.totalScore >= 0 && request.resource.data.totalScore <= 20000000
+        && request.resource.data.currentLevel is number && request.resource.data.currentLevel >= 1 && request.resource.data.currentLevel <= 10;
+      allow delete: if false;
+    }
+
+    match /hwGoLevels/{levelId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(levelId)
+        && request.resource.data.levelId == levelId
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 180
+        && request.resource.data.maxWeightKg is number && request.resource.data.maxWeightKg > 0 && request.resource.data.maxWeightKg <= 50
+        && request.resource.data.rewardXP is number && request.resource.data.rewardXP >= 0 && request.resource.data.rewardXP <= 5000;
+      allow delete: if validHwGoId(levelId);
+    }
+
+    match /hwGoScenarios/{scenarioId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(scenarioId)
+        && request.resource.data.scenarioId == scenarioId
+        && request.resource.data.levelId is string && request.resource.data.levelId.size() > 0 && request.resource.data.levelId.size() <= 128
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200
+        && request.resource.data.description is string && request.resource.data.description.size() <= 2600;
+      allow delete: if validHwGoId(scenarioId);
+    }
+
+    match /hwGoInventory/{itemId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(itemId)
+        && request.resource.data.itemId == itemId
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 140
+        && request.resource.data.weight is number && request.resource.data.weight > 0 && request.resource.data.weight <= 30;
+      allow delete: if validHwGoId(itemId);
+    }
+
+    match /hwGoMissions/{missionId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(missionId)
+        && request.resource.data.missionId == missionId
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 180
+        && request.resource.data.xpReward is number && request.resource.data.xpReward >= 0 && request.resource.data.xpReward <= 2000;
+      allow delete: if validHwGoId(missionId);
+    }
+
+    match /hwGoBadges/{badgeId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(badgeId)
+        && request.resource.data.badgeId == badgeId
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 140
+        && request.resource.data.xpBonus is number && request.resource.data.xpBonus >= 0 && request.resource.data.xpBonus <= 2000;
+      allow delete: if validHwGoId(badgeId);
+    }
+
+    match /hwGoSessions/{sessionId} {
+      allow read: if true;
+      allow create, update: if validHwGoId(sessionId)
+        && request.resource.data.sessionId == sessionId
+        && request.resource.data.uid is string && request.resource.data.uid.size() > 0 && request.resource.data.uid.size() <= 128
+        && request.resource.data.levelId is string && request.resource.data.levelId.size() > 0 && request.resource.data.levelId.size() <= 128
+        && request.resource.data.score is number && request.resource.data.score >= 0 && request.resource.data.score <= 3000
+        && request.resource.data.xpEarned is number && request.resource.data.xpEarned >= 0 && request.resource.data.xpEarned <= 2500
+        && request.resource.data.status in ['berjalan', 'selesai', 'dibatalkan'];
+      allow delete: if false;
+    }
+
+    match /hwGoTransactions/{transactionId} {
+      allow read: if true;
+      allow create: if validHwGoId(transactionId)
+        && request.resource.data.transactionId == transactionId
+        && request.resource.data.uid is string && request.resource.data.uid.size() > 0 && request.resource.data.uid.size() <= 128
+        && request.resource.data.sessionId is string && request.resource.data.sessionId.size() > 0 && request.resource.data.sessionId.size() <= 128
+        && request.resource.data.scoreAmount is number && request.resource.data.scoreAmount >= 0 && request.resource.data.scoreAmount <= 3000
+        && request.resource.data.xpAmount is number && request.resource.data.xpAmount >= 0 && request.resource.data.xpAmount <= 2500;
+      allow update, delete: if false;
+    }
+
+    match /hwGoLeaderboard/{uid} {
+      allow read: if true;
+      allow create, update: if validHwGoId(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 160
+        && request.resource.data.maskedKta is string && request.resource.data.maskedKta.size() <= 64
+        && request.resource.data.totalXP is number && request.resource.data.totalXP >= 0 && request.resource.data.totalXP <= 10000000
+        && request.resource.data.totalScore is number && request.resource.data.totalScore >= 0 && request.resource.data.totalScore <= 20000000
+        && request.resource.data.weeklyXP is number && request.resource.data.weeklyXP >= 0
+        && request.resource.data.monthlyXP is number && request.resource.data.monthlyXP >= 0;
+      allow delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

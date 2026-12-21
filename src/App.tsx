@@ -128,6 +128,7 @@ const ArticlesListPage = lazyWithRetry(() => import('./pages/ArticlesListPage'))
 const ArticleDetailPage = lazyWithRetry(() => import('./pages/ArticleDetailPage'));
 const PelatihQabilahPage = lazyWithRetry(() => import('./pages/PelatihQabilahPage'));
 const PesanLaguPage = lazyWithRetry(() => import('./pages/PesanLaguPage'));
+const HwGoPage = lazyWithRetry(() => import('./pages/HwGoPage'));
 
 const useTrainerAssignmentState = (user: any, isAuthenticated: boolean) => {
   const [settingsSnapshot, setSettingsSnapshot] = useState<any>(() => {
@@ -855,6 +856,7 @@ const AnimatedRoutes = () => {
           <Route path="/artikel" element={<PageTransition><ArticlesListPage /></PageTransition>} />
           <Route path="/artikel/:slug" element={<PageTransition><ArticleDetailPage /></PageTransition>} />
           <Route path="/pesan-lagu" element={<PageTransition><PesanLaguPage /></PageTransition>} />
+          <Route path="/hw-go" element={<PageTransition fullWidth><HwGoPage /></PageTransition>} />
           <Route path="/admin" element={<PageTransition fullWidth><AdminDashboard /></PageTransition>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

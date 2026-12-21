@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { isAdminPortalUser, isSuperAdminUser, isDiklatAdminUser, isPanduAdminUser, isBendaharaAdminUser, isPelatihQabilahUser, getMemberRoleLabel } from '../utils/authRoles';
 import { sktService } from '../services/sktService';
+import { HwGoHomeCard } from '../components/hwGo/HwGoHomeCard';
 import { 
   User as UserIcon, 
   Image as ImageIcon, 
@@ -1888,6 +1889,9 @@ export default function HomePage() {
           <MenuCard href="https://kedaihw.com" target="_blank" icon={Store} label="Kedai HW" gradient="from-slate-900 to-slate-800 text-amber-300" />
         </div>
       </section>
+
+      {/* HW GO – Survival Adventure (Additional Standalone Module) */}
+      <HwGoHomeCard />
 
       {/* Authenticated Dashboard Section */}
       {isAuthenticated && user && (() => {

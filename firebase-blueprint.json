@@ -935,6 +935,160 @@
         "created_at": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "entity_type", "entity_id", "action", "summary", "created_at"]
+    },
+    "hwGoPlayers": {
+      "title": "HW GO Player Profile",
+      "description": "Profil progres pemain HW GO dengan KTA tersamarkan",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "memberReference": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "maskedKta": { "type": "string", "maxLength": 64 },
+        "asalKwarda": { "type": "string", "maxLength": 120 },
+        "qabilah": { "type": "string", "maxLength": 160 },
+        "totalXP": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "currentLevel": { "type": "number" },
+        "completedLevels": { "type": "array" },
+        "badges": { "type": "array" },
+        "ownedItems": { "type": "array" },
+        "totalSessions": { "type": "number" },
+        "totalSafeDecisions": { "type": "number" },
+        "totalCorrectAnswers": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "displayName", "maskedKta", "totalXP", "totalScore", "currentLevel", "updatedAt"]
+    },
+    "hwGoLevels": {
+      "title": "HW GO Adventure Level",
+      "description": "Master level ekosistem alam Indonesia pada HW GO",
+      "type": "object",
+      "properties": {
+        "levelId": { "type": "string", "maxLength": 128 },
+        "key": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "difficulty": { "type": "string", "maxLength": 40 },
+        "order": { "type": "number" },
+        "maxWeightKg": { "type": "number" },
+        "rewardXP": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["levelId", "title", "order", "maxWeightKg", "rewardXP", "isActive"]
+    },
+    "hwGoScenarios": {
+      "title": "HW GO Survival Scenario",
+      "description": "Skenario survival dan kejadian darurat acak HW GO",
+      "type": "object",
+      "properties": {
+        "scenarioId": { "type": "string", "maxLength": 128 },
+        "levelId": { "type": "string", "maxLength": 128 },
+        "order": { "type": "number" },
+        "isEmergencyEvent": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2400 },
+        "points": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["scenarioId", "levelId", "title", "description", "isActive"]
+    },
+    "hwGoInventory": {
+      "title": "HW GO Inventory Item",
+      "description": "Perlengkapan berkemah edukatif HW GO",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "weight": { "type": "number" },
+        "maxQty": { "type": "number" },
+        "isEssential": { "type": "boolean" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["itemId", "name", "category", "weight", "isActive"]
+    },
+    "hwGoMissions": {
+      "title": "HW GO Mission",
+      "description": "Misi edukasi dan tantangan keselamatan HW GO",
+      "type": "object",
+      "properties": {
+        "missionId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "xpReward": { "type": "number" },
+        "conditionType": { "type": "string", "maxLength": 60 },
+        "conditionTarget": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["missionId", "title", "xpReward", "isActive"]
+    },
+    "hwGoSessions": {
+      "title": "HW GO Game Session",
+      "description": "Catatan sesi permainan anggota pada HW GO",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "maskedKta": { "type": "string", "maxLength": 64 },
+        "levelId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 30 },
+        "score": { "type": "number" },
+        "xpEarned": { "type": "number" },
+        "durationSeconds": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["sessionId", "uid", "levelId", "status", "score", "xpEarned"]
+    },
+    "hwGoTransactions": {
+      "title": "HW GO Reward Transaction",
+      "description": "Jurnal append-only perolehan skor & XP HW GO (anti-duplikat)",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "levelId": { "type": "string", "maxLength": 128 },
+        "scoreAmount": { "type": "number" },
+        "xpAmount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["transactionId", "uid", "sessionId", "scoreAmount", "xpAmount", "createdAt"]
+    },
+    "hwGoBadges": {
+      "title": "HW GO Digital Badge",
+      "description": "Master lencana digital pencapaian HW GO",
+      "type": "object",
+      "properties": {
+        "badgeId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "requirement": { "type": "string", "maxLength": 240 },
+        "xpBonus": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["badgeId", "name", "xpBonus", "isActive"]
+    },
+    "hwGoLeaderboard": {
+      "title": "HW GO Leaderboard Entry",
+      "description": "Ringkasan peringkat Nasional/Kwarda/Qabilah/Mingguan/Bulanan dengan KTA tersamarkan",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 160 },
+        "maskedKta": { "type": "string", "maxLength": 64 },
+        "asalKwarda": { "type": "string", "maxLength": 120 },
+        "qabilah": { "type": "string", "maxLength": 160 },
+        "totalXP": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "weeklyXP": { "type": "number" },
+        "monthlyXP": { "type": "number" },
+        "weekKey": { "type": "string", "maxLength": 20 },
+        "monthKey": { "type": "string", "maxLength": 20 }
+      },
+      "required": ["uid", "displayName", "totalXP", "totalScore", "weekKey", "monthKey"]
     }
   },
   "firestore": {
@@ -1021,6 +1175,42 @@
     "/esurat_log/{docId}": {
       "schema": { "$ref": "#/entities/esurat_log" },
       "description": "Audit log append-only seluruh aktivitas E-Surat"
+    },
+    "/hwGoPlayers/{uid}": {
+      "schema": { "$ref": "#/entities/hwGoPlayers" },
+      "description": "Profil progres pemain HW GO"
+    },
+    "/hwGoLevels/{levelId}": {
+      "schema": { "$ref": "#/entities/hwGoLevels" },
+      "description": "Master level alam Indonesia HW GO"
+    },
+    "/hwGoScenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/hwGoScenarios" },
+      "description": "Skenario survival dan kejadian darurat acak HW GO"
+    },
+    "/hwGoInventory/{itemId}": {
+      "schema": { "$ref": "#/entities/hwGoInventory" },
+      "description": "Master perlengkapan berkemah HW GO"
+    },
+    "/hwGoMissions/{missionId}": {
+      "schema": { "$ref": "#/entities/hwGoMissions" },
+      "description": "Master misi edukasi HW GO"
+    },
+    "/hwGoSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/hwGoSessions" },
+      "description": "Catatan sesi permainan HW GO"
+    },
+    "/hwGoTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/hwGoTransactions" },
+      "description": "Transaksi reward skor dan XP append-only HW GO"
+    },
+    "/hwGoBadges/{badgeId}": {
+      "schema": { "$ref": "#/entities/hwGoBadges" },
+      "description": "Master lencana digital HW GO"
+    },
+    "/hwGoLeaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/hwGoLeaderboard" },
+      "description": "Peringkat HW GO dengan KTA tersamarkan"
     }
   }
 }
