@@ -2,7 +2,13 @@ import { safeStorageSet } from '../utils/safeStorage';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { AdminEmagazineManager } from '../components/emagazine/AdminEmagazineManager';
 import { AdminSongRequestsManager } from '../components/songRequests/AdminSongRequestsManager';
-import { songRequestService, SONG_REQUESTS_SYNC_CHANNEL } from '../services/songRequestService';
+import {
+  countUnreadNewSongRequests,
+  SONG_REQUESTS_READ_CHANNEL,
+  SONG_REQUESTS_READ_IDS_KEY,
+  SONG_REQUESTS_SYNC_CHANNEL,
+  songRequestService,
+} from '../services/songRequestService';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -725,21 +731,35 @@ export default function AdminDashboard() {
       return;
     }
     let cancelled = false;
+    let latestOrders: any[] = [];
     const refreshSongCount = async () => {
       try {
         const list = await songRequestService.listAllSongRequests(user);
+        latestOrders = list;
         if (!cancelled) {
-          setNewSongRequestsCount(list.filter((item) => item.order_status === 'pesanan_baru').length);
+          setNewSongRequestsCount(countUnreadNewSongRequests(list));
         }
       } catch {
         // ignore background badge refresh errors
+      }
+    };
+    const recomputeUnread = () => {
+      if (!cancelled) {
+        setNewSongRequestsCount(countUnreadNewSongRequests(latestOrders));
       }
     };
     refreshSongCount();
     const handleSync = () => {
       refreshSongCount();
     };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === SONG_REQUESTS_READ_IDS_KEY) {
+        recomputeUnread();
+      }
+    };
     window.addEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+    window.addEventListener(SONG_REQUESTS_READ_CHANNEL, recomputeUnread);
+    window.addEventListener('storage', handleStorage);
     const intervalId = window.setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         refreshSongCount();
@@ -748,6 +768,8 @@ export default function AdminDashboard() {
     return () => {
       cancelled = true;
       window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
+      window.removeEventListener(SONG_REQUESTS_READ_CHANNEL, recomputeUnread);
+      window.removeEventListener('storage', handleStorage);
       window.clearInterval(intervalId);
     };
   }, [isAuthenticated, user, isDiklatAdmin, isPanduAdmin, isBendaharaAdmin, isPelatihOnly]);

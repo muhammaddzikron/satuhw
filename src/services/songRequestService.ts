@@ -54,10 +54,13 @@ const SONG_REQUESTS_COLLECTION = 'song_requests';
 const SONG_DONATION_SETTINGS_COLLECTION = 'song_donation_settings';
 
 export const SONG_REQUESTS_SYNC_CHANNEL = 'hw_song_requests_sync';
+export const SONG_REQUESTS_READ_CHANNEL = 'hw_song_requests_read_sync';
 export const SONG_DONATION_SYNC_CHANNEL = 'hw_song_donation_settings_sync';
 
 const REQUESTS_CACHE_KEY = 'hw_song_requests_cache_v1';
 const SETTINGS_CACHE_KEY = 'hw_song_donation_settings_cache_v1';
+export const SONG_REQUESTS_READ_IDS_KEY = 'hw_song_requests_read_ids_v1';
+const MAX_READ_ORDER_IDS = 1000;
 
 const VALID_GENRES: SongGenre[] = ['Pop Rock', 'Pop Slow', 'Lagu Anak'];
 const VALID_VOCALISTS: VocalistType[] = ['Perempuan', 'Laki-laki', 'Duet'];
@@ -157,6 +160,33 @@ const dispatchSongEvent = (channel: string) => {
   } catch {
     // ignore broadcast failures
   }
+};
+
+export const getReadSongRequestIds = (): Set<string> => {
+  const list = readLocalCache<string>(SONG_REQUESTS_READ_IDS_KEY);
+  return new Set(list.filter((id) => typeof id === 'string' && id.trim().length > 0));
+};
+
+export const markSongRequestAsRead = (orderId: string): Set<string> => {
+  const cleanId = sanitizeText(orderId, 160);
+  const current = getReadSongRequestIds();
+  if (!cleanId || current.has(cleanId)) {
+    return current;
+  }
+  const nextList = [cleanId, ...Array.from(current)].slice(0, MAX_READ_ORDER_IDS);
+  safeStorageSet(SONG_REQUESTS_READ_IDS_KEY, JSON.stringify(nextList));
+  dispatchSongEvent(SONG_REQUESTS_READ_CHANNEL);
+  return new Set(nextList);
+};
+
+export const countUnreadNewSongRequests = (
+  orders: SongRequestRecord[],
+  readIds: Set<string> = getReadSongRequestIds()
+): number => {
+  if (!Array.isArray(orders) || orders.length === 0) return 0;
+  return orders.filter(
+    (item) => item && item.order_status === 'pesanan_baru' && !readIds.has(item.id)
+  ).length;
 };
 
 export const resolveMemberIdentity = (user: User | null | undefined) => {

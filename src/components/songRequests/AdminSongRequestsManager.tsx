@@ -49,7 +49,12 @@ import {
   VOCALIST_TYPE_OPTIONS,
 } from '../../types/songRequest';
 import {
+  countUnreadNewSongRequests,
+  getReadSongRequestIds,
+  markSongRequestAsRead,
   SONG_DONATION_SYNC_CHANNEL,
+  SONG_REQUESTS_READ_CHANNEL,
+  SONG_REQUESTS_READ_IDS_KEY,
   SONG_REQUESTS_SYNC_CHANNEL,
   songRequestService,
 } from '../../services/songRequestService';
@@ -74,6 +79,7 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
 
   // Orders state
   const [orders, setOrders] = useState<SongRequestRecord[]>([]);
+  const [readOrderIds, setReadOrderIds] = useState<Set<string>>(() => getReadSongRequestIds());
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [syncingSpreadsheet, setSyncingSpreadsheet] = useState(false);
 
@@ -113,8 +119,9 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
     try {
       const list = await songRequestService.listAllSongRequests(currentUser);
       setOrders(list);
-      const newCount = list.filter((item) => item.order_status === 'pesanan_baru').length;
-      onNewOrdersCountChange?.(newCount);
+      const currentReadIds = getReadSongRequestIds();
+      setReadOrderIds(currentReadIds);
+      onNewOrdersCountChange?.(countUnreadNewSongRequests(list, currentReadIds));
     } catch (err: any) {
       showToast('error', err?.message || 'Gagal memuat daftar pesanan lagu.');
     } finally {
@@ -144,8 +151,18 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
       loadOrders();
       loadDonationSettings();
     };
+    const handleReadSync = () => {
+      setReadOrderIds(getReadSongRequestIds());
+    };
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === SONG_REQUESTS_READ_IDS_KEY) {
+        setReadOrderIds(getReadSongRequestIds());
+      }
+    };
     window.addEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleRealtimeEvent);
     window.addEventListener(SONG_DONATION_SYNC_CHANNEL, handleRealtimeEvent);
+    window.addEventListener(SONG_REQUESTS_READ_CHANNEL, handleReadSync);
+    window.addEventListener('storage', handleStorageSync);
 
     const intervalId = window.setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
@@ -156,6 +173,8 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
     return () => {
       window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleRealtimeEvent);
       window.removeEventListener(SONG_DONATION_SYNC_CHANNEL, handleRealtimeEvent);
+      window.removeEventListener(SONG_REQUESTS_READ_CHANNEL, handleReadSync);
+      window.removeEventListener('storage', handleStorageSync);
       window.clearInterval(intervalId);
     };
   }, [isAuthorizedAdmin, loadOrders, loadDonationSettings]);
@@ -198,6 +217,15 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
       selesai: orders.filter((o) => o.order_status === 'selesai').length,
     };
   }, [orders]);
+
+  const unreadNewCount = useMemo(
+    () => countUnreadNewSongRequests(orders, readOrderIds),
+    [orders, readOrderIds]
+  );
+
+  useEffect(() => {
+    onNewOrdersCountChange?.(unreadNewCount);
+  }, [unreadNewCount, onNewOrdersCountChange]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -246,6 +274,12 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
     setEditOrderStatus(order.order_status);
     setEditPaymentStatus(order.payment_status);
     setEditAdminNotes(order.admin_notes || '');
+
+    if (order.order_status === 'pesanan_baru' && !readOrderIds.has(order.id)) {
+      const nextReadIds = markSongRequestAsRead(order.id);
+      setReadOrderIds(nextReadIds);
+      onNewOrdersCountChange?.(countUnreadNewSongRequests(orders, nextReadIds));
+    }
   };
 
   const handleSaveOrderStatus = async () => {
@@ -263,7 +297,7 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
       );
       setOrders((prev) => {
         const next = prev.map((item) => (item.id === updated.id ? updated : item));
-        onNewOrdersCountChange?.(next.filter((x) => x.order_status === 'pesanan_baru').length);
+        onNewOrdersCountChange?.(countUnreadNewSongRequests(next, readOrderIds));
         return next;
       });
       setSelectedOrder(updated);
@@ -510,13 +544,13 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
           >
             <Music size={14} />
             <span>Daftar Pesanan</span>
-            {stats.pesananBaru > 0 && (
+            {unreadNewCount > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
                   subTab === 'orders' ? 'bg-amber-400 text-slate-950' : 'bg-sky-100 text-sky-800'
                 }`}
               >
-                {stats.pesananBaru} Baru
+                {unreadNewCount} Baru
               </span>
             )}
           </button>
@@ -774,10 +808,16 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                         const rowNumber = (currentPage - 1) * PAGE_SIZE + idx + 1;
                         const statusMeta = SONG_ORDER_STATUS_META[order.order_status];
                         const payMeta = SONG_PAYMENT_STATUS_META[order.payment_status];
+                        const isUnread = order.order_status === 'pesanan_baru' && !readOrderIds.has(order.id);
                         return (
-                          <tr key={order.id} className="hover:bg-emerald-50/30 transition-colors">
+                          <tr key={order.id} className={isUnread ? 'bg-sky-50/40 hover:bg-emerald-50/40 transition-colors' : 'hover:bg-emerald-50/30 transition-colors'}>
                             <td className="py-3.5 px-4 font-mono font-semibold text-slate-500">
-                              {rowNumber}
+                              <span className="inline-flex items-center gap-1.5">
+                                {isUnread && (
+                                  <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" title="Belum dibuka" />
+                                )}
+                                {rowNumber}
+                              </span>
                             </td>
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <p className="font-semibold text-slate-800">
@@ -840,12 +880,16 @@ export const AdminSongRequestsManager: React.FC<AdminSongRequestsManagerProps> =
                   {paginatedOrders.map((order, idx) => {
                     const rowNumber = (currentPage - 1) * PAGE_SIZE + idx + 1;
                     const statusMeta = SONG_ORDER_STATUS_META[order.order_status];
+                    const isUnread = order.order_status === 'pesanan_baru' && !readOrderIds.has(order.id);
                     return (
-                      <div key={order.id} className="p-4 space-y-2.5">
+                      <div key={order.id} className={isUnread ? 'p-4 space-y-2.5 bg-sky-50/40' : 'p-4 space-y-2.5'}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-[11px] font-mono text-slate-400">
-                              #{rowNumber} · {order.order_number} · {formatSongDateOnly(order.created_at)}
+                            <p className="text-[11px] font-mono text-slate-400 inline-flex items-center gap-1.5">
+                              {isUnread && (
+                                <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" title="Belum dibuka" />
+                              )}
+                              <span>#{rowNumber} · {order.order_number} · {formatSongDateOnly(order.created_at)}</span>
                             </p>
                             <p className="text-sm font-bold text-slate-900 truncate">{order.member_name}</p>
                             <p className="text-xs text-slate-500 truncate">{order.kwarda_qabilah}</p>
