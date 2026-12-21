@@ -11,12 +11,12 @@ export const HwGoHomeCard: React.FC = () => {
         <img
           src={HW_GO_HERO_IMAGE}
           alt="Ilustrasi petualangan alam Indonesia HW GO"
-          className="absolute inset-0 w-full h-full object-cover object-[72%_52%] scale-[1.38] brightness-[0.62] contrast-[1.06] transition-transform duration-700 ease-out group-hover:scale-[1.42]"
+          className="absolute inset-0 w-full h-full object-cover object-[72%_52%] scale-[1.38] brightness-[0.82] contrast-[1.06] transition-transform duration-700 ease-out group-hover:scale-[1.42]"
           loading="lazy"
         />
-        {/* Deep dark contrast scrim */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#04121E]/96 via-[#051F1B]/88 to-[#04121E]/72" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#030D17]/90 via-[#04141D]/28 to-[#04141D]/55" />
+        {/* Deep dark contrast scrim on left, gently transparent on right so cartoon scouts stay subtly visible */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#04121E]/96 via-[#051F1B]/80 via-55% to-[#04121E]/25" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#030D17]/65 via-transparent to-[#04141D]/25" />
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 p-5 sm:p-7 lg:p-9">
           <div className="flex-1 min-w-0 space-y-3 text-white">
