@@ -6,7 +6,8 @@ import pantaiImg from '../assets/images/hw_go_level_pantai_1797861280677.jpg';
 import nusantaraImg from '../assets/images/hw_go_level_nusantara_1797861282794.jpg';
 import { HwGoLevelKey } from '../types/hwGo';
 
-export const HW_GO_HERO_IMAGE = heroImg;
+export const HW_GO_HERO_IMAGE =
+  '/assets/aistudio/Sunrise_Scouts_in_the_Mountain_Valley_614e7485.png';
 
 export const HW_GO_LEVEL_IMAGES: Record<HwGoLevelKey, string> = {
   hutan: hutanImg,

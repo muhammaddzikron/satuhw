@@ -51,9 +51,9 @@ export const HwGoAccessGate: React.FC<HwGoAccessGateProps> = ({
           <img
             src={HW_GO_HERO_IMAGE}
             alt="HW GO Petualangan Alam Indonesia"
-            className="w-full h-full object-cover object-center opacity-75"
+            className="w-full h-full object-cover object-[72%_52%] scale-[1.36] brightness-[0.65] contrast-[1.05]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#071D2E] via-[#071D2E]/55 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#04121E]/95 via-[#051F1B]/68 to-[#04121E]/45" />
           <div className="absolute bottom-5 left-6 right-6 text-white">
             <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-300">
               HW GO · Survival Adventure

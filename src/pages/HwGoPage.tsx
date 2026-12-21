@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -65,30 +65,76 @@ export const HwGoPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<HubTab>('peta');
   const [playingLevel, setPlayingLevel] = useState<HwGoLevel | null>(null);
 
-  const checkAccessAndLoad = useCallback(async () => {
-    setAccessLoading(true);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const authRef = useRef(isAuthenticated);
+  authRef.current = isAuthenticated;
+  const loadedIdentityRef = useRef<string | null>(null);
+  const inFlightRef = useRef(false);
+
+  // Stable primitive identity key so background profile/store refreshes NEVER reload or kick players out of an active game
+  const authIdentityKey = useMemo(() => {
+    if (!isAuthenticated || !user) return 'guest';
+    const uid = String(user.id || (user as any).uid || '').trim();
+    const email = String(user.email || '').trim().toLowerCase();
+    const kta = String(user.noKta || user.nomorKta || (user as any).kta || (user as any).nbm || '').trim();
+    return `${uid}|${email}|${kta}`;
+  }, [
+    isAuthenticated,
+    user?.id,
+    (user as any)?.uid,
+    user?.email,
+    user?.noKta,
+    user?.nomorKta,
+    (user as any)?.kta,
+    (user as any)?.nbm,
+  ]);
+
+  const checkAccessAndLoad = useCallback(async (force = false) => {
+    const currentKey = authIdentityKey;
+    if (!force && loadedIdentityRef.current === currentKey) {
+      return;
+    }
+    if (inFlightRef.current) {
+      return;
+    }
+    inFlightRef.current = true;
+    const isInitialLoad = loadedIdentityRef.current === null || loadedIdentityRef.current !== currentKey;
+    if (isInitialLoad || force) {
+      setAccessLoading(true);
+    }
+
     try {
-      const status = await verifyHwGoAccess(user, isAuthenticated);
+      const latestUser = userRef.current;
+      const latestAuth = authRef.current;
+      const status = await verifyHwGoAccess(latestUser, latestAuth);
       setAccessStatus(status);
-      if (status.allowed && user) {
-        setHubLoading(true);
-        const [cat, pl] = await Promise.all([
-          loadHwGoCatalog(),
-          loadOrCreateHwGoPlayer(user, status.verifiedKtaMasked, status.memberId),
-        ]);
-        setCatalog(cat);
-        setPlayer(pl);
-        const hist = await loadHwGoPlayerSessions(pl.uid);
-        setSessions(hist);
+      if (status.allowed && latestUser) {
+        if (force || loadedIdentityRef.current !== currentKey) {
+          setHubLoading(true);
+          const [cat, pl] = await Promise.all([
+            loadHwGoCatalog(),
+            loadOrCreateHwGoPlayer(latestUser, status.verifiedKtaMasked, status.memberId),
+          ]);
+          setCatalog(cat);
+          setPlayer(pl);
+          const hist = await loadHwGoPlayerSessions(pl.uid);
+          setSessions(hist);
+        }
+      } else if (!latestAuth) {
+        setPlayingLevel(null);
+        setPlayer(null);
       }
+      loadedIdentityRef.current = currentKey;
     } finally {
+      inFlightRef.current = false;
       setAccessLoading(false);
       setHubLoading(false);
     }
-  }, [user, isAuthenticated]);
+  }, [authIdentityKey]);
 
   useEffect(() => {
-    void checkAccessAndLoad();
+    void checkAccessAndLoad(false);
   }, [checkAccessAndLoad]);
 
   const rankInfo = useMemo(() => resolveHwGoRank(player?.totalXP || 0), [player?.totalXP]);
@@ -118,12 +164,13 @@ export const HwGoPage: React.FC = () => {
       <HwGoAccessGate
         status={accessStatus}
         loading={accessLoading || hubLoading}
-        onRetry={checkAccessAndLoad}
+        onRetry={() => void checkAccessAndLoad(true)}
       >
         {catalog && player && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-6">
             {playingLevel ? (
               <HwGoGameEngine
+                key={playingLevel.levelId}
                 level={playingLevel}
                 player={player}
                 catalog={catalog}
@@ -155,9 +202,10 @@ export const HwGoPage: React.FC = () => {
                   <img
                     src={HW_GO_HERO_IMAGE}
                     alt="HW GO Petualangan Alam Indonesia"
-                    className="absolute inset-0 w-full h-full object-cover object-center opacity-50"
+                    className="absolute inset-0 w-full h-full object-cover object-[72%_52%] scale-[1.36] brightness-[0.62] contrast-[1.06]"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-r from-[#071D2E]/95 via-[#072B24]/88 to-[#071D2E]/70" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#04121E]/96 via-[#051F1B]/88 to-[#04121E]/72" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#030D17]/80 via-transparent to-[#04141D]/45" />
 
                   <div className="relative z-10 p-6 sm:p-8 lg:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                     <div className="lg:col-span-7 flex flex-col sm:flex-row sm:items-center gap-5">
