@@ -9,6 +9,13 @@ import {
   SONG_REQUESTS_SYNC_CHANNEL,
   songRequestService,
 } from '../services/songRequestService';
+import { AdminEsuratManager } from '../components/esurat/AdminEsuratManager';
+import {
+  countAdminPendingPengajuan,
+  ESURAT_SYNC_CHANNEL,
+  fetchEsuratBundle,
+  getAdminPendingEsuratBadge,
+} from '../services/esuratService';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -275,7 +282,8 @@ import {
   ClipboardCheck,
   FileCheck2,
   Star,
-  Headphones
+  Headphones,
+  Mail
 } from 'lucide-react';
 import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
 import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
@@ -716,7 +724,7 @@ export default function AdminDashboard() {
       if (search) setTrainingSearchQuery(search);
     } else if ((tab === 'admin' || tab === 'pengaturan') && !isSuperAdminAccount) {
       setActiveTabState('anggota');
-    } else if (['materi', 'konten', 'artikel', 'e-majalah', 'pesan-lagu', 'gpt-hw', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'skt-hw', 'akun'].includes(tab)) {
+    } else if (['materi', 'konten', 'artikel', 'e-majalah', 'pesan-lagu', 'e-surat', 'gpt-hw', 'admin', 'pengaturan', 'kegiatan', 'kwarda-ptma', 'skt-hw', 'akun'].includes(tab)) {
       if (activeTab !== tab) {
         setActiveTabState(tab);
       }
@@ -770,6 +778,38 @@ export default function AdminDashboard() {
       window.removeEventListener(SONG_REQUESTS_SYNC_CHANNEL, handleSync);
       window.removeEventListener(SONG_REQUESTS_READ_CHANNEL, recomputeUnread);
       window.removeEventListener('storage', handleStorage);
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, user, isDiklatAdmin, isPanduAdmin, isBendaharaAdmin, isPelatihOnly]);
+  const [pendingEsuratCount, setPendingEsuratCount] = useState<number>(() => getAdminPendingEsuratBadge());
+  useEffect(() => {
+    if (!isAuthenticated || !user || isDiklatAdmin || isPanduAdmin || isBendaharaAdmin || isPelatihOnly) {
+      return;
+    }
+    let cancelled = false;
+    const refreshEsuratCount = async () => {
+      try {
+        const bundle = await fetchEsuratBundle();
+        if (!cancelled) {
+          setPendingEsuratCount(countAdminPendingPengajuan(bundle.pengajuan));
+        }
+      } catch {
+        // ignore background E-Surat badge refresh errors
+      }
+    };
+    refreshEsuratCount();
+    const handleEsuratSync = () => {
+      refreshEsuratCount();
+    };
+    window.addEventListener(ESURAT_SYNC_CHANNEL, handleEsuratSync);
+    const intervalId = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        refreshEsuratCount();
+      }
+    }, 20000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(ESURAT_SYNC_CHANNEL, handleEsuratSync);
       window.clearInterval(intervalId);
     };
   }, [isAuthenticated, user, isDiklatAdmin, isPanduAdmin, isBendaharaAdmin, isPelatihOnly]);
@@ -6446,6 +6486,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'artikel', label: 'Artikel / Berita', icon: Newspaper, activeClass: 'bg-gradient-to-br from-emerald-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'e-majalah', label: 'E-Majalah', icon: BookOpen, activeClass: 'bg-gradient-to-br from-emerald-700 to-teal-900 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'pesan-lagu', label: 'Pesanan Lagu', icon: Headphones, badge: newSongRequestsCount, activeClass: 'bg-gradient-to-br from-emerald-700 via-teal-700 to-amber-600 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
+    (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'e-surat', label: 'E-Surat', icon: Mail, badge: pendingEsuratCount, activeClass: 'bg-gradient-to-br from-emerald-800 via-teal-700 to-amber-600 text-white shadow-sm border-transparent', iconClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/70' },
     (!isDiklatAdmin && !isBendaharaAdmin) && { id: 'konten', label: 'Konten', icon: Layout, activeClass: 'bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-sm border-transparent', iconClass: 'bg-violet-50 text-violet-700 border-violet-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && { id: 'gpt-hw', label: 'GPT HW', icon: Bot, activeClass: 'bg-gradient-to-br from-teal-600 to-sky-700 text-white shadow-sm border-transparent', iconClass: 'bg-sky-50 text-teal-700 border-sky-200/70' },
     (!isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin) && isSuperAdminAccount && { id: 'admin', label: 'Admin', icon: Shield, activeClass: 'bg-gradient-to-br from-indigo-600 to-blue-800 text-white shadow-sm border-transparent', iconClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/70' },
@@ -8711,6 +8752,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               currentUser={user}
               showToast={showToast}
               onNewOrdersCountChange={setNewSongRequestsCount}
+            />
+          )}
+
+          {/* E-SURAT TAB */}
+          {activeTab === 'e-surat' && !isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin && !isPelatihOnly && (
+            <AdminEsuratManager
+              currentUser={user}
+              onPendingCountChange={setPendingEsuratCount}
             />
           )}
 

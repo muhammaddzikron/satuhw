@@ -1145,6 +1145,141 @@ service cloud.firestore {
         && resource.data.is_active == false;
     }
 
+    // =========================================================================
+    // E-SURAT (Sistem Administrasi Persuratan Kwarwil HW Jawa Tengah)
+    // =========================================================================
+    function validEsuratId(id) {
+      return id.size() > 0 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function validEsuratKlasifikasi(k) {
+      return k in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K'];
+    }
+
+    function validEsuratMasuk(data, docId) {
+      return data.id == docId
+        && data.nomor_surat is string && data.nomor_surat.size() > 0 && data.nomor_surat.size() <= 100
+        && data.tanggal_surat is string && data.tanggal_surat.size() <= 64
+        && data.pengirim is string && data.pengirim.size() > 0 && data.pengirim.size() <= 240
+        && data.perihal is string && data.perihal.size() > 0 && data.perihal.size() <= 240
+        && validEsuratKlasifikasi(data.klasifikasi)
+        && data.tahun is number
+        && data.status_arsip in ['aktif', 'arsip']
+        && data.created_at is string && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function validEsuratKeluar(data, docId) {
+      return data.id == docId
+        && data.nomor_surat is string && data.nomor_surat.size() <= 100
+        && data.nomor_urut is number && data.nomor_urut >= 0
+        && data.kode_surat is string && data.kode_surat.size() <= 24
+        && data.kode_wilayah is string && data.kode_wilayah.size() <= 40
+        && validEsuratKlasifikasi(data.klasifikasi)
+        && data.bulan_romawi is string && data.bulan_romawi.size() <= 8
+        && data.tahun is number
+        && data.tanggal_surat is string && data.tanggal_surat.size() <= 64
+        && data.tujuan is string && data.tujuan.size() > 0 && data.tujuan.size() <= 240
+        && data.perihal is string && data.perihal.size() > 0 && data.perihal.size() <= 240
+        && data.status in ['draft', 'terbit', 'arsip']
+        && data.nomor_terkunci is bool
+        && data.created_at is string && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function validEsuratPengajuan(data, docId) {
+      return data.id == docId
+        && data.nomor_pengajuan is string && data.nomor_pengajuan.size() > 0 && data.nomor_pengajuan.size() <= 100
+        && data.org_code is string && data.org_code.size() > 0 && data.org_code.size() <= 40
+        && data.org_name is string && data.org_name.size() > 0 && data.org_name.size() <= 200
+        && data.org_type in ['Kwarda', 'Qabilah PTMA']
+        && data.pemohon_nama is string && data.pemohon_nama.size() <= 160
+        && data.jenis_surat is string && data.jenis_surat.size() <= 100
+        && validEsuratKlasifikasi(data.klasifikasi)
+        && data.perihal is string && data.perihal.size() > 0 && data.perihal.size() <= 240
+        && data.status in ['Menunggu Verifikasi', 'Sedang Diproses', 'Perlu Perbaikan', 'Disetujui', 'Ditolak', 'Surat Terbit', 'Selesai']
+        && data.created_at is string && data.created_at.size() <= 64
+        && data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    match /esurat_masuk/{docId} {
+      allow read: if true;
+      allow create, update: if validEsuratId(docId) && validEsuratMasuk(request.resource.data, docId);
+      allow delete: if validEsuratId(docId);
+    }
+
+    match /esurat_keluar/{docId} {
+      allow read: if true;
+      allow create: if validEsuratId(docId) && validEsuratKeluar(request.resource.data, docId);
+      allow update: if validEsuratId(docId)
+        && validEsuratKeluar(request.resource.data, docId)
+        && (resource.data.nomor_terkunci == false || (
+          request.resource.data.nomor_terkunci == true
+          && request.resource.data.nomor_surat == resource.data.nomor_surat
+          && request.resource.data.nomor_urut == resource.data.nomor_urut
+          && request.resource.data.kode_surat == resource.data.kode_surat
+          && request.resource.data.kode_wilayah == resource.data.kode_wilayah
+          && request.resource.data.tahun == resource.data.tahun
+          && request.resource.data.bulan_romawi == resource.data.bulan_romawi
+        ));
+      allow delete: if validEsuratId(docId) && resource.data.nomor_terkunci == false;
+    }
+
+    match /esurat_pengajuan/{docId} {
+      allow read: if true;
+      allow create: if validEsuratId(docId)
+        && validEsuratPengajuan(request.resource.data, docId)
+        && request.resource.data.status == 'Menunggu Verifikasi';
+      allow update: if validEsuratId(docId)
+        && validEsuratPengajuan(request.resource.data, docId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.nomor_pengajuan == resource.data.nomor_pengajuan
+        && request.resource.data.org_code == resource.data.org_code
+        && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if false;
+    }
+
+    match /esurat_distribusi/{docId} {
+      allow read: if true;
+      allow create, update: if validEsuratId(docId)
+        && request.resource.data.id == docId
+        && request.resource.data.surat_keluar_id is string
+        && request.resource.data.target_scope in ['all', 'kwarda', 'ptma', 'selected']
+        && request.resource.data.total_penerima is number;
+      allow delete: if false;
+    }
+
+    match /esurat_penerima/{docId} {
+      allow read: if true;
+      allow create, update: if validEsuratId(docId)
+        && request.resource.data.id == docId
+        && request.resource.data.distribusi_id is string
+        && request.resource.data.org_code is string
+        && request.resource.data.is_read is bool;
+      allow delete: if false;
+    }
+
+    match /esurat_konfigurasi/{docId} {
+      allow read: if true;
+      allow create, update: if validEsuratId(docId)
+        && request.resource.data.id == docId
+        && request.resource.data.kode_wilayah is string && request.resource.data.kode_wilayah.size() > 0 && request.resource.data.kode_wilayah.size() <= 40
+        && request.resource.data.format_nomor is string && request.resource.data.format_nomor.size() > 0 && request.resource.data.format_nomor.size() <= 200
+        && request.resource.data.tahun_aktif is number
+        && request.resource.data.nomor_urut_terakhir is number;
+      allow delete: if false;
+    }
+
+    match /esurat_log/{docId} {
+      allow read: if true;
+      allow create: if validEsuratId(docId)
+        && request.resource.data.id == docId
+        && request.resource.data.entity_type is string
+        && request.resource.data.action is string
+        && request.resource.data.summary is string && request.resource.data.summary.size() <= 300;
+      allow update, delete: if false;
+    }
+
     // Default fallback rule for any other collection
     match /{document=**} {
       allow read, write: if true;

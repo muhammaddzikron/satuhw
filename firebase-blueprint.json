@@ -811,6 +811,130 @@
         "updated_at",
         "updated_by"
       ]
+    },
+    "esurat_masuk": {
+      "title": "E-Surat Masuk",
+      "description": "Arsip dan registrasi surat masuk Kwarwil HW Jawa Tengah",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "nomor_surat": { "type": "string", "maxLength": 100 },
+        "tanggal_surat": { "type": "string", "maxLength": 64 },
+        "tanggal_diterima": { "type": "string", "maxLength": 64 },
+        "pengirim": { "type": "string", "maxLength": 240 },
+        "perihal": { "type": "string", "maxLength": 240 },
+        "jenis_surat": { "type": "string", "maxLength": 120 },
+        "klasifikasi": { "type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "K"] },
+        "tahun": { "type": "number" },
+        "status_arsip": { "type": "string", "enum": ["aktif", "arsip"] },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "nomor_surat", "tanggal_surat", "pengirim", "perihal", "klasifikasi", "tahun", "status_arsip", "created_at", "updated_at"]
+    },
+    "esurat_keluar": {
+      "title": "E-Surat Keluar",
+      "description": "Surat keluar resmi Kwarwil HW Jawa Tengah dengan penomoran otomatis dan terkunci saat terbit",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "nomor_surat": { "type": "string", "maxLength": 100 },
+        "nomor_urut": { "type": "number" },
+        "kode_surat": { "type": "string", "maxLength": 24 },
+        "kode_wilayah": { "type": "string", "maxLength": 40 },
+        "klasifikasi": { "type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "K"] },
+        "bulan_romawi": { "type": "string", "maxLength": 8 },
+        "tahun": { "type": "number" },
+        "tanggal_surat": { "type": "string", "maxLength": 64 },
+        "tujuan": { "type": "string", "maxLength": 240 },
+        "perihal": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["draft", "terbit", "arsip"] },
+        "nomor_terkunci": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "nomor_urut", "kode_surat", "kode_wilayah", "klasifikasi", "bulan_romawi", "tahun", "tanggal_surat", "tujuan", "perihal", "status", "nomor_terkunci", "created_at", "updated_at"]
+    },
+    "esurat_pengajuan": {
+      "title": "E-Surat Pengajuan",
+      "description": "Pengajuan pembuatan/penerbitan surat oleh Kwarda atau Qabilah PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "nomor_pengajuan": { "type": "string", "maxLength": 100 },
+        "org_code": { "type": "string", "maxLength": 40 },
+        "org_name": { "type": "string", "maxLength": 200 },
+        "org_type": { "type": "string", "enum": ["Kwarda", "Qabilah PTMA"] },
+        "pemohon_nama": { "type": "string", "maxLength": 160 },
+        "jenis_surat": { "type": "string", "maxLength": 100 },
+        "klasifikasi": { "type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "K"] },
+        "perihal": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Menunggu Verifikasi", "Sedang Diproses", "Perlu Perbaikan", "Disetujui", "Ditolak", "Surat Terbit", "Selesai"] },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "nomor_pengajuan", "org_code", "org_name", "org_type", "pemohon_nama", "jenis_surat", "perihal", "status", "created_at", "updated_at"]
+    },
+    "esurat_distribusi": {
+      "title": "E-Surat Distribusi",
+      "description": "Distribusi surat resmi Kwarwil ke Kwarda dan/atau Qabilah PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "surat_keluar_id": { "type": "string", "maxLength": 160 },
+        "nomor_surat": { "type": "string", "maxLength": 100 },
+        "perihal": { "type": "string", "maxLength": 240 },
+        "target_scope": { "type": "string", "enum": ["all", "kwarda", "ptma", "selected"] },
+        "total_penerima": { "type": "number" },
+        "distributed_at": { "type": "string", "maxLength": 64 },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "surat_keluar_id", "nomor_surat", "perihal", "target_scope", "total_penerima", "distributed_at", "created_at", "updated_at"]
+    },
+    "esurat_penerima": {
+      "title": "E-Surat Penerima",
+      "description": "Status baca surat distribusi per organisasi Kwarda / Qabilah PTMA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "distribusi_id": { "type": "string", "maxLength": 160 },
+        "org_code": { "type": "string", "maxLength": 40 },
+        "org_name": { "type": "string", "maxLength": 200 },
+        "org_type": { "type": "string", "enum": ["Kwarda", "Qabilah PTMA"] },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "distribusi_id", "org_code", "org_name", "org_type", "is_read", "created_at", "updated_at"]
+    },
+    "esurat_konfigurasi": {
+      "title": "E-Surat Konfigurasi",
+      "description": "Pengaturan dinamis kode wilayah, format nomor surat, nomor urut aktif, dan folder Drive E-Surat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "kode_wilayah": { "type": "string", "maxLength": 40 },
+        "format_nomor": { "type": "string", "maxLength": 200 },
+        "tahun_aktif": { "type": "number" },
+        "nomor_urut_terakhir": { "type": "number" },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "kode_wilayah", "format_nomor", "tahun_aktif", "nomor_urut_terakhir", "updated_at"]
+    },
+    "esurat_log": {
+      "title": "E-Surat Audit Log",
+      "description": "Jejak audit append-only aktivitas administrasi E-Surat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 160 },
+        "entity_type": { "type": "string", "maxLength": 40 },
+        "entity_id": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "created_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "entity_type", "entity_id", "action", "summary", "created_at"]
     }
   },
   "firestore": {
@@ -869,6 +993,34 @@
     "/song_donation_settings/{settingId}": {
       "schema": { "$ref": "#/entities/song_donation_settings" },
       "description": "Pengaturan dinamis rekening donasi produksi lagu oleh Admin"
+    },
+    "/esurat_masuk/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_masuk" },
+      "description": "Registrasi surat masuk Kwarwil HW Jateng"
+    },
+    "/esurat_keluar/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_keluar" },
+      "description": "Registrasi dan penerbitan surat keluar resmi Kwarwil HW Jateng"
+    },
+    "/esurat_pengajuan/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_pengajuan" },
+      "description": "Pengajuan surat dari Kwarda dan Qabilah PTMA"
+    },
+    "/esurat_distribusi/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_distribusi" },
+      "description": "Distribusi surat resmi Kwarwil ke organisasi penerima"
+    },
+    "/esurat_penerima/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_penerima" },
+      "description": "Status penerimaan dan pembacaan surat per organisasi"
+    },
+    "/esurat_konfigurasi/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_konfigurasi" },
+      "description": "Konfigurasi format nomor surat, kode wilayah, dan folder Drive E-Surat"
+    },
+    "/esurat_log/{docId}": {
+      "schema": { "$ref": "#/entities/esurat_log" },
+      "description": "Audit log append-only seluruh aktivitas E-Surat"
     }
   }
 }

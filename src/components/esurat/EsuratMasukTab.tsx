@@ -1,0 +1,345 @@
+import React, { useMemo, useState } from 'react';
+import { Archive, Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { User } from '../../types';
+import {
+  ESURAT_KLASIFIKASI_LIST,
+  EsuratKlasifikasiCode,
+  EsuratMasuk,
+  formatEsuratDate,
+  getTodayIsoDate,
+} from '../../types/esurat';
+import { deleteEsuratMasuk, saveEsuratMasuk } from '../../services/esuratService';
+import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
+import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
+
+interface Props {
+  items: EsuratMasuk[];
+  currentUser?: User | null;
+  defaultDriveFolderUrl?: string;
+  onRefresh: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+const emptyForm = () => ({
+  id: '',
+  nomor_surat: '',
+  tanggal_surat: getTodayIsoDate(),
+  tanggal_diterima: getTodayIsoDate(),
+  pengirim: '',
+  perihal: '',
+  jenis_surat: 'Surat Umum',
+  klasifikasi: 'K' as EsuratKlasifikasiCode,
+  org_code_terkait: '',
+  org_name_terkait: '',
+  ringkasan: '',
+  catatan: '',
+  drive_url: '',
+  drive_file_name: '',
+  status_arsip: 'aktif' as 'aktif' | 'arsip',
+});
+
+export const EsuratMasukTab: React.FC<Props> = ({
+  items,
+  currentUser,
+  defaultDriveFolderUrl,
+  onRefresh,
+  onNotify,
+}) => {
+  const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
+  const [search, setSearch] = useState('');
+  const [yearFilter, setYearFilter] = useState('all');
+  const [klasFilter, setKlasFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [detail, setDetail] = useState<EsuratMasuk | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<EsuratMasuk | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const years = useMemo(
+    () => Array.from(new Set<number>(items.map((i) => i.tahun))).sort((a, b) => b - a),
+    [items],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (yearFilter !== 'all' && String(item.tahun) !== yearFilter) return false;
+      if (klasFilter !== 'all' && item.klasifikasi !== klasFilter) return false;
+      if (statusFilter !== 'all' && item.status_arsip !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        item.nomor_surat.toLowerCase().includes(q) ||
+        item.pengirim.toLowerCase().includes(q) ||
+        item.perihal.toLowerCase().includes(q) ||
+        item.org_name_terkait.toLowerCase().includes(q)
+      );
+    });
+  }, [items, search, yearFilter, klasFilter, statusFilter]);
+
+  const openCreate = () => {
+    setForm(emptyForm());
+    setShowForm(true);
+  };
+
+  const openEdit = (item: EsuratMasuk) => {
+    setForm({
+      id: item.id,
+      nomor_surat: item.nomor_surat,
+      tanggal_surat: item.tanggal_surat,
+      tanggal_diterima: item.tanggal_diterima,
+      pengirim: item.pengirim,
+      perihal: item.perihal,
+      jenis_surat: item.jenis_surat,
+      klasifikasi: item.klasifikasi,
+      org_code_terkait: item.org_code_terkait,
+      org_name_terkait: item.org_name_terkait,
+      ringkasan: item.ringkasan,
+      catatan: item.catatan,
+      drive_url: item.drive_url,
+      drive_file_name: item.drive_file_name,
+      status_arsip: item.status_arsip,
+    });
+    setShowForm(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.nomor_surat.trim() || !form.pengirim.trim() || !form.perihal.trim()) {
+      onNotify('error', 'Nomor surat, pengirim, dan perihal wajib diisi.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const selectedOrg = masterOrgs.find((o) => o.code === form.org_code_terkait);
+      await saveEsuratMasuk(
+        { ...form, org_name_terkait: selectedOrg ? selectedOrg.name : form.org_name_terkait },
+        currentUser,
+      );
+      setShowForm(false);
+      await onRefresh();
+      onNotify('success', form.id ? 'Data surat masuk berhasil diperbarui.' : 'Surat masuk berhasil dicatat.');
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menyimpan surat masuk.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await deleteEsuratMasuk(confirmDelete.id, currentUser);
+      setConfirmDelete(null);
+      await onRefresh();
+      onNotify('success', 'Surat masuk berhasil dihapus.');
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal menghapus surat masuk.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nomor surat, pengirim, perihal..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            />
+          </div>
+          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+            <option value="all">Semua Tahun</option>
+            {years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
+          </select>
+          <select value={klasFilter} onChange={(e) => setKlasFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+            <option value="all">Semua Klasifikasi</option>
+            {ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
+          </select>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+            <option value="all">Semua Status</option>
+            <option value="aktif">Aktif</option>
+            <option value="arsip">Arsip</option>
+          </select>
+        </div>
+        <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
+          <Plus className="h-4 w-4" />
+          Catat Surat Masuk
+        </button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
+              <tr>
+                <th className="px-4 py-3">Nomor & Tanggal</th>
+                <th className="px-4 py-3">Pengirim</th>
+                <th className="px-4 py-3">Perihal & Klasifikasi</th>
+                <th className="px-4 py-3">Dokumen</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">Belum ada data surat masuk yang sesuai filter.</td></tr>
+              ) : (
+                filtered.map((item) => (
+                  <tr key={item.id} className="transition hover:bg-emerald-50/40">
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-semibold text-slate-900">{item.nomor_surat}</div>
+                      <div className="text-xs text-slate-500">Surat: {formatEsuratDate(item.tanggal_surat)}</div>
+                      <div className="text-[11px] text-slate-400">Diterima: {formatEsuratDate(item.tanggal_diterima)}</div>
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-medium text-slate-800">{item.pengirim}</div>
+                      {item.org_name_terkait && <div className="text-xs text-emerald-700">{item.org_name_terkait}</div>}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <div className="font-medium text-slate-900">{item.perihal}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">Klas. {item.klasifikasi}</span>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">{item.jenis_surat}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 align-top"><EsuratDriveLinks url={item.drive_url} fileName={item.drive_file_name} compact /></td>
+                    <td className="px-4 py-3 align-top">
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${item.status_arsip === 'arsip' ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
+                        {item.status_arsip === 'arsip' && <Archive className="h-3 w-3" />}
+                        {item.status_arsip === 'arsip' ? 'Arsip' : 'Aktif'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right align-top">
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => setDetail(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700" title="Lihat Detail"><Eye className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => openEdit(item)} className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700" title="Edit"><Pencil className="h-4 w-4" /></button>
+                        <button type="button" onClick={() => setConfirmDelete(item)} className="rounded-lg border border-slate-200 p-1.5 text-rose-600 hover:border-rose-300 hover:bg-rose-50" title="Hapus"><Trash2 className="h-4 w-4" /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {showForm && (
+        <EsuratModalShell title={form.id ? 'Edit Surat Masuk' : 'Catat Surat Masuk Baru'} subtitle="Administrasi E-Surat Kwarwil" onClose={() => setShowForm(false)} maxWidthClass="max-w-3xl">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Nomor Surat *</label>
+                <input required type="text" value={form.nomor_surat} onChange={(e) => setForm({ ...form, nomor_surat: e.target.value })} placeholder="Contoh: 045/Kwarda-BMS/A/XII/2026" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Pengirim *</label>
+                <input required type="text" value={form.pengirim} onChange={(e) => setForm({ ...form, pengirim: e.target.value })} placeholder="Nama instansi / organisasi pengirim" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Surat</label>
+                <input type="date" value={form.tanggal_surat} onChange={(e) => setForm({ ...form, tanggal_surat: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Diterima</label>
+                <input type="date" value={form.tanggal_diterima} onChange={(e) => setForm({ ...form, tanggal_diterima: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Klasifikasi</label>
+                <select value={form.klasifikasi} onChange={(e) => setForm({ ...form, klasifikasi: e.target.value as EsuratKlasifikasiCode })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                  {ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Jenis Surat</label>
+                <input type="text" value={form.jenis_surat} onChange={(e) => setForm({ ...form, jenis_surat: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Kwarda / PTMA Terkait (Opsional)</label>
+                <select value={form.org_code_terkait} onChange={(e) => { const org = masterOrgs.find((o) => o.code === e.target.value); setForm({ ...form, org_code_terkait: e.target.value, org_name_terkait: org?.name || '' }); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <option value="">-- Tidak terikat organisasi tertentu --</option>
+                  {masterOrgs.map((org) => <option key={org.code} value={org.code}>[{org.code}] {org.name} ({org.type})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Status Arsip</label>
+                <select value={form.status_arsip} onChange={(e) => setForm({ ...form, status_arsip: e.target.value as 'aktif' | 'arsip' })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <option value="aktif">Aktif</option>
+                  <option value="arsip">Arsip</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Perihal *</label>
+              <input required type="text" value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-700">Tautan Google Drive Dokumen</label>
+                  {defaultDriveFolderUrl && <a href={defaultDriveFolderUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold text-emerald-700 hover:underline">Buka Folder Masuk</a>}
+                </div>
+                <input type="url" value={form.drive_url} onChange={(e) => setForm({ ...form, drive_url: e.target.value })} placeholder="https://drive.google.com/file/d/..." className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Nama File (Opsional)</label>
+                <input type="text" value={form.drive_file_name} onChange={(e) => setForm({ ...form, drive_file_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Ringkasan Isi</label>
+              <textarea rows={2} value={form.ringkasan} onChange={(e) => setForm({ ...form, ringkasan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Catatan / Disposisi</label>
+              <textarea rows={2} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+              <button type="button" onClick={() => setShowForm(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+              <button type="submit" disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">{saving ? 'Menyimpan...' : form.id ? 'Simpan Perubahan' : 'Simpan Surat Masuk'}</button>
+            </div>
+          </form>
+        </EsuratModalShell>
+      )}
+
+      {detail && (
+        <EsuratModalShell title={detail.perihal} subtitle={`Surat Masuk • ${detail.nomor_surat}`} onClose={() => setDetail(null)}>
+          <div className="space-y-4 text-sm">
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+              <div><p className="text-xs text-slate-500">Nomor Surat</p><p className="font-bold text-slate-900">{detail.nomor_surat}</p></div>
+              <div><p className="text-xs text-slate-500">Pengirim</p><p className="font-bold text-slate-900">{detail.pengirim}</p></div>
+              <div><p className="text-xs text-slate-500">Tanggal Surat</p><p className="font-semibold text-slate-800">{formatEsuratDate(detail.tanggal_surat)}</p></div>
+              <div><p className="text-xs text-slate-500">Tanggal Diterima</p><p className="font-semibold text-slate-800">{formatEsuratDate(detail.tanggal_diterima)}</p></div>
+              <div><p className="text-xs text-slate-500">Klasifikasi / Jenis</p><p className="font-semibold text-slate-800">{detail.klasifikasi} • {detail.jenis_surat}</p></div>
+              <div><p className="text-xs text-slate-500">Organisasi Terkait</p><p className="font-semibold text-slate-800">{detail.org_name_terkait || '-'}</p></div>
+            </div>
+            {detail.ringkasan && <div><p className="text-xs font-semibold text-slate-500">Ringkasan</p><p className="mt-1 whitespace-pre-line text-slate-700">{detail.ringkasan}</p></div>}
+            {detail.catatan && <div><p className="text-xs font-semibold text-slate-500">Catatan / Disposisi</p><p className="mt-1 whitespace-pre-line text-slate-700">{detail.catatan}</p></div>}
+            <div><p className="mb-1.5 text-xs font-semibold text-slate-500">Dokumen Surat</p><EsuratDriveLinks url={detail.drive_url} fileName={detail.drive_file_name} /></div>
+          </div>
+        </EsuratModalShell>
+      )}
+
+      {confirmDelete && (
+        <EsuratConfirmModal
+          title="Hapus Surat Masuk?"
+          message={`Surat masuk "${confirmDelete.nomor_surat} — ${confirmDelete.perihal}" akan dihapus dari daftar aktif dan Spreadsheet.`}
+          confirmLabel="Hapus"
+          danger
+          loading={deleting}
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+    </div>
+  );
+};

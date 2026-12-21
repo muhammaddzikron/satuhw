@@ -1,0 +1,1443 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  runTransaction,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  db,
+  isFirestoreQuotaError,
+  isFirestoreQuotaPaused,
+  markFirestoreQuotaExceeded,
+} from '../lib/firebase';
+import { KwardaPtmaEntity, User } from '../types';
+import { getKwardaPtmaMasterList } from '../utils/kwardaPtmaUtils';
+import { safeStorageSet } from '../utils/safeStorage';
+import {
+  fetchSheetsApi,
+  IS_API_VALID,
+  postSheetsApi,
+  updateApiUrlFromStorage,
+} from '../utils/sheetsClient';
+import { postTrainingSheetMutationReliable } from './trainingSpreadsheetSync';
+import { broadcastSpreadsheetSync } from './trainingRealtimeService';
+import {
+  createDefaultEsuratKonfigurasi,
+  ESURAT_FIELD_LIMITS,
+  EsuratBundle,
+  EsuratDistribusi,
+  EsuratHistoryEntry,
+  EsuratJenisPengajuan,
+  EsuratKeluar,
+  EsuratKeluarStatus,
+  EsuratKlasifikasiCode,
+  EsuratKodeKhusus,
+  EsuratKonfigurasi,
+  EsuratLog,
+  EsuratLogAction,
+  EsuratMasuk,
+  EsuratOrgType,
+  EsuratPenerima,
+  EsuratPengajuan,
+  EsuratPengajuanStatus,
+  EsuratTargetScope,
+  formatOfficialLetterNumber,
+  generatePengajuanNumber,
+  getTodayIsoDate,
+  isValidSafeHttpUrl,
+  monthToRoman,
+  parseDateParts,
+} from '../types/esurat';
+
+const COL_MASUK = 'esurat_masuk';
+const COL_KELUAR = 'esurat_keluar';
+const COL_PENGAJUAN = 'esurat_pengajuan';
+const COL_DISTRIBUSI = 'esurat_distribusi';
+const COL_PENERIMA = 'esurat_penerima';
+const COL_KONFIG = 'esurat_konfigurasi';
+const COL_LOG = 'esurat_log';
+
+export const ESURAT_SYNC_CHANNEL = 'hw_esurat_sync';
+const CACHE_KEY_BUNDLE = 'hw_esurat_bundle_cache_v1';
+
+const sanitizeText = (val: unknown, maxLen: number): string =>
+  String(val ?? '').replace(/\u0000/g, '').trim().slice(0, maxLen);
+
+const sanitizeUrl = (val: unknown): string => {
+  const s = sanitizeText(val, ESURAT_FIELD_LIMITS.URL_MAX);
+  return s && isValidSafeHttpUrl(s) ? s : '';
+};
+
+const generateId = (prefix: string): string => {
+  const rand = Math.random().toString(36).slice(2, 8);
+  const ts = Date.now().toString(36);
+  return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_\-]/g, '');
+};
+
+const nowIso = (): string => new Date().toISOString();
+
+const getActorInfo = (user?: User | null) => ({
+  id: sanitizeText(user?.id || user?.uid || '', 128),
+  name: sanitizeText(user?.namaLengkap || user?.email || 'Pengguna SATU HW', ESURAT_FIELD_LIMITS.NAME_MAX),
+  role: sanitizeText(user?.activeRole || user?.role || 'user', 60),
+});
+
+const parseKlasifikasi = (val: unknown): EsuratKlasifikasiCode => {
+  const upper = String(val || 'K').trim().toUpperCase();
+  const valid: EsuratKlasifikasiCode[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K'];
+  return valid.includes(upper as EsuratKlasifikasiCode) ? (upper as EsuratKlasifikasiCode) : 'K';
+};
+
+const parseHistory = (val: unknown): EsuratHistoryEntry[] => {
+  if (Array.isArray(val)) return val.slice(-ESURAT_FIELD_LIMITS.HISTORY_MAX) as EsuratHistoryEntry[];
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed.slice(-ESURAT_FIELD_LIMITS.HISTORY_MAX) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+const parseStringArray = (val: unknown): string[] => {
+  if (Array.isArray(val)) return val.map((v) => String(v || '').trim()).filter(Boolean).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX);
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v || '').trim()).filter(Boolean).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX);
+      }
+    } catch {
+      return val.split(',').map((s) => s.trim()).filter(Boolean).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX);
+    }
+  }
+  return [];
+};
+
+const emptyBundle = (): EsuratBundle => ({
+  masuk: [],
+  keluar: [],
+  pengajuan: [],
+  distribusi: [],
+  penerima: [],
+  konfigurasi: createDefaultEsuratKonfigurasi(),
+  logs: [],
+});
+
+export function getCachedEsuratBundle(): EsuratBundle {
+  if (typeof window === 'undefined') return emptyBundle();
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY_BUNDLE);
+    if (!raw) return emptyBundle();
+    const parsed = JSON.parse(raw) as Partial<EsuratBundle>;
+    return {
+      masuk: Array.isArray(parsed.masuk) ? parsed.masuk : [],
+      keluar: Array.isArray(parsed.keluar) ? parsed.keluar : [],
+      pengajuan: Array.isArray(parsed.pengajuan) ? parsed.pengajuan : [],
+      distribusi: Array.isArray(parsed.distribusi) ? parsed.distribusi : [],
+      penerima: Array.isArray(parsed.penerima) ? parsed.penerima : [],
+      konfigurasi: parsed.konfigurasi && parsed.konfigurasi.kode_wilayah
+        ? { ...createDefaultEsuratKonfigurasi(), ...parsed.konfigurasi }
+        : createDefaultEsuratKonfigurasi(),
+      logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+    };
+  } catch {
+    return emptyBundle();
+  }
+}
+
+function writeCachedEsuratBundle(bundle: EsuratBundle): void {
+  if (typeof window === 'undefined') return;
+  try {
+    safeStorageSet(CACHE_KEY_BUNDLE, JSON.stringify(bundle));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function broadcastEsuratSync(detail?: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(ESURAT_SYNC_CHANNEL, { detail: { ts: Date.now(), ...(detail || {}) } }));
+    broadcastSpreadsheetSync(ESURAT_SYNC_CHANNEL);
+  } catch {
+    // ignore
+  }
+}
+
+function mergeById<T extends { id: string; updated_at?: string; created_at?: string }>(
+  primary: T[],
+  secondary: T[],
+): T[] {
+  const map = new Map<string, T>();
+  for (const item of secondary) {
+    if (item && item.id) map.set(item.id, item);
+  }
+  for (const item of primary) {
+    if (!item || !item.id) continue;
+    const prev = map.get(item.id);
+    if (!prev) {
+      map.set(item.id, item);
+    } else {
+      const prevTs = Date.parse(prev.updated_at || prev.created_at || '') || 0;
+      const nextTs = Date.parse(item.updated_at || item.created_at || '') || 0;
+      map.set(item.id, nextTs >= prevTs ? item : prev);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    const ta = Date.parse(a.updated_at || a.created_at || '') || 0;
+    const tb = Date.parse(b.updated_at || b.created_at || '') || 0;
+    return tb - ta;
+  });
+}
+
+function normalizeMasuk(r: Record<string, any>): EsuratMasuk {
+  const tgl = sanitizeText(r.tanggal_surat || getTodayIsoDate(), ESURAT_FIELD_LIMITS.DATE_MAX);
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_surat: sanitizeText(r.nomor_surat, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    tanggal_surat: tgl,
+    tanggal_diterima: sanitizeText(r.tanggal_diterima || tgl, ESURAT_FIELD_LIMITS.DATE_MAX),
+    pengirim: sanitizeText(r.pengirim, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    perihal: sanitizeText(r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    jenis_surat: sanitizeText(r.jenis_surat || 'Surat Umum', ESURAT_FIELD_LIMITS.SHORT_MAX),
+    klasifikasi: parseKlasifikasi(r.klasifikasi),
+    tahun: Number(r.tahun) || parseDateParts(tgl).year,
+    org_code_terkait: sanitizeText(r.org_code_terkait, 40),
+    org_name_terkait: sanitizeText(r.org_name_terkait, 200),
+    ringkasan: sanitizeText(r.ringkasan, ESURAT_FIELD_LIMITS.TEXT_MAX),
+    catatan: sanitizeText(r.catatan, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    drive_url: sanitizeUrl(r.drive_url),
+    drive_file_name: sanitizeText(r.drive_file_name, 200),
+    status_arsip: r.status_arsip === 'arsip' ? 'arsip' : 'aktif',
+    created_by_id: sanitizeText(r.created_by_id, 128),
+    created_by_name: sanitizeText(r.created_by_name || 'Admin', ESURAT_FIELD_LIMITS.NAME_MAX),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_at: sanitizeText(r.updated_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_by: sanitizeText(r.updated_by || r.created_by_name || 'Admin', ESURAT_FIELD_LIMITS.NAME_MAX),
+  };
+}
+
+function normalizeKeluar(r: Record<string, any>): EsuratKeluar {
+  const tgl = sanitizeText(r.tanggal_surat || getTodayIsoDate(), ESURAT_FIELD_LIMITS.DATE_MAX);
+  const parts = parseDateParts(tgl);
+  const statusRaw = String(r.status || 'draft').trim();
+  const status: EsuratKeluarStatus =
+    statusRaw === 'terbit' || statusRaw === 'arsip' ? statusRaw : 'draft';
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_surat: sanitizeText(r.nomor_surat, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    nomor_urut: Math.max(0, Math.floor(Number(r.nomor_urut) || 0)),
+    kode_surat: (sanitizeText(r.kode_surat || 'SK', 24).toUpperCase() || 'SK') as EsuratKodeKhusus,
+    kode_wilayah: sanitizeText(r.kode_wilayah || 'JTG', 40),
+    klasifikasi: parseKlasifikasi(r.klasifikasi),
+    bulan_romawi: sanitizeText(r.bulan_romawi || monthToRoman(parts.month), 8),
+    tahun: Number(r.tahun) || parts.year,
+    tanggal_surat: tgl,
+    tujuan: sanitizeText(r.tujuan, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    org_code_terkait: sanitizeText(r.org_code_terkait, 40),
+    org_name_terkait: sanitizeText(r.org_name_terkait, 200),
+    perihal: sanitizeText(r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    jenis_surat: sanitizeText(r.jenis_surat || '', ESURAT_FIELD_LIMITS.SHORT_MAX),
+    ringkasan: sanitizeText(r.ringkasan, ESURAT_FIELD_LIMITS.TEXT_MAX),
+    catatan: sanitizeText(r.catatan, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    drive_url: sanitizeUrl(r.drive_url),
+    drive_file_name: sanitizeText(r.drive_file_name, 200),
+    status,
+    pengajuan_id: sanitizeText(r.pengajuan_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_terkunci: Boolean(r.nomor_terkunci === true || r.nomor_terkunci === 'true' || Number(r.nomor_urut) > 0),
+    history: parseHistory(r.history),
+    created_by_id: sanitizeText(r.created_by_id, 128),
+    created_by_name: sanitizeText(r.created_by_name || 'Admin', ESURAT_FIELD_LIMITS.NAME_MAX),
+    published_at: sanitizeText(r.published_at, ESURAT_FIELD_LIMITS.DATE_MAX),
+    published_by: sanitizeText(r.published_by, ESURAT_FIELD_LIMITS.NAME_MAX),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_at: sanitizeText(r.updated_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_by: sanitizeText(r.updated_by || r.created_by_name || 'Admin', ESURAT_FIELD_LIMITS.NAME_MAX),
+  };
+}
+
+function normalizePengajuan(r: Record<string, any>): EsuratPengajuan {
+  const validStatuses: EsuratPengajuanStatus[] = [
+    'Menunggu Verifikasi',
+    'Sedang Diproses',
+    'Perlu Perbaikan',
+    'Disetujui',
+    'Ditolak',
+    'Surat Terbit',
+    'Selesai',
+  ];
+  const rawStatus = String(r.status || 'Menunggu Verifikasi').trim() as EsuratPengajuanStatus;
+  const status = validStatuses.includes(rawStatus) ? rawStatus : 'Menunggu Verifikasi';
+  const orgType: EsuratOrgType = String(r.org_type || '').toLowerCase().includes('ptma')
+    ? 'Qabilah PTMA'
+    : 'Kwarda';
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_pengajuan: sanitizeText(r.nomor_pengajuan, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    org_code: sanitizeText(r.org_code, 40),
+    org_name: sanitizeText(r.org_name, 200),
+    org_type: orgType,
+    pemohon_id: sanitizeText(r.pemohon_id, 128),
+    pemohon_nama: sanitizeText(r.pemohon_nama, ESURAT_FIELD_LIMITS.NAME_MAX),
+    pemohon_jabatan: sanitizeText(r.pemohon_jabatan, ESURAT_FIELD_LIMITS.NAME_MAX),
+    pemohon_whatsapp: sanitizeText(r.pemohon_whatsapp, ESURAT_FIELD_LIMITS.PHONE_MAX),
+    pemohon_email: sanitizeText(r.pemohon_email, ESURAT_FIELD_LIMITS.EMAIL_MAX),
+    jenis_surat: (sanitizeText(r.jenis_surat || 'Surat lainnya', 100) || 'Surat lainnya') as EsuratJenisPengajuan,
+    klasifikasi: parseKlasifikasi(r.klasifikasi),
+    perihal: sanitizeText(r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    tujuan: sanitizeText(r.tujuan, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    alasan: sanitizeText(r.alasan, ESURAT_FIELD_LIMITS.TEXT_MAX),
+    tanggal_kebutuhan: sanitizeText(r.tanggal_kebutuhan, ESURAT_FIELD_LIMITS.DATE_MAX),
+    dokumen_pendukung_catatan: sanitizeText(r.dokumen_pendukung_catatan, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    dokumen_pendukung_url: sanitizeUrl(r.dokumen_pendukung_url),
+    status,
+    catatan_admin: sanitizeText(r.catatan_admin, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    alasan_penolakan: sanitizeText(r.alasan_penolakan, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    nomor_surat_terbit: sanitizeText(r.nomor_surat_terbit, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    tanggal_surat_terbit: sanitizeText(r.tanggal_surat_terbit, ESURAT_FIELD_LIMITS.DATE_MAX),
+    surat_keluar_id: sanitizeText(r.surat_keluar_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    file_hasil_drive_url: sanitizeUrl(r.file_hasil_drive_url),
+    tahun: Number(r.tahun) || new Date().getFullYear(),
+    history: parseHistory(r.history),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_at: sanitizeText(r.updated_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_by: sanitizeText(r.updated_by || r.pemohon_nama || 'Sistem', ESURAT_FIELD_LIMITS.NAME_MAX),
+  };
+}
+
+function normalizeDistribusi(r: Record<string, any>): EsuratDistribusi {
+  const scopeRaw = String(r.target_scope || 'all').toLowerCase();
+  const target_scope: EsuratTargetScope =
+    scopeRaw === 'kwarda' || scopeRaw === 'ptma' || scopeRaw === 'selected' ? scopeRaw : 'all';
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    surat_keluar_id: sanitizeText(r.surat_keluar_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_surat: sanitizeText(r.nomor_surat, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    judul_surat: sanitizeText(r.judul_surat || r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    perihal: sanitizeText(r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    kategori: sanitizeText(r.kategori, ESURAT_FIELD_LIMITS.SHORT_MAX),
+    klasifikasi: parseKlasifikasi(r.klasifikasi),
+    tanggal_surat: sanitizeText(r.tanggal_surat, ESURAT_FIELD_LIMITS.DATE_MAX),
+    tahun: Number(r.tahun) || new Date().getFullYear(),
+    catatan: sanitizeText(r.catatan, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    drive_url: sanitizeUrl(r.drive_url),
+    drive_file_name: sanitizeText(r.drive_file_name, 200),
+    target_scope,
+    target_org_codes: parseStringArray(r.target_org_codes),
+    target_org_names: parseStringArray(r.target_org_names),
+    total_penerima: Math.max(0, Math.floor(Number(r.total_penerima) || 0)),
+    distributed_by_id: sanitizeText(r.distributed_by_id, 128),
+    distributed_by_name: sanitizeText(r.distributed_by_name || 'Admin', ESURAT_FIELD_LIMITS.NAME_MAX),
+    distributed_at: sanitizeText(r.distributed_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_at: sanitizeText(r.updated_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+  };
+}
+
+function normalizePenerima(r: Record<string, any>): EsuratPenerima {
+  const orgType: EsuratOrgType = String(r.org_type || '').toLowerCase().includes('ptma')
+    ? 'Qabilah PTMA'
+    : 'Kwarda';
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    distribusi_id: sanitizeText(r.distribusi_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    surat_keluar_id: sanitizeText(r.surat_keluar_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_surat: sanitizeText(r.nomor_surat, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    org_code: sanitizeText(r.org_code, 40),
+    org_name: sanitizeText(r.org_name, 200),
+    org_type: orgType,
+    is_read: Boolean(r.is_read === true || r.is_read === 'true' || r.is_read === 1),
+    read_at: sanitizeText(r.read_at, ESURAT_FIELD_LIMITS.DATE_MAX),
+    read_by_id: sanitizeText(r.read_by_id, 128),
+    read_by_name: sanitizeText(r.read_by_name, ESURAT_FIELD_LIMITS.NAME_MAX),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_at: sanitizeText(r.updated_at || r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+  };
+}
+
+function normalizeKonfigurasi(r?: Record<string, any> | null): EsuratKonfigurasi {
+  const def = createDefaultEsuratKonfigurasi();
+  if (!r) return def;
+  let perTahun: Record<string, number> = {};
+  if (r.nomor_urut_per_tahun && typeof r.nomor_urut_per_tahun === 'object') {
+    Object.entries(r.nomor_urut_per_tahun).forEach(([k, v]) => {
+      perTahun[String(k)] = Math.max(0, Math.floor(Number(v) || 0));
+    });
+  } else if (typeof r.nomor_urut_per_tahun === 'string' && r.nomor_urut_per_tahun.trim()) {
+    try {
+      const parsed = JSON.parse(r.nomor_urut_per_tahun);
+      if (parsed && typeof parsed === 'object') {
+        Object.entries(parsed).forEach(([k, v]) => {
+          perTahun[String(k)] = Math.max(0, Math.floor(Number(v) || 0));
+        });
+      }
+    } catch {
+      perTahun = {};
+    }
+  }
+  return {
+    id: 'default',
+    nama_instansi: sanitizeText(r.nama_instansi || def.nama_instansi, ESURAT_FIELD_LIMITS.TITLE_MAX),
+    kode_wilayah: sanitizeText(r.kode_wilayah || def.kode_wilayah, 40) || def.kode_wilayah,
+    format_nomor: sanitizeText(r.format_nomor || def.format_nomor, 200) || def.format_nomor,
+    tahun_aktif: Number(r.tahun_aktif) || def.tahun_aktif,
+    nomor_urut_terakhir: Math.max(0, Math.floor(Number(r.nomor_urut_terakhir) || 0)),
+    nomor_urut_per_tahun: perTahun,
+    nomor_urut_pengajuan_terakhir: Math.max(0, Math.floor(Number(r.nomor_urut_pengajuan_terakhir) || 0)),
+    folder_drive_utama_url: sanitizeUrl(r.folder_drive_utama_url),
+    folder_drive_masuk_url: sanitizeUrl(r.folder_drive_masuk_url),
+    folder_drive_keluar_url: sanitizeUrl(r.folder_drive_keluar_url),
+    folder_drive_pengajuan_url: sanitizeUrl(r.folder_drive_pengajuan_url),
+    catatan_konfigurasi: sanitizeText(r.catatan_konfigurasi ?? def.catatan_konfigurasi, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    updated_at: sanitizeText(r.updated_at || def.updated_at, ESURAT_FIELD_LIMITS.DATE_MAX),
+    updated_by: sanitizeText(r.updated_by || def.updated_by, ESURAT_FIELD_LIMITS.NAME_MAX),
+  };
+}
+
+function normalizeLog(r: Record<string, any>): EsuratLog {
+  return {
+    id: sanitizeText(r.id, ESURAT_FIELD_LIMITS.ID_MAX),
+    entity_type: (sanitizeText(r.entity_type || 'keluar', 40) || 'keluar') as EsuratLog['entity_type'],
+    entity_id: sanitizeText(r.entity_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_referensi: sanitizeText(r.nomor_referensi, ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    org_code: sanitizeText(r.org_code, 40),
+    action: (sanitizeText(r.action || 'UPDATE', 40) || 'UPDATE') as EsuratLogAction,
+    summary: sanitizeText(r.summary, 300),
+    detail: sanitizeText(r.detail, ESURAT_FIELD_LIMITS.NOTE_MAX),
+    actor_id: sanitizeText(r.actor_id, 128),
+    actor_name: sanitizeText(r.actor_name || 'Sistem', ESURAT_FIELD_LIMITS.NAME_MAX),
+    actor_role: sanitizeText(r.actor_role || 'system', 60),
+    created_at: sanitizeText(r.created_at || nowIso(), ESURAT_FIELD_LIMITS.DATE_MAX),
+  };
+}
+
+export function matchesOrgTarget(dist: EsuratDistribusi, orgCode: string, orgType?: string): boolean {
+  const cleanCode = String(orgCode || '').trim();
+  if (!cleanCode) return false;
+  if (dist.target_scope === 'all') return true;
+  const normType = String(orgType || '').toLowerCase();
+  if (dist.target_scope === 'kwarda' && normType.includes('kwarda')) return true;
+  if (dist.target_scope === 'ptma' && normType.includes('ptma')) return true;
+  return Array.isArray(dist.target_org_codes) && dist.target_org_codes.includes(cleanCode);
+}
+
+export function filterDistribusiForOrg(distribusi: EsuratDistribusi[], orgCode: string, orgType?: string): EsuratDistribusi[] {
+  return distribusi.filter((d) => matchesOrgTarget(d, orgCode, orgType));
+}
+
+export function filterPengajuanForOrg(pengajuan: EsuratPengajuan[], orgCode: string): EsuratPengajuan[] {
+  const cleanCode = String(orgCode || '').trim();
+  if (!cleanCode) return [];
+  return pengajuan.filter((p) => String(p.org_code || '').trim() === cleanCode);
+}
+
+export function countUnreadDistribusiForOrg(
+  distribusi: EsuratDistribusi[],
+  penerima: EsuratPenerima[],
+  orgCode: string,
+  orgType?: string,
+): number {
+  const targeted = filterDistribusiForOrg(distribusi, orgCode, orgType);
+  const readSet = new Set(penerima.filter((p) => p.org_code === orgCode && p.is_read).map((p) => p.distribusi_id));
+  return targeted.filter((d) => !readSet.has(d.id)).length;
+}
+
+export function countAdminPendingPengajuan(pengajuan: EsuratPengajuan[]): number {
+  return pengajuan.filter((p) => p.status === 'Menunggu Verifikasi').length;
+}
+
+export function getOrgUnreadEsuratBadge(orgCode: string, orgType?: string): number {
+  const cache = getCachedEsuratBundle();
+  const unreadDist = countUnreadDistribusiForOrg(cache.distribusi, cache.penerima, orgCode, orgType);
+  const needsRev = filterPengajuanForOrg(cache.pengajuan, orgCode).filter((p) => p.status === 'Perlu Perbaikan').length;
+  return unreadDist + needsRev;
+}
+
+export function getAdminPendingEsuratBadge(): number {
+  const cache = getCachedEsuratBundle();
+  return countAdminPendingPengajuan(cache.pengajuan);
+}
+
+export async function appendEsuratLog(entry: {
+  entity_type: EsuratLog['entity_type'];
+  entity_id: string;
+  nomor_referensi?: string;
+  org_code?: string;
+  action: EsuratLogAction;
+  summary: string;
+  detail?: string;
+  user?: User | null;
+}): Promise<void> {
+  const actor = getActorInfo(entry.user);
+  const logRec: EsuratLog = {
+    id: generateId('eslog'),
+    entity_type: entry.entity_type,
+    entity_id: sanitizeText(entry.entity_id, ESURAT_FIELD_LIMITS.ID_MAX),
+    nomor_referensi: sanitizeText(entry.nomor_referensi || '', ESURAT_FIELD_LIMITS.NOMOR_MAX),
+    org_code: sanitizeText(entry.org_code || '', 40),
+    action: entry.action,
+    summary: sanitizeText(entry.summary, 300),
+    detail: sanitizeText(entry.detail || '', ESURAT_FIELD_LIMITS.NOTE_MAX),
+    actor_id: actor.id,
+    actor_name: actor.name,
+    actor_role: actor.role,
+    created_at: nowIso(),
+  };
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_LOG, logRec.id), logRec);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+    }
+  }
+  postTrainingSheetMutationReliable(
+    `esurat_log_${logRec.id}`,
+    { action: 'appendEsuratLog', record: logRec },
+    ESURAT_SYNC_CHANNEL,
+  ).catch(() => {});
+}
+
+export async function fetchEsuratBundle(options?: {
+  orgCode?: string;
+  orgType?: string;
+  skipCache?: boolean;
+}): Promise<EsuratBundle> {
+  updateApiUrlFromStorage();
+  const orgCode = sanitizeText(options?.orgCode || '', 40);
+  const orgType = sanitizeText(options?.orgType || '', 40);
+  const cached = getCachedEsuratBundle();
+
+  let fsMasuk: EsuratMasuk[] = [];
+  let fsKeluar: EsuratKeluar[] = [];
+  let fsPengajuan: EsuratPengajuan[] = [];
+  let fsDistribusi: EsuratDistribusi[] = [];
+  let fsPenerima: EsuratPenerima[] = [];
+  let fsKonfig: EsuratKonfigurasi | null = null;
+  let fsLogs: EsuratLog[] = [];
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      if (orgCode) {
+        const [pengSnap, distSnap, penSnap, cfgSnap] = await Promise.all([
+          getDocs(query(collection(db, COL_PENGAJUAN), where('org_code', '==', orgCode))),
+          getDocs(collection(db, COL_DISTRIBUSI)),
+          getDocs(query(collection(db, COL_PENERIMA), where('org_code', '==', orgCode))),
+          getDoc(doc(db, COL_KONFIG, 'default')),
+        ]);
+        fsPengajuan = pengSnap.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() }));
+        fsDistribusi = filterDistribusiForOrg(
+          distSnap.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() })),
+          orgCode,
+          orgType,
+        );
+        fsPenerima = penSnap.docs.map((d) => normalizePenerima({ id: d.id, ...d.data() }));
+        if (cfgSnap.exists()) fsKonfig = normalizeKonfigurasi(cfgSnap.data());
+      } else {
+        const [mSnap, kSnap, pSnap, dSnap, rSnap, cSnap, lSnap] = await Promise.all([
+          getDocs(collection(db, COL_MASUK)),
+          getDocs(collection(db, COL_KELUAR)),
+          getDocs(collection(db, COL_PENGAJUAN)),
+          getDocs(collection(db, COL_DISTRIBUSI)),
+          getDocs(collection(db, COL_PENERIMA)),
+          getDoc(doc(db, COL_KONFIG, 'default')),
+          getDocs(collection(db, COL_LOG)),
+        ]);
+        fsMasuk = mSnap.docs.map((d) => normalizeMasuk({ id: d.id, ...d.data() }));
+        fsKeluar = kSnap.docs.map((d) => normalizeKeluar({ id: d.id, ...d.data() }));
+        fsPengajuan = pSnap.docs.map((d) => normalizePengajuan({ id: d.id, ...d.data() }));
+        fsDistribusi = dSnap.docs.map((d) => normalizeDistribusi({ id: d.id, ...d.data() }));
+        fsPenerima = rSnap.docs.map((d) => normalizePenerima({ id: d.id, ...d.data() }));
+        if (cSnap.exists()) fsKonfig = normalizeKonfigurasi(cSnap.data());
+        fsLogs = lSnap.docs.map((d) => normalizeLog({ id: d.id, ...d.data() }));
+      }
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+    }
+  }
+
+  let shMasuk: EsuratMasuk[] = [];
+  let shKeluar: EsuratKeluar[] = [];
+  let shPengajuan: EsuratPengajuan[] = [];
+  let shDistribusi: EsuratDistribusi[] = [];
+  let shPenerima: EsuratPenerima[] = [];
+  let shKonfig: EsuratKonfigurasi | null = null;
+  let shLogs: EsuratLog[] = [];
+
+  if (IS_API_VALID) {
+    try {
+      const qs = orgCode
+        ? `action=getEsuratBundle&orgCode=${encodeURIComponent(orgCode)}&orgType=${encodeURIComponent(orgType)}`
+        : 'action=getEsuratBundle';
+      const resp = await fetchSheetsApi(qs);
+      const data = resp?.data || resp;
+      if (data && typeof data === 'object' && !resp?.error) {
+        if (Array.isArray(data.masuk)) shMasuk = data.masuk.map((x: any) => normalizeMasuk(x));
+        if (Array.isArray(data.keluar)) shKeluar = data.keluar.map((x: any) => normalizeKeluar(x));
+        if (Array.isArray(data.pengajuan)) shPengajuan = data.pengajuan.map((x: any) => normalizePengajuan(x));
+        if (Array.isArray(data.distribusi)) shDistribusi = data.distribusi.map((x: any) => normalizeDistribusi(x));
+        if (Array.isArray(data.penerima)) shPenerima = data.penerima.map((x: any) => normalizePenerima(x));
+        if (data.konfigurasi && typeof data.konfigurasi === 'object') shKonfig = normalizeKonfigurasi(data.konfigurasi);
+        if (Array.isArray(data.logs)) shLogs = data.logs.map((x: any) => normalizeLog(x));
+      }
+    } catch {
+      // fallback gracefully
+    }
+  }
+
+  const pickKonfig = (): EsuratKonfigurasi => {
+    if (fsKonfig && shKonfig) {
+      const fTs = Date.parse(fsKonfig.updated_at || '') || 0;
+      const sTs = Date.parse(shKonfig.updated_at || '') || 0;
+      return fTs >= sTs ? fsKonfig : shKonfig;
+    }
+    return fsKonfig || shKonfig || cached.konfigurasi || createDefaultEsuratKonfigurasi();
+  };
+
+  if (orgCode) {
+    const mergedPengajuan = filterPengajuanForOrg(
+      mergeById(fsPengajuan, mergeById(shPengajuan, options?.skipCache ? [] : cached.pengajuan)),
+      orgCode,
+    );
+    const mergedDist = filterDistribusiForOrg(
+      mergeById(fsDistribusi, mergeById(shDistribusi, options?.skipCache ? [] : cached.distribusi)),
+      orgCode,
+      orgType,
+    );
+    const mergedPenerima = mergeById(
+      fsPenerima,
+      mergeById(shPenerima, options?.skipCache ? [] : cached.penerima.filter((p) => p.org_code === orgCode)),
+    );
+    const partialBundle: EsuratBundle = {
+      masuk: [],
+      keluar: [],
+      pengajuan: mergedPengajuan,
+      distribusi: mergedDist,
+      penerima: mergedPenerima,
+      konfigurasi: pickKonfig(),
+      logs: [],
+    };
+    writeCachedEsuratBundle({
+      ...cached,
+      pengajuan: mergeById(mergedPengajuan, cached.pengajuan),
+      distribusi: mergeById(mergedDist, cached.distribusi),
+      penerima: mergeById(mergedPenerima, cached.penerima),
+      konfigurasi: partialBundle.konfigurasi,
+    });
+    return partialBundle;
+  }
+
+  const bundle: EsuratBundle = {
+    masuk: mergeById(fsMasuk, mergeById(shMasuk, options?.skipCache ? [] : cached.masuk)),
+    keluar: mergeById(fsKeluar, mergeById(shKeluar, options?.skipCache ? [] : cached.keluar)),
+    pengajuan: mergeById(fsPengajuan, mergeById(shPengajuan, options?.skipCache ? [] : cached.pengajuan)),
+    distribusi: mergeById(fsDistribusi, mergeById(shDistribusi, options?.skipCache ? [] : cached.distribusi)),
+    penerima: mergeById(fsPenerima, mergeById(shPenerima, options?.skipCache ? [] : cached.penerima)),
+    konfigurasi: pickKonfig(),
+    logs: mergeById(fsLogs, mergeById(shLogs, options?.skipCache ? [] : cached.logs)).slice(0, 400),
+  };
+
+  writeCachedEsuratBundle(bundle);
+  return bundle;
+}
+
+export async function saveEsuratKonfigurasi(
+  input: Partial<EsuratKonfigurasi>,
+  user?: User | null,
+): Promise<EsuratKonfigurasi> {
+  const actor = getActorInfo(user);
+  const current = getCachedEsuratBundle().konfigurasi;
+  const next: EsuratKonfigurasi = normalizeKonfigurasi({
+    ...current,
+    ...input,
+    id: 'default',
+    updated_at: nowIso(),
+    updated_by: actor.name,
+  });
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_KONFIG, 'default'), next);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({ ...cache, konfigurasi: next });
+  await postTrainingSheetMutationReliable(
+    `esurat_konfig_${next.id}`,
+    { action: 'saveEsuratKonfigurasi', record: next },
+    ESURAT_SYNC_CHANNEL,
+  );
+  await appendEsuratLog({
+    entity_type: 'konfigurasi',
+    entity_id: 'default',
+    action: 'CONFIG_UPDATE',
+    summary: `Memperbarui konfigurasi E-Surat (Kode Wilayah: ${next.kode_wilayah}, Tahun: ${next.tahun_aktif})`,
+    detail: `Format: ${next.format_nomor}, Nomor terakhir: ${next.nomor_urut_terakhir}`,
+    user,
+  });
+  broadcastEsuratSync({ entity: 'konfigurasi' });
+  return next;
+}
+
+export interface SaveEsuratMasukInput {
+  id?: string;
+  nomor_surat: string;
+  tanggal_surat: string;
+  tanggal_diterima: string;
+  pengirim: string;
+  perihal: string;
+  jenis_surat: string;
+  klasifikasi: EsuratKlasifikasiCode;
+  org_code_terkait?: string;
+  org_name_terkait?: string;
+  ringkasan?: string;
+  catatan?: string;
+  drive_url?: string;
+  drive_file_name?: string;
+  status_arsip?: 'aktif' | 'arsip';
+}
+
+export async function saveEsuratMasuk(
+  input: SaveEsuratMasukInput,
+  user?: User | null,
+): Promise<EsuratMasuk> {
+  const actor = getActorInfo(user);
+  const ts = nowIso();
+  const cache = getCachedEsuratBundle();
+  const existing = input.id ? cache.masuk.find((m) => m.id === input.id) : undefined;
+  const parts = parseDateParts(input.tanggal_surat);
+
+  const rec: EsuratMasuk = normalizeMasuk({
+    id: existing?.id || input.id || generateId('esm'),
+    nomor_surat: input.nomor_surat,
+    tanggal_surat: input.tanggal_surat || getTodayIsoDate(),
+    tanggal_diterima: input.tanggal_diterima || input.tanggal_surat || getTodayIsoDate(),
+    pengirim: input.pengirim,
+    perihal: input.perihal,
+    jenis_surat: input.jenis_surat || 'Surat Umum',
+    klasifikasi: input.klasifikasi,
+    tahun: parts.year,
+    org_code_terkait: input.org_code_terkait || '',
+    org_name_terkait: input.org_name_terkait || '',
+    ringkasan: input.ringkasan || '',
+    catatan: input.catatan || '',
+    drive_url: input.drive_url || '',
+    drive_file_name: input.drive_file_name || '',
+    status_arsip: input.status_arsip || existing?.status_arsip || 'aktif',
+    created_by_id: existing?.created_by_id || actor.id,
+    created_by_name: existing?.created_by_name || actor.name,
+    created_at: existing?.created_at || ts,
+    updated_at: ts,
+    updated_by: actor.name,
+  });
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_MASUK, rec.id), rec);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  writeCachedEsuratBundle({ ...cache, masuk: mergeById([rec], cache.masuk) });
+  await postTrainingSheetMutationReliable(
+    `esurat_masuk_${rec.id}`,
+    { action: 'saveEsuratMasuk', record: rec },
+    ESURAT_SYNC_CHANNEL,
+  );
+  await appendEsuratLog({
+    entity_type: 'masuk',
+    entity_id: rec.id,
+    nomor_referensi: rec.nomor_surat,
+    org_code: rec.org_code_terkait,
+    action: existing ? 'UPDATE' : 'CREATE',
+    summary: `${existing ? 'Memperbarui' : 'Mencatat'} surat masuk: ${rec.perihal}`,
+    detail: `Pengirim: ${rec.pengirim}`,
+    user,
+  });
+  broadcastEsuratSync({ entity: 'masuk', id: rec.id });
+  return rec;
+}
+
+export async function deleteEsuratMasuk(id: string, user?: User | null): Promise<void> {
+  const actor = getActorInfo(user);
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await deleteDoc(doc(db, COL_MASUK, id));
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({ ...cache, masuk: cache.masuk.filter((m) => m.id !== id) });
+  if (IS_API_VALID) {
+    try {
+      await postSheetsApi({ action: 'deleteEsuratMasuk', id, actor_name: actor.name }, 18000);
+    } catch {
+      // ignore if offline
+    }
+  }
+  await appendEsuratLog({ entity_type: 'masuk', entity_id: id, action: 'DELETE', summary: `Menghapus surat masuk (${id})`, user });
+  broadcastEsuratSync({ entity: 'masuk', id });
+}
+
+export interface SaveEsuratKeluarInput {
+  id?: string;
+  kode_surat: EsuratKodeKhusus;
+  klasifikasi: EsuratKlasifikasiCode;
+  tanggal_surat: string;
+  tujuan: string;
+  org_code_terkait?: string;
+  org_name_terkait?: string;
+  perihal: string;
+  jenis_surat?: string;
+  ringkasan?: string;
+  catatan?: string;
+  drive_url?: string;
+  drive_file_name?: string;
+  pengajuan_id?: string;
+  status?: EsuratKeluarStatus;
+  publish?: boolean;
+}
+
+async function allocateOfficialLetterNumber(params: {
+  kodeSurat: EsuratKodeKhusus;
+  klasifikasi: EsuratKlasifikasiCode;
+  tanggalSurat: string;
+  existingKeluar: EsuratKeluar[];
+  actorName: string;
+}): Promise<{ nomor_urut: number; nomor_surat: string; kode_wilayah: string; bulan_romawi: string; tahun: number }> {
+  const parts = parseDateParts(params.tanggalSurat);
+  const year = parts.year;
+  const bulan_romawi = monthToRoman(parts.month);
+
+  let maxFromExisting = 0;
+  for (const row of params.existingKeluar) {
+    if (row.tahun === year && row.nomor_urut > maxFromExisting) maxFromExisting = row.nomor_urut;
+  }
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      return await runTransaction(db, async (tx) => {
+        const cfgRef = doc(db, COL_KONFIG, 'default');
+        const cfgSnap = await tx.get(cfgRef);
+        const cfg = cfgSnap.exists() ? normalizeKonfigurasi(cfgSnap.data()) : createDefaultEsuratKonfigurasi();
+        const perTahun = { ...(cfg.nomor_urut_per_tahun || {}) };
+        const cfgLastForYear = Math.max(
+          0,
+          Number(perTahun[String(year)]) || (cfg.tahun_aktif === year ? cfg.nomor_urut_terakhir : 0),
+        );
+        const nextSeq = Math.max(maxFromExisting, cfgLastForYear) + 1;
+        const nomor_surat = formatOfficialLetterNumber({
+          seq: nextSeq,
+          kodeSurat: params.kodeSurat,
+          kodeWilayah: cfg.kode_wilayah,
+          klasifikasi: params.klasifikasi,
+          tanggalSurat: params.tanggalSurat,
+          tahun: year,
+          formatTemplate: cfg.format_nomor,
+        });
+        perTahun[String(year)] = nextSeq;
+        tx.set(cfgRef, {
+          ...cfg,
+          tahun_aktif: year >= cfg.tahun_aktif ? year : cfg.tahun_aktif,
+          nomor_urut_terakhir: year >= cfg.tahun_aktif ? Math.max(cfg.nomor_urut_terakhir, nextSeq) : cfg.nomor_urut_terakhir,
+          nomor_urut_per_tahun: perTahun,
+          updated_at: nowIso(),
+          updated_by: params.actorName,
+        });
+        return { nomor_urut: nextSeq, nomor_surat, kode_wilayah: cfg.kode_wilayah, bulan_romawi, tahun: year };
+      });
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+    }
+  }
+
+  const cfg = getCachedEsuratBundle().konfigurasi;
+  const perTahun = { ...(cfg.nomor_urut_per_tahun || {}) };
+  const cfgLastForYear = Math.max(0, Number(perTahun[String(year)]) || (cfg.tahun_aktif === year ? cfg.nomor_urut_terakhir : 0));
+  const nextSeq = Math.max(maxFromExisting, cfgLastForYear) + 1;
+  const nomor_surat = formatOfficialLetterNumber({
+    seq: nextSeq,
+    kodeSurat: params.kodeSurat,
+    kodeWilayah: cfg.kode_wilayah,
+    klasifikasi: params.klasifikasi,
+    tanggalSurat: params.tanggalSurat,
+    tahun: year,
+    formatTemplate: cfg.format_nomor,
+  });
+  return { nomor_urut: nextSeq, nomor_surat, kode_wilayah: cfg.kode_wilayah, bulan_romawi, tahun: year };
+}
+
+export async function saveEsuratKeluar(
+  input: SaveEsuratKeluarInput,
+  user?: User | null,
+): Promise<EsuratKeluar> {
+  const actor = getActorInfo(user);
+  const ts = nowIso();
+  const cache = getCachedEsuratBundle();
+  const existing = input.id ? cache.keluar.find((k) => k.id === input.id) : undefined;
+  const tgl = input.tanggal_surat || getTodayIsoDate();
+  const parts = parseDateParts(tgl);
+  const bulan_romawi = monthToRoman(parts.month);
+
+  const alreadyLocked = Boolean(existing && (existing.nomor_terkunci || existing.nomor_urut > 0));
+  const wantsPublish = Boolean(input.publish || input.status === 'terbit');
+
+  let nomor_urut = existing?.nomor_urut || 0;
+  let nomor_surat = existing?.nomor_surat || '';
+  let kode_wilayah = existing?.kode_wilayah || cache.konfigurasi.kode_wilayah;
+  let nomor_terkunci = alreadyLocked;
+  let tahun = parts.year;
+  let bulan = bulan_romawi;
+  let status: EsuratKeluarStatus = input.status || existing?.status || 'draft';
+  let published_at = existing?.published_at || '';
+  let published_by = existing?.published_by || '';
+  let actionLabel: EsuratLogAction = existing ? 'UPDATE' : 'CREATE';
+  let historyNote = existing ? 'Data surat keluar diperbarui.' : 'Draft surat keluar dibuat.';
+
+  if (alreadyLocked && existing) {
+    nomor_urut = existing.nomor_urut;
+    nomor_surat = existing.nomor_surat;
+    kode_wilayah = existing.kode_wilayah;
+    tahun = existing.tahun;
+    bulan = existing.bulan_romawi;
+    nomor_terkunci = true;
+    if (status === 'draft') status = existing.status;
+    if (input.status === 'arsip') {
+      actionLabel = 'ARCHIVE';
+      historyNote = 'Surat keluar diarsipkan.';
+    }
+  } else if (wantsPublish) {
+    const allocated = await allocateOfficialLetterNumber({
+      kodeSurat: input.kode_surat,
+      klasifikasi: input.klasifikasi,
+      tanggalSurat: tgl,
+      existingKeluar: cache.keluar,
+      actorName: actor.name,
+    });
+    nomor_urut = allocated.nomor_urut;
+    nomor_surat = allocated.nomor_surat;
+    kode_wilayah = allocated.kode_wilayah;
+    bulan = allocated.bulan_romawi;
+    tahun = allocated.tahun;
+    nomor_terkunci = true;
+    status = input.status === 'arsip' ? 'arsip' : 'terbit';
+    published_at = ts;
+    published_by = actor.name;
+    actionLabel = 'PUBLISH';
+    historyNote = `Surat diterbitkan dengan nomor resmi permanen: ${nomor_surat}`;
+  } else {
+    nomor_urut = 0;
+    nomor_surat = '';
+    nomor_terkunci = false;
+    status = 'draft';
+  }
+
+  const nextHistory: EsuratHistoryEntry[] = [
+    ...(existing?.history || []),
+    { timestamp: ts, actor_id: actor.id, actor_name: actor.name, actor_role: actor.role, action: actionLabel, status, note: historyNote },
+  ].slice(-ESURAT_FIELD_LIMITS.HISTORY_MAX);
+
+  const rec: EsuratKeluar = normalizeKeluar({
+    id: existing?.id || input.id || generateId('esk'),
+    nomor_surat,
+    nomor_urut,
+    kode_surat: input.kode_surat,
+    kode_wilayah,
+    klasifikasi: input.klasifikasi,
+    bulan_romawi: bulan,
+    tahun,
+    tanggal_surat: tgl,
+    tujuan: input.tujuan,
+    org_code_terkait: input.org_code_terkait || '',
+    org_name_terkait: input.org_name_terkait || '',
+    perihal: input.perihal,
+    jenis_surat: input.jenis_surat || '',
+    ringkasan: input.ringkasan || '',
+    catatan: input.catatan || '',
+    drive_url: input.drive_url || '',
+    drive_file_name: input.drive_file_name || '',
+    status,
+    pengajuan_id: input.pengajuan_id || existing?.pengajuan_id || '',
+    nomor_terkunci,
+    history: nextHistory,
+    created_by_id: existing?.created_by_id || actor.id,
+    created_by_name: existing?.created_by_name || actor.name,
+    published_at,
+    published_by,
+    created_at: existing?.created_at || ts,
+    updated_at: ts,
+    updated_by: actor.name,
+  });
+
+  let finalRec = rec;
+  try {
+    const shResp = await postTrainingSheetMutationReliable(
+      `esurat_keluar_${rec.id}`,
+      { action: 'saveEsuratKeluar', record: rec, publish: !alreadyLocked && wantsPublish },
+      ESURAT_SYNC_CHANNEL,
+    );
+    const serverRec = shResp?.response?.data?.data || shResp?.response?.data || shResp?.response;
+    if (serverRec && serverRec.nomor_surat && serverRec.nomor_terkunci && !alreadyLocked) {
+      finalRec = normalizeKeluar({ ...rec, ...serverRec });
+    }
+  } catch {
+    // queued for retry
+  }
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_KELUAR, finalRec.id), finalRec);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  const nextCache = getCachedEsuratBundle();
+  const nextPerTahun = { ...(nextCache.konfigurasi.nomor_urut_per_tahun || {}) };
+  if (finalRec.nomor_terkunci && finalRec.nomor_urut > 0) {
+    nextPerTahun[String(finalRec.tahun)] = Math.max(Number(nextPerTahun[String(finalRec.tahun)]) || 0, finalRec.nomor_urut);
+  }
+  writeCachedEsuratBundle({
+    ...nextCache,
+    keluar: mergeById([finalRec], nextCache.keluar),
+    konfigurasi: finalRec.nomor_terkunci
+      ? {
+          ...nextCache.konfigurasi,
+          nomor_urut_per_tahun: nextPerTahun,
+          nomor_urut_terakhir:
+            finalRec.tahun >= nextCache.konfigurasi.tahun_aktif
+              ? Math.max(nextCache.konfigurasi.nomor_urut_terakhir, finalRec.nomor_urut)
+              : nextCache.konfigurasi.nomor_urut_terakhir,
+        }
+      : nextCache.konfigurasi,
+  });
+
+  await appendEsuratLog({
+    entity_type: 'keluar',
+    entity_id: finalRec.id,
+    nomor_referensi: finalRec.nomor_surat,
+    org_code: finalRec.org_code_terkait,
+    action: actionLabel,
+    summary: actionLabel === 'PUBLISH' ? `Menerbitkan surat keluar resmi: ${finalRec.nomor_surat}` : `${existing ? 'Memperbarui' : 'Menyimpan draft'} surat keluar: ${finalRec.perihal}`,
+    detail: `Tujuan: ${finalRec.tujuan}`,
+    user,
+  });
+  broadcastEsuratSync({ entity: 'keluar', id: finalRec.id });
+  return finalRec;
+}
+
+export async function deleteEsuratKeluar(record: EsuratKeluar, user?: User | null): Promise<void> {
+  if (record.nomor_terkunci) {
+    throw new Error('Surat yang sudah terbit dan bernomor resmi tidak dapat dihapus. Gunakan fitur Arsipkan.');
+  }
+  const actor = getActorInfo(user);
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await deleteDoc(doc(db, COL_KELUAR, record.id));
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({ ...cache, keluar: cache.keluar.filter((k) => k.id !== record.id) });
+  if (IS_API_VALID) {
+    try {
+      await postSheetsApi({ action: 'deleteEsuratKeluar', id: record.id, actor_name: actor.name }, 18000);
+    } catch {
+      // ignore if offline
+    }
+  }
+  await appendEsuratLog({ entity_type: 'keluar', entity_id: record.id, action: 'DELETE', summary: `Menghapus draft surat keluar: ${record.perihal}`, user });
+  broadcastEsuratSync({ entity: 'keluar', id: record.id });
+}
+
+export interface SubmitPengajuanInput {
+  id?: string;
+  org: KwardaPtmaEntity;
+  pemohon_jabatan: string;
+  pemohon_whatsapp: string;
+  pemohon_email: string;
+  jenis_surat: EsuratJenisPengajuan;
+  klasifikasi: EsuratKlasifikasiCode;
+  perihal: string;
+  tujuan: string;
+  alasan: string;
+  tanggal_kebutuhan: string;
+  dokumen_pendukung_catatan?: string;
+  dokumen_pendukung_url?: string;
+}
+
+export async function submitEsuratPengajuan(input: SubmitPengajuanInput, user?: User | null): Promise<EsuratPengajuan> {
+  const actor = getActorInfo(user);
+  const ts = nowIso();
+  const cache = getCachedEsuratBundle();
+  const existing = input.id ? cache.pengajuan.find((p) => p.id === input.id) : undefined;
+  const isResubmit = Boolean(existing && existing.status === 'Perlu Perbaikan');
+
+  let nomor_pengajuan = existing?.nomor_pengajuan || '';
+  if (!nomor_pengajuan) {
+    let nextAju = Math.max(0, cache.konfigurasi.nomor_urut_pengajuan_terakhir || 0) + 1;
+    if (!isFirestoreQuotaPaused()) {
+      try {
+        nextAju = await runTransaction(db, async (tx) => {
+          const ref = doc(db, COL_KONFIG, 'default');
+          const snap = await tx.get(ref);
+          const cfg = snap.exists() ? normalizeKonfigurasi(snap.data()) : createDefaultEsuratKonfigurasi();
+          const seq = Math.max(0, cfg.nomor_urut_pengajuan_terakhir || 0) + 1;
+          tx.set(ref, { ...cfg, nomor_urut_pengajuan_terakhir: seq, updated_at: ts, updated_by: actor.name });
+          return seq;
+        });
+      } catch (err) {
+        if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      }
+    }
+    nomor_pengajuan = generatePengajuanNumber(nextAju, input.org.code);
+  }
+
+  const nextHistory: EsuratHistoryEntry[] = [
+    ...(existing?.history || []),
+    {
+      timestamp: ts,
+      actor_id: actor.id,
+      actor_name: actor.name,
+      actor_role: actor.role,
+      action: isResubmit ? 'RESUBMIT' : 'CREATE',
+      status: 'Menunggu Verifikasi',
+      note: isResubmit ? 'Pengajuan diperbaiki dan diajukan kembali oleh organisasi.' : 'Pengajuan surat baru dikirim untuk verifikasi Kwarwil.',
+    },
+  ].slice(-ESURAT_FIELD_LIMITS.HISTORY_MAX);
+
+  const rec: EsuratPengajuan = normalizePengajuan({
+    id: existing?.id || generateId('esp'),
+    nomor_pengajuan,
+    org_code: input.org.code,
+    org_name: input.org.name,
+    org_type: input.org.type,
+    pemohon_id: existing?.pemohon_id || actor.id,
+    pemohon_nama: existing?.pemohon_nama || actor.name,
+    pemohon_jabatan: input.pemohon_jabatan,
+    pemohon_whatsapp: input.pemohon_whatsapp,
+    pemohon_email: input.pemohon_email,
+    jenis_surat: input.jenis_surat,
+    klasifikasi: input.klasifikasi,
+    perihal: input.perihal,
+    tujuan: input.tujuan,
+    alasan: input.alasan,
+    tanggal_kebutuhan: input.tanggal_kebutuhan,
+    dokumen_pendukung_catatan: input.dokumen_pendukung_catatan || '',
+    dokumen_pendukung_url: input.dokumen_pendukung_url || '',
+    status: 'Menunggu Verifikasi',
+    catatan_admin: isResubmit ? existing?.catatan_admin || '' : '',
+    alasan_penolakan: '',
+    nomor_surat_terbit: existing?.nomor_surat_terbit || '',
+    tanggal_surat_terbit: existing?.tanggal_surat_terbit || '',
+    surat_keluar_id: existing?.surat_keluar_id || '',
+    file_hasil_drive_url: existing?.file_hasil_drive_url || '',
+    tahun: existing?.tahun || new Date().getFullYear(),
+    history: nextHistory,
+    created_at: existing?.created_at || ts,
+    updated_at: ts,
+    updated_by: actor.name,
+  });
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_PENGAJUAN, rec.id), rec);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  writeCachedEsuratBundle({ ...cache, pengajuan: mergeById([rec], cache.pengajuan) });
+  await postTrainingSheetMutationReliable(
+    `esurat_pengajuan_${rec.id}`,
+    { action: 'saveEsuratPengajuan', record: rec },
+    ESURAT_SYNC_CHANNEL,
+  );
+  await appendEsuratLog({
+    entity_type: 'pengajuan',
+    entity_id: rec.id,
+    nomor_referensi: rec.nomor_pengajuan,
+    org_code: rec.org_code,
+    action: isResubmit ? 'RESUBMIT' : 'CREATE',
+    summary: `${isResubmit ? 'Revisi pengajuan' : 'Pengajuan surat baru'}: ${rec.perihal}`,
+    detail: `${rec.org_type} ${rec.org_name}`,
+    user,
+  });
+  broadcastEsuratSync({ entity: 'pengajuan', id: rec.id });
+  return rec;
+}
+
+export async function updatePengajuanByAdmin(
+  current: EsuratPengajuan,
+  patch: {
+    status: EsuratPengajuanStatus;
+    catatan_admin?: string;
+    alasan_penolakan?: string;
+    nomor_surat_terbit?: string;
+    tanggal_surat_terbit?: string;
+    surat_keluar_id?: string;
+    file_hasil_drive_url?: string;
+    action?: EsuratLogAction;
+    note?: string;
+  },
+  user?: User | null,
+): Promise<EsuratPengajuan> {
+  const actor = getActorInfo(user);
+  const ts = nowIso();
+  const action: EsuratLogAction =
+    patch.action ||
+    (patch.status === 'Disetujui'
+      ? 'APPROVE'
+      : patch.status === 'Ditolak'
+      ? 'REJECT'
+      : patch.status === 'Perlu Perbaikan'
+      ? 'REQUEST_REVISION'
+      : patch.status === 'Surat Terbit'
+      ? 'ISSUE_NUMBER'
+      : patch.status === 'Selesai'
+      ? 'COMPLETE'
+      : 'UPDATE');
+
+  const nextHistory: EsuratHistoryEntry[] = [
+    ...(current.history || []),
+    {
+      timestamp: ts,
+      actor_id: actor.id,
+      actor_name: actor.name,
+      actor_role: actor.role,
+      action,
+      status: patch.status,
+      note: sanitizeText(patch.note || patch.alasan_penolakan || patch.catatan_admin || `Status diubah menjadi ${patch.status}.`, 400),
+    },
+  ].slice(-ESURAT_FIELD_LIMITS.HISTORY_MAX);
+
+  const updated: EsuratPengajuan = normalizePengajuan({
+    ...current,
+    status: patch.status,
+    catatan_admin: patch.catatan_admin !== undefined ? patch.catatan_admin : current.catatan_admin,
+    alasan_penolakan: patch.alasan_penolakan !== undefined ? patch.alasan_penolakan : current.alasan_penolakan,
+    nomor_surat_terbit: patch.nomor_surat_terbit !== undefined ? patch.nomor_surat_terbit : current.nomor_surat_terbit,
+    tanggal_surat_terbit: patch.tanggal_surat_terbit !== undefined ? patch.tanggal_surat_terbit : current.tanggal_surat_terbit,
+    surat_keluar_id: patch.surat_keluar_id !== undefined ? patch.surat_keluar_id : current.surat_keluar_id,
+    file_hasil_drive_url: patch.file_hasil_drive_url !== undefined ? patch.file_hasil_drive_url : current.file_hasil_drive_url,
+    history: nextHistory,
+    updated_at: ts,
+    updated_by: actor.name,
+  });
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_PENGAJUAN, updated.id), updated);
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({ ...cache, pengajuan: mergeById([updated], cache.pengajuan) });
+  await postTrainingSheetMutationReliable(
+    `esurat_pengajuan_${updated.id}`,
+    { action: 'saveEsuratPengajuan', record: updated },
+    ESURAT_SYNC_CHANNEL,
+  );
+  await appendEsuratLog({
+    entity_type: 'pengajuan',
+    entity_id: updated.id,
+    nomor_referensi: updated.nomor_surat_terbit || updated.nomor_pengajuan,
+    org_code: updated.org_code,
+    action,
+    summary: `Status pengajuan ${updated.nomor_pengajuan} → ${updated.status}`,
+    detail: patch.alasan_penolakan || patch.catatan_admin || '',
+    user,
+  });
+  broadcastEsuratSync({ entity: 'pengajuan', id: updated.id });
+  return updated;
+}
+
+export async function distributeEsurat(params: {
+  surat: EsuratKeluar;
+  target_scope: EsuratTargetScope;
+  selected_org_codes?: string[];
+  judul_surat?: string;
+  kategori?: string;
+  catatan?: string;
+  drive_url?: string;
+  user?: User | null;
+}): Promise<{ distribusi: EsuratDistribusi; recipients: EsuratPenerima[] }> {
+  const actor = getActorInfo(params.user);
+  const ts = nowIso();
+  const masterOrgs = getKwardaPtmaMasterList();
+
+  let targetOrgs: KwardaPtmaEntity[] = [];
+  if (params.target_scope === 'all') {
+    targetOrgs = masterOrgs;
+  } else if (params.target_scope === 'kwarda') {
+    targetOrgs = masterOrgs.filter((o) => o.type === 'Kwarda');
+  } else if (params.target_scope === 'ptma') {
+    targetOrgs = masterOrgs.filter((o) => o.type === 'Qabilah PTMA');
+  } else {
+    const codeSet = new Set(params.selected_org_codes || []);
+    targetOrgs = masterOrgs.filter((o) => codeSet.has(o.code));
+  }
+
+  if (targetOrgs.length === 0) {
+    throw new Error('Pilih minimal satu Kwarda atau Qabilah PTMA tujuan distribusi.');
+  }
+
+  const distId = generateId('esd');
+  const distRec: EsuratDistribusi = normalizeDistribusi({
+    id: distId,
+    surat_keluar_id: params.surat.id,
+    nomor_surat: params.surat.nomor_surat || '(Tanpa Nomor)',
+    judul_surat: params.judul_surat || params.surat.perihal,
+    perihal: params.surat.perihal,
+    kategori: params.kategori || params.surat.jenis_surat || params.surat.kode_surat,
+    klasifikasi: params.surat.klasifikasi,
+    tanggal_surat: params.surat.tanggal_surat,
+    tahun: params.surat.tahun,
+    catatan: params.catatan || params.surat.catatan || '',
+    drive_url: params.drive_url || params.surat.drive_url || '',
+    drive_file_name: params.surat.drive_file_name || '',
+    target_scope: params.target_scope,
+    target_org_codes: targetOrgs.map((o) => o.code).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX),
+    target_org_names: targetOrgs.map((o) => o.name).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX),
+    total_penerima: targetOrgs.length,
+    distributed_by_id: actor.id,
+    distributed_by_name: actor.name,
+    distributed_at: ts,
+    created_at: ts,
+    updated_at: ts,
+  });
+
+  const recipients: EsuratPenerima[] = targetOrgs.map((org) =>
+    normalizePenerima({
+      id: `${distId}__${org.code}`,
+      distribusi_id: distId,
+      surat_keluar_id: params.surat.id,
+      nomor_surat: distRec.nomor_surat,
+      org_code: org.code,
+      org_name: org.name,
+      org_type: org.type,
+      is_read: false,
+      read_at: '',
+      read_by_id: '',
+      read_by_name: '',
+      created_at: ts,
+      updated_at: ts,
+    }),
+  );
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, COL_DISTRIBUSI, distRec.id), distRec);
+      recipients.forEach((rp) => {
+        batch.set(doc(db, COL_PENERIMA, rp.id), rp);
+      });
+      await batch.commit();
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+      else throw err;
+    }
+  }
+
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({
+    ...cache,
+    distribusi: mergeById([distRec], cache.distribusi),
+    penerima: mergeById(recipients, cache.penerima),
+  });
+
+  await postTrainingSheetMutationReliable(
+    `esurat_distribusi_${distRec.id}`,
+    { action: 'saveEsuratDistribusi', record: distRec, recipients },
+    ESURAT_SYNC_CHANNEL,
+  );
+  await appendEsuratLog({
+    entity_type: 'distribusi',
+    entity_id: distRec.id,
+    nomor_referensi: distRec.nomor_surat,
+    action: 'DISTRIBUTE',
+    summary: `Mendistribusikan surat ${distRec.nomor_surat} ke ${recipients.length} organisasi`,
+    detail: `Cakupan: ${distRec.target_scope}`,
+    user: params.user,
+  });
+  broadcastEsuratSync({ entity: 'distribusi', id: distRec.id });
+  return { distribusi: distRec, recipients };
+}
+
+export async function markEsuratDistribusiRead(
+  dist: EsuratDistribusi,
+  org: KwardaPtmaEntity,
+  user?: User | null,
+): Promise<EsuratPenerima> {
+  const actor = getActorInfo(user);
+  const ts = nowIso();
+  const id = `${dist.id}__${org.code}`;
+  const rec: EsuratPenerima = normalizePenerima({
+    id,
+    distribusi_id: dist.id,
+    surat_keluar_id: dist.surat_keluar_id,
+    nomor_surat: dist.nomor_surat,
+    org_code: org.code,
+    org_name: org.name,
+    org_type: org.type,
+    is_read: true,
+    read_at: ts,
+    read_by_id: actor.id,
+    read_by_name: actor.name,
+    created_at: ts,
+    updated_at: ts,
+  });
+
+  if (!isFirestoreQuotaPaused()) {
+    try {
+      await setDoc(doc(db, COL_PENERIMA, rec.id), rec, { merge: true });
+    } catch (err) {
+      if (isFirestoreQuotaError(err)) markFirestoreQuotaExceeded();
+    }
+  }
+
+  const cache = getCachedEsuratBundle();
+  writeCachedEsuratBundle({ ...cache, penerima: mergeById([rec], cache.penerima) });
+  postTrainingSheetMutationReliable(
+    `esurat_read_${rec.id}`,
+    {
+      action: 'markEsuratRead',
+      id: rec.id,
+      distribusi_id: rec.distribusi_id,
+      surat_keluar_id: rec.surat_keluar_id,
+      nomor_surat: rec.nomor_surat,
+      org_code: rec.org_code,
+      org_name: rec.org_name,
+      org_type: rec.org_type,
+      read_by_id: rec.read_by_id,
+      read_by_name: rec.read_by_name,
+    },
+    ESURAT_SYNC_CHANNEL,
+  ).catch(() => {});
+  broadcastEsuratSync({ entity: 'penerima', id: rec.id, org_code: org.code });
+  return rec;
+}

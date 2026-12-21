@@ -1,0 +1,104 @@
+import React, { useMemo, useState } from 'react';
+import { FileDown, FileSpreadsheet, Printer } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { User } from '../../types';
+import { EsuratDistribusi, EsuratKeluar, EsuratMasuk, EsuratPengajuan, formatEsuratDate } from '../../types/esurat';
+import { appendEsuratLog } from '../../services/esuratService';
+
+interface Props {
+  masuk: EsuratMasuk[];
+  keluar: EsuratKeluar[];
+  pengajuan: EsuratPengajuan[];
+  distribusi: EsuratDistribusi[];
+  currentUser?: User | null;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+type ReportCategory = 'keluar' | 'masuk' | 'pengajuan' | 'distribusi';
+
+export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, distribusi, currentUser, onNotify }) => {
+  const [category, setCategory] = useState<ReportCategory>('keluar');
+  const [yearFilter, setYearFilter] = useState('all');
+
+  const years = useMemo(() => {
+    const s = new Set<number>();
+    masuk.forEach((m) => s.add(m.tahun));
+    keluar.forEach((k) => s.add(k.tahun));
+    pengajuan.forEach((p) => s.add(p.tahun));
+    distribusi.forEach((d) => s.add(d.tahun));
+    return Array.from(s).sort((a, b) => b - a);
+  }, [masuk, keluar, pengajuan, distribusi]);
+
+  const rows = useMemo(() => {
+    const matchYear = (y: number) => yearFilter === 'all' || String(y) === yearFilter;
+    if (category === 'masuk') return masuk.filter((m) => matchYear(m.tahun)).map((m, i) => ({ No: i + 1, 'Nomor Surat': m.nomor_surat, Tanggal: formatEsuratDate(m.tanggal_surat), Pengirim: m.pengirim, Perihal: m.perihal, Klasifikasi: m.klasifikasi, Status: m.status_arsip }));
+    if (category === 'pengajuan') return pengajuan.filter((p) => matchYear(p.tahun)).map((p, i) => ({ No: i + 1, 'No Pengajuan': p.nomor_pengajuan, Organisasi: `${p.org_type} ${p.org_name}`, Pemohon: p.pemohon_nama, Jenis: p.jenis_surat, Perihal: p.perihal, Status: p.status, 'Nomor Resmi Terbit': p.nomor_surat_terbit || '-' }));
+    if (category === 'distribusi') return distribusi.filter((d) => matchYear(d.tahun)).map((d, i) => ({ No: i + 1, 'Nomor Surat': d.nomor_surat, Judul: d.judul_surat, Sasaran: d.target_scope, 'Total Penerima': d.total_penerima, Tanggal: formatEsuratDate(d.distributed_at) }));
+    return keluar.filter((k) => matchYear(k.tahun)).map((k, i) => ({ No: i + 1, 'Nomor Surat': k.nomor_surat || '(Draft)', Tanggal: formatEsuratDate(k.tanggal_surat), Kode: k.kode_surat, Klasifikasi: k.klasifikasi, Tujuan: k.tujuan, Perihal: k.perihal, Status: k.status }));
+  }, [category, yearFilter, masuk, keluar, pengajuan, distribusi]);
+
+  const headers = useMemo(() => (rows.length > 0 ? Object.keys(rows[0]) : []), [rows]);
+  const labelMap: Record<ReportCategory, string> = { keluar: 'Laporan Surat Keluar', masuk: 'Laporan Surat Masuk', pengajuan: 'Laporan Pengajuan Surat', distribusi: 'Laporan Distribusi Surat' };
+
+  const handleExportExcel = async () => {
+    if (rows.length === 0) return onNotify('info', 'Tidak ada data untuk diekspor.');
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Laporan_ESurat');
+    const filename = `ESurat_${category}_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.xlsx`;
+    XLSX.writeFile(wb, filename);
+    await appendEsuratLog({ entity_type: 'laporan', entity_id: filename, action: 'EXPORT', summary: `Ekspor Excel ${labelMap[category]} (${rows.length} baris)`, user: currentUser });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (rows.length === 0) return onNotify('info', 'Tidak ada data untuk diekspor.');
+    const doc = new jsPDF({ orientation: 'landscape' });
+    doc.setFontSize(13);
+    doc.text(`${labelMap[category]} — Kwarwil HW Jawa Tengah`, 14, 15);
+    doc.setFontSize(9);
+    doc.text(`Filter Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Total Data: ${rows.length}`, 14, 21);
+    autoTable(doc, { startY: 26, head: [headers], body: rows.map((r) => headers.map((h) => String((r as Record<string, any>)[h] ?? '-'))), styles: { fontSize: 7.5, cellPadding: 2 }, headStyles: { fillColor: [4, 120, 87] } });
+    const filename = `ESurat_${category}_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.pdf`;
+    doc.save(filename);
+    await appendEsuratLog({ entity_type: 'laporan', entity_id: filename, action: 'EXPORT', summary: `Ekspor PDF ${labelMap[category]} (${rows.length} baris)`, user: currentUser });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={category} onChange={(e) => setCategory(e.target.value as ReportCategory)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+            <option value="keluar">Surat Keluar</option><option value="masuk">Surat Masuk</option><option value="pengajuan">Pengajuan Surat</option><option value="distribusi">Distribusi Surat</option>
+          </select>
+          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"><FileSpreadsheet className="h-4 w-4" />Export Excel</button>
+          <button type="button" onClick={handleExportPdf} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><FileDown className="h-4 w-4" />Export PDF</button>
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-4 w-4" />Cetak</button>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5"><p className="text-xs text-slate-500">Total Surat Masuk</p><p className="text-xl font-bold text-slate-900">{masuk.length}</p></div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5"><p className="text-xs text-emerald-700">Total Surat Keluar</p><p className="text-xl font-bold text-emerald-900">{keluar.length}</p></div>
+        <div className="rounded-xl border border-sky-200 bg-sky-50 p-3.5"><p className="text-xs text-sky-700">Total Pengajuan</p><p className="text-xl font-bold text-sky-900">{pengajuan.length}</p></div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5"><p className="text-xs text-amber-700">Total Distribusi</p><p className="text-xl font-bold text-amber-900">{distribusi.length}</p></div>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-800">{labelMap[category]} ({rows.length} baris)</div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50 font-bold uppercase text-slate-600"><tr>{headers.map((h) => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.length === 0 ? <tr><td colSpan={Math.max(1, headers.length)} className="px-4 py-10 text-center text-sm text-slate-500">Tidak ada data pada kategori dan tahun terpilih.</td></tr> : rows.map((row, idx) => <tr key={idx} className="hover:bg-slate-50">{headers.map((h) => <td key={h} className="px-4 py-2.5 text-slate-700">{String((row as Record<string, any>)[h] ?? '-')}</td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

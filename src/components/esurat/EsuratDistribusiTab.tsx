@@ -1,0 +1,228 @@
+import React, { useMemo, useState } from 'react';
+import { CheckCircle2, Clock, Eye, Plus, Search, Send, Users } from 'lucide-react';
+import { User } from '../../types';
+import {
+  ESURAT_TARGET_SCOPE_LABELS,
+  EsuratDistribusi,
+  EsuratKeluar,
+  EsuratPenerima,
+  EsuratTargetScope,
+  formatEsuratDate,
+} from '../../types/esurat';
+import { distributeEsurat } from '../../services/esuratService';
+import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
+import { EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
+
+interface Props {
+  items: EsuratDistribusi[];
+  penerima: EsuratPenerima[];
+  keluarItems: EsuratKeluar[];
+  currentUser?: User | null;
+  onRefresh: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarItems, currentUser, onRefresh, onNotify }) => {
+  const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
+  const publishableKeluar = useMemo(() => keluarItems.filter((k) => k.status === 'terbit' || k.status === 'arsip'), [keluarItems]);
+  const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [selectedKeluarId, setSelectedKeluarId] = useState('');
+  const [targetScope, setTargetScope] = useState<EsuratTargetScope>('all');
+  const [selectedOrgCodes, setSelectedOrgCodes] = useState<string[]>([]);
+  const [orgSearch, setOrgSearch] = useState('');
+  const [catatan, setCatatan] = useState('');
+  const [driveUrlOverride, setDriveUrlOverride] = useState('');
+  const [sending, setSending] = useState(false);
+  const [recapItem, setRecapItem] = useState<EsuratDistribusi | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((d) => !q || d.nomor_surat.toLowerCase().includes(q) || d.judul_surat.toLowerCase().includes(q) || d.perihal.toLowerCase().includes(q) || d.kategori.toLowerCase().includes(q));
+  }, [items, search]);
+
+  const filteredMasterOrgs = useMemo(() => {
+    const q = orgSearch.trim().toLowerCase();
+    return !q ? masterOrgs : masterOrgs.filter((o) => o.name.toLowerCase().includes(q) || o.code.toLowerCase().includes(q) || o.type.toLowerCase().includes(q));
+  }, [masterOrgs, orgSearch]);
+
+  const toggleOrg = (code: string) => setSelectedOrgCodes((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
+  const getReadStats = (distId: string) => {
+    const rows = penerima.filter((p) => p.distribusi_id === distId);
+    return { total: rows.length, read: rows.filter((p) => p.is_read).length };
+  };
+
+  const openCreate = () => {
+    setSelectedKeluarId(publishableKeluar[0]?.id || '');
+    setTargetScope('all');
+    setSelectedOrgCodes([]);
+    setCatatan('');
+    setDriveUrlOverride('');
+    setShowForm(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const surat = publishableKeluar.find((k) => k.id === selectedKeluarId);
+    if (!surat) return onNotify('error', 'Pilih surat keluar resmi yang sudah diterbitkan.');
+    if (targetScope === 'selected' && selectedOrgCodes.length === 0) return onNotify('error', 'Pilih minimal satu Kwarda atau Qabilah PTMA tujuan.');
+    setSending(true);
+    try {
+      const result = await distributeEsurat({ surat, target_scope: targetScope, selected_org_codes: selectedOrgCodes, catatan: catatan.trim(), drive_url: driveUrlOverride.trim() || surat.drive_url, user: currentUser });
+      setShowForm(false);
+      await onRefresh();
+      onNotify('success', `Surat ${surat.nomor_surat} berhasil didistribusikan ke ${result.recipients.length} organisasi.`);
+    } catch (err: any) {
+      onNotify('error', err?.message || 'Gagal mendistribusikan surat.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const recapRows = useMemo(() => {
+    if (!recapItem) return [];
+    return penerima.filter((p) => p.distribusi_id === recapItem.id).sort((a, b) => Number(b.is_read) - Number(a.is_read) || a.org_code.localeCompare(b.org_code));
+  }, [recapItem, penerima]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor surat, perihal, kategori distribusi..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
+        </div>
+        <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Plus className="h-4 w-4" />Distribusi Surat Baru</button>
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
+              <tr>
+                <th className="px-4 py-3">Surat & Tanggal</th>
+                <th className="px-4 py-3">Sasaran Distribusi</th>
+                <th className="px-4 py-3">Rekap Baca</th>
+                <th className="px-4 py-3">Dokumen</th>
+                <th className="px-4 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">Belum ada riwayat distribusi surat ke Kwarda / PTMA.</td></tr>
+              ) : (
+                filtered.map((item) => {
+                  const stats = getReadStats(item.id);
+                  const denom = Math.max(stats.total, item.total_penerima, 1);
+                  const pct = Math.min(100, Math.round((stats.read / denom) * 100));
+                  return (
+                    <tr key={item.id} className="hover:bg-emerald-50/40">
+                      <td className="px-4 py-3 align-top">
+                        <div className="font-mono text-xs font-bold text-emerald-900">{item.nomor_surat}</div>
+                        <div className="font-semibold text-slate-900">{item.judul_surat}</div>
+                        <div className="text-xs text-slate-500">Dikirim: {formatEsuratDate(item.distributed_at, true)}</div>
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700"><Users className="h-3 w-3" />{ESURAT_TARGET_SCOPE_LABELS[item.target_scope]}</span>
+                        <div className="mt-1 text-xs text-slate-500">{item.total_penerima} organisasi penerima</div>
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <div className="text-xs font-semibold text-slate-800">{stats.read} / {Math.max(stats.total, item.total_penerima)} dibaca ({pct}%)</div>
+                        <div className="mt-1.5 h-2 w-32 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${pct}%` }} /></div>
+                      </td>
+                      <td className="px-4 py-3 align-top"><EsuratDriveLinks url={item.drive_url} fileName={item.drive_file_name} compact /></td>
+                      <td className="px-4 py-3 text-right align-top">
+                        <button type="button" onClick={() => setRecapItem(item)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"><Eye className="h-3.5 w-3.5" />Rekap</button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {showForm && (
+        <EsuratModalShell title="Distribusikan Surat Resmi Kwarwil" subtitle="Kirim ke Dasbor Kwarda / Qabilah PTMA" onClose={() => setShowForm(false)} maxWidthClass="max-w-3xl">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {publishableKeluar.length === 0 ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Belum ada surat keluar berstatus <strong>Terbit</strong>. Silakan terbitkan surat keluar terlebih dahulu sebelum mendistribusikannya.</div>
+            ) : (
+              <>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Pilih Surat Keluar Resmi *</label>
+                  <select required value={selectedKeluarId} onChange={(e) => setSelectedKeluarId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                    {publishableKeluar.map((k) => <option key={k.id} value={k.id}>{k.nomor_surat} — {k.perihal}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">Sasaran Penerima</label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(['all', 'kwarda', 'ptma', 'selected'] as EsuratTargetScope[]).map((scope) => (
+                      <button key={scope} type="button" onClick={() => setTargetScope(scope)} className={`rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${targetScope === scope ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-100' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{ESURAT_TARGET_SCOPE_LABELS[scope]}</button>
+                    ))}
+                  </div>
+                </div>
+                {targetScope === 'selected' && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-700">Pilih Organisasi ({selectedOrgCodes.length} dipilih)</span>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => setSelectedOrgCodes(filteredMasterOrgs.map((o) => o.code))} className="text-[11px] font-semibold text-emerald-700 hover:underline">Pilih Semua</button>
+                        <button type="button" onClick={() => setSelectedOrgCodes([])} className="text-[11px] font-semibold text-slate-500 hover:underline">Reset</button>
+                      </div>
+                    </div>
+                    <input type="text" value={orgSearch} onChange={(e) => setOrgSearch(e.target.value)} placeholder="Cari Kwarda / PTMA..." className="mb-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs" />
+                    <div className="grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                      {filteredMasterOrgs.map((org) => {
+                        const checked = selectedOrgCodes.includes(org.code);
+                        return (
+                          <label key={org.code} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${checked ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>
+                            <input type="checkbox" checked={checked} onChange={() => toggleOrg(org.code)} className="h-3.5 w-3.5 accent-emerald-700" />
+                            <span className="truncate font-medium">[{org.code}] {org.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tautan Google Drive Tambahan (Opsional)</label><input type="url" value={driveUrlOverride} onChange={(e) => setDriveUrlOverride(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+                <div><label className="mb-1 block text-xs font-semibold text-slate-700">Catatan / Instruksi untuk Penerima</label><textarea rows={2} value={catatan} onChange={(e) => setCatatan(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+                <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                  <button type="button" onClick={() => setShowForm(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
+                  <button type="submit" disabled={sending} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"><Send className="h-4 w-4" />{sending ? 'Mendistribusikan...' : 'Kirim Distribusi'}</button>
+                </div>
+              </>
+            )}
+          </form>
+        </EsuratModalShell>
+      )}
+
+      {recapItem && (
+        <EsuratModalShell title={recapItem.judul_surat} subtitle={`Rekap Pembacaan • ${recapItem.nomor_surat}`} onClose={() => setRecapItem(null)} maxWidthClass="max-w-3xl">
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">Total Penerima</p><p className="text-xl font-bold text-slate-900">{recapRows.length}</p></div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-xs text-emerald-700">Sudah Membaca</p><p className="text-xl font-bold text-emerald-900">{recapRows.filter((r) => r.is_read).length}</p></div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs text-amber-700">Belum Membaca</p><p className="text-xl font-bold text-amber-900">{recapRows.filter((r) => !r.is_read).length}</p></div>
+            </div>
+            <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-200">
+              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 font-bold text-slate-600"><tr><th className="px-3 py-2.5">Organisasi</th><th className="px-3 py-2.5">Status</th><th className="px-3 py-2.5">Waktu & Pembaca</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {recapRows.map((row) => (
+                    <tr key={row.id}>
+                      <td className="px-3 py-2"><div className="font-semibold text-slate-900">[{row.org_code}] {row.org_name}</div><div className="text-[11px] text-slate-500">{row.org_type}</div></td>
+                      <td className="px-3 py-2">{row.is_read ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700"><CheckCircle2 className="h-3 w-3" /> Sudah Dibaca</span> : <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-700"><Clock className="h-3 w-3" /> Belum Dibaca</span>}</td>
+                      <td className="px-3 py-2 text-slate-600">{row.is_read ? `${formatEsuratDate(row.read_at, true)} (${row.read_by_name || '-'})` : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </EsuratModalShell>
+      )}
+    </div>
+  );
+};

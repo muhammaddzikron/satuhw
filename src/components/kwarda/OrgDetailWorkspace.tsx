@@ -19,7 +19,8 @@ import {
   Wallet,
   Award,
   Landmark,
-  Send
+  Send,
+  Mail
 } from 'lucide-react';
 import { KwardaPtmaEntity, MateriOrgItem, ProfilOrgItem } from '../../types';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -32,6 +33,8 @@ import { MateriKwardaListPanel } from './MateriKwardaListPanel';
 import { KwardaFinanceSection } from './keuangan/KwardaFinanceSection';
 import { KwardaUktQabilahPanel } from '../skt/KwardaUktQabilahPanel';
 import { KwardaSubmitArticleModal } from '../articles/KwardaSubmitArticleModal';
+import { KwardaEsuratPanel } from '../esurat/KwardaEsuratPanel';
+import { ESURAT_SYNC_CHANNEL, getOrgUnreadEsuratBadge } from '../../services/esuratService';
 import { kwardaPtmaService } from '../../services/kwardaPtmaService';
 import { getKwardaPtmaByCode } from '../../utils/kwardaPtmaUtils';
 import { formatDate } from '../../lib/utils';
@@ -50,8 +53,18 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
   showBack = false
 }) => {
   const { user } = useAuthStore();
-  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah'>('dashboard');
+  const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'profil' | 'pengurus' | 'sugli' | 'qabilah' | 'kegiatan' | 'materi' | 'keuangan' | 'ukt_qabilah' | 'e_surat'>('dashboard');
   const [isKirimBeritaOpen, setIsKirimBeritaOpen] = useState(false);
+  const [esuratBadge, setEsuratBadge] = useState<number>(() => getOrgUnreadEsuratBadge(org.code, org.type));
+
+  useEffect(() => {
+    setEsuratBadge(getOrgUnreadEsuratBadge(org.code, org.type));
+    const onEsuratSync = () => {
+      setEsuratBadge(getOrgUnreadEsuratBadge(org.code, org.type));
+    };
+    window.addEventListener(ESURAT_SYNC_CHANNEL, onEsuratSync);
+    return () => window.removeEventListener(ESURAT_SYNC_CHANNEL, onEsuratSync);
+  }, [org.code, org.type]);
 
   // Stats state
   const [profilData, setProfilData] = useState<ProfilOrgItem | null>(null);
@@ -390,6 +403,29 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
             <span className="leading-snug">Kirim Berita</span>
           </button>
         )}
+
+        {/* Tab E-Surat (Persuratan Terintegrasi Kwarwil - tepat di kanan Kirim Berita) */}
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('e_surat')}
+          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
+            activeSubTab === 'e_surat'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
+          }`}
+        >
+          <Mail size={16} className="shrink-0" />
+          <span className="leading-snug">E-Surat</span>
+          {esuratBadge > 0 && (
+            <span
+              className={`ml-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                activeSubTab === 'e_surat' ? 'bg-amber-400 text-emerald-950' : 'bg-rose-500 text-white'
+              }`}
+            >
+              {esuratBadge}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* Main Tab Content */}
@@ -791,6 +827,15 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
         {activeSubTab === 'ukt_qabilah' && (
           <KwardaUktQabilahPanel org={org} />
+        )}
+
+        {activeSubTab === 'e_surat' && (
+          <KwardaEsuratPanel
+            org={org}
+            currentUser={user}
+            canManage={canManage}
+            onBadgeChange={setEsuratBadge}
+          />
         )}
       </div>
 

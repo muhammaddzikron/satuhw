@@ -1,6 +1,12 @@
 import { isAdminPortalUser } from './authRoles';
 import { getCachedAttendanceNotifications } from '../services/qrAttendanceService';
 import { getCachedMaterialSubmissions } from '../services/materialSubmissionService';
+import {
+  filterDistribusiForOrg,
+  filterPengajuanForOrg,
+  getCachedEsuratBundle,
+} from '../services/esuratService';
+import { resolveUserOrgAccess } from './kwardaPtmaUtils';
 
 export interface NotificationItem {
   id: string;
@@ -277,6 +283,21 @@ export function buildAllNotifications(options: {
         actionType: 'materi'
       });
     });
+
+    // 8. Pending E-Surat Pengajuan from Kwarda/PTMA
+    const esuratCache = getCachedEsuratBundle();
+    const pendingEsurat = esuratCache.pengajuan.filter((p) => p.status === 'Menunggu Verifikasi');
+    pendingEsurat.slice(0, 15).forEach((pg) => {
+      items.push({
+        id: `admin-esurat-pengajuan-${pg.id}`,
+        type: 'general',
+        title: `Pengajuan E-Surat Baru: ${pg.perihal}`,
+        message: `${pg.org_type} ${pg.org_name} mengajukan ${pg.jenis_surat} (${pg.nomor_pengajuan}).`,
+        timestamp: 'E-Surat',
+        link: '/admin?tab=e-surat',
+        actionType: 'e-surat'
+      });
+    });
   }
 
   // 2. Member / Personal Notifications (Only genuinely new status updates)
@@ -387,6 +408,44 @@ export function buildAllNotifications(options: {
         });
       }
     });
+
+    // Check org-scoped E-Surat distributed letters and pengajuan status updates
+    const orgAccess = resolveUserOrgAccess(user);
+    if (orgAccess.assignedOrg) {
+      const org = orgAccess.assignedOrg;
+      const esuratCache = getCachedEsuratBundle();
+      const readDistIds = new Set(
+        esuratCache.penerima.filter((p) => p.org_code === org.code && p.is_read).map((p) => p.distribusi_id)
+      );
+      const targetedDist = filterDistribusiForOrg(esuratCache.distribusi, org.code, org.type);
+      targetedDist.filter((d) => !readDistIds.has(d.id)).slice(0, 10).forEach((d) => {
+        items.push({
+          id: `org-esurat-dist-${d.id}-${org.code}`,
+          type: 'general',
+          title: `Surat Baru dari Kwarwil: ${d.judul_surat || d.perihal}`,
+          message: `Nomor ${d.nomor_surat} telah didistribusikan ke ${org.type} ${org.name}.`,
+          timestamp: 'E-Surat',
+          link: '/kwarda-ptma'
+        });
+      });
+
+      const myOrgPengajuan = filterPengajuanForOrg(esuratCache.pengajuan, org.code);
+      myOrgPengajuan
+        .filter((pg) => ['Perlu Perbaikan', 'Disetujui', 'Ditolak', 'Surat Terbit', 'Selesai'].includes(pg.status))
+        .slice(0, 10)
+        .forEach((pg) => {
+          items.push({
+            id: `org-esurat-status-${pg.id}-${pg.status}`,
+            type: 'general',
+            title: `Update E-Surat (${pg.status}): ${pg.perihal}`,
+            message: pg.nomor_surat_terbit
+              ? `Nomor resmi terbit: ${pg.nomor_surat_terbit}`
+              : pg.alasan_penolakan || pg.catatan_admin || `Status pengajuan ${pg.nomor_pengajuan} diperbarui menjadi ${pg.status}.`,
+            timestamp: pg.status,
+            link: '/kwarda-ptma'
+          });
+        });
+    }
   }
 
   // Attach read status

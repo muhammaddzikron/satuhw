@@ -187,6 +187,10 @@ function doGet(e) {
     return handleGetSongDonationSettings();
   }
 
+  if (action == 'getEsuratBundle') {
+    return handleGetEsuratBundle(e.parameter.orgCode, e.parameter.orgType);
+  }
+
   return responseError("Action not found: " + action);
 }
 
@@ -594,6 +598,38 @@ function doPost(e) {
     if (action == 'deleteInactiveSongDonationSetting') {
       return handleDeleteInactiveSongDonationSetting(data.id);
     }
+
+    // === FITUR E-SURAT KWARWIL HW JATENG (ADDITIVE, REALTIME SPREADSHEET) ===
+    if (action == 'getEsuratBundle') {
+      return handleGetEsuratBundle(data.orgCode, data.orgType);
+    }
+    if (action == 'saveEsuratKonfigurasi') {
+      return handleSaveEsuratKonfigurasi(data.record || data);
+    }
+    if (action == 'saveEsuratMasuk') {
+      return handleSaveEsuratMasuk(data.record || data);
+    }
+    if (action == 'deleteEsuratMasuk') {
+      return handleDeleteEsuratRow('ESURAT_MASUK', ESURAT_MASUK_HEADERS_, data.id, false);
+    }
+    if (action == 'saveEsuratKeluar') {
+      return handleSaveEsuratKeluar(data.record || data, Boolean(data.publish));
+    }
+    if (action == 'deleteEsuratKeluar') {
+      return handleDeleteEsuratRow('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, data.id, true);
+    }
+    if (action == 'saveEsuratPengajuan') {
+      return handleSaveEsuratPengajuan(data.record || data);
+    }
+    if (action == 'saveEsuratDistribusi') {
+      return handleSaveEsuratDistribusi(data.record || data, data.recipients || []);
+    }
+    if (action == 'markEsuratRead') {
+      return handleMarkEsuratRead(data);
+    }
+    if (action == 'appendEsuratLog') {
+      return handleAppendEsuratLog(data.record || data);
+    }
     
     return responseError("Action not found: " + action);
   } catch (err) {
@@ -788,6 +824,13 @@ function handleSyncDatabase() {
   ensureHeaders('Buku_Bepergian_Peserta', BUKU_BEPERGIAN_PESERTA_HEADERS_);
   ensureHeaders('Pesanan_Lagu', PESANAN_LAGU_HEADERS_);
   ensureHeaders('Rekening_Donasi_Lagu', REKENING_DONASI_LAGU_HEADERS_);
+  ensureHeaders('ESURAT_MASUK', ESURAT_MASUK_HEADERS_);
+  ensureHeaders('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_);
+  ensureHeaders('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_);
+  ensureHeaders('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_);
+  ensureHeaders('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
+  ensureHeaders('ESURAT_KONFIGURASI', ESURAT_KONFIGURASI_HEADERS_);
+  ensureHeaders('ESURAT_LOG', ESURAT_LOG_HEADERS_);
 
   try {
     var actSheet = getSheet('Activity_Applications');
@@ -9875,4 +9918,337 @@ function handleDeleteInactiveSongDonationSetting(settingId) {
 
   return responseOk({ success: true, deleted: false });
 }
+
+// =============================================================================
+// MODUL E-SURAT KWARWIL HW JAWA TENGAH (7 SHEETS, LOCKED SEQUENCE NUMBERING)
+// =============================================================================
+var ESURAT_MASUK_HEADERS_ = [
+  'id', 'nomor_surat', 'tanggal_surat', 'tanggal_diterima', 'pengirim', 'perihal',
+  'jenis_surat', 'klasifikasi', 'tahun', 'org_code_terkait', 'org_name_terkait',
+  'ringkasan', 'catatan', 'drive_url', 'drive_file_name', 'status_arsip',
+  'created_by_id', 'created_by_name', 'created_at', 'updated_at', 'updated_by'
+];
+
+var ESURAT_KELUAR_HEADERS_ = [
+  'id', 'nomor_surat', 'nomor_urut', 'kode_surat', 'kode_wilayah', 'klasifikasi',
+  'bulan_romawi', 'tahun', 'tanggal_surat', 'tujuan', 'org_code_terkait', 'org_name_terkait',
+  'perihal', 'jenis_surat', 'ringkasan', 'catatan', 'drive_url', 'drive_file_name',
+  'status', 'pengajuan_id', 'nomor_terkunci', 'history', 'created_by_id', 'created_by_name',
+  'published_at', 'published_by', 'created_at', 'updated_at', 'updated_by'
+];
+
+var ESURAT_PENGAJUAN_HEADERS_ = [
+  'id', 'nomor_pengajuan', 'org_code', 'org_name', 'org_type', 'pemohon_id',
+  'pemohon_nama', 'pemohon_jabatan', 'pemohon_whatsapp', 'pemohon_email',
+  'jenis_surat', 'klasifikasi', 'perihal', 'tujuan', 'alasan', 'tanggal_kebutuhan',
+  'dokumen_pendukung_catatan', 'dokumen_pendukung_url', 'status', 'catatan_admin',
+  'alasan_penolakan', 'nomor_surat_terbit', 'tanggal_surat_terbit', 'surat_keluar_id',
+  'file_hasil_drive_url', 'tahun', 'history', 'created_at', 'updated_at', 'updated_by'
+];
+
+var ESURAT_DISTRIBUSI_HEADERS_ = [
+  'id', 'surat_keluar_id', 'nomor_surat', 'judul_surat', 'perihal', 'kategori',
+  'klasifikasi', 'tanggal_surat', 'tahun', 'catatan', 'drive_url', 'drive_file_name',
+  'target_scope', 'target_org_codes', 'target_org_names', 'total_penerima',
+  'distributed_by_id', 'distributed_by_name', 'distributed_at', 'created_at', 'updated_at'
+];
+
+var ESURAT_PENERIMA_HEADERS_ = [
+  'id', 'distribusi_id', 'surat_keluar_id', 'nomor_surat', 'org_code', 'org_name',
+  'org_type', 'is_read', 'read_at', 'read_by_id', 'read_by_name', 'created_at', 'updated_at'
+];
+
+var ESURAT_KONFIGURASI_HEADERS_ = [
+  'id', 'nama_instansi', 'kode_wilayah', 'format_nomor', 'tahun_aktif',
+  'nomor_urut_terakhir', 'nomor_urut_per_tahun', 'nomor_urut_pengajuan_terakhir',
+  'folder_drive_utama_url', 'folder_drive_masuk_url', 'folder_drive_keluar_url',
+  'folder_drive_pengajuan_url', 'catatan_konfigurasi', 'updated_at', 'updated_by'
+];
+
+var ESURAT_LOG_HEADERS_ = [
+  'id', 'entity_type', 'entity_id', 'nomor_referensi', 'org_code', 'action',
+  'summary', 'detail', 'actor_id', 'actor_name', 'actor_role', 'created_at'
+];
+
+function esuratSerializeCell_(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'object') return JSON.stringify(val);
+  return val;
+}
+
+function esuratUpsertRow_(sheetName, headers, record) {
+  ensureHeaders(sheetName, headers);
+  var sheet = getSheet(sheetName);
+  var id = String(record.id || '').trim();
+  if (!id) throw new Error('ID wajib diisi untuk ' + sheetName);
+  var values = sheet.getDataRange().getValues();
+  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
+  var idIdx = headerRow.indexOf('id');
+  var rowData = headers.map(function(h) { return esuratSerializeCell_(record[h]); });
+  if (idIdx !== -1) {
+    for (var r = 1; r < values.length; r++) {
+      if (String(values[r][idIdx] || '').trim() === id) {
+        sheet.getRange(r + 1, 1, 1, rowData.length).setValues([rowData]);
+        SpreadsheetApp.flush();
+        return record;
+      }
+    }
+  }
+  sheet.appendRow(rowData);
+  SpreadsheetApp.flush();
+  return record;
+}
+
+function esuratReadAll_(sheetName, headers) {
+  ensureHeaders(sheetName, headers);
+  var sheet = getSheet(sheetName);
+  return getRowsAsObjects(sheet);
+}
+
+function esuratRomanMonth_(month1to12) {
+  var romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+  var idx = Math.max(1, Math.min(12, Math.floor(Number(month1to12) || 1))) - 1;
+  return romans[idx];
+}
+
+function esuratFormatNumber_(seq, kode, wilayah, klas, monthRoman, year, template) {
+  var tpl = String(template || '{NO}/{KODE}.Kwarwil-{WILAYAH}/{KLAS}/{BLN}/{THN}').trim();
+  var padded = String(Math.max(1, Math.floor(Number(seq) || 1)));
+  while (padded.length < 3) padded = '0' + padded;
+  return tpl
+    .replace(/\{NO\}/g, padded)
+    .replace(/\{KODE\}/g, String(kode || 'SK').toUpperCase())
+    .replace(/\{WILAYAH\}/g, String(wilayah || 'JTG'))
+    .replace(/\{KLAS\}/g, String(klas || 'A').toUpperCase())
+    .replace(/\{BLN\}/g, String(monthRoman || 'I'))
+    .replace(/\{THN\}/g, String(year));
+}
+
+function esuratGetKonfigObject_() {
+  var rows = esuratReadAll_('ESURAT_KONFIGURASI', ESURAT_KONFIGURASI_HEADERS_);
+  var def = {
+    id: 'default',
+    nama_instansi: 'Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah',
+    kode_wilayah: 'JTG',
+    format_nomor: '{NO}/{KODE}.Kwarwil-{WILAYAH}/{KLAS}/{BLN}/{THN}',
+    tahun_aktif: new Date().getFullYear(),
+    nomor_urut_terakhir: 0,
+    nomor_urut_per_tahun: {},
+    nomor_urut_pengajuan_terakhir: 0,
+    folder_drive_utama_url: '',
+    folder_drive_masuk_url: '',
+    folder_drive_keluar_url: '',
+    folder_drive_pengajuan_url: '',
+    catatan_konfigurasi: '',
+    updated_at: new Date().toISOString(),
+    updated_by: 'Sistem SATU HW'
+  };
+  if (!rows.length) return def;
+  var r = rows[0];
+  var perTahun = {};
+  if (r.nomor_urut_per_tahun) {
+    try {
+      perTahun = typeof r.nomor_urut_per_tahun === 'string'
+        ? JSON.parse(r.nomor_urut_per_tahun)
+        : r.nomor_urut_per_tahun;
+    } catch (e) { perTahun = {}; }
+  }
+  return {
+    id: 'default',
+    nama_instansi: r.nama_instansi || def.nama_instansi,
+    kode_wilayah: r.kode_wilayah || def.kode_wilayah,
+    format_nomor: r.format_nomor || def.format_nomor,
+    tahun_aktif: Number(r.tahun_aktif) || def.tahun_aktif,
+    nomor_urut_terakhir: Number(r.nomor_urut_terakhir) || 0,
+    nomor_urut_per_tahun: perTahun || {},
+    nomor_urut_pengajuan_terakhir: Number(r.nomor_urut_pengajuan_terakhir) || 0,
+    folder_drive_utama_url: r.folder_drive_utama_url || '',
+    folder_drive_masuk_url: r.folder_drive_masuk_url || '',
+    folder_drive_keluar_url: r.folder_drive_keluar_url || '',
+    folder_drive_pengajuan_url: r.folder_drive_pengajuan_url || '',
+    catatan_konfigurasi: r.catatan_konfigurasi || '',
+    updated_at: r.updated_at || def.updated_at,
+    updated_by: r.updated_by || def.updated_by
+  };
+}
+
+function handleGetEsuratBundle(orgCode, orgType) {
+  var code = String(orgCode || '').trim();
+  var typeLower = String(orgType || '').toLowerCase();
+  var konfigurasi = esuratGetKonfigObject_();
+  var pengajuan = esuratReadAll_('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_);
+  var distribusi = esuratReadAll_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_);
+  var penerima = esuratReadAll_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
+
+  if (code) {
+    pengajuan = pengajuan.filter(function(p) { return String(p.org_code || '').trim() === code; });
+    penerima = penerima.filter(function(p) { return String(p.org_code || '').trim() === code; });
+    distribusi = distribusi.filter(function(d) {
+      var scope = String(d.target_scope || 'all').toLowerCase();
+      if (scope === 'all') return true;
+      if (scope === 'kwarda' && typeLower.indexOf('kwarda') !== -1) return true;
+      if (scope === 'ptma' && typeLower.indexOf('ptma') !== -1) return true;
+      var codes = [];
+      try { codes = typeof d.target_org_codes === 'string' ? JSON.parse(d.target_org_codes) : (d.target_org_codes || []); } catch (e) { codes = []; }
+      return codes.indexOf(code) !== -1;
+    });
+    return responseOk({
+      masuk: [],
+      keluar: [],
+      pengajuan: pengajuan,
+      distribusi: distribusi,
+      penerima: penerima,
+      konfigurasi: konfigurasi,
+      logs: []
+    });
+  }
+
+  return responseOk({
+    masuk: esuratReadAll_('ESURAT_MASUK', ESURAT_MASUK_HEADERS_),
+    keluar: esuratReadAll_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_),
+    pengajuan: pengajuan,
+    distribusi: distribusi,
+    penerima: penerima,
+    konfigurasi: konfigurasi,
+    logs: esuratReadAll_('ESURAT_LOG', ESURAT_LOG_HEADERS_)
+  });
+}
+
+function handleSaveEsuratKonfigurasi(record) {
+  record.id = 'default';
+  record.updated_at = record.updated_at || new Date().toISOString();
+  var saved = esuratUpsertRow_('ESURAT_KONFIGURASI', ESURAT_KONFIGURASI_HEADERS_, record);
+  return responseOk({ success: true, data: saved });
+}
+
+function handleSaveEsuratMasuk(record) {
+  var saved = esuratUpsertRow_('ESURAT_MASUK', ESURAT_MASUK_HEADERS_, record);
+  return responseOk({ success: true, data: saved });
+}
+
+function handleSaveEsuratKeluar(record, shouldPublish) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var existingRows = esuratReadAll_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_);
+    var existing = null;
+    for (var i = 0; i < existingRows.length; i++) {
+      if (String(existingRows[i].id || '') === String(record.id || '')) {
+        existing = existingRows[i];
+        break;
+      }
+    }
+    var alreadyLocked = existing && (existing.nomor_terkunci === true || existing.nomor_terkunci === 'true' || Number(existing.nomor_urut) > 0);
+    if (alreadyLocked) {
+      record.nomor_surat = existing.nomor_surat;
+      record.nomor_urut = Number(existing.nomor_urut);
+      record.kode_surat = existing.kode_surat;
+      record.kode_wilayah = existing.kode_wilayah;
+      record.tahun = Number(existing.tahun);
+      record.bulan_romawi = existing.bulan_romawi;
+      record.nomor_terkunci = true;
+    } else if (shouldPublish) {
+      var cfg = esuratGetKonfigObject_();
+      var year = Number(record.tahun) || new Date().getFullYear();
+      var maxSeq = 0;
+      for (var j = 0; j < existingRows.length; j++) {
+        if (Number(existingRows[j].tahun) === year && Number(existingRows[j].nomor_urut) > maxSeq) {
+          maxSeq = Number(existingRows[j].nomor_urut);
+        }
+      }
+      var perTahun = cfg.nomor_urut_per_tahun || {};
+      var cfgSeq = Number(perTahun[String(year)]) || (Number(cfg.tahun_aktif) === year ? Number(cfg.nomor_urut_terakhir) : 0);
+      var nextSeq = Math.max(maxSeq, cfgSeq) + 1;
+      var tglParts = String(record.tanggal_surat || '').split('-');
+      var monthNum = tglParts.length >= 2 ? Number(tglParts[1]) : (new Date().getMonth() + 1);
+      var bulanRomawi = esuratRomanMonth_(monthNum);
+      record.nomor_urut = nextSeq;
+      record.kode_wilayah = cfg.kode_wilayah;
+      record.bulan_romawi = bulanRomawi;
+      record.tahun = year;
+      record.nomor_surat = esuratFormatNumber_(nextSeq, record.kode_surat, cfg.kode_wilayah, record.klasifikasi, bulanRomawi, year, cfg.format_nomor);
+      record.nomor_terkunci = true;
+      record.status = record.status === 'arsip' ? 'arsip' : 'terbit';
+      perTahun[String(year)] = nextSeq;
+      cfg.nomor_urut_per_tahun = perTahun;
+      if (year >= Number(cfg.tahun_aktif)) {
+        cfg.tahun_aktif = year;
+        cfg.nomor_urut_terakhir = Math.max(Number(cfg.nomor_urut_terakhir) || 0, nextSeq);
+      }
+      cfg.updated_at = new Date().toISOString();
+      esuratUpsertRow_('ESURAT_KONFIGURASI', ESURAT_KONFIGURASI_HEADERS_, cfg);
+    }
+    var saved = esuratUpsertRow_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, record);
+    return responseOk({ success: true, data: saved });
+  } finally {
+    try { lock.releaseLock(); } catch (e) {}
+  }
+}
+
+function handleDeleteEsuratRow(sheetName, headers, id, forbidLocked) {
+  var targetId = String(id || '').trim();
+  if (!targetId) return responseError('ID tidak valid.');
+  ensureHeaders(sheetName, headers);
+  var sheet = getSheet(sheetName);
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return responseOk({ success: true, deleted: false });
+  var headerRow = values[0].map(function(h) { return String(h || '').trim(); });
+  var idIdx = headerRow.indexOf('id');
+  var lockIdx = headerRow.indexOf('nomor_terkunci');
+  for (var r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][idIdx] || '').trim() === targetId) {
+      if (forbidLocked && lockIdx !== -1 && (values[r][lockIdx] === true || String(values[r][lockIdx]) === 'true')) {
+        return responseError('Surat yang sudah terbit dan bernomor resmi tidak dapat dihapus.');
+      }
+      sheet.deleteRow(r + 1);
+      SpreadsheetApp.flush();
+      return responseOk({ success: true, deleted: true });
+    }
+  }
+  return responseOk({ success: true, deleted: false });
+}
+
+function handleSaveEsuratPengajuan(record) {
+  var saved = esuratUpsertRow_('ESURAT_PENGAJUAN', ESURAT_PENGAJUAN_HEADERS_, record);
+  return responseOk({ success: true, data: saved });
+}
+
+function handleSaveEsuratDistribusi(record, recipients) {
+  var saved = esuratUpsertRow_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, record);
+  if (Array.isArray(recipients) && recipients.length > 0) {
+    recipients.forEach(function(rp) {
+      if (rp && rp.id) {
+        esuratUpsertRow_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, rp);
+      }
+    });
+  }
+  return responseOk({ success: true, data: saved });
+}
+
+function handleMarkEsuratRead(data) {
+  var now = new Date().toISOString();
+  var rec = {
+    id: data.id || (String(data.distribusi_id || '') + '__' + String(data.org_code || '')),
+    distribusi_id: data.distribusi_id || '',
+    surat_keluar_id: data.surat_keluar_id || '',
+    nomor_surat: data.nomor_surat || '',
+    org_code: data.org_code || '',
+    org_name: data.org_name || '',
+    org_type: data.org_type || 'Kwarda',
+    is_read: true,
+    read_at: now,
+    read_by_id: data.read_by_id || '',
+    read_by_name: data.read_by_name || '',
+    created_at: now,
+    updated_at: now
+  };
+  var saved = esuratUpsertRow_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_, rec);
+  return responseOk({ success: true, data: saved });
+}
+
+function handleAppendEsuratLog(record) {
+  var saved = esuratUpsertRow_('ESURAT_LOG', ESURAT_LOG_HEADERS_, record);
+  return responseOk({ success: true, data: saved });
+}
+
 
