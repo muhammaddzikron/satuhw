@@ -203,7 +203,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
           />
         )}
         {activeTab === 'arsip' && <EsuratArsipTab masuk={bundle.masuk} keluar={bundle.keluar} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
-        {activeTab === 'laporan' && <EsuratLaporanTab masuk={bundle.masuk} keluar={bundle.keluar} pengajuan={bundle.pengajuan} distribusi={bundle.distribusi} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
+        {activeTab === 'laporan' && <EsuratLaporanTab masuk={bundle.masuk} keluar={bundle.keluar} pengajuan={bundle.pengajuan} distribusi={bundle.distribusi} penerima={bundle.penerima} currentUser={currentUser} onRefresh={refresh} onNotify={notify} />}
       </div>
 
       {showConfig && (

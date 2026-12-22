@@ -1,17 +1,38 @@
 import React, { useMemo, useState } from 'react';
-import { FileDown, FileSpreadsheet, Printer, Trash2 } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { Printer, Trash2 } from 'lucide-react';
 import { User } from '../../types';
-import { EsuratDistribusi, EsuratKeluar, EsuratMasuk, EsuratPengajuan, formatEsuratDate } from '../../types/esurat';
+import {
+  EsuratDistribusi,
+  EsuratKeluar,
+  EsuratMasuk,
+  EsuratPenerima,
+  EsuratPengajuan,
+  formatEsuratDate,
+} from '../../types/esurat';
 import {
   appendEsuratLog,
   deleteEsuratDistribusi,
   deleteEsuratKeluar,
   deleteEsuratMasuk,
   deleteEsuratPengajuan,
+  distributeEsurat,
+  saveEsuratKeluar,
+  saveEsuratMasuk,
+  submitEsuratPengajuan,
 } from '../../services/esuratService';
+import {
+  buildDistribusiExportRows,
+  buildKeluarExportRows,
+  buildMasukExportRows,
+  buildPengajuanExportRows,
+  exportEsuratExcel,
+  exportEsuratPdf,
+  mapRowsToDistribusiImports,
+  mapRowsToKeluarImports,
+  mapRowsToMasukImports,
+  mapRowsToPengajuanImports,
+} from '../../utils/esuratExportImport';
+import { EsuratDataToolbar } from './EsuratDataToolbar';
 import { EsuratConfirmModal } from './EsuratShared';
 
 interface Props {
@@ -19,6 +40,7 @@ interface Props {
   keluar: EsuratKeluar[];
   pengajuan: EsuratPengajuan[];
   distribusi: EsuratDistribusi[];
+  penerima?: EsuratPenerima[];
   currentUser?: User | null;
   onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -32,7 +54,7 @@ type DeleteTarget =
   | { category: 'pengajuan'; label: string; record: EsuratPengajuan }
   | { category: 'distribusi'; label: string; record: EsuratDistribusi };
 
-export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, distribusi, currentUser, onRefresh, onNotify }) => {
+export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, distribusi, penerima = [], currentUser, onRefresh, onNotify }) => {
   const [category, setCategory] = useState<ReportCategory>('keluar');
   const [yearFilter, setYearFilter] = useState('all');
   const [confirmDelete, setConfirmDelete] = useState<DeleteTarget | null>(null);
@@ -90,28 +112,97 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
   const labelMap: Record<ReportCategory, string> = { keluar: 'Laporan Surat Keluar', masuk: 'Laporan Surat Masuk', pengajuan: 'Laporan Pengajuan Surat', distribusi: 'Laporan Distribusi Surat' };
 
   const handleExportExcel = async () => {
-    if (rows.length === 0) return onNotify('info', 'Tidak ada data untuk diekspor.');
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Laporan_ESurat');
+    const matchYear = (y: number) => yearFilter === 'all' || String(y) === yearFilter;
+    let exportRows: Array<Record<string, unknown>> = [];
+    if (category === 'masuk') {
+      exportRows = buildMasukExportRows(masuk.filter((m) => matchYear(m.tahun)));
+    } else if (category === 'pengajuan') {
+      exportRows = buildPengajuanExportRows(pengajuan.filter((p) => matchYear(p.tahun)));
+    } else if (category === 'distribusi') {
+      exportRows = buildDistribusiExportRows(distribusi.filter((d) => matchYear(d.tahun)), penerima);
+    } else {
+      exportRows = buildKeluarExportRows(keluar.filter((k) => matchYear(k.tahun)));
+    }
+    if (exportRows.length === 0) {
+      onNotify('info', 'Tidak ada data untuk diekspor.');
+      return;
+    }
     const filename = `ESurat_${category}_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.xlsx`;
-    XLSX.writeFile(wb, filename);
-    await appendEsuratLog({ entity_type: 'laporan', entity_id: filename, action: 'EXPORT', summary: `Ekspor Excel ${labelMap[category]} (${rows.length} baris)`, user: currentUser });
+    exportEsuratExcel({
+      sheetName: labelMap[category],
+      filename,
+      rows: exportRows,
+    });
+    await appendEsuratLog({
+      entity_type: 'laporan',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor Excel ${labelMap[category]} (${exportRows.length} baris)`,
+      user: currentUser,
+    });
     onNotify('success', `Berhasil mengekspor ${filename}.`);
   };
 
   const handleExportPdf = async () => {
-    if (rows.length === 0) return onNotify('info', 'Tidak ada data untuk diekspor.');
-    const doc = new jsPDF({ orientation: 'landscape' });
-    doc.setFontSize(13);
-    doc.text(`${labelMap[category]} — Kwarwil HW Jawa Tengah`, 14, 15);
-    doc.setFontSize(9);
-    doc.text(`Filter Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Total Data: ${rows.length}`, 14, 21);
-    autoTable(doc, { startY: 26, head: [headers], body: rows.map((r) => headers.map((h) => String((r as Record<string, any>)[h] ?? '-'))), styles: { fontSize: 7.5, cellPadding: 2 }, headStyles: { fillColor: [4, 120, 87] } });
+    if (rows.length === 0) {
+      onNotify('info', 'Tidak ada data untuk diekspor.');
+      return;
+    }
     const filename = `ESurat_${category}_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.pdf`;
-    doc.save(filename);
-    await appendEsuratLog({ entity_type: 'laporan', entity_id: filename, action: 'EXPORT', summary: `Ekspor PDF ${labelMap[category]} (${rows.length} baris)`, user: currentUser });
+    exportEsuratPdf({
+      title: `${labelMap[category]} — E-Surat Kwarwil HW Jawa Tengah`,
+      subtitle: `Filter Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Total Data: ${rows.length} baris`,
+      filename,
+      headers,
+      bodyRows: rows.map((r) => headers.map((h) => String((r as Record<string, any>)[h] ?? '-'))),
+    });
+    await appendEsuratLog({
+      entity_type: 'laporan',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor PDF ${labelMap[category]} (${rows.length} baris)`,
+      user: currentUser,
+    });
     onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleParseImportRows = (rawRows: Array<Record<string, string>>) => {
+    if (category === 'masuk') return mapRowsToMasukImports(rawRows);
+    if (category === 'pengajuan') return mapRowsToPengajuanImports(rawRows);
+    if (category === 'distribusi') return mapRowsToDistribusiImports(rawRows, keluar);
+    return mapRowsToKeluarImports(rawRows);
+  };
+
+  const handleExecuteImport = async (payloads: any[]) => {
+    let imported = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const payload of payloads) {
+      try {
+        if (category === 'masuk') {
+          await saveEsuratMasuk(payload, currentUser);
+        } else if (category === 'pengajuan') {
+          await submitEsuratPengajuan(payload, currentUser);
+        } else if (category === 'distribusi') {
+          await distributeEsurat({ ...payload, user: currentUser });
+        } else {
+          await saveEsuratKeluar(payload, currentUser);
+        }
+        imported += 1;
+      } catch (err: any) {
+        failed += 1;
+        errors.push(err?.message || 'Gagal menyimpan baris laporan.');
+      }
+    }
+    if (imported > 0) await onRefresh();
+    return { imported, failed, errors };
+  };
+
+  const importHintMap: Record<ReportCategory, string> = {
+    keluar: 'Isi Kode Organisasi Terkait agar surat hanya dapat dilihat oleh organisasi tersebut.',
+    masuk: 'Kolom wajib: Nomor Surat, Pengirim, dan Perihal. Format tanggal: YYYY-MM-DD.',
+    pengajuan: 'Kode/Nama Organisasi harus sesuai daftar Kwarda/PTMA terdaftar.',
+    distribusi: 'Pastikan Nomor Surat sesuai dengan Surat Keluar resmi berstatus Terbit.',
   };
 
   const handleDelete = async () => {
@@ -146,10 +237,19 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
           </select>
           <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"><FileSpreadsheet className="h-4 w-4" />Export Excel</button>
-          <button type="button" onClick={handleExportPdf} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"><FileDown className="h-4 w-4" />Export PDF</button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-4 w-4" />Cetak</button>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <EsuratDataToolbar
+            moduleLabel={labelMap[category]}
+            templateType={category}
+            importHint={importHintMap[category]}
+            onExportExcel={handleExportExcel}
+            onExportPdf={handleExportPdf}
+            onParseImportRows={handleParseImportRows}
+            onExecuteImport={handleExecuteImport}
+            onNotify={onNotify}
+            compact
+          />
+          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Cetak</button>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-4">

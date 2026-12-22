@@ -9,8 +9,15 @@ import {
   EsuratTargetScope,
   formatEsuratDate,
 } from '../../types/esurat';
-import { deleteEsuratDistribusi, distributeEsurat } from '../../services/esuratService';
+import { appendEsuratLog, deleteEsuratDistribusi, distributeEsurat } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
+import {
+  buildDistribusiExportRows,
+  exportEsuratExcel,
+  exportEsuratPdf,
+  mapRowsToDistribusiImports,
+} from '../../utils/esuratExportImport';
+import { EsuratDataToolbar } from './EsuratDataToolbar';
 import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
 import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
@@ -133,14 +140,101 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
     return penerima.filter((p) => p.distribusi_id === recapItem.id).sort((a, b) => Number(b.is_read) - Number(a.is_read) || a.org_code.localeCompare(b.org_code));
   }, [recapItem, penerima]);
 
+  const handleExportExcel = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data distribusi surat untuk diekspor.');
+      return;
+    }
+    const filename = 'ESurat_Distribusi.xlsx';
+    exportEsuratExcel({
+      sheetName: 'Distribusi_Surat',
+      filename,
+      rows: buildDistribusiExportRows(filtered, penerima),
+    });
+    await appendEsuratLog({
+      entity_type: 'distribusi',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor Excel Distribusi Surat (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data distribusi surat untuk diekspor.');
+      return;
+    }
+    const filename = 'ESurat_Distribusi.pdf';
+    exportEsuratPdf({
+      title: 'Rekap Distribusi Surat — E-Surat Kwarwil HW Jawa Tengah',
+      subtitle: `Total: ${filtered.length} distribusi`,
+      filename,
+      headers: ['No', 'Nomor Surat', 'Judul Surat', 'Tgl Distribusi', 'Sasaran', 'Penerima', 'Dibaca', 'Belum'],
+      bodyRows: filtered.map((d, idx) => {
+        const stats = getReadStats(d.id);
+        const total = stats.total || d.total_penerima;
+        return [
+          idx + 1,
+          d.nomor_surat,
+          d.judul_surat,
+          formatEsuratDate(d.distributed_at, true),
+          ESURAT_TARGET_SCOPE_LABELS[d.target_scope],
+          total,
+          stats.read,
+          Math.max(0, total - stats.read),
+        ];
+      }),
+    });
+    await appendEsuratLog({
+      entity_type: 'distribusi',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor PDF Distribusi Surat (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExecuteImport = async (payloads: any[]) => {
+    let imported = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const payload of payloads) {
+      try {
+        await distributeEsurat({ ...payload, user: currentUser });
+        imported += 1;
+      } catch (err: any) {
+        failed += 1;
+        errors.push(err?.message || 'Gagal mendistribusikan baris.');
+      }
+    }
+    if (imported > 0) await onRefresh();
+    return { imported, failed, errors };
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor surat, perihal, kategori distribusi..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
         </div>
-        <button type="button" onClick={() => openCreate()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Plus className="h-4 w-4" />Distribusi Surat Baru</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <EsuratDataToolbar
+            moduleLabel="Distribusi Surat"
+            templateType="distribusi"
+            importHint="Pastikan Nomor Surat sesuai dengan Surat Keluar resmi berstatus Terbit. Jika surat terikat Organisasi Terkait, penerima otomatis dikunci."
+            onExportExcel={handleExportExcel}
+            onExportPdf={handleExportPdf}
+            onParseImportRows={(rows) => mapRowsToDistribusiImports(rows, keluarItems)}
+            onExecuteImport={handleExecuteImport}
+            onNotify={onNotify}
+            compact
+          />
+          <button type="button" onClick={() => openCreate()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800"><Plus className="h-4 w-4" />Distribusi Surat Baru</button>
+        </div>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

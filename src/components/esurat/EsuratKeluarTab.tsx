@@ -15,12 +15,20 @@ import {
   getTodayIsoDate,
 } from '../../types/esurat';
 import {
+  appendEsuratLog,
   deleteEsuratKeluar,
   distributeEsurat,
   isAutoDistribusiId,
   saveEsuratKeluar,
 } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
+import {
+  buildKeluarExportRows,
+  exportEsuratExcel,
+  exportEsuratPdf,
+  mapRowsToKeluarImports,
+} from '../../utils/esuratExportImport';
+import { EsuratDataToolbar } from './EsuratDataToolbar';
 import {
   EsuratConfirmModal,
   EsuratCopyButton,
@@ -331,6 +339,76 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
     }
   };
 
+  const handleExportExcel = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data surat keluar untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Keluar_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.xlsx`;
+    exportEsuratExcel({
+      sheetName: 'Surat_Keluar',
+      filename,
+      rows: buildKeluarExportRows(filtered),
+    });
+    await appendEsuratLog({
+      entity_type: 'keluar',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor Excel Surat Keluar (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data surat keluar untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Keluar_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.pdf`;
+    exportEsuratPdf({
+      title: 'Daftar Surat Keluar — E-Surat Kwarwil HW Jawa Tengah',
+      subtitle: `Filter Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Status: ${statusFilter === 'all' ? 'Semua' : statusFilter} | Total: ${filtered.length} surat`,
+      filename,
+      headers: ['No', 'Nomor Resmi', 'Tanggal', 'Kode', 'Klas.', 'Tujuan', 'Perihal', 'Status'],
+      bodyRows: filtered.map((k, idx) => [
+        idx + 1,
+        k.nomor_surat || '(Draft)',
+        formatEsuratDate(k.tanggal_surat),
+        k.kode_surat,
+        k.klasifikasi,
+        k.tujuan,
+        k.perihal,
+        k.status === 'terbit' ? 'Terbit' : k.status === 'arsip' ? 'Arsip' : 'Draft',
+      ]),
+    });
+    await appendEsuratLog({
+      entity_type: 'keluar',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor PDF Surat Keluar (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExecuteImport = async (payloads: any[]) => {
+    let imported = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const payload of payloads) {
+      try {
+        await saveEsuratKeluar(payload, currentUser);
+        imported += 1;
+      } catch (err: any) {
+        failed += 1;
+        errors.push(err?.message || 'Gagal menyimpan baris.');
+      }
+    }
+    if (imported > 0) await onRefresh();
+    return { imported, failed, errors };
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -350,10 +428,23 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
             <option value="arsip">Arsip</option>
           </select>
         </div>
-        <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
-          <Plus className="h-4 w-4" />
-          Buat Surat Keluar
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <EsuratDataToolbar
+            moduleLabel="Surat Keluar"
+            templateType="keluar"
+            importHint="Isi Kode Organisasi Terkait agar surat hanya dapat dilihat oleh organisasi tersebut."
+            onExportExcel={handleExportExcel}
+            onExportPdf={handleExportPdf}
+            onParseImportRows={mapRowsToKeluarImports}
+            onExecuteImport={handleExecuteImport}
+            onNotify={onNotify}
+            compact
+          />
+          <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
+            <Plus className="h-4 w-4" />
+            Buat Surat Keluar
+          </button>
+        </div>
       </div>
 
       {undistributedPublished.length > 0 && onDistribute && (

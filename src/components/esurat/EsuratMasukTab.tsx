@@ -8,8 +8,15 @@ import {
   formatEsuratDate,
   getTodayIsoDate,
 } from '../../types/esurat';
-import { deleteEsuratMasuk, saveEsuratMasuk } from '../../services/esuratService';
+import { appendEsuratLog, deleteEsuratMasuk, saveEsuratMasuk } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
+import {
+  buildMasukExportRows,
+  exportEsuratExcel,
+  exportEsuratPdf,
+  mapRowsToMasukImports,
+} from '../../utils/esuratExportImport';
+import { EsuratDataToolbar } from './EsuratDataToolbar';
 import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
 import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
@@ -144,38 +151,123 @@ export const EsuratMasukTab: React.FC<Props> = ({
     }
   };
 
+  const handleExportExcel = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data surat masuk untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Masuk_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.xlsx`;
+    exportEsuratExcel({
+      sheetName: 'Surat_Masuk',
+      filename,
+      rows: buildMasukExportRows(filtered),
+    });
+    await appendEsuratLog({
+      entity_type: 'masuk',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor Excel Surat Masuk (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data surat masuk untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Masuk_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.pdf`;
+    exportEsuratPdf({
+      title: 'Daftar Surat Masuk — E-Surat Kwarwil HW Jawa Tengah',
+      subtitle: `Filter Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Klasifikasi: ${klasFilter === 'all' ? 'Semua' : klasFilter} | Status: ${statusFilter === 'all' ? 'Semua' : statusFilter} | Total: ${filtered.length} surat`,
+      filename,
+      headers: ['No', 'Nomor Surat', 'Tgl Surat', 'Tgl Diterima', 'Pengirim', 'Perihal', 'Klas.', 'Status'],
+      bodyRows: filtered.map((m, idx) => [
+        idx + 1,
+        m.nomor_surat,
+        formatEsuratDate(m.tanggal_surat),
+        formatEsuratDate(m.tanggal_diterima),
+        m.pengirim,
+        m.perihal,
+        m.klasifikasi,
+        m.status_arsip === 'arsip' ? 'Arsip' : 'Aktif',
+      ]),
+    });
+    await appendEsuratLog({
+      entity_type: 'masuk',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor PDF Surat Masuk (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExecuteImport = async (payloads: any[]) => {
+    let imported = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const payload of payloads) {
+      try {
+        await saveEsuratMasuk(payload, currentUser);
+        imported += 1;
+      } catch (err: any) {
+        failed += 1;
+        errors.push(err?.message || 'Gagal menyimpan baris.');
+      }
+    }
+    if (imported > 0) await onRefresh();
+    return { imported, failed, errors };
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nomor surat, pengirim, perihal..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-            />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nomor surat, pengirim, perihal..."
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+            </div>
+            <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+              <option value="all">Semua Tahun</option>
+              {years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
+            </select>
+            <select value={klasFilter} onChange={(e) => setKlasFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+              <option value="all">Semua Klasifikasi</option>
+              {ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
+            </select>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+              <option value="all">Semua Status</option>
+              <option value="aktif">Aktif</option>
+              <option value="arsip">Arsip</option>
+            </select>
           </div>
-          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-            <option value="all">Semua Tahun</option>
-            {years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
-          </select>
-          <select value={klasFilter} onChange={(e) => setKlasFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-            <option value="all">Semua Klasifikasi</option>
-            {ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
-          </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-            <option value="all">Semua Status</option>
-            <option value="aktif">Aktif</option>
-            <option value="arsip">Arsip</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <EsuratDataToolbar
+              moduleLabel="Surat Masuk"
+              templateType="masuk"
+              importHint="Kolom wajib: Nomor Surat, Pengirim, dan Perihal. Format tanggal: YYYY-MM-DD."
+              onExportExcel={handleExportExcel}
+              onExportPdf={handleExportPdf}
+              onParseImportRows={mapRowsToMasukImports}
+              onExecuteImport={handleExecuteImport}
+              onNotify={onNotify}
+              compact
+            />
+            <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
+              <Plus className="h-4 w-4" />
+              Catat Surat Masuk
+            </button>
+          </div>
         </div>
-        <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
-          <Plus className="h-4 w-4" />
-          Catat Surat Masuk
-        </button>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

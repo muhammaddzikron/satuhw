@@ -2,7 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { Archive, Search, Trash2 } from 'lucide-react';
 import { User } from '../../types';
 import { ESURAT_KLASIFIKASI_LIST, EsuratKeluar, EsuratMasuk, formatEsuratDate } from '../../types/esurat';
-import { deleteEsuratKeluar, deleteEsuratMasuk } from '../../services/esuratService';
+import {
+  appendEsuratLog,
+  deleteEsuratKeluar,
+  deleteEsuratMasuk,
+  saveEsuratKeluar,
+  saveEsuratMasuk,
+} from '../../services/esuratService';
+import {
+  buildArsipExportRows,
+  exportEsuratExcel,
+  exportEsuratPdf,
+  mapRowsToArsipImports,
+} from '../../utils/esuratExportImport';
+import { EsuratDataToolbar } from './EsuratDataToolbar';
 import { EsuratConfirmModal, EsuratCopyButton, EsuratDriveLinks } from './EsuratShared';
 
 interface Props {
@@ -75,16 +88,103 @@ export const EsuratArsipTab: React.FC<Props> = ({ masuk, keluar, currentUser, on
     }
   };
 
+  const handleExportExcel = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data arsip digital untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Arsip_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.xlsx`;
+    exportEsuratExcel({
+      sheetName: 'Arsip_Digital',
+      filename,
+      rows: buildArsipExportRows(filtered),
+    });
+    await appendEsuratLog({
+      entity_type: 'laporan',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor Excel Arsip Digital (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExportPdf = async () => {
+    if (filtered.length === 0) {
+      onNotify('info', 'Tidak ada data arsip digital untuk diekspor.');
+      return;
+    }
+    const filename = `ESurat_Arsip_${yearFilter === 'all' ? 'semua_tahun' : yearFilter}.pdf`;
+    exportEsuratPdf({
+      title: 'Arsip Digital Persuratan — E-Surat Kwarwil HW Jawa Tengah',
+      subtitle: `Sumber: ${sourceFilter === 'all' ? 'Semua' : sourceFilter === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} | Tahun: ${yearFilter === 'all' ? 'Semua Tahun' : yearFilter} | Klasifikasi: ${klasFilter === 'all' ? 'Semua' : klasFilter} | Total: ${filtered.length} dokumen`,
+      filename,
+      headers: ['No', 'Sumber', 'Nomor Surat', 'Tanggal', 'Klas.', 'Perihal', 'Pihak', 'Status'],
+      bodyRows: filtered.map((r, idx) => [
+        idx + 1,
+        r.sumber === 'masuk' ? 'Masuk' : 'Keluar',
+        r.nomor_surat,
+        formatEsuratDate(r.tanggal),
+        r.klasifikasi,
+        r.perihal,
+        r.pihak,
+        r.status,
+      ]),
+    });
+    await appendEsuratLog({
+      entity_type: 'laporan',
+      entity_id: filename,
+      action: 'EXPORT',
+      summary: `Ekspor PDF Arsip Digital (${filtered.length} baris)`,
+      user: currentUser,
+    });
+    onNotify('success', `Berhasil mengekspor ${filename}.`);
+  };
+
+  const handleExecuteImport = async (payloads: any[]) => {
+    let imported = 0;
+    let failed = 0;
+    const errors: string[] = [];
+    for (const item of payloads) {
+      try {
+        if (item.kind === 'masuk') {
+          await saveEsuratMasuk(item.data, currentUser);
+        } else {
+          await saveEsuratKeluar(item.data, currentUser);
+        }
+        imported += 1;
+      } catch (err: any) {
+        failed += 1;
+        errors.push(err?.message || 'Gagal menyimpan baris arsip.');
+      }
+    }
+    if (imported > 0) await onRefresh();
+    return { imported, failed, errors };
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari arsip lintas tahun..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari arsip lintas tahun..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
+          </div>
+          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as 'all' | 'masuk' | 'keluar')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Sumber</option><option value="masuk">Surat Masuk</option><option value="keluar">Surat Keluar Resmi</option></select>
+          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
+          <select value={klasFilter} onChange={(e) => setKlasFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Klasifikasi</option>{ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}</select>
         </div>
-        <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as 'all' | 'masuk' | 'keluar')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Sumber</option><option value="masuk">Surat Masuk</option><option value="keluar">Surat Keluar Resmi</option></select>
-        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
-        <select value={klasFilter} onChange={(e) => setKlasFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Klasifikasi</option>{ESURAT_KLASIFIKASI_LIST.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}</select>
+        <EsuratDataToolbar
+          moduleLabel="Arsip Digital"
+          templateType="arsip"
+          importHint="Isi kolom Sumber dengan 'masuk' atau 'keluar'. Jika Kode Organisasi Terkait diisi, surat keluar dikunci hanya untuk organisasi tersebut."
+          onExportExcel={handleExportExcel}
+          onExportPdf={handleExportPdf}
+          onParseImportRows={mapRowsToArsipImports}
+          onExecuteImport={handleExecuteImport}
+          onNotify={onNotify}
+          compact
+        />
       </div>
       <div className="text-xs text-slate-500"><span className="inline-flex items-center gap-1.5"><Archive className="h-3.5 w-3.5 text-emerald-700" />Menampilkan <strong>{filtered.length}</strong> dokumen arsip digital</span></div>
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
