@@ -328,7 +328,7 @@ import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { resolveTrackMetadata } from '../data/playlistCatalog';
 import { CODE_GS_CONTENT as codeGsText } from '../services/codeGsText';
-import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
+import { KWARDA_QABILAH_JATENG, resolveSingleCode } from '../data/kwardaList';
 import {
   isLegacySoloOrPlainJayaMelati1Activity,
   isLegacySoloTrainingParticipant
@@ -383,8 +383,8 @@ const ROLE_LABELS: Record<string, string> = {
   admin_bendahara: 'Admin Bendahara',
   diklat: 'Admin Pelatih',
   admin_diklat: 'Admin Pelatih',
-  kwarda: 'Kwarda HW',
-  admin_kwarda: 'Kwarda HW',
+  kwarda: 'Kwarda/ PTMA',
+  admin_kwarda: 'Kwarda/ PTMA',
   sugli: 'Dewan Sugli',
   dewan_sugli: 'Dewan Sugli',
   sugli_daerah: 'Dewan Sugli',
@@ -409,7 +409,7 @@ const ROLE_OPTIONS: { key: string; value: string; label: string }[] = [
   { key: 'admin_pandu', value: 'admin_pandu', label: 'Admin Pandu' },
   { key: 'admin_bendahara', value: 'admin_bendahara', label: 'Admin Bendahara' },
   { key: 'diklat', value: 'diklat', label: 'Admin Pelatih' },
-  { key: 'kwarda', value: 'kwarda', label: 'Kwarda HW' },
+  { key: 'kwarda', value: 'kwarda', label: 'Kwarda/ PTMA' },
   { key: 'pelatih_qabilah', value: 'pelatih_qabilah', label: 'Pelatih Qabilah' },
   { key: 'umum', value: 'umum', label: 'Umum' },
   { key: 'sugli', value: 'sugli', label: 'Dewan Sugli' },
@@ -515,7 +515,7 @@ export default function AdminDashboard() {
       trainingDates: [] as string[],
       upgradeFees: [
         { id: 'sugli', label: 'Dewan Sugli', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
-        { id: 'kwarda', label: 'Kwarda', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
+        { id: 'kwarda', label: 'Kwarda/ PTMA', value: 'Rp 0', note: 'Ajuan + SK via WhatsApp' },
         { id: 'jati1', label: 'Jaya Melati 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
         { id: 'jati2', label: 'Jaya Melati 2', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
         { id: 'jari1', label: 'Jaya Matahari 1', value: 'Rp 50.000', note: 'Konfirmasi Bayar' },
@@ -4571,6 +4571,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       const primaryRole = formData.role || synced.primaryRole;
       const cleanTanggalLahir = normalizeDateForInput(formData.tanggalLahir || '');
       const cleanNoKta = (formData.noKta ?? '').trim();
+      const resolvedOrgCode =
+        resolveSingleCode(formData.asalKwarda || '') ||
+        resolveSingleCode(formData.qabilah || '') ||
+        '';
 
       const payload = editingMember 
         ? { 
@@ -4591,6 +4595,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             noWa: (formData.noHp ?? '').trim(),
             asalKwarda: formData.asalKwarda ?? '',
             asalDaerah: formData.asalKwarda ?? '',
+            kodeKwarda: resolvedOrgCode,
+            kwardaCode: resolvedOrgCode,
             qabilah: formData.qabilah ?? '',
             asalQabilah: formData.qabilah ?? '',
             alamat: formData.alamat ?? '',
@@ -4625,6 +4631,8 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
             noWa: (formData.noHp || '').trim(),
             asalKwarda: formData.asalKwarda || '',
             asalDaerah: formData.asalKwarda || '',
+            kodeKwarda: resolvedOrgCode,
+            kwardaCode: resolvedOrgCode,
             qabilah: formData.qabilah || '',
             asalQabilah: formData.qabilah || '',
             alamat: formData.alamat || '',

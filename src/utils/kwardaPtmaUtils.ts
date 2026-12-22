@@ -1,4 +1,4 @@
-import { KWARDA_QABILAH_JATENG, getKwardaCode } from '../data/kwardaList';
+import { KWARDA_QABILAH_JATENG, resolveSingleCode } from '../data/kwardaList';
 import { User, KwardaPtmaEntity, OrganizationEntityType } from '../types';
 
 /**
@@ -95,32 +95,45 @@ export function resolveUserOrgAccess(user: User | null): {
     r === 'ptma'
   );
 
-  // Resolve user's origin Kwarda / Qabilah PTMA code
+  // Resolve user's origin Kwarda (01..35) or Qabilah PTMA (36..58) code strictly (no silent fallback to code '01')
   let resolvedCode: string | null = null;
-  const rawQabilah = user.qabilah || (user as any).asalQabilah;
-  const rawKwarda = user.asalKwarda || (user as any).asalDaerah;
+  const rawQabilah = String(user.qabilah || (user as any).asalQabilah || '').trim();
+  const rawKwarda = String(user.asalKwarda || (user as any).asalDaerah || '').trim();
+  const rawPtma = String((user as any).qabilahPtma || (user as any).ptma || '').trim();
+  const explicitKode = String((user as any).kodeKwarda || (user as any).kwardaCode || '').trim();
 
-  // 1. Check Qabilah PTMA origin first (codes 36..58)
-  if (rawQabilah) {
-    const qCode = getKwardaCode(rawQabilah);
-    if (qCode && parseInt(qCode, 10) >= 36) {
-      resolvedCode = qCode;
-    }
+  const kwardaResolved = rawKwarda ? resolveSingleCode(rawKwarda) : null;
+  const ptmaResolved = rawPtma ? resolveSingleCode(rawPtma) : null;
+  const qabilahResolved = rawQabilah ? resolveSingleCode(rawQabilah) : null;
+
+  // 1. Prioritize explicit Qabilah PTMA origin in asalKwarda / asalDaerah (codes 36..58)
+  if (kwardaResolved && parseInt(kwardaResolved, 10) >= 36) {
+    resolvedCode = kwardaResolved;
   }
 
-  // 2. Check asalKwarda / asalDaerah
-  if (!resolvedCode && rawKwarda) {
-    resolvedCode = getKwardaCode(rawKwarda, rawQabilah);
+  // 2. Check explicit qabilahPtma / ptma field (codes 36..58)
+  if (!resolvedCode && ptmaResolved && parseInt(ptmaResolved, 10) >= 36) {
+    resolvedCode = ptmaResolved;
   }
 
-  // 3. Check kodeKwarda directly
-  if (!resolvedCode && (user as any).kodeKwarda) {
-    resolvedCode = String((user as any).kodeKwarda).padStart(2, '0');
+  // 3. Check Qabilah PTMA origin in qabilah field (codes 36..58)
+  if (!resolvedCode && qabilahResolved && parseInt(qabilahResolved, 10) >= 36) {
+    resolvedCode = qabilahResolved;
   }
 
-  // 4. Fallback check rawQabilah for general kwarda match
-  if (!resolvedCode && rawQabilah) {
-    resolvedCode = getKwardaCode(rawQabilah);
+  // 4. Check Kwarda origin in asalKwarda / asalDaerah (codes 01..35)
+  if (!resolvedCode && kwardaResolved) {
+    resolvedCode = kwardaResolved;
+  }
+
+  // 5. Check explicit kodeKwarda / kwardaCode
+  if (!resolvedCode && explicitKode) {
+    resolvedCode = resolveSingleCode(explicitKode);
+  }
+
+  // 6. Fallback check rawQabilah for general Kwarda match
+  if (!resolvedCode && qabilahResolved) {
+    resolvedCode = qabilahResolved;
   }
 
   const assignedOrg = getKwardaPtmaByCode(resolvedCode || undefined);
