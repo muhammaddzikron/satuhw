@@ -517,6 +517,10 @@ function doPost(e) {
       return handleRecordQrAttendance(data);
     }
 
+    if (action == 'cancelQrAttendance') {
+      return handleCancelQrAttendance(data);
+    }
+
     if (action == 'logQrScanAttempt') {
       return handleLogQrScanAttempt(data);
     }
@@ -5799,6 +5803,81 @@ function handleRecordQrAttendance(data) {
   }
 
   return responseOk({ success: true, code: 'SUCCESS', attendance: att, notification: notif });
+}
+
+function handleCancelQrAttendance(data) {
+  var attendanceId = String(data.attendanceId || '').trim();
+  var eventId = String(data.eventId || '').trim();
+  var memberId = String(data.memberId || '').trim();
+  var memberEmail = String(data.memberEmail || '').trim().toLowerCase();
+  var ktaNorm = String(data.ktaNumber || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  var altIds = Array.isArray(data.alternateMemberIds) ? data.alternateMemberIds.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
+  if (memberId && altIds.indexOf(memberId) === -1) altIds.push(memberId);
+
+  if (!attendanceId && !eventId) {
+    return responseError('attendanceId atau eventId wajib diisi.');
+  }
+
+  var attSheet = getSheet('Event_Attendance');
+  ensureHeaders('Event_Attendance', EVENT_ATTENDANCE_HEADERS);
+  var attValues = attSheet.getDataRange().getValues();
+  var deletedCount = 0;
+
+  if (attValues.length > 1) {
+    var headers = attValues[0].map(function(h) { return String(h || '').trim(); });
+    var idxAttId = headers.indexOf('attendanceId');
+    var idxEventId = headers.indexOf('eventId');
+    var idxMemberId = headers.indexOf('memberId');
+    var idxEmail = headers.indexOf('memberEmail');
+    var idxKta = headers.indexOf('ktaNumber');
+
+    for (var r = attValues.length - 1; r >= 1; r--) {
+      var rowAttId = idxAttId !== -1 ? String(attValues[r][idxAttId] || '').trim() : '';
+      var rowEventId = idxEventId !== -1 ? String(attValues[r][idxEventId] || '').trim() : '';
+      var rowMemberId = idxMemberId !== -1 ? String(attValues[r][idxMemberId] || '').trim() : '';
+      var rowEmail = idxEmail !== -1 ? String(attValues[r][idxEmail] || '').trim().toLowerCase() : '';
+      var rowKtaNorm = idxKta !== -1 ? String(attValues[r][idxKta] || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
+
+      var matched = false;
+      if (attendanceId && rowAttId && rowAttId === attendanceId) {
+        matched = true;
+      } else if (eventId && rowEventId === eventId) {
+        if (rowMemberId && altIds.indexOf(rowMemberId) !== -1) matched = true;
+        else if (memberEmail && rowEmail && rowEmail === memberEmail) matched = true;
+        else if (ktaNorm && ktaNorm.length >= 4 && rowKtaNorm && rowKtaNorm === ktaNorm) matched = true;
+      }
+
+      if (matched) {
+        attSheet.deleteRow(r + 1);
+        deletedCount++;
+      }
+    }
+  }
+
+  // Also remove matching check-in notifications for that event & member
+  if (eventId && (altIds.length > 0 || memberEmail)) {
+    var notifSheet = getSheet('Attendance_Notifications');
+    ensureHeaders('Attendance_Notifications', ATTENDANCE_NOTIFICATION_HEADERS);
+    var notifValues = notifSheet.getDataRange().getValues();
+    if (notifValues.length > 1) {
+      var nHeaders = notifValues[0].map(function(h) { return String(h || '').trim(); });
+      var nEventIdx = nHeaders.indexOf('eventId');
+      var nMemberIdx = nHeaders.indexOf('memberId');
+      var nEmailIdx = nHeaders.indexOf('memberEmail');
+      for (var nr = notifValues.length - 1; nr >= 1; nr--) {
+        var nEv = nEventIdx !== -1 ? String(notifValues[nr][nEventIdx] || '').trim() : '';
+        if (nEv !== eventId) continue;
+        var nMem = nMemberIdx !== -1 ? String(notifValues[nr][nMemberIdx] || '').trim() : '';
+        var nEm = nEmailIdx !== -1 ? String(notifValues[nr][nEmailIdx] || '').trim().toLowerCase() : '';
+        if ((nMem && altIds.indexOf(nMem) !== -1) || (memberEmail && nEm && nEm === memberEmail)) {
+          notifSheet.deleteRow(nr + 1);
+        }
+      }
+    }
+  }
+
+  SpreadsheetApp.flush();
+  return responseOk({ success: true, deletedCount: deletedCount });
 }
 
 function handleGetAttendanceNotifications(memberId) {

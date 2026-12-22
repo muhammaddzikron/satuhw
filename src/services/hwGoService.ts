@@ -100,6 +100,53 @@ function handleQuotaOrRethrow(err: unknown): boolean {
   return false;
 }
 
+/**
+ * Recursively strips `undefined` properties and non-finite numbers so Firestore
+ * SDK serialization (`setDoc` / `tx.set` / `batch.set`) never fails on `undefined`.
+ */
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'number') {
+    return (Number.isFinite(value) ? value : 0) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function sanitizeHwGoId(raw: string, fallbackPrefix: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 124);
+  if (cleaned.length > 0) return cleaned;
+  return `${fallbackPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function clampNumber(value: unknown, min: number, max: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return min;
+  return Math.max(min, Math.min(max, num));
+}
+
+function clampString(value: unknown, maxLen: number, fallback = ''): string {
+  const text = String(value ?? '').trim();
+  if (!text) return fallback.slice(0, maxLen);
+  return text.slice(0, maxLen);
+}
+
 export function getCurrentWeekKey(date = new Date()): string {
   const target = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const dayNr = (target.getUTCDay() + 6) % 7;
@@ -402,7 +449,7 @@ export async function loadOrCreateHwGoPlayer(
       return merged;
     }
 
-    const created = buildDefaultPlayer(user, maskedKta, memberId);
+    const created = stripUndefinedDeep(buildDefaultPlayer(user, maskedKta, memberId));
     await setDoc(ref, created);
     writeLocalCache(`player_${uid}`, created);
     return created;
@@ -441,20 +488,23 @@ export async function startHwGoSession(params: {
   selectedItems: string[];
 }): Promise<HwGoSession> {
   const now = new Date().toISOString();
-  const sessionId = `ses_${params.player.uid.slice(0, 16)}_${Date.now()}_${Math.random()
-    .toString(36)
-    .slice(2, 7)}`;
+  const safeUid = sanitizeHwGoId(params.player.uid, 'usr');
+  const safeLevelId = sanitizeHwGoId(params.level.levelId, 'lvl');
+  const sessionId = sanitizeHwGoId(
+    `ses_${safeUid.slice(0, 16)}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    'ses'
+  );
 
-  const session: HwGoSession = {
+  const session: HwGoSession = stripUndefinedDeep({
     sessionId,
-    uid: params.player.uid,
-    displayName: params.player.displayName,
-    maskedKta: params.player.maskedKta,
-    asalKwarda: params.player.asalKwarda,
-    qabilah: params.player.qabilah,
-    levelId: params.level.levelId,
-    levelTitle: params.level.title,
-    selectedItems: Array.from(new Set(params.selectedItems)).slice(0, 30),
+    uid: safeUid,
+    displayName: clampString(params.player.displayName, 160, 'Anggota HW'),
+    maskedKta: clampString(params.player.maskedKta, 64, ''),
+    asalKwarda: clampString(params.player.asalKwarda, 140, 'Belum Tercatat'),
+    qabilah: clampString(params.player.qabilah, 140, 'Belum Tercatat'),
+    levelId: safeLevelId,
+    levelTitle: clampString(params.level.title, 180, 'Petualangan HW GO'),
+    selectedItems: Array.from(new Set(params.selectedItems.filter(Boolean))).slice(0, 30),
     answers: [],
     startedAt: now,
     completedAt: '',
@@ -469,12 +519,13 @@ export async function startHwGoSession(params: {
     gearReadinessScore: 0,
     createdAt: now,
     updatedAt: now,
-  };
+  });
 
   if (!isFirestoreQuotaPaused()) {
     try {
       await setDoc(doc(db, HW_GO_COLLECTIONS.SESSIONS, sessionId), session);
     } catch (err) {
+      console.warn('[HW GO] startHwGoSession write skipped, continuing locally:', err);
       handleQuotaOrRethrow(err);
     }
   }
@@ -488,6 +539,7 @@ export interface HwGoSessionEvaluationResult {
   newlyUnlockedBadges: HwGoBadge[];
   completedMissions: HwGoMission[];
   alreadyRewarded: boolean;
+  savedLocallyOnly?: boolean;
 }
 
 export function computeGearReadiness(
@@ -562,15 +614,18 @@ export async function completeHwGoSession(params: {
       if (scenario.isEmergencyEvent) emergencySafeHandled += 1;
     }
 
-    evaluatedAnswers.push({
+    const answerRecord: HwGoSessionAnswerRecord = {
       scenarioId: scenario.scenarioId,
       scenarioTitle: scenario.title,
       optionId: option.id,
       quality: option.quality,
       points: totalPts,
-      usedItemId: raw.usedItemId && selectedSet.has(raw.usedItemId) ? raw.usedItemId : undefined,
       isEmergency: Boolean(scenario.isEmergencyEvent),
-    });
+    };
+    if (raw.usedItemId && selectedSet.has(raw.usedItemId)) {
+      answerRecord.usedItemId = raw.usedItemId;
+    }
+    evaluatedAnswers.push(answerRecord);
   }
 
   const gearEval = computeGearReadiness(params.level, params.session.selectedItems, params.catalog.inventory);
@@ -616,12 +671,15 @@ export async function completeHwGoSession(params: {
   const gearBonusXP = gearEval.readinessPercent >= 80 ? 40 : gearEval.readinessPercent >= 50 ? 20 : 0;
 
   // Compute badges preview & finalize inside transaction against latest player doc
-  const txId = `tx_${params.session.sessionId}`;
+  const safeUid = sanitizeHwGoId(params.player.uid, 'usr');
+  const safeSessionId = sanitizeHwGoId(params.session.sessionId, 'ses');
+  const safeLevelId = sanitizeHwGoId(params.level.levelId, 'lvl');
+  const txId = sanitizeHwGoId(`tx_${safeSessionId}`, 'tx');
   const weekKey = getCurrentWeekKey();
   const monthKey = getCurrentMonthKey();
 
   const evaluateBadgesForPlayer = (basePlayer: HwGoPlayer) => {
-    const nextCompletedLevels = Array.from(new Set([...(basePlayer.completedLevels || []), params.level.levelId]));
+    const nextCompletedLevels = Array.from(new Set([...(basePlayer.completedLevels || []), safeLevelId]));
     const nextTotalSafe = Number(basePlayer.totalSafeDecisions || 0) + safeCount;
     const existingBadges = new Set(basePlayer.badges || []);
     const activeLevels = params.catalog.levels.filter((l) => l.isActive !== false);
@@ -666,29 +724,62 @@ export async function completeHwGoSession(params: {
     };
   };
 
-  if (isFirestoreQuotaPaused()) {
-    const badgeEval = evaluateBadgesForPlayer(params.player);
-    const rawXP = Number(params.level.rewardXP || 200) + qualityXP + missionXP + gearBonusXP + badgeEval.badgeBonusXP;
-    const xpEarned = Math.min(2500, Math.max(25, rawXP));
-    const cappedScore = Math.min(3000, score);
-    const totalXP = Number(params.player.totalXP || 0) + xpEarned;
-    const rank = resolveHwGoRank(totalXP).tier;
+  const buildSanitizedRecords = (
+    basePlayer: HwGoPlayer,
+    prevBoard: HwGoLeaderboardEntry | null
+  ) => {
+    const badgeEval = evaluateBadgesForPlayer(basePlayer);
+    const isFirstClear = !(basePlayer.completedLevels || []).includes(safeLevelId);
+    const levelBaseXP = isFirstClear
+      ? Number(params.level.rewardXP || 200)
+      : Math.round(Number(params.level.rewardXP || 200) * 0.45);
+    const rawXP = levelBaseXP + qualityXP + missionXP + gearBonusXP + badgeEval.badgeBonusXP;
+    const xpEarned = Math.round(clampNumber(rawXP, 25, 2500));
+    const cappedScore = Math.round(clampNumber(score, 0, 3000));
 
-    const updatedPlayer: HwGoPlayer = {
-      ...params.player,
+    const totalXP = Math.round(clampNumber(Number(basePlayer.totalXP || 0) + xpEarned, 0, 10000000));
+    const totalScore = Math.round(clampNumber(Number(basePlayer.totalScore || 0) + cappedScore, 0, 20000000));
+    const rank = resolveHwGoRank(totalXP).tier;
+    const currentLevel = Math.round(clampNumber(rank.level, 1, 10));
+
+    const displayName = clampString(params.player.displayName || basePlayer.displayName, 160, 'Anggota HW');
+    const photoUrl = clampString(params.player.photoUrl || basePlayer.photoUrl, 1000, '');
+    const maskedKta = clampString(params.player.maskedKta || basePlayer.maskedKta, 64, '');
+    const asalKwarda = clampString(params.player.asalKwarda || basePlayer.asalKwarda, 140, 'Belum Tercatat');
+    const qabilah = clampString(params.player.qabilah || basePlayer.qabilah, 140, 'Belum Tercatat');
+
+    const updatedPlayer: HwGoPlayer = stripUndefinedDeep({
+      ...basePlayer,
+      uid: safeUid,
+      memberReference: clampString(basePlayer.memberReference || params.player.memberReference || safeUid, 128, safeUid),
+      displayName,
+      photoUrl,
+      maskedKta,
+      asalKwarda,
+      qabilah,
       totalXP,
-      totalScore: Number(params.player.totalScore || 0) + cappedScore,
-      currentLevel: rank.level,
+      totalScore,
+      currentLevel,
       completedLevels: badgeEval.nextCompletedLevels,
       badges: badgeEval.nextBadges,
-      totalSessions: Number(params.player.totalSessions || 0) + 1,
-      totalSafeDecisions: Number(params.player.totalSafeDecisions || 0) + safeCount,
-      totalCorrectAnswers: Number(params.player.totalCorrectAnswers || 0) + correctCount,
+      ownedItems: Array.isArray(basePlayer.ownedItems) ? basePlayer.ownedItems : [],
+      totalSessions: Math.max(0, Number(basePlayer.totalSessions || 0)) + 1,
+      totalSafeDecisions: Math.max(0, Number(basePlayer.totalSafeDecisions || 0)) + safeCount,
+      totalCorrectAnswers: Math.max(0, Number(basePlayer.totalCorrectAnswers || 0)) + correctCount,
+      createdAt: basePlayer.createdAt || nowIso,
       updatedAt: nowIso,
-    };
+    });
 
-    const completedSession: HwGoSession = {
+    const completedSession: HwGoSession = stripUndefinedDeep({
       ...params.session,
+      sessionId: safeSessionId,
+      uid: safeUid,
+      displayName,
+      maskedKta,
+      asalKwarda,
+      qabilah,
+      levelId: safeLevelId,
+      levelTitle: clampString(params.level.title, 180, 'Petualangan HW GO'),
       answers: evaluatedAnswers,
       completedAt: nowIso,
       durationSeconds,
@@ -699,44 +790,95 @@ export async function completeHwGoSession(params: {
       safeCount,
       missionsCompleted: completedMissions.map((m) => m.missionId),
       unlockedBadges: badgeEval.newlyUnlocked.map((b) => b.badgeId),
-      gearReadinessScore: gearEval.readinessPercent,
+      gearReadinessScore: Math.round(clampNumber(gearEval.readinessPercent, 0, 100)),
+      createdAt: params.session.createdAt || nowIso,
       updatedAt: nowIso,
-    };
+    });
 
-    const txRecord: HwGoTransaction = {
+    const txRecord: HwGoTransaction = stripUndefinedDeep({
       transactionId: txId,
-      uid: params.player.uid,
-      sessionId: params.session.sessionId,
-      levelId: params.level.levelId,
+      uid: safeUid,
+      sessionId: safeSessionId,
+      levelId: safeLevelId,
       scoreAmount: cappedScore,
       xpAmount: xpEarned,
-      reason: `Penyelesaian ${params.level.title}`,
+      reason: clampString(`Penyelesaian ${params.level.title}`, 200, 'Penyelesaian Level HW GO'),
       createdAt: nowIso,
-    };
+    });
 
+    const weeklyXP = Math.max(
+      0,
+      prevBoard && prevBoard.weekKey === weekKey
+        ? Number(prevBoard.weeklyXP || 0) + xpEarned
+        : xpEarned
+    );
+    const monthlyXP = Math.max(
+      0,
+      prevBoard && prevBoard.monthKey === monthKey
+        ? Number(prevBoard.monthlyXP || 0) + xpEarned
+        : xpEarned
+    );
+
+    const boardEntry: HwGoLeaderboardEntry = stripUndefinedDeep({
+      uid: safeUid,
+      displayName,
+      photoUrl,
+      maskedKta,
+      asalKwarda,
+      qabilah,
+      currentLevel,
+      totalXP,
+      totalScore,
+      weeklyXP,
+      monthlyXP,
+      weekKey,
+      monthKey,
+      completedCount: updatedPlayer.completedLevels.length,
+      badgesCount: updatedPlayer.badges.length,
+      updatedAt: nowIso,
+    });
+
+    return { badgeEval, updatedPlayer, completedSession, txRecord, boardEntry };
+  };
+
+  const persistLocalResult = (
+    updatedPlayer: HwGoPlayer,
+    completedSession: HwGoSession,
+    boardEntry: HwGoLeaderboardEntry
+  ) => {
     writeLocalCache(`player_${updatedPlayer.uid}`, updatedPlayer);
     const prevSessions = readLocalCache<HwGoSession[]>(`sessions_${updatedPlayer.uid}`) || [];
-    writeLocalCache(`sessions_${updatedPlayer.uid}`, [
-      completedSession,
-      ...prevSessions.filter((s) => s.sessionId !== completedSession.sessionId),
-    ].slice(0, 40));
+    writeLocalCache(
+      `sessions_${updatedPlayer.uid}`,
+      [completedSession, ...prevSessions.filter((s) => s.sessionId !== completedSession.sessionId)].slice(0, 40)
+    );
+    const prevBoard = readLocalCache<HwGoLeaderboardEntry[]>('leaderboard') || [];
+    writeLocalCache(
+      'leaderboard',
+      [boardEntry, ...prevBoard.filter((b) => b.uid !== boardEntry.uid)].slice(0, 100)
+    );
+  };
 
+  if (isFirestoreQuotaPaused()) {
+    const built = buildSanitizedRecords(params.player, null);
+    persistLocalResult(built.updatedPlayer, built.completedSession, built.boardEntry);
     return {
-      session: completedSession,
-      player: updatedPlayer,
-      transaction: txRecord,
-      newlyUnlockedBadges: badgeEval.newlyUnlocked,
+      session: built.completedSession,
+      player: built.updatedPlayer,
+      transaction: built.txRecord,
+      newlyUnlockedBadges: built.badgeEval.newlyUnlocked,
       completedMissions,
       alreadyRewarded: false,
+      savedLocallyOnly: true,
     };
   }
 
   try {
     const result = await runTransaction(db, async (tx) => {
       const txRef = doc(db, HW_GO_COLLECTIONS.TRANSACTIONS, txId);
-      const playerRef = doc(db, HW_GO_COLLECTIONS.PLAYERS, params.player.uid);
-      const sessionRef = doc(db, HW_GO_COLLECTIONS.SESSIONS, params.session.sessionId);
-      const boardRef = doc(db, HW_GO_COLLECTIONS.LEADERBOARD, params.player.uid);
+      const playerRef = doc(db, HW_GO_COLLECTIONS.PLAYERS, safeUid);
+      const sessionRef = doc(db, HW_GO_COLLECTIONS.SESSIONS, safeSessionId);
+      const boardRef = doc(db, HW_GO_COLLECTIONS.LEADERBOARD, safeUid);
 
       const [txSnap, playerSnap, boardSnap] = await Promise.all([
         tx.get(txRef),
@@ -751,8 +893,10 @@ export async function completeHwGoSession(params: {
       if (txSnap.exists()) {
         const existingTx = txSnap.data() as HwGoTransaction;
         return {
-          session: {
+          session: stripUndefinedDeep({
             ...params.session,
+            sessionId: safeSessionId,
+            uid: safeUid,
             answers: evaluatedAnswers,
             completedAt: nowIso,
             durationSeconds,
@@ -765,127 +909,113 @@ export async function completeHwGoSession(params: {
             unlockedBadges: [],
             gearReadinessScore: gearEval.readinessPercent,
             updatedAt: nowIso,
-          },
+          }),
           player: basePlayer,
           transaction: existingTx,
           newlyUnlockedBadges: [] as HwGoBadge[],
           completedMissions,
           alreadyRewarded: true,
+          savedLocallyOnly: false,
+          _boardEntry: boardSnap.exists() ? (boardSnap.data() as HwGoLeaderboardEntry) : null,
         };
       }
 
-      const badgeEval = evaluateBadgesForPlayer(basePlayer);
-      const isFirstClear = !(basePlayer.completedLevels || []).includes(params.level.levelId);
-      const levelBaseXP = isFirstClear
-        ? Number(params.level.rewardXP || 200)
-        : Math.round(Number(params.level.rewardXP || 200) * 0.45);
-      const rawXP = levelBaseXP + qualityXP + missionXP + gearBonusXP + badgeEval.badgeBonusXP;
-      const xpEarned = Math.min(2500, Math.max(25, rawXP));
-      const cappedScore = Math.min(3000, score);
-
-      const totalXP = Number(basePlayer.totalXP || 0) + xpEarned;
-      const totalScore = Number(basePlayer.totalScore || 0) + cappedScore;
-      const rank = resolveHwGoRank(totalXP).tier;
-
-      const updatedPlayer: HwGoPlayer = {
-        ...basePlayer,
-        displayName: params.player.displayName || basePlayer.displayName,
-        photoUrl: params.player.photoUrl || basePlayer.photoUrl,
-        maskedKta: params.player.maskedKta || basePlayer.maskedKta,
-        asalKwarda: params.player.asalKwarda || basePlayer.asalKwarda,
-        qabilah: params.player.qabilah || basePlayer.qabilah,
-        totalXP,
-        totalScore,
-        currentLevel: rank.level,
-        completedLevels: badgeEval.nextCompletedLevels,
-        badges: badgeEval.nextBadges,
-        totalSessions: Number(basePlayer.totalSessions || 0) + 1,
-        totalSafeDecisions: Number(basePlayer.totalSafeDecisions || 0) + safeCount,
-        totalCorrectAnswers: Number(basePlayer.totalCorrectAnswers || 0) + correctCount,
-        updatedAt: nowIso,
-      };
-
-      const completedSession: HwGoSession = {
-        ...params.session,
-        answers: evaluatedAnswers,
-        completedAt: nowIso,
-        durationSeconds,
-        status: 'selesai',
-        score: cappedScore,
-        xpEarned,
-        correctCount,
-        safeCount,
-        missionsCompleted: completedMissions.map((m) => m.missionId),
-        unlockedBadges: badgeEval.newlyUnlocked.map((b) => b.badgeId),
-        gearReadinessScore: gearEval.readinessPercent,
-        updatedAt: nowIso,
-      };
-
-      const txRecord: HwGoTransaction = {
-        transactionId: txId,
-        uid: updatedPlayer.uid,
-        sessionId: completedSession.sessionId,
-        levelId: params.level.levelId,
-        scoreAmount: cappedScore,
-        xpAmount: xpEarned,
-        reason: `Penyelesaian ${params.level.title}`,
-        createdAt: nowIso,
-      };
-
       const prevBoard = boardSnap.exists() ? (boardSnap.data() as HwGoLeaderboardEntry) : null;
-      const weeklyXP =
-        prevBoard && prevBoard.weekKey === weekKey
-          ? Number(prevBoard.weeklyXP || 0) + xpEarned
-          : xpEarned;
-      const monthlyXP =
-        prevBoard && prevBoard.monthKey === monthKey
-          ? Number(prevBoard.monthlyXP || 0) + xpEarned
-          : xpEarned;
+      const built = buildSanitizedRecords(basePlayer, prevBoard);
 
-      const boardEntry: HwGoLeaderboardEntry = {
-        uid: updatedPlayer.uid,
-        displayName: updatedPlayer.displayName,
-        photoUrl: updatedPlayer.photoUrl,
-        maskedKta: updatedPlayer.maskedKta,
-        asalKwarda: updatedPlayer.asalKwarda,
-        qabilah: updatedPlayer.qabilah,
-        currentLevel: updatedPlayer.currentLevel,
-        totalXP: updatedPlayer.totalXP,
-        totalScore: updatedPlayer.totalScore,
-        weeklyXP,
-        monthlyXP,
-        weekKey,
-        monthKey,
-        completedCount: updatedPlayer.completedLevels.length,
-        badgesCount: updatedPlayer.badges.length,
-        updatedAt: nowIso,
-      };
-
-      tx.set(txRef, txRecord);
-      tx.set(playerRef, updatedPlayer);
-      tx.set(sessionRef, completedSession);
-      tx.set(boardRef, boardEntry);
+      tx.set(txRef, built.txRecord);
+      tx.set(playerRef, built.updatedPlayer);
+      tx.set(sessionRef, built.completedSession);
+      tx.set(boardRef, built.boardEntry);
 
       return {
-        session: completedSession,
-        player: updatedPlayer,
-        transaction: txRecord,
-        newlyUnlockedBadges: badgeEval.newlyUnlocked,
+        session: built.completedSession,
+        player: built.updatedPlayer,
+        transaction: built.txRecord,
+        newlyUnlockedBadges: built.badgeEval.newlyUnlocked,
         completedMissions,
         alreadyRewarded: false,
+        savedLocallyOnly: false,
+        _boardEntry: built.boardEntry,
       };
     });
 
-    writeLocalCache(`player_${result.player.uid}`, result.player);
-    const prevSessions = readLocalCache<HwGoSession[]>(`sessions_${result.player.uid}`) || [];
-    writeLocalCache(
-      `sessions_${result.player.uid}`,
-      [result.session, ...prevSessions.filter((s) => s.sessionId !== result.session.sessionId)].slice(0, 40)
-    );
-    return result;
-  } catch (err) {
-    handleQuotaOrRethrow(err);
-    throw err;
+    if (result._boardEntry) {
+      persistLocalResult(result.player, result.session, result._boardEntry);
+    } else {
+      writeLocalCache(`player_${result.player.uid}`, result.player);
+    }
+    const { _boardEntry: _, ...cleanResult } = result;
+    return cleanResult;
+  } catch (txErr) {
+    console.error('[HW GO] Transaction save failed, attempting fallback:', txErr);
+    if (handleQuotaOrRethrow(txErr)) {
+      const built = buildSanitizedRecords(params.player, null);
+      persistLocalResult(built.updatedPlayer, built.completedSession, built.boardEntry);
+      return {
+        session: built.completedSession,
+        player: built.updatedPlayer,
+        transaction: built.txRecord,
+        newlyUnlockedBadges: built.badgeEval.newlyUnlocked,
+        completedMissions,
+        alreadyRewarded: false,
+        savedLocallyOnly: true,
+      };
+    }
+
+    // Fallback: atomic writeBatch commit in case transaction contention/network flake occurred
+    try {
+      const txRef = doc(db, HW_GO_COLLECTIONS.TRANSACTIONS, txId);
+      const playerRef = doc(db, HW_GO_COLLECTIONS.PLAYERS, safeUid);
+      const sessionRef = doc(db, HW_GO_COLLECTIONS.SESSIONS, safeSessionId);
+      const boardRef = doc(db, HW_GO_COLLECTIONS.LEADERBOARD, safeUid);
+
+      const [playerSnap, boardSnap, txSnap] = await Promise.all([
+        getDoc(playerRef).catch(() => null),
+        getDoc(boardRef).catch(() => null),
+        getDoc(txRef).catch(() => null),
+      ]);
+
+      const basePlayer: HwGoPlayer =
+        playerSnap && playerSnap.exists() ? (playerSnap.data() as HwGoPlayer) : params.player;
+      const prevBoard: HwGoLeaderboardEntry | null =
+        boardSnap && boardSnap.exists() ? (boardSnap.data() as HwGoLeaderboardEntry) : null;
+      const built = buildSanitizedRecords(basePlayer, prevBoard);
+
+      const batch = writeBatch(db);
+      if (!txSnap || !txSnap.exists()) {
+        batch.set(txRef, built.txRecord);
+      }
+      batch.set(playerRef, built.updatedPlayer);
+      batch.set(sessionRef, built.completedSession);
+      batch.set(boardRef, built.boardEntry);
+      await batch.commit();
+
+      persistLocalResult(built.updatedPlayer, built.completedSession, built.boardEntry);
+      return {
+        session: built.completedSession,
+        player: built.updatedPlayer,
+        transaction: built.txRecord,
+        newlyUnlockedBadges: built.badgeEval.newlyUnlocked,
+        completedMissions,
+        alreadyRewarded: Boolean(txSnap && txSnap.exists()),
+        savedLocallyOnly: false,
+      };
+    } catch (batchErr) {
+      console.error('[HW GO] Batch fallback failed, saving locally to prevent data loss:', batchErr);
+      handleQuotaOrRethrow(batchErr);
+      const built = buildSanitizedRecords(params.player, null);
+      persistLocalResult(built.updatedPlayer, built.completedSession, built.boardEntry);
+      return {
+        session: built.completedSession,
+        player: built.updatedPlayer,
+        transaction: built.txRecord,
+        newlyUnlockedBadges: built.badgeEval.newlyUnlocked,
+        completedMissions,
+        alreadyRewarded: false,
+        savedLocallyOnly: true,
+      };
+    }
   }
 }
 
@@ -951,25 +1081,25 @@ export async function seedHwGoCatalogToFirestore(): Promise<void> {
   const now = new Date().toISOString();
   const batch = writeBatch(db);
   for (const lvl of HW_GO_SEED_LEVELS) {
-    batch.set(doc(db, HW_GO_COLLECTIONS.LEVELS, lvl.levelId), { ...lvl, updatedAt: now });
+    batch.set(doc(db, HW_GO_COLLECTIONS.LEVELS, lvl.levelId), stripUndefinedDeep({ ...lvl, updatedAt: now }));
   }
   for (const inv of HW_GO_SEED_INVENTORY) {
-    batch.set(doc(db, HW_GO_COLLECTIONS.INVENTORY, inv.itemId), { ...inv, updatedAt: now });
+    batch.set(doc(db, HW_GO_COLLECTIONS.INVENTORY, inv.itemId), stripUndefinedDeep({ ...inv, updatedAt: now }));
   }
   for (const msn of HW_GO_SEED_MISSIONS) {
-    batch.set(doc(db, HW_GO_COLLECTIONS.MISSIONS, msn.missionId), { ...msn, updatedAt: now });
+    batch.set(doc(db, HW_GO_COLLECTIONS.MISSIONS, msn.missionId), stripUndefinedDeep({ ...msn, updatedAt: now }));
   }
   for (const bdg of HW_GO_SEED_BADGES) {
-    batch.set(doc(db, HW_GO_COLLECTIONS.BADGES, bdg.badgeId), { ...bdg, updatedAt: now });
+    batch.set(doc(db, HW_GO_COLLECTIONS.BADGES, bdg.badgeId), stripUndefinedDeep({ ...bdg, updatedAt: now }));
   }
   for (const scn of HW_GO_SEED_SCENARIOS) {
-    batch.set(doc(db, HW_GO_COLLECTIONS.SCENARIOS, scn.scenarioId), { ...scn, updatedAt: now });
+    batch.set(doc(db, HW_GO_COLLECTIONS.SCENARIOS, scn.scenarioId), stripUndefinedDeep({ ...scn, updatedAt: now }));
   }
   await batch.commit();
 }
 
 export async function saveHwGoLevel(level: HwGoLevel): Promise<void> {
-  const payload: HwGoLevel = { ...level, updatedAt: new Date().toISOString() };
+  const payload: HwGoLevel = stripUndefinedDeep({ ...level, updatedAt: new Date().toISOString() });
   await setDoc(doc(db, HW_GO_COLLECTIONS.LEVELS, level.levelId), payload);
 }
 
@@ -978,7 +1108,7 @@ export async function deleteHwGoLevel(levelId: string): Promise<void> {
 }
 
 export async function saveHwGoScenario(scenario: HwGoScenario): Promise<void> {
-  const payload: HwGoScenario = { ...scenario, updatedAt: new Date().toISOString() };
+  const payload: HwGoScenario = stripUndefinedDeep({ ...scenario, updatedAt: new Date().toISOString() });
   await setDoc(doc(db, HW_GO_COLLECTIONS.SCENARIOS, scenario.scenarioId), payload);
 }
 
@@ -987,7 +1117,7 @@ export async function deleteHwGoScenario(scenarioId: string): Promise<void> {
 }
 
 export async function saveHwGoInventoryItem(item: HwGoInventoryItem): Promise<void> {
-  const payload: HwGoInventoryItem = { ...item, updatedAt: new Date().toISOString() };
+  const payload: HwGoInventoryItem = stripUndefinedDeep({ ...item, updatedAt: new Date().toISOString() });
   await setDoc(doc(db, HW_GO_COLLECTIONS.INVENTORY, item.itemId), payload);
 }
 
@@ -996,7 +1126,7 @@ export async function deleteHwGoInventoryItem(itemId: string): Promise<void> {
 }
 
 export async function saveHwGoMission(mission: HwGoMission): Promise<void> {
-  const payload: HwGoMission = { ...mission, updatedAt: new Date().toISOString() };
+  const payload: HwGoMission = stripUndefinedDeep({ ...mission, updatedAt: new Date().toISOString() });
   await setDoc(doc(db, HW_GO_COLLECTIONS.MISSIONS, mission.missionId), payload);
 }
 
@@ -1005,7 +1135,7 @@ export async function deleteHwGoMission(missionId: string): Promise<void> {
 }
 
 export async function saveHwGoBadge(badge: HwGoBadge): Promise<void> {
-  const payload: HwGoBadge = { ...badge, updatedAt: new Date().toISOString() };
+  const payload: HwGoBadge = stripUndefinedDeep({ ...badge, updatedAt: new Date().toISOString() });
   await setDoc(doc(db, HW_GO_COLLECTIONS.BADGES, badge.badgeId), payload);
 }
 

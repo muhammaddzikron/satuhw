@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   UserCheck,
+  UserX,
   Users,
   X
 } from 'lucide-react';
@@ -166,6 +167,9 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
   const [piagamRow, setPiagamRow] = useState<AttendanceRecapRow | null>(null);
   const [missingKtaRow, setMissingKtaRow] = useState<AttendanceRecapRow | null>(null);
   const [checkingInKey, setCheckingInKey] = useState<string | null>(null);
+  const [cancellingKey, setCancellingKey] = useState<string | null>(null);
+  const [cancelConfirmRow, setCancelConfirmRow] = useState<AttendanceRecapRow | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const [directModalOpen, setDirectModalOpen] = useState(false);
   const [directSearch, setDirectSearch] = useState('');
   const [directKtaInputs, setDirectKtaInputs] = useState<Record<string, string>>({});
@@ -335,6 +339,36 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       showToast?.('error', err?.message || 'Gagal memproses presensi langsung.');
     } finally {
       setCheckingInKey(null);
+    }
+  };
+
+  const handleConfirmCancelCheckIn = async () => {
+    if (!cancelConfirmRow) return;
+    const row = cancelConfirmRow;
+    const rowKey = getRowKey(row);
+    setCancellingKey(rowKey);
+    try {
+      const res = await qrAttendanceService.cancelCheckInParticipant({
+        eventId: row.eventId || String(selectedActivity?.id || ''),
+        attendanceId: row.attendanceId || undefined,
+        memberId: row.memberId || undefined,
+        memberEmail: row.memberEmail || undefined,
+        memberName: row.memberName || undefined,
+        ktaNumber: row.ktaNumber && row.ktaNumber !== '-' ? row.ktaNumber : undefined,
+        registrationId: row.registrationId || undefined,
+        reason: cancelReason.trim() || undefined
+      });
+      showToast?.('success', res.message);
+      setCancelConfirmRow(null);
+      setCancelReason('');
+      if (detailRow && getRowKey(detailRow) === rowKey) {
+        setDetailRow(null);
+      }
+      await loadRecap(true);
+    } catch (err: any) {
+      showToast?.('error', err?.message || 'Gagal membatalkan presensi peserta.');
+    } finally {
+      setCancellingKey(null);
     }
   };
 
@@ -919,31 +953,47 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                             )}
                             {row.attendanceStatus === 'HADIR' && (() => {
                               const memberHasKta = hasValidKtaNumber(row.ktaNumber);
+                              const isRowCancelling = cancellingKey === rowKey;
                               return (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (memberHasKta) {
-                                      setPiagamRow(row);
-                                    } else {
-                                      showToast?.('error', MISSING_KTA_PIAGAM_MESSAGE);
-                                      setMissingKtaRow(row);
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (memberHasKta) {
+                                        setPiagamRow(row);
+                                      } else {
+                                        showToast?.('error', MISSING_KTA_PIAGAM_MESSAGE);
+                                        setMissingKtaRow(row);
+                                      }
+                                    }}
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                      memberHasKta
+                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                        : 'bg-slate-200 hover:bg-amber-100 text-slate-600 hover:text-amber-900 border border-slate-300'
+                                    }`}
+                                    title={
+                                      memberHasKta
+                                        ? 'Download piagam kegiatan (PDF / PNG)'
+                                        : MISSING_KTA_PIAGAM_MESSAGE
                                     }
-                                  }}
-                                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                    memberHasKta
-                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
-                                      : 'bg-slate-200 hover:bg-amber-100 text-slate-600 hover:text-amber-900 border border-slate-300'
-                                  }`}
-                                  title={
-                                    memberHasKta
-                                      ? 'Download piagam kegiatan (PDF / PNG)'
-                                      : MISSING_KTA_PIAGAM_MESSAGE
-                                  }
-                                >
-                                  <Award size={12} />
-                                  Download Piagam
-                                </button>
+                                  >
+                                    <Award size={12} />
+                                    Download Piagam
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isRowCancelling}
+                                    onClick={() => {
+                                      setCancelReason('');
+                                      setCancelConfirmRow(row);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Batalkan presensi / kembalikan status ke Belum Hadir"
+                                  >
+                                    {isRowCancelling ? <Loader2 size={12} className="animate-spin" /> : <UserX size={12} />}
+                                    Batal Hadir
+                                  </button>
+                                </>
                               );
                             })()}
                             <button
@@ -1106,9 +1156,11 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                       <td className="py-2.5 px-3">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                            log.result === 'SUCCESS'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                            log.action === 'CANCEL_CHECKIN'
+                              ? 'bg-amber-100 text-amber-800'
+                              : log.result === 'SUCCESS'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-800'
                           }`}
                         >
                           {log.action} · {log.result}
@@ -1210,13 +1262,115 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setDetailRow(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              Tutup
-            </button>
+            <div className="flex items-center gap-2 pt-1">
+              {detailRow.attendanceStatus === 'HADIR' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailRow;
+                    setDetailRow(null);
+                    setCancelReason('');
+                    setCancelConfirmRow(target);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <UserX size={14} /> Batal Hadir
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailRow(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Cancel Check-In Modal */}
+      {cancelConfirmRow && (
+        <div
+          className="fixed inset-0 z-[9999] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!cancellingKey) setCancelConfirmRow(null);
+          }}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-rose-50 border-b border-rose-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-rose-900">
+                <UserX size={19} className="text-rose-600 shrink-0" />
+                <h4 className="text-sm font-display font-black">Batalkan Presensi Peserta</h4>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(cancellingKey)}
+                onClick={() => setCancelConfirmRow(null)}
+                className="p-1.5 rounded-lg text-rose-700/70 hover:text-rose-950 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5 text-xs">
+              <p className="text-slate-600 leading-relaxed">
+                Status kehadiran peserta berikut akan dikembalikan menjadi{' '}
+                <strong className="text-slate-900">BELUM HADIR</strong> dan waktu presensi akan dihapus dari rekap:
+              </p>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 font-semibold">Nama Peserta</span>
+                  <span className="font-black text-slate-900 text-right">{cancelConfirmRow.memberName}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 font-semibold">Nomor KTA</span>
+                  <span className="font-mono font-bold text-emerald-700 text-right">{cancelConfirmRow.ktaNumber || '-'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 font-semibold">Waktu Presensi</span>
+                  <span className="font-semibold text-slate-700 text-right">{formatWibDateTime(cancelConfirmRow.checkInTime)}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold text-slate-700">
+                  Alasan Pembatalan <span className="text-slate-400 font-normal">(opsional, tercatat di log audit)</span>
+                </label>
+                <input
+                  type="text"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  maxLength={200}
+                  placeholder="Contoh: Salah pencatatan / peserta tidak jadi hadir"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400"
+                />
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(cancellingKey)}
+                onClick={() => setCancelConfirmRow(null)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(cancellingKey)}
+                onClick={() => void handleConfirmCancelCheckIn()}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+              >
+                {cancellingKey ? <Loader2 size={13} className="animate-spin" /> : <UserX size={13} />}
+                Ya, Batal Hadir
+              </button>
+            </div>
           </div>
         </div>
       )}

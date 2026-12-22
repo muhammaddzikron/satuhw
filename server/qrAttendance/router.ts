@@ -10,6 +10,7 @@ import {
 import type { AuthenticatedRequest } from '../gptHw/accessControl.ts';
 import {
   appendScanAuditLog,
+  cancelAtomicQrAttendance,
   canonicalKtaKey,
   fetchSatuHwDirectory,
   formatMembershipLabel,
@@ -1380,6 +1381,74 @@ export function createQrAttendanceRouter() {
       });
     } catch (err: any) {
       res.status(500).json({ ok: false, error: err?.message || 'Gagal memproses presensi langsung massal.' });
+    }
+  });
+
+  // 5c. ADMIN ONLY: Cancel / Undo Check-In (reverts status back to BELUM_HADIR and logs audit trail)
+  router.post('/admin/cancel-checkin', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const adminUser = req.gptUser!;
+      const rateLimitKey = `cancel-checkin:${adminUser.userId}:${req.ip || 'local'}`;
+      const rl = checkUserRateLimit(rateLimitKey, 60, 60);
+      if (!rl.allowed) {
+        res.status(429).json({
+          ok: false,
+          error: `Terlalu banyak permintaan pembatalan presensi. Coba lagi dalam ${rl.retryAfterSeconds} detik.`
+        });
+        return;
+      }
+
+      const eventId = String(req.body?.eventId || '').trim().slice(0, 128);
+      const attendanceId = String(req.body?.attendanceId || '').trim().slice(0, 128);
+      const memberId = String(req.body?.memberId || '').trim().slice(0, 128);
+      const registrationId = String(req.body?.registrationId || '').trim().slice(0, 128);
+      const memberEmail = String(req.body?.memberEmail || '').trim().toLowerCase().slice(0, 160);
+      const memberName = String(req.body?.memberName || '').trim().slice(0, 160);
+      const ktaNumber = normalizeKtaValue(req.body?.ktaNumber);
+      const reason = String(req.body?.reason || '').trim().slice(0, 240);
+      const scannerDevice = getScannerDeviceLabel(req, req.body?.scannerDevice || 'Pembatalan Presensi Dasbor Admin');
+
+      if (!eventId && !attendanceId) {
+        res.status(400).json({
+          ok: false,
+          error: 'Data presensi yang akan dibatalkan tidak lengkap.'
+        });
+        return;
+      }
+
+      const outcome = await cancelAtomicQrAttendance({
+        eventId,
+        attendanceId,
+        memberId,
+        memberEmail,
+        memberName,
+        ktaNumber,
+        alternateMemberIds: [registrationId].filter(Boolean),
+        reason,
+        scannerAdminId: adminUser.userId,
+        scannerAdminName: adminUser.displayName,
+        scannerDevice
+      });
+
+      if (outcome.cancelled === false) {
+        res.status(404).json({
+          ok: false,
+          error: outcome.message
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        removedCount: outcome.removedCount,
+        cancelledRecord: outcome.cancelledRecord,
+        message: `Presensi ${outcome.cancelledRecord.memberName || memberName || 'peserta'} berhasil dibatalkan. Status kembali menjadi BELUM HADIR.`
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        ok: false,
+        error: err?.message || 'Gagal membatalkan presensi peserta.'
+      });
     }
   });
 

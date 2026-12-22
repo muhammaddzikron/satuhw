@@ -59,7 +59,7 @@ export interface AttendanceScanLog {
   memberName: string;
   ktaNumber: string;
   qrToken: string;
-  action: 'SCAN_CHECKIN' | 'DIRECT_CHECKIN' | 'QR_GENERATED' | 'QR_ACTIVATED' | 'QR_DEACTIVATED' | 'QR_REGENERATED';
+  action: 'SCAN_CHECKIN' | 'DIRECT_CHECKIN' | 'CANCEL_CHECKIN' | 'QR_GENERATED' | 'QR_ACTIVATED' | 'QR_DEACTIVATED' | 'QR_REGENERATED';
   result: 'SUCCESS' | 'REJECTED';
   reason: string;
   scannerAdminId: string;
@@ -68,11 +68,21 @@ export interface AttendanceScanLog {
   createdAt: string;
 }
 
+export interface CancelledAttendanceTombstone {
+  attendanceId?: string;
+  eventId: string;
+  memberId: string;
+  memberEmail?: string;
+  ktaKey?: string;
+  cancelledAt: string;
+}
+
 export interface QrAttendanceStateFile {
   memberQrs: MemberQrRecord[];
   attendances: EventAttendanceRecord[];
   notifications: AttendanceNotificationRecord[];
   logs: AttendanceScanLog[];
+  cancelledAttendances?: CancelledAttendanceTombstone[];
 }
 
 export interface ScanValidationResponse {

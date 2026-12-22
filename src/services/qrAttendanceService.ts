@@ -294,6 +294,32 @@ export const qrAttendanceService = {
     return data;
   },
 
+  async cancelCheckInParticipant(payload: {
+    eventId: string;
+    attendanceId?: string;
+    memberId?: string;
+    memberEmail?: string;
+    memberName?: string;
+    ktaNumber?: string;
+    registrationId?: string;
+    reason?: string;
+  }): Promise<{ ok: boolean; message: string; removedCount?: number }> {
+    const res = await authorizedFetch('/api/qr-attendance/admin/cancel-checkin', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || data?.message || 'Gagal membatalkan presensi peserta.');
+    }
+    window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: payload.eventId || 'semua' } }));
+    return {
+      ok: true,
+      message: String(data.message || 'Presensi peserta berhasil dibatalkan.'),
+      removedCount: Number(data.removedCount || 1)
+    };
+  },
+
   async getAdminAttendanceRecap(eventId: string, forceRefresh = false): Promise<AttendanceRecapResponse> {
     const qs = new URLSearchParams();
     if (eventId) qs.set('eventId', eventId);

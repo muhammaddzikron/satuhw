@@ -6,6 +6,7 @@ import { getValidatedAppsScriptUrl } from '../articleSeo.ts';
 import type {
   AttendanceNotificationRecord,
   AttendanceScanLog,
+  CancelledAttendanceTombstone,
   EventAttendanceRecord,
   MemberQrRecord,
   QrAttendanceStateFile,
@@ -163,8 +164,39 @@ function emptyState(): QrAttendanceStateFile {
     memberQrs: [],
     attendances: [],
     notifications: [],
-    logs: []
+    logs: [],
+    cancelledAttendances: []
   };
+}
+
+function isAttendanceSuppressedByTombstone(
+  att: EventAttendanceRecord,
+  tombstones: CancelledAttendanceTombstone[] | undefined
+): boolean {
+  if (!Array.isArray(tombstones) || tombstones.length === 0) return false;
+  const attId = String(att.attendanceId || '').trim();
+  const attEventId = String(att.eventId || '').trim();
+  const attMemberId = String(att.memberId || '').trim();
+  const attEmail = String(att.memberEmail || '').trim().toLowerCase();
+  const attKtaKey = canonicalKtaKey(att.ktaNumber);
+  const attTs = Date.parse(att.createdAt || att.checkInTime || '') || 0;
+
+  return tombstones.some((t) => {
+    if (!t) return false;
+    if (attId && t.attendanceId && attId === String(t.attendanceId).trim()) {
+      return true;
+    }
+    if (!attEventId || String(t.eventId || '').trim() !== attEventId) return false;
+    const cancelTs = Date.parse(t.cancelledAt || '') || 0;
+    if (attTs > 0 && cancelTs > 0 && attTs > cancelTs) return false;
+    const tMemberId = String(t.memberId || '').trim();
+    const tEmail = String(t.memberEmail || '').trim().toLowerCase();
+    const tKtaKey = String(t.ktaKey || '').trim();
+    if (attMemberId && tMemberId && attMemberId === tMemberId) return true;
+    if (attEmail && tEmail && attEmail === tEmail) return true;
+    if (attKtaKey && tKtaKey && attKtaKey === tKtaKey) return true;
+    return false;
+  });
 }
 
 async function readDiskState(): Promise<QrAttendanceStateFile> {
@@ -176,7 +208,8 @@ async function readDiskState(): Promise<QrAttendanceStateFile> {
         memberQrs: Array.isArray(parsed.memberQrs) ? parsed.memberQrs : [],
         attendances: Array.isArray(parsed.attendances) ? parsed.attendances : [],
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-        logs: Array.isArray(parsed.logs) ? parsed.logs : []
+        logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+        cancelledAttendances: Array.isArray(parsed.cancelledAttendances) ? parsed.cancelledAttendances : []
       };
     } catch {
       // try next path
@@ -312,9 +345,12 @@ export async function getQrAttendanceState(forceRemoteRefresh = false): Promise<
       changed = true;
     }
     if (Array.isArray(remoteAtt) && remoteAtt.length > 0) {
+      const activeRemoteAtt = (remoteAtt as EventAttendanceRecord[]).filter(
+        (att) => !isAttendanceSuppressedByTombstone(att, memoryState?.cancelledAttendances)
+      );
       memoryState.attendances = mergeByKey(
         memoryState.attendances,
-        remoteAtt as EventAttendanceRecord[],
+        activeRemoteAtt,
         (a) => `${a.eventId}::${a.memberId}`,
         true
       );
@@ -702,9 +738,11 @@ export async function recordAtomicQrAttendance(input: {
 
     if (remoteRes && remoteRes.code === 'ALREADY_CHECKED_IN' && remoteRes.existing) {
       const remoteExisting = remoteRes.existing as EventAttendanceRecord;
-      state.attendances.push(remoteExisting);
-      await saveQrAttendanceState(state);
-      return { duplicate: true, existing: remoteExisting };
+      if (!isAttendanceSuppressedByTombstone(remoteExisting, state.cancelledAttendances)) {
+        state.attendances.push(remoteExisting);
+        await saveQrAttendanceState(state);
+        return { duplicate: true, existing: remoteExisting };
+      }
     }
 
     state.attendances.unshift(attendance);
@@ -731,6 +769,137 @@ export async function recordAtomicQrAttendance(input: {
 
     await saveQrAttendanceState(state);
     return { duplicate: false, attendance, notification };
+  });
+}
+
+export async function cancelAtomicQrAttendance(input: {
+  eventId: string;
+  attendanceId?: string;
+  memberId?: string;
+  memberEmail?: string;
+  memberName?: string;
+  ktaNumber?: string;
+  alternateMemberIds?: string[];
+  reason?: string;
+  scannerAdminId: string;
+  scannerAdminName: string;
+  scannerDevice: string;
+}): Promise<
+  | { cancelled: false; message: string }
+  | { cancelled: true; removedCount: number; cancelledRecord: EventAttendanceRecord }
+> {
+  const cleanEventId = String(input.eventId || '').trim();
+  const cleanAttendanceId = String(input.attendanceId || '').trim();
+  const cleanEmail = String(input.memberEmail || '').trim().toLowerCase();
+  const cleanKtaKey = canonicalKtaKey(input.ktaNumber);
+  const idCandidates = new Set<string>(
+    [input.memberId, ...(input.alternateMemberIds || [])]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean)
+  );
+  const lockIdentity = cleanAttendanceId || String(input.memberId || '').trim() || cleanKtaKey || cleanEmail || 'unknown';
+  const lockKey = `checkin:${cleanEventId}::${lockIdentity}`;
+
+  return withAtomicLock(lockKey, async () => {
+    const state = await getQrAttendanceState(false);
+
+    const matchesTarget = (a: EventAttendanceRecord): boolean => {
+      if (cleanAttendanceId && String(a.attendanceId || '').trim() === cleanAttendanceId) return true;
+      if (cleanEventId && String(a.eventId || '').trim() !== cleanEventId) return false;
+      const aMemberId = String(a.memberId || '').trim();
+      const aEmail = String(a.memberEmail || '').trim().toLowerCase();
+      const aKtaKey = canonicalKtaKey(a.ktaNumber);
+      if (aMemberId && idCandidates.has(aMemberId)) return true;
+      if (cleanEmail && aEmail && aEmail === cleanEmail) return true;
+      if (cleanKtaKey && aKtaKey && aKtaKey === cleanKtaKey) return true;
+      return false;
+    };
+
+    const matchedRecords = state.attendances.filter(matchesTarget);
+    if (matchedRecords.length === 0) {
+      return {
+        cancelled: false,
+        message: 'Data presensi tidak ditemukan atau sudah dibatalkan sebelumnya.'
+      };
+    }
+
+    const primary = matchedRecords[0];
+    const nowIso = new Date().toISOString();
+
+    state.attendances = state.attendances.filter((a) => !matchesTarget(a));
+
+    // Remove corresponding attendance notifications for this event & member
+    const allMemberIds = new Set<string>(Array.from(idCandidates));
+    const allEmails = new Set<string>();
+    if (cleanEmail) allEmails.add(cleanEmail);
+    matchedRecords.forEach((rec) => {
+      if (rec.memberId) allMemberIds.add(String(rec.memberId).trim());
+      if (rec.memberEmail) allEmails.add(String(rec.memberEmail).trim().toLowerCase());
+    });
+    const effectiveEventId = cleanEventId || primary.eventId;
+
+    state.notifications = state.notifications.filter((n) => {
+      if (effectiveEventId && String(n.eventId || '').trim() !== effectiveEventId) return true;
+      const nMemberId = String(n.memberId || '').trim();
+      const nEmail = String(n.memberEmail || '').trim().toLowerCase();
+      if (nMemberId && allMemberIds.has(nMemberId)) return false;
+      if (nEmail && allEmails.has(nEmail)) return false;
+      return true;
+    });
+
+    // Record tombstones so stale Apps Script reads cannot resurrect cancelled attendance
+    const existingTombstones = Array.isArray(state.cancelledAttendances) ? state.cancelledAttendances : [];
+    const newTombstones: CancelledAttendanceTombstone[] = matchedRecords.map((rec) => ({
+      attendanceId: rec.attendanceId,
+      eventId: rec.eventId || effectiveEventId,
+      memberId: rec.memberId,
+      memberEmail: String(rec.memberEmail || cleanEmail || '').trim().toLowerCase(),
+      ktaKey: canonicalKtaKey(rec.ktaNumber || input.ktaNumber),
+      cancelledAt: nowIso
+    }));
+    state.cancelledAttendances = [...newTombstones, ...existingTombstones].slice(0, 1000);
+
+    const cancelReason =
+      String(input.reason || '').trim().slice(0, 240) ||
+      'Presensi dibatalkan oleh Admin (status dikembalikan ke BELUM HADIR).';
+
+    const logItem: AttendanceScanLog = {
+      logId: `LOG-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      eventId: primary.eventId || effectiveEventId,
+      eventName: primary.eventName || '',
+      memberId: primary.memberId || String(input.memberId || ''),
+      memberName: primary.memberName || String(input.memberName || ''),
+      ktaNumber: primary.ktaNumber || String(input.ktaNumber || '-'),
+      qrToken: 'ADMIN_CANCEL_CHECKIN',
+      action: 'CANCEL_CHECKIN',
+      result: 'SUCCESS',
+      reason: cancelReason,
+      scannerAdminId: input.scannerAdminId,
+      scannerAdminName: input.scannerAdminName,
+      scannerDevice: input.scannerDevice,
+      createdAt: nowIso
+    };
+    state.logs.unshift(logItem);
+    state.logs = state.logs.slice(0, 1000);
+
+    await saveQrAttendanceState(state);
+
+    // Sync cancellation & audit log to Google Spreadsheet (best-effort when Apps Script is deployed)
+    await callAppsScriptPost('cancelQrAttendance', {
+      attendanceId: primary.attendanceId || cleanAttendanceId,
+      eventId: primary.eventId || effectiveEventId,
+      memberId: primary.memberId || String(input.memberId || ''),
+      memberEmail: primary.memberEmail || cleanEmail,
+      ktaNumber: primary.ktaNumber || String(input.ktaNumber || ''),
+      alternateMemberIds: Array.from(allMemberIds)
+    });
+    void callAppsScriptPost('logQrScanAttempt', logItem as unknown as Record<string, unknown>);
+
+    return {
+      cancelled: true,
+      removedCount: matchedRecords.length,
+      cancelledRecord: primary
+    };
   });
 }
 
