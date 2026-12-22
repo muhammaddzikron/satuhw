@@ -206,7 +206,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
     caption?: string;
     renderGraphic: () => React.ReactNode;
   }> = ({ aspectClass = 'aspect-[16/10]', title, subtitle, caption, renderGraphic }) => (
-    <div className="relative group rounded-2xl overflow-hidden border border-slate-200/90 bg-slate-50">
+    <div className="relative group rounded-2xl overflow-hidden border border-stone-200/90 bg-[#FCFBF7]">
       <div
         role="button"
         tabIndex={0}
@@ -1781,7 +1781,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
             <div className="flex-1 overflow-auto bg-slate-100/80 p-4 sm:p-6 flex items-center justify-center">
               <div
                 style={{ width: `${zoomScale * 100}%` }}
-                className="max-w-none transition-all duration-200 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm"
+                className="max-w-none transition-all duration-200 bg-[#FCFBF7] rounded-2xl border border-stone-200 overflow-hidden shadow-sm"
               >
                 <div className="aspect-[16/10] w-full">{lightbox.renderGraphic()}</div>
               </div>

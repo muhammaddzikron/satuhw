@@ -24,6 +24,30 @@ interface LashingStageIllustrationProps {
  * - Blue rope = opening/closing hitch or frapping tension wraps for instant visual clarity
  * - Natural brown bamboo poles with joints/nodes
  */
+const StageNote: React.FC<{
+  x: number;
+  y: number;
+  text: string;
+  color?: string;
+  anchor?: 'start' | 'middle' | 'end';
+  size?: number;
+}> = ({ x, y, text, color = '#475569', anchor = 'middle', size = 9.8 }) => (
+  <text
+    x={x}
+    y={y}
+    textAnchor={anchor}
+    fontSize={size}
+    fontWeight="700"
+    fill={color}
+    stroke="#FCFBF7"
+    strokeWidth={3.6}
+    paintOrder="stroke"
+    strokeLinejoin="round"
+  >
+    {text}
+  </text>
+);
+
 export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> = ({
   lashingId,
   stage,
@@ -50,35 +74,29 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
         return (
           <g>
             {/* Vertical upright bamboo */}
-            <BambooPole x1={160} y1={16} x2={160} y2={184} thickness={22} prefix={prefix} nodes={[0.2, 0.84]} />
+            <BambooPole x1={160} y1={16} x2={160} y2={180} thickness={24} prefix={prefix} nodes={[0.2, 0.84]} />
             {/* Horizontal crossbar bamboo in front */}
-            <BambooPole x1={38} y1={96} x2={282} y2={96} thickness={22} prefix={prefix} nodes={[0.2, 0.8]} />
+            <BambooPole x1={34} y1={96} x2={286} y2={96} thickness={24} prefix={prefix} nodes={[0.18, 0.82]} />
 
             {/* Stage 1: 90 deg indicator */}
             {stage === 'awal' && (
               <g>
-                <path d="M 173 83 L 187 83 L 187 96" fill="none" stroke="#0F766E" strokeWidth={2.2} />
-                <text x="193" y="80" fontSize="11" fontWeight="700" fill="#0F766E">90°</text>
-                <text x="160" y="196" textAnchor="middle" fontSize="10" fontWeight="700" fill="#475569">
-                  Tongkat datar di depan tongkat tegak
-                </text>
+                <path d="M 174 82 L 188 82 L 188 96" fill="none" stroke="#0F766E" strokeWidth={2.4} />
+                <StageNote x={200} y={78} text="90°" color="#0F766E" anchor="start" size={11} />
+                <StageNote x={160} y={201} text="Tongkat datar di depan tongkat tegak" />
               </g>
             )}
 
             {/* Opening Clove Hitch below crossbar */}
             {showOpening && (
               <g>
-                <RopeStroke d="M 145 122 L 175 130" color="blue" width={6.5} halo={false} />
-                <RopeStroke d="M 145 133 L 175 123" color="blue" width={6.5} halo />
+                <RopeStroke d="M 144 123 L 176 132" color="blue" width={7.2} halo={false} />
+                <RopeStroke d="M 144 135 L 176 124" color="blue" width={7.2} halo />
                 {stage === 'pembuka' && (
                   <>
-                    <MotionArrow d="M 190 128 Q 214 118, 212 104" variant="teal" prefix={prefix} />
-                    <text x="200" y="148" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                      Simpul Pangkal
-                    </text>
-                    <text x="200" y="160" fontSize="9" fill="#475569">
-                      di bawah palang
-                    </text>
+                    <MotionArrow d="M 192 130 Q 218 118, 214 104" variant="teal" prefix={prefix} />
+                    <StageNote x={198} y={148} text="Simpul Pangkal" color="#1D4ED8" anchor="start" />
+                    <StageNote x={198} y={161} text="di bawah palang" color="#475569" anchor="start" size={9.2} />
                   </>
                 )}
               </g>
@@ -87,23 +105,21 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Main Wrapping (3–4 parallel turns around crossing) */}
             {showWrapping && (
               <g>
-                {/* Left vertical wraps over crossbar */}
-                <RopeStroke d="M 136 82 C 134 96, 134 102, 136 111" color="red" width={5.8} halo />
-                <RopeStroke d="M 143 82 C 141 96, 141 102, 143 111" color="red" width={5.8} halo />
-                {/* Right vertical wraps over crossbar */}
-                <RopeStroke d="M 177 82 C 179 96, 179 102, 177 111" color="red" width={5.8} halo />
-                <RopeStroke d="M 184 82 C 186 96, 186 102, 184 111" color="red" width={5.8} halo />
                 {/* Top & bottom diagonal connecting wraps behind vertical pole */}
-                <RopeStroke d="M 143 82 Q 160 72, 177 82" color="red" width={5.5} halo={false} />
-                <RopeStroke d="M 136 82 Q 160 66, 184 82" color="red" width={5.5} halo={false} />
-                <RopeStroke d="M 143 111 Q 160 120, 177 111" color="red" width={5.5} halo={false} />
+                <RopeStroke d="M 142 80 Q 160 69, 178 80" color="red" width={6.4} halo={false} />
+                <RopeStroke d="M 134 80 Q 160 63, 186 80" color="red" width={6.4} halo={false} />
+                <RopeStroke d="M 142 112 Q 160 122, 178 112" color="red" width={6.4} halo={false} />
+                {/* Left vertical wraps over crossbar */}
+                <RopeStroke d="M 134 80 C 132 96, 132 103, 134 112" color="red" width={6.8} halo />
+                <RopeStroke d="M 142 80 C 140 96, 140 103, 142 112" color="red" width={6.8} halo />
+                {/* Right vertical wraps over crossbar */}
+                <RopeStroke d="M 178 80 C 180 96, 180 103, 178 112" color="red" width={6.8} halo />
+                <RopeStroke d="M 186 80 C 188 96, 188 103, 186 112" color="red" width={6.8} halo />
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 118 76 Q 112 96, 122 118" variant="amber" prefix={prefix} />
-                    <MotionArrow d="M 202 118 Q 208 96, 198 76" variant="amber" prefix={prefix} />
-                    <text x="24" y="64" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      3–4x Wrapping sejajar
-                    </text>
+                    <MotionArrow d="M 116 74 Q 110 96, 120 120" variant="amber" prefix={prefix} />
+                    <MotionArrow d="M 204 120 Q 210 96, 200 74" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={201} text="3–4x Wrapping sejajar di sekitar pertemuan" color="#B91C1C" />
                   </>
                 )}
               </g>
@@ -112,17 +128,12 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Frapping turns between the two poles */}
             {showFrapping && (
               <g>
-                <RopeStroke d="M 134 92 Q 160 99, 186 92" color="blue" width={6} halo />
-                <RopeStroke d="M 134 100 Q 160 107, 186 100" color="blue" width={6} halo />
+                <RopeStroke d="M 131 91 Q 160 99, 189 91" color="blue" width={6.8} halo />
+                <RopeStroke d="M 131 100 Q 160 108, 189 100" color="blue" width={6.8} halo />
                 {stage === 'frapping' && (
                   <>
-                    <MotionArrow d="M 202 96 L 238 96" variant="red" prefix={prefix} />
-                    <text x="198" y="70" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                      Frapping 2–3x
-                    </text>
-                    <text x="198" y="81" fontSize="9" fill="#475569">
-                      tarik sangat kencang
-                    </text>
+                    <MotionArrow d="M 204 96 L 242 96" variant="red" prefix={prefix} />
+                    <StageNote x={160} y={201} text="Frapping 2–3x — tarik sangat kencang" color="#1D4ED8" />
                   </>
                 )}
               </g>
@@ -131,20 +142,12 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Closing Clove Hitch on horizontal crossbar */}
             {showClosing && (
               <g>
-                <RopeStroke d="M 204 83 L 214 109" color="blue" width={6.2} halo={false} />
-                <RopeStroke d="M 216 83 L 204 109" color="blue" width={6.2} halo />
+                <RopeStroke d="M 206 82 L 217 110" color="blue" width={6.8} halo={false} />
+                <RopeStroke d="M 219 82 L 206 110" color="blue" width={6.8} halo />
                 {stage === 'penutup' && (
-                  <text x="194" y="136" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal penutup
-                  </text>
+                  <StageNote x={160} y={201} text="Kunci dengan Simpul Pangkal penutup" color="#1D4ED8" />
                 )}
               </g>
-            )}
-
-            {stage === 'hasil' && (
-              <text x="160" y="195" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Ikatan Palang 90° rapat, kaku &amp; terkunci
-              </text>
             )}
           </g>
         );
@@ -166,28 +169,24 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
         return (
           <g>
-            <BambooPole x1={62} y1={28} x2={258} y2={172} thickness={21} prefix={prefix} nodes={[0.22, 0.8]} />
-            <BambooPole x1={258} y1={28} x2={62} y2={172} thickness={21} prefix={prefix} nodes={[0.22, 0.8]} />
+            <BambooPole x1={58} y1={24} x2={262} y2={174} thickness={23} prefix={prefix} nodes={[0.22, 0.8]} />
+            <BambooPole x1={262} y1={24} x2={58} y2={174} thickness={23} prefix={prefix} nodes={[0.22, 0.8]} />
 
             {stage === 'awal' && (
               <g>
-                <circle cx={160} cy={100} r={24} fill="none" stroke="#0F766E" strokeWidth={2} strokeDasharray="4 3" />
-                <text x="160" y="192" textAnchor="middle" fontSize="10" fontWeight="700" fill="#475569">
-                  Dua tongkat bersilangan membentuk huruf X
-                </text>
+                <circle cx={160} cy={99} r={25} fill="none" stroke="#0F766E" strokeWidth={2.2} strokeDasharray="5 3" />
+                <StageNote x={160} y={201} text="Dua tongkat bersilangan membentuk huruf X" />
               </g>
             )}
 
             {/* Opening Timber Hitch around obtuse angle */}
             {showOpening && (
               <g>
-                <RopeStroke d="M 132 100 C 132 76, 188 76, 188 100 C 188 122, 132 122, 132 100" color="blue" width={6.2} halo />
+                <RopeStroke d="M 130 99 C 130 74, 190 74, 190 99 C 190 123, 130 123, 130 99" color="blue" width={7} halo />
                 {stage === 'pembuka' && (
                   <>
-                    <MotionArrow d="M 122 68 Q 160 52, 198 68" variant="teal" prefix={prefix} />
-                    <text x="160" y="186" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                      Simpul Tambat merangkul kedua batang
-                    </text>
+                    <MotionArrow d="M 122 64 Q 160 48, 198 64" variant="teal" prefix={prefix} />
+                    <StageNote x={160} y={201} text="Simpul Tambat merangkul kedua batang" color="#1D4ED8" />
                   </>
                 )}
               </g>
@@ -197,52 +196,35 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {showWrapping && (
               <g>
                 {/* Axis 1 (vertical-ish wraps across top & bottom V) */}
-                <RopeStroke d="M 148 76 L 148 124" color="red" width={5.6} halo />
-                <RopeStroke d="M 156 74 L 156 126" color="red" width={5.6} halo />
-                <RopeStroke d="M 164 74 L 164 126" color="red" width={5.6} halo />
-                <RopeStroke d="M 172 76 L 172 124" color="red" width={5.6} halo />
+                <RopeStroke d="M 147 73 L 147 125" color="red" width={6.4} halo />
+                <RopeStroke d="M 155 71 L 155 127" color="red" width={6.4} halo />
+                <RopeStroke d="M 164 71 L 164 127" color="red" width={6.4} halo />
+                <RopeStroke d="M 173 73 L 173 125" color="red" width={6.4} halo />
                 {/* Axis 2 (horizontal wraps across left & right V) */}
-                <RopeStroke d="M 134 90 L 186 90" color="red" width={5.6} halo />
-                <RopeStroke d="M 132 98 L 188 98" color="red" width={5.6} halo />
-                <RopeStroke d="M 134 106 L 186 106" color="red" width={5.6} halo />
+                <RopeStroke d="M 132 88 L 188 88" color="red" width={6.4} halo />
+                <RopeStroke d="M 130 97 L 190 97" color="red" width={6.4} halo />
+                <RopeStroke d="M 132 106 L 188 106" color="red" width={6.4} halo />
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 160 56 L 160 72" variant="amber" prefix={prefix} />
-                    <MotionArrow d="M 110 100 L 128 100" variant="amber" prefix={prefix} />
-                    <text x="160" y="190" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      Wrapping 3–4x pada sumbu 1 lalu sumbu 2
-                    </text>
+                    <MotionArrow d="M 160 52 L 160 69" variant="amber" prefix={prefix} />
+                    <MotionArrow d="M 106 98 L 126 98" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={201} text="Wrapping 3–4x pada sumbu 1 lalu sumbu 2" color="#B91C1C" />
                   </>
                 )}
               </g>
             )}
 
-            {/* Frapping circularly between poles */}
+            {/* Frapping circularly between poles — real 3D twisted rope collar */}
             {showFrapping && (
               <g>
-                <ellipse
-                  cx={160}
-                  cy={100}
-                  rx={30}
-                  ry={21}
-                  fill="none"
-                  stroke="#1E3A8A"
-                  strokeWidth={7.5}
-                />
-                <ellipse
-                  cx={160}
-                  cy={100}
-                  rx={30}
-                  ry={21}
-                  fill="none"
-                  stroke="#2563EB"
-                  strokeWidth={5.2}
-                  strokeDasharray="6 3"
+                <RopeStroke
+                  d="M 128 99 C 128 76, 192 76, 192 99 C 192 122, 128 122, 128 99"
+                  color="blue"
+                  width={6.8}
+                  halo
                 />
                 {stage === 'frapping' && (
-                  <text x="160" y="190" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Frapping 2–3x melingkar di sela kedua batang
-                  </text>
+                  <StageNote x={160} y={201} text="Frapping 2–3x melingkar di sela kedua batang" color="#1D4ED8" />
                 )}
               </g>
             )}
@@ -250,20 +232,12 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Closing Clove Hitch on upper-right pole */}
             {showClosing && (
               <g>
-                <RopeStroke d="M 196 58 L 214 78" color="blue" width={6} halo={false} />
-                <RopeStroke d="M 210 52 L 200 80" color="blue" width={6} halo />
+                <RopeStroke d="M 197 56 L 216 77" color="blue" width={6.6} halo={false} />
+                <RopeStroke d="M 212 49 L 201 80" color="blue" width={6.6} halo />
                 {stage === 'penutup' && (
-                  <text x="218" y="96" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal
-                  </text>
+                  <StageNote x={160} y={201} text="Kunci ujung tali dengan Simpul Pangkal" color="#1D4ED8" />
                 )}
               </g>
-            )}
-
-            {stage === 'hasil' && (
-              <text x="160" y="194" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Ikatan Silang padat mengunci bracing X
-              </text>
             )}
           </g>
         );
@@ -288,21 +262,18 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
           return (
             <g>
               {/* Opened A-frame shear legs */}
-              <BambooPole x1={182} y1={24} x2={72} y2={182} thickness={20} prefix={prefix} nodes={[0.35, 0.72]} />
-              <BambooPole x1={138} y1={24} x2={248} y2={182} thickness={20} prefix={prefix} nodes={[0.35, 0.72]} />
+              <BambooPole x1={182} y1={20} x2={68} y2={192} thickness={22} prefix={prefix} nodes={[0.35, 0.72]} />
+              <BambooPole x1={138} y1={20} x2={252} y2={192} thickness={22} prefix={prefix} nodes={[0.35, 0.72]} />
               {/* Tight shear wrap + frapping at pivot */}
-              <RopeStroke d="M 136 52 L 184 52" color="red" width={6.2} halo />
-              <RopeStroke d="M 134 60 L 186 60" color="red" width={6.2} halo />
-              <RopeStroke d="M 134 68 L 186 68" color="red" width={6.2} halo />
-              <RopeStroke d="M 136 76 L 184 76" color="red" width={6.2} halo />
-              <RopeStroke d="M 160 44 L 160 84" color="blue" width={6.5} halo />
+              <RopeStroke d="M 134 50 L 186 50" color="red" width={6.8} halo />
+              <RopeStroke d="M 132 59 L 188 59" color="red" width={6.8} halo />
+              <RopeStroke d="M 132 68 L 188 68" color="red" width={6.8} halo />
+              <RopeStroke d="M 134 77 L 186 77" color="red" width={6.8} halo />
+              <RopeStroke d="M 160 42 L 160 85" color="blue" width={7} halo />
               {/* Closing clove hitch */}
-              <RopeStroke d="M 176 86 L 194 94" color="blue" width={5.8} halo />
-              <MotionArrow d="M 102 150 L 76 150" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 218 150 L 244 150" variant="teal" prefix={prefix} />
-              <text x="160" y="195" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Kedua kaki dibuka membentuk penyangga huruf A
-              </text>
+              <RopeStroke d="M 176 88 L 196 96" color="blue" width={6.4} halo />
+              <MotionArrow d="M 102 152 L 74 152" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 218 152 L 246 152" variant="teal" prefix={prefix} />
             </g>
           );
         }
@@ -310,41 +281,32 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
         return (
           <g>
             {/* Two parallel bamboo poles */}
-            <BambooPole x1={138} y1={18} x2={138} y2={182} thickness={21} prefix={prefix} nodes={[0.25, 0.78]} />
-            <BambooPole x1={182} y1={18} x2={182} y2={182} thickness={21} prefix={prefix} nodes={[0.25, 0.78]} />
+            <BambooPole x1={136} y1={16} x2={136} y2={180} thickness={23} prefix={prefix} nodes={[0.25, 0.78]} />
+            <BambooPole x1={184} y1={16} x2={184} y2={180} thickness={23} prefix={prefix} nodes={[0.25, 0.78]} />
 
             {stage === 'awal' && (
-              <text x="160" y="194" textAnchor="middle" fontSize="10" fontWeight="700" fill="#475569">
-                Dua tongkat sejajar berdampingan dengan sedikit celah
-              </text>
+              <StageNote x={160} y={201} text="Dua tongkat sejajar berdampingan dengan sedikit celah" />
             )}
 
             {showOpening && (
               <g>
-                <RopeStroke d="M 124 52 L 152 60" color="blue" width={6} halo={false} />
-                <RopeStroke d="M 124 62 L 152 52" color="blue" width={6} halo />
+                <RopeStroke d="M 121 50 L 151 59" color="blue" width={6.6} halo={false} />
+                <RopeStroke d="M 121 61 L 151 50" color="blue" width={6.6} halo />
                 {stage === 'pembuka' && (
-                  <text x="202" y="62" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal
-                  </text>
+                  <StageNote x={206} y={60} text="Simpul Pangkal" color="#1D4ED8" anchor="start" />
                 )}
               </g>
             )}
 
             {showWrapping && (
               <g>
-                {[74, 83, 92, 101, 110, 119].map((y) => (
-                  <RopeStroke key={y} d={`M 122 ${y} L 198 ${y}`} color="red" width={5.8} halo />
+                {[72, 82, 92, 102, 112, 122].map((y) => (
+                  <RopeStroke key={y} d={`M 119 ${y} L 201 ${y}`} color="red" width={6.4} halo />
                 ))}
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 110 80 L 110 120" variant="amber" prefix={prefix} />
-                    <text x="206" y="100" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      6–8 lilitan
-                    </text>
-                    <text x="206" y="112" fontSize="9" fill="#475569">
-                      tidak terlalu cekat
-                    </text>
+                    <MotionArrow d="M 106 78 L 106 122" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={201} text="6–8 lilitan merangkul kedua batang (tidak terlalu cekat)" color="#B91C1C" />
                   </>
                 )}
               </g>
@@ -352,24 +314,20 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
             {showFrapping && (
               <g>
-                <RopeStroke d="M 157 68 L 157 125" color="blue" width={6} halo />
-                <RopeStroke d="M 163 68 L 163 125" color="blue" width={6} halo />
+                <RopeStroke d="M 157 66 L 157 128" color="blue" width={6.6} halo />
+                <RopeStroke d="M 163 66 L 163 128" color="blue" width={6.6} halo />
                 {stage === 'frapping' && (
-                  <text x="206" y="140" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Frapping di celah tengah
-                  </text>
+                  <StageNote x={160} y={201} text="Frapping di celah tengah di antara kedua batang" color="#1D4ED8" />
                 )}
               </g>
             )}
 
             {showClosing && (
               <g>
-                <RopeStroke d="M 168 134 L 196 142" color="blue" width={6} halo={false} />
-                <RopeStroke d="M 168 144 L 196 134" color="blue" width={6} halo />
+                <RopeStroke d="M 169 136 L 199 145" color="blue" width={6.6} halo={false} />
+                <RopeStroke d="M 169 147 L 199 136" color="blue" width={6.6} halo />
                 {stage === 'penutup' && (
-                  <text x="204" y="144" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal penutup
-                  </text>
+                  <StageNote x={160} y={201} text="Kunci dengan Simpul Pangkal penutup" color="#1D4ED8" />
                 )}
               </g>
             )}
@@ -396,22 +354,19 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
           return (
             <g>
               {/* Back center tripod leg */}
-              <BambooPole x1={160} y1={24} x2={176} y2={168} thickness={16} prefix={prefix} nodes={[0.45]} />
+              <BambooPole x1={160} y1={20} x2={178} y2={176} thickness={17} prefix={prefix} nodes={[0.45]} />
               {/* Left tripod leg */}
-              <BambooPole x1={174} y1={24} x2={68} y2={182} thickness={19} prefix={prefix} nodes={[0.4, 0.78]} />
+              <BambooPole x1={174} y1={20} x2={64} y2={192} thickness={21} prefix={prefix} nodes={[0.4, 0.78]} />
               {/* Right tripod leg */}
-              <BambooPole x1={146} y1={24} x2={252} y2={182} thickness={19} prefix={prefix} nodes={[0.4, 0.78]} />
+              <BambooPole x1={146} y1={20} x2={256} y2={192} thickness={21} prefix={prefix} nodes={[0.4, 0.78]} />
               {/* Figure-8 apex binding */}
-              <RopeStroke d="M 136 52 L 184 52" color="red" width={6} halo />
-              <RopeStroke d="M 134 60 L 186 60" color="red" width={6} halo />
-              <RopeStroke d="M 136 68 L 184 68" color="red" width={6} halo />
-              <RopeStroke d="M 152 46 L 152 74" color="blue" width={5.5} halo />
-              <RopeStroke d="M 168 46 L 168 74" color="blue" width={5.5} halo />
+              <RopeStroke d="M 134 50 L 186 50" color="red" width={6.6} halo />
+              <RopeStroke d="M 132 59 L 188 59" color="red" width={6.6} halo />
+              <RopeStroke d="M 134 68 L 186 68" color="red" width={6.6} halo />
+              <RopeStroke d="M 151 44 L 151 75" color="blue" width={6.2} halo />
+              <RopeStroke d="M 169 44 L 169 75" color="blue" width={6.2} halo />
               {/* Ground triangle guide */}
-              <path d="M 68 182 L 176 168 L 252 182 Z" fill="none" stroke="#0F766E" strokeWidth={1.6} strokeDasharray="4 3" />
-              <text x="160" y="196" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Kaki tiga (tripod) berdiri stabil di tiga titik
-              </text>
+              <path d="M 64 192 L 178 176 L 256 192 Z" fill="none" stroke="#0F766E" strokeWidth={1.8} strokeDasharray="5 3" />
             </g>
           );
         }
@@ -419,24 +374,20 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
         return (
           <g>
             {/* Three parallel poles */}
-            <BambooPole x1={116} y1={18} x2={116} y2={182} thickness={20} prefix={prefix} nodes={[0.25, 0.8]} />
-            <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={20} prefix={prefix} nodes={[0.25, 0.8]} />
-            <BambooPole x1={204} y1={18} x2={204} y2={182} thickness={20} prefix={prefix} nodes={[0.25, 0.8]} />
+            <BambooPole x1={114} y1={16} x2={114} y2={180} thickness={22} prefix={prefix} nodes={[0.25, 0.8]} />
+            <BambooPole x1={160} y1={16} x2={160} y2={180} thickness={22} prefix={prefix} nodes={[0.25, 0.8]} />
+            <BambooPole x1={206} y1={16} x2={206} y2={180} thickness={22} prefix={prefix} nodes={[0.25, 0.8]} />
 
             {stage === 'awal' && (
-              <text x="160" y="194" textAnchor="middle" fontSize="10" fontWeight="700" fill="#475569">
-                Tiga tongkat sejajar (tongkat tengah dibalik ujungnya)
-              </text>
+              <StageNote x={160} y={201} text="Tiga tongkat sejajar (tongkat tengah dibalik ujungnya)" />
             )}
 
             {showOpening && (
               <g>
-                <RopeStroke d="M 102 52 L 130 60" color="blue" width={5.8} halo={false} />
-                <RopeStroke d="M 102 62 L 130 52" color="blue" width={5.8} halo />
+                <RopeStroke d="M 99 50 L 129 59" color="blue" width={6.4} halo={false} />
+                <RopeStroke d="M 99 61 L 129 50" color="blue" width={6.4} halo />
                 {stage === 'pembuka' && (
-                  <text x="224" y="60" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal
-                  </text>
+                  <StageNote x={226} y={60} text="Simpul Pangkal" color="#1D4ED8" anchor="start" />
                 )}
               </g>
             )}
@@ -444,19 +395,17 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Figure-of-8 weaving over-under across 3 poles */}
             {showWrapping && (
               <g>
-                {[74, 86, 98, 110].map((y) => (
+                {[74, 87, 100, 113].map((y) => (
                   <g key={y}>
-                    <RopeStroke d={`M 102 ${y} Q 138 ${y - 6}, 150 ${y + 3}`} color="red" width={5.6} halo />
-                    <RopeStroke d={`M 170 ${y + 3} Q 192 ${y - 5}, 218 ${y}`} color="red" width={5.6} halo />
-                    <RopeStroke d={`M 148 ${y + 4} Q 160 ${y + 9}, 172 ${y + 4}`} color="red" width={5.6} halo={false} />
+                    <RopeStroke d={`M 148 ${y + 4} Q 160 ${y + 10}, 172 ${y + 4}`} color="red" width={6.2} halo={false} />
+                    <RopeStroke d={`M 99 ${y} Q 137 ${y - 6}, 150 ${y + 3}`} color="red" width={6.2} halo />
+                    <RopeStroke d={`M 170 ${y + 3} Q 194 ${y - 6}, 221 ${y}`} color="red" width={6.2} halo />
                   </g>
                 ))}
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 96 68 Q 160 58, 224 68" variant="amber" prefix={prefix} />
-                    <text x="160" y="194" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      Anyaman angka 8 (atas-bawah-atas) 5–7 kali
-                    </text>
+                    <MotionArrow d="M 94 64 Q 160 54, 226 64" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={201} text="Anyaman angka 8 (atas-bawah-atas) 5–7 kali" color="#B91C1C" />
                   </>
                 )}
               </g>
@@ -465,26 +414,22 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Frapping in both gaps (between pole 1-2 and pole 2-3) */}
             {showFrapping && (
               <g>
-                <RopeStroke d="M 136 66 L 136 122" color="blue" width={5.8} halo />
-                <RopeStroke d="M 141 66 L 141 122" color="blue" width={5.8} halo />
-                <RopeStroke d="M 179 66 L 179 122" color="blue" width={5.8} halo />
-                <RopeStroke d="M 184 66 L 184 122" color="blue" width={5.8} halo />
+                <RopeStroke d="M 135 66 L 135 124" color="blue" width={6.2} halo />
+                <RopeStroke d="M 141 66 L 141 124" color="blue" width={6.2} halo />
+                <RopeStroke d="M 179 66 L 179 124" color="blue" width={6.2} halo />
+                <RopeStroke d="M 185 66 L 185 124" color="blue" width={6.2} halo />
                 {stage === 'frapping' && (
-                  <text x="160" y="194" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Frapping pada kedua celah di antara 3 tongkat
-                  </text>
+                  <StageNote x={160} y={201} text="Frapping pada kedua celah di antara 3 tongkat" color="#1D4ED8" />
                 )}
               </g>
             )}
 
             {showClosing && (
               <g>
-                <RopeStroke d="M 190 132 L 218 140" color="blue" width={5.8} halo={false} />
-                <RopeStroke d="M 190 142 L 218 132" color="blue" width={5.8} halo />
+                <RopeStroke d="M 191 134 L 221 143" color="blue" width={6.4} halo={false} />
+                <RopeStroke d="M 191 145 L 221 134" color="blue" width={6.4} halo />
                 {stage === 'penutup' && (
-                  <text x="224" y="142" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal
-                  </text>
+                  <StageNote x={160} y={201} text="Kunci ujung tali dengan Simpul Pangkal" color="#1D4ED8" />
                 )}
               </g>
             )}
@@ -508,44 +453,38 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
         return (
           <g>
             {/* Pole 1 (left extending to right overlap) */}
-            <BambooPole x1={18} y1={86} x2={228} y2={86} thickness={20} prefix={prefix} nodes={[0.25, 0.72]} />
+            <BambooPole x1={16} y1={86} x2={230} y2={86} thickness={22} prefix={prefix} nodes={[0.25, 0.72]} />
             {/* Pole 2 (right extending to left overlap) */}
-            <BambooPole x1={92} y1={108} x2={302} y2={108} thickness={20} prefix={prefix} nodes={[0.28, 0.76]} />
+            <BambooPole x1={90} y1={110} x2={304} y2={110} thickness={22} prefix={prefix} nodes={[0.28, 0.76]} />
 
             {stage === 'awal' && (
               <g>
-                <line x1={92} y1={134} x2={228} y2={134} stroke="#0F766E" strokeWidth={2} />
-                <line x1={92} y1={128} x2={92} y2={140} stroke="#0F766E" strokeWidth={2} />
-                <line x1={228} y1={128} x2={228} y2={140} stroke="#0F766E" strokeWidth={2} />
-                <text x="160" y="152" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                  Tumpang tindih (overlap) 30–50 cm
-                </text>
+                <line x1={90} y1={138} x2={230} y2={138} stroke="#0F766E" strokeWidth={2.2} />
+                <line x1={90} y1={131} x2={90} y2={145} stroke="#0F766E" strokeWidth={2.2} />
+                <line x1={230} y1={131} x2={230} y2={145} stroke="#0F766E" strokeWidth={2.2} />
+                <StageNote x={160} y={162} text="Tumpang tindih (overlap) 30–50 cm" color="#0F766E" />
               </g>
             )}
 
             {showOpening && (
               <g>
-                <RopeStroke d="M 102 74 L 110 98" color="blue" width={5.5} halo={false} />
-                <RopeStroke d="M 112 74 L 102 98" color="blue" width={5.5} halo />
+                <RopeStroke d="M 100 72 L 109 100" color="blue" width={6.2} halo={false} />
+                <RopeStroke d="M 111 72 L 100 100" color="blue" width={6.2} halo />
                 {stage === 'pembuka' && (
-                  <text x="96" y="150" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal di ujung area sambungan
-                  </text>
+                  <StageNote x={160} y={162} text="Simpul Pangkal di ujung area sambungan" color="#1D4ED8" />
                 )}
               </g>
             )}
 
             {showWrapping && (
               <g>
-                {[118, 125, 132, 139, 146, 153].map((x) => (
-                  <RopeStroke key={x} d={`M ${x} 72 L ${x} 122`} color="red" width={5.4} halo />
+                {[118, 126, 134, 142, 150].map((x) => (
+                  <RopeStroke key={x} d={`M ${x} 70 L ${x} 126`} color="red" width={6.2} halo />
                 ))}
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 118 58 L 154 58" variant="amber" prefix={prefix} />
-                    <text x="160" y="152" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      7–10 lilitan rapat merangkul kedua batang
-                    </text>
+                    <MotionArrow d="M 116 55 L 154 55" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={162} text="7–10 lilitan rapat merangkul kedua batang" color="#B91C1C" />
                   </>
                 )}
               </g>
@@ -554,16 +493,16 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
             {/* Stage 4: NO frapping — instead explain second tight round lashing band */}
             {showSecondBand && (
               <g>
-                {[178, 185, 192, 199, 206, 213].map((x) => (
-                  <RopeStroke key={x} d={`M ${x} 72 L ${x} 122`} color="red" width={5.4} halo />
+                {[178, 186, 194, 202, 210].map((x) => (
+                  <RopeStroke key={x} d={`M ${x} 70 L ${x} 126`} color="red" width={6.2} halo />
                 ))}
                 {stage === 'frapping' && (
                   <g>
-                    <rect x={44} y={138} width={232} height={42} rx={8} fill="#FEF3C7" stroke="#F59E0B" strokeWidth={1.2} />
-                    <text x="160" y="155" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#92400E">
+                    <rect x={36} y={142} width={248} height={44} rx={10} fill="#FEF3C7" stroke="#F59E0B" strokeWidth={1.4} />
+                    <text x="160" y="160" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#92400E">
                       Tanpa Frapping! Pasang 2 titik ikatan terpisah
                     </text>
-                    <text x="160" y="170" textAnchor="middle" fontSize="9" fill="#92400E">
+                    <text x="160" y="175" textAnchor="middle" fontSize="9" fill="#92400E">
                       (Bisa ditambah pasak kayu tipis jika masih renggang)
                     </text>
                   </g>
@@ -573,20 +512,12 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
             {showClosing && (
               <g>
-                <RopeStroke d="M 160 96 L 168 120" color="blue" width={5.5} halo />
-                <RopeStroke d="M 220 96 L 228 120" color="blue" width={5.5} halo />
+                <RopeStroke d="M 159 96 L 168 124" color="blue" width={6.2} halo />
+                <RopeStroke d="M 219 96 L 228 124" color="blue" width={6.2} halo />
                 {stage === 'penutup' && (
-                  <text x="160" y="154" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Kunci masing-masing titik ikatan dengan Simpul Pangkal
-                  </text>
+                  <StageNote x={160} y={162} text="Kunci masing-masing titik ikatan dengan Simpul Pangkal" color="#1D4ED8" />
                 )}
               </g>
-            )}
-
-            {stage === 'hasil' && (
-              <text x="160" y="160" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Dua titik Ikatan Sambung Tongkat lurus &amp; kaku
-              </text>
             )}
           </g>
         );
@@ -609,36 +540,32 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
         return (
           <g>
             {/* Horizontal bearer pole underneath */}
-            <BambooPole x1={24} y1={116} x2={296} y2={116} thickness={22} prefix={prefix} nodes={[0.16, 0.84]} />
+            <BambooPole x1={22} y1={116} x2={298} y2={116} thickness={24} prefix={prefix} nodes={[0.16, 0.84]} />
             {/* Row of parallel bamboo slats resting on top */}
             {slatsX.map((x) => (
               <BambooPole
                 key={x}
                 x1={x}
-                y1={42}
+                y1={36}
                 x2={x}
-                y2={148}
-                thickness={16}
+                y2={150}
+                thickness={18}
                 prefix={prefix}
                 nodes={[0.32]}
               />
             ))}
 
             {stage === 'awal' && (
-              <text x="160" y="180" textAnchor="middle" fontSize="10" fontWeight="700" fill="#475569">
-                Bilah bambu lantai berjajar di atas balok penyangga
-              </text>
+              <StageNote x={160} y={190} text="Bilah bambu lantai berjajar di atas balok penyangga" />
             )}
 
             {/* Opening Clove Hitch with bight / middle of rope on bearer */}
             {showOpening && (
               <g>
-                <RopeStroke d="M 46 104 L 54 128" color="blue" width={5.5} halo={false} />
-                <RopeStroke d="M 56 104 L 46 128" color="blue" width={5.5} halo />
+                <RopeStroke d="M 44 102 L 53 130" color="blue" width={6.2} halo={false} />
+                <RopeStroke d="M 55 102 L 44 130" color="blue" width={6.2} halo />
                 {stage === 'pembuka' && (
-                  <text x="160" y="180" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Simpul Pangkal pembuka di ujung balok penyangga
-                  </text>
+                  <StageNote x={160} y={190} text="Simpul Pangkal pembuka di ujung balok penyangga" color="#1D4ED8" />
                 )}
               </g>
             )}
@@ -648,16 +575,14 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
               <g>
                 {slatsX.slice(0, stage === 'wrapping' ? 3 : 5).map((x) => (
                   <g key={x}>
-                    <RopeStroke d={`M ${x - 12} 102 L ${x + 12} 126`} color="red" width={5} halo />
-                    <RopeStroke d={`M ${x + 12} 102 L ${x - 12} 126`} color="red" width={5} halo />
+                    <RopeStroke d={`M ${x - 13} 101 L ${x + 13} 129`} color="red" width={5.8} halo />
+                    <RopeStroke d={`M ${x + 13} 101 L ${x - 13} 129`} color="red" width={5.8} halo />
                   </g>
                 ))}
                 {stage === 'wrapping' && (
                   <>
-                    <MotionArrow d="M 164 88 L 210 88" variant="amber" prefix={prefix} />
-                    <text x="160" y="180" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#B91C1C">
-                      Silangkan tali di atas tiap bilah lalu di bawah balok
-                    </text>
+                    <MotionArrow d="M 164 84 L 214 84" variant="amber" prefix={prefix} />
+                    <StageNote x={160} y={190} text="Silangkan tali di atas tiap bilah lalu di bawah balok" color="#B91C1C" />
                   </>
                 )}
               </g>
@@ -665,8 +590,8 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
             {stage === 'frapping' && (
               <g>
-                <rect x={36} y={156} width={248} height={34} rx={8} fill="#FEF3C7" stroke="#F59E0B" strokeWidth={1.2} />
-                <text x="160" y="177" textAnchor="middle" fontSize="9.2" fontWeight="700" fill="#92400E">
+                <rect x={32} y={162} width={256} height={36} rx={10} fill="#FEF3C7" stroke="#F59E0B" strokeWidth={1.4} />
+                <text x="160" y="184" textAnchor="middle" fontSize="9.2" fontWeight="700" fill="#92400E">
                   Tanpa Frapping — kencangkan tarikan di setiap persilangan bilah!
                 </text>
               </g>
@@ -674,20 +599,12 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
             {showClosing && showContinuousCheck && (
               <g>
-                <RopeStroke d="M 262 104 L 270 128" color="blue" width={5.5} halo={false} />
-                <RopeStroke d="M 272 104 L 262 128" color="blue" width={5.5} halo />
+                <RopeStroke d="M 263 102 L 272 130" color="blue" width={6.2} halo={false} />
+                <RopeStroke d="M 274 102 L 263 130" color="blue" width={6.2} halo />
                 {stage === 'penutup' && (
-                  <text x="160" y="180" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#1D4ED8">
-                    Kunci di ujung balok penyangga dengan Simpul Pangkal
-                  </text>
+                  <StageNote x={160} y={190} text="Kunci di ujung balok penyangga dengan Simpul Pangkal" color="#1D4ED8" />
                 )}
               </g>
-            )}
-
-            {stage === 'hasil' && (
-              <text x="160" y="182" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Hasil: Seluruh bilah lantai terikat rata &amp; kokoh berurutan
-              </text>
             )}
           </g>
         );
@@ -697,14 +614,13 @@ export const LashingStageIllustration: React.FC<LashingStageIllustrationProps> =
 
   return (
     <svg
-      viewBox="0 0 320 205"
+      viewBox="0 0 320 212"
       className={className}
       role="img"
       aria-label={`Diagram ${lashingId} tahap ${stage}`}
     >
       <TechnicalSvgDefs prefix={prefix} />
-      <rect width="320" height="205" fill="#F8FAFC" />
-      <rect width="320" height="205" fill={`url(#${prefix}-grid)`} opacity={0.55} />
+      <rect width="320" height="212" fill="#FCFBF7" />
       {renderContent()}
     </svg>
   );
@@ -1148,11 +1064,13 @@ export const PioneeringIllustration: React.FC<PioneeringIllustrationProps> = ({
       aria-label={`Ilustrasi ${view === 'rancangan' ? 'rancangan' : 'hasil akhir'} pionering ${projectId}`}
     >
       <TechnicalSvgDefs prefix={prefix} />
-      <rect width="320" height="205" fill={isBlueprint ? '#EFF6FF' : '#F8FAFC'} />
-      <rect width="320" height="205" fill={`url(#${prefix}-grid)`} opacity={isBlueprint ? 0.85 : 0.45} />
+      <rect width="320" height="205" fill={isBlueprint ? '#EFF6FF' : '#FCFBF7'} />
+      {isBlueprint && (
+        <rect width="320" height="205" fill={`url(#${prefix}-grid)`} opacity={0.85} />
+      )}
       {/* Subtle camp ground line for finished structure */}
       {!isBlueprint && (
-        <line x1={18} y1={184} x2={302} y2={184} stroke="#94A3B8" strokeWidth={1.6} strokeDasharray="6 4" />
+        <line x1={18} y1={184} x2={302} y2={184} stroke="#C7B9A5" strokeWidth={1.8} strokeDasharray="6 4" />
       )}
       {renderProject()}
     </svg>

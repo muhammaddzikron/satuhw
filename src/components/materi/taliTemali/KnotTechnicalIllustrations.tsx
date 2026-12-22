@@ -15,13 +15,36 @@ interface KnotStepIllustrationProps {
 }
 
 /**
- * Technical vector illustrations for all 20 scouting knots.
- * - Distinct topology per knot (no duplicate visuals across knots)
- * - Consistent viewBox (320x200) and angle across every step of a knot
- * - Red (#DC2626) & Blue (#2563EB) ropes to clearly separate strands/working ends
- * - Natural brown bamboo (#8C5320-#D4A36A) for hitches on poles/stakes
- * - Crisp white crossing halos to preserve exact OVER / UNDER strand order
- * - Directional arrows illustrating each step's exact rope motion
+ * Clean non-overlapping floating tag placed in open canvas space for step guidance only.
+ */
+const StepNote: React.FC<{ x: number; y: number; text: string; color?: string; align?: 'start' | 'middle' | 'end' }> = ({
+  x,
+  y,
+  text,
+  color = '#44403C',
+  align = 'middle',
+}) => (
+  <text
+    x={x}
+    y={y}
+    textAnchor={align}
+    fontSize="10.5"
+    fontWeight="700"
+    fill={color}
+    stroke="#FCFBF7"
+    strokeWidth="3.5"
+    paintOrder="stroke"
+  >
+    {text}
+  </text>
+);
+
+/**
+ * Field-guide quality 3D twisted-rope vector illustrations for all 20 scouting knots.
+ * - Clean archival studio background (#FCFBF7) with zero grid clutter
+ * - True 3D helical twisted ropes with realistic cast contact shadows at OVER crossings
+ * - 3D natural wood posts with longitudinal grain & concentric end-grain top rings
+ * - Generous safe margins (viewBox 360x225) so artwork never collides with edges or controls
  */
 export const KnotStepIllustration: React.FC<KnotStepIllustrationProps> = ({
   knotId,
@@ -29,904 +52,1355 @@ export const KnotStepIllustration: React.FC<KnotStepIllustrationProps> = ({
   className = 'w-full h-full',
 }) => {
   const prefix = `kn-${knotId}-${step}`;
-  const s = step === 'final' ? 99 : step;
+  const isFinal = step === 'final';
+  const s = isFinal ? 99 : step;
 
   const renderContent = () => {
     switch (knotId) {
-      // 1. SIMPUL MATI (Reef Knot)
+      // =======================================================================
+      // 1. SIMPUL MATI (Reef / Square Knot)
+      // =======================================================================
       case 'simpul-mati':
         if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 32 100 L 136 100" color="red" width={11} halo={false} />
-              <RopeStroke d="M 288 100 L 184 100" color="blue" width={11} halo={false} />
-              <MotionArrow d="M 118 76 Q 158 64, 190 82" variant="teal" prefix={prefix} />
-              <text x="72" y="132" fontSize="10" fontWeight="700" fill="#B91C1C">Ujung Kiri (Merah)</text>
-              <text x="190" y="132" fontSize="10" fontWeight="700" fill="#1D4ED8">Ujung Kanan (Biru)</text>
+              <RopeStroke d="M 34 114 L 154 114" color="red" width={14} halo={false} endCaps="both" />
+              <RopeStroke d="M 326 114 L 206 114" color="blue" width={14} halo={false} endCaps="both" />
+              <MotionArrow d="M 126 88 Q 180 68, 224 92" variant="teal" prefix={prefix} />
+              <StepNote x={94} y={148} text="Tali Kiri (Merah)" color="#991B1B" />
+              <StepNote x={266} y={148} text="Tali Kanan (Biru)" color="#1E40AF" />
             </g>
           );
         if (s === 2)
           return (
             <g>
-              <RopeStroke d="M 288 128 C 228 128, 198 108, 126 66" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 32 128 C 92 128, 122 108, 194 66" color="red" width={11} />
-              <MotionArrow d="M 164 62 Q 198 76, 174 108" variant="amber" prefix={prefix} />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Merah menyilang DI ATAS Biru
-              </text>
+              <RopeStroke d="M 318 142 C 254 142, 198 118, 128 74" color="blue" width={13.5} halo={false} endCaps="both" />
+              <RopeStroke d="M 42 142 C 106 142, 162 118, 232 74" color="red" width={13.5} endCaps="both" />
+              <MotionArrow d="M 226 60 Q 180 42, 152 72" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={182} text="Kiri (Merah) di atas Kanan (Biru)" color="#44403C" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <RopeStroke d="M 288 134 C 228 134, 194 112, 160 112 C 126 112, 124 88, 92 64" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 32 134 C 92 134, 128 112, 160 100 C 188 90, 196 118, 224 64" color="red" width={11} />
-              <MotionArrow d="M 218 58 Q 160 32, 108 58" variant="teal" prefix={prefix} />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Setengah simpul pertama terbentuk
-              </text>
+              <RopeStroke d="M 318 148 C 252 148, 212 134, 184 116" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 42 148 C 108 148, 148 134, 180 112 C 204 94, 196 76, 152 68" color="red" width={13.5} endCaps="both" />
+              <RopeStroke d="M 184 116 C 154 96, 166 76, 218 68" color="blue" width={13.5} endCaps="end" />
+              <MotionArrow d="M 140 52 Q 180 34, 220 52" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={188} text="Lilitan pertama — siap silang kedua" color="#0F766E" />
             </g>
           );
         if (s === 4)
           return (
             <g>
-              <RopeStroke d="M 32 142 C 92 142, 126 118, 160 118 C 194 118, 198 92, 128 54" color="red" width={11} halo={false} />
-              <RopeStroke d="M 288 142 C 228 142, 194 118, 160 118 C 126 118, 122 92, 192 54" color="blue" width={11} halo={false} />
-              {/* Second crossing: red (from right) over blue */}
-              <RopeStroke d="M 192 86 C 176 74, 152 62, 128 54" color="red" width={11} />
-              <MotionArrow d="M 122 52 Q 108 82, 156 84" variant="amber" prefix={prefix} />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Silangkan balik: Kanan (Merah) di atas Kiri (Biru)
-              </text>
+              <RopeStroke d="M 320 150 C 248 150, 216 134, 186 118" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 40 150 C 112 150, 146 134, 178 116 C 206 98, 200 72, 144 68" color="red" width={13.5} endCaps="both" />
+              <RopeStroke d="M 186 118 C 158 100, 164 66, 224 72 C 248 76, 204 94, 168 94" color="blue" width={13.5} endCaps="end" />
+              <MotionArrow d="M 176 50 Q 146 62, 162 86" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={188} text="Silang kedua berlawanan: Kanan di atas Kiri" color="#C2410C" />
             </g>
           );
         if (s === 5)
           return (
             <g>
-              <RopeStroke d="M 30 78 L 116 78 C 154 78, 154 128, 116 128 L 30 128" color="red" width={11} halo={false} />
-              <RopeStroke d="M 290 78 L 204 78 C 166 78, 166 128, 204 128 L 290 128" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 126 78 C 154 78, 158 128, 194 128" color="red" width={11} />
-              <RopeStroke d="M 194 78 C 166 78, 162 128, 126 128" color="blue" width={11} />
-              <MotionArrow d="M 78 58 L 36 58" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 242 58 L 284 58" variant="teal" prefix={prefix} />
+              {/* Semi-open interlocking Reef Knot */}
+              <RopeStroke d="M 326 86 L 238 86 C 202 86, 192 140, 160 140" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 326 140 L 238 140 C 212 140, 198 122, 188 106" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 34 86 L 122 86 C 158 86, 170 140, 204 140 C 228 140, 228 86, 202 86" color="red" width={13.5} endCaps="start" />
+              <RopeStroke d="M 34 140 L 122 140 C 150 140, 164 86, 202 86" color="red" width={13.5} endCaps="start" />
+              <RopeStroke d="M 196 86 C 178 86, 168 114, 152 140" color="blue" width={13.5} />
+              <RopeStroke d="M 152 140 C 132 140, 132 86, 156 86" color="blue" width={13.5} />
+              <MotionArrow d="M 88 64 L 46 64" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 272 64 L 314 64" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={184} text="Tarik serentak kedua pasang tali" color="#0F766E" />
             </g>
           );
-        // Step 6 & Final
+        // Final & Step 6: Gorgeous textbook Reef Knot (interlocking red & blue bights)
         return (
           <g>
-            <RopeStroke d="M 26 84 L 116 84 C 148 84, 148 122, 116 122 L 26 122" color="red" width={12} halo={false} />
-            <RopeStroke d="M 294 84 L 204 84 C 172 84, 172 122, 204 122 L 294 122" color="blue" width={12} halo={false} />
-            <RopeStroke d="M 124 84 C 150 84, 154 122, 188 122" color="red" width={12} />
-            <RopeStroke d="M 196 84 C 170 84, 166 122, 132 122" color="blue" width={12} />
-            <RopeStroke d="M 112 122 C 132 122, 138 112, 144 103" color="red" width={12} />
-            <text x="160" y="168" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Simpul Mati Simetris &amp; Datar (Reef Knot)
-            </text>
+            {/* Under-passes of Blue right bight */}
+            <RopeStroke d="M 326 88 L 234 88 C 204 88, 192 138, 158 138" color="blue" width={14.5} halo={false} endCaps="start" />
+            <RopeStroke d="M 326 138 L 234 138 C 208 138, 196 122, 186 106" color="blue" width={14.5} halo={false} endCaps="start" />
+            {/* Red left bight sweeping cleanly through */}
+            <RopeStroke d="M 34 88 L 124 88 C 156 88, 168 138, 202 138 C 226 138, 226 88, 202 88" color="red" width={14.5} endCaps="start" />
+            <RopeStroke d="M 34 138 L 124 138 C 148 138, 162 88, 202 88" color="red" width={14.5} endCaps="start" />
+            {/* Blue OVER-crossings locking the red bight */}
+            <RopeStroke d="M 196 88 C 178 88, 168 114, 154 138" color="blue" width={14.5} />
+            <RopeStroke d="M 154 138 C 132 138, 132 88, 156 88" color="blue" width={14.5} />
+            {!isFinal && <StepNote x={180} y={184} text="Kedua ujung sejajar simetris & datar" color="#0F766E" />}
           </g>
         );
 
+      // =======================================================================
       // 2. SIMPUL HIDUP (Slip Knot)
+      // =======================================================================
       case 'simpul-hidup':
         if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 32 104 L 160 104" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 160 104 L 288 104" color="red" width={11} halo={false} />
-              <MotionArrow d="M 254 88 C 218 46, 158 54, 142 94" variant="teal" prefix={prefix} />
-              <text x="86" y="134" fontSize="10" fontWeight="700" fill="#1D4ED8">Bagian Utama</text>
-              <text x="200" y="134" fontSize="10" fontWeight="700" fill="#B91C1C">Ujung Kerja</text>
+              <RopeStroke d="M 38 128 C 100 128, 152 128, 180 128" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 180 128 C 222 128, 274 128, 322 128" color="red" width={13.5} halo={false} endCaps="end" />
+              <MotionArrow d="M 224 106 C 224 62, 146 62, 146 106" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={168} text="Bentuk lingkaran awal (loop) di tengah tali" color="#44403C" />
             </g>
           );
         if (s === 2)
           return (
             <g>
-              <RopeStroke d="M 32 122 L 154 122 C 204 122, 204 54, 152 54 C 102 54, 102 122, 168 122" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 152 122 L 268 122" color="red" width={11} />
-              <MotionArrow d="M 244 106 Q 214 82, 186 98" variant="amber" prefix={prefix} />
+              <RopeStroke d="M 38 136 L 178 136 C 224 136, 224 64, 174 64 C 126 64, 126 136, 172 136" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 164 136 L 322 136" color="red" width={13.5} endCaps="end" />
+              <MotionArrow d="M 262 118 Q 214 94, 182 96" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={178} text="Lipat tali merah (bight) menuju kolong" color="#C2410C" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <RopeStroke d="M 32 126 L 146 126 C 194 126, 194 56, 146 56 C 98 56, 98 126, 162 126" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 156 126 L 208 126 C 244 126, 244 92, 208 92 L 266 92" color="red" width={11} />
-              <MotionArrow d="M 222 80 Q 186 58, 154 84" variant="teal" prefix={prefix} />
-              <text x="234" y="148" textAnchor="middle" fontSize="10" fontWeight="700" fill="#B91C1C">Lengkungan (Bight)</text>
+              <RopeStroke d="M 38 136 L 174 136 C 216 136, 216 70, 172 70 C 130 70, 130 136, 172 136" color="blue" width={13.5} halo={false} endCaps="start" />
+              {/* Red bight tucked through blue loop */}
+              <RopeStroke d="M 176 92 C 186 44, 258 44, 254 96 C 250 136, 206 136, 176 136 L 320 136" color="red" width={13.5} endCaps="end" />
+              {/* Blue front edge OVER red */}
+              <RopeStroke d="M 142 122 C 154 136, 174 136, 186 124" color="blue" width={13.5} />
+              <MotionArrow d="M 220 52 L 220 30" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={182} text="Masukkan lengkungan merah melalui lubang" color="#0F766E" />
             </g>
           );
         if (s === 4)
           return (
             <g>
-              <RopeStroke d="M 32 132 L 140 132 C 180 132, 180 68, 140 68 C 100 68, 100 132, 152 132" color="blue" width={11} halo={false} />
-              {/* Bight pulled up through loop */}
-              <RopeStroke d="M 148 132 C 134 94, 154 34, 184 38 C 210 42, 192 98, 174 128 L 274 128" color="red" width={11} />
-              <RopeStroke d="M 106 102 C 110 124, 128 132, 154 132" color="blue" width={11} />
-              <MotionArrow d="M 184 30 L 210 20" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 38 136 L 146 136" color="blue" width={13.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 152 134 C 136 102, 166 86, 184 114 C 192 128, 172 152, 152 134" color="blue" width={13.5} />
+              <RopeStroke d="M 172 104 C 174 44, 258 44, 256 98 C 254 134, 206 136, 178 136 L 322 136" color="red" width={13.5} endCaps="end" />
+              <RopeStroke d="M 150 112 C 160 132, 176 138, 184 124" color="blue" width={13.5} />
+              <MotionArrow d="M 104 116 L 56 116" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 218 46 L 218 26" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={182} text="Rapatkan kerah simpul — ujung merah tetap bebas" color="#0F766E" />
             </g>
           );
+        // Final & Step 5: Clean 3D Slip Knot with wide open sliding loop
         return (
           <g>
-            {/* Final Slip Knot */}
-            <RopeStroke d="M 28 126 L 142 126" color="blue" width={11} halo={false} />
-            {/* Adjustable loop */}
-            <RopeStroke d="M 164 114 C 136 52, 196 28, 224 68 C 242 94, 212 122, 172 124" color="red" width={11} halo={false} />
-            {/* Collar knot */}
-            <RopeStroke d="M 146 104 C 166 100, 174 140, 150 140 C 132 140, 134 110, 160 112" color="blue" width={11} />
-            <RopeStroke d="M 168 126 L 292 126" color="red" width={11} />
-            <MotionArrow d="M 244 146 L 288 146" variant="red" prefix={prefix} />
-            <text x="160" y="176" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Tarik Ujung Merah untuk Melepas Seketika
-            </text>
+            {/* Standing blue rope + tight collar */}
+            <RopeStroke d="M 34 138 L 154 138" color="blue" width={14} halo={false} endCaps="start" />
+            {/* Large sliding red loop arching upward */}
+            <RopeStroke
+              d="M 164 116 C 160 44, 260 44, 258 100 C 256 138, 204 138, 174 138 L 324 138"
+              color="red"
+              width={14}
+              halo={false}
+              endCaps="end"
+            />
+            {/* Blue gripping collar wrapping cleanly around the base of red loop */}
+            <RopeStroke
+              d="M 150 138 C 142 104, 174 92, 186 116 C 194 134, 174 160, 154 148 C 144 142, 146 126, 158 122"
+              color="blue"
+              width={14}
+            />
+            {/* Red strand passing under collar then exiting cleanly */}
+            <RopeStroke d="M 176 138 L 324 138" color="red" width={14} endCaps="end" />
+            <MotionArrow d="M 274 160 L 324 160" variant="red" prefix={prefix} />
+            {!isFinal && <StepNote x={286} y={184} text="Tarik merah → lepas seketika" color="#B91C1C" />}
           </g>
         );
 
-      // 3. SIMPUL PANGKAL (Clove Hitch)
+      // =======================================================================
+      // 3. SIMPUL PANGKAL (Clove Hitch on vertical 3D wood post)
+      // =======================================================================
       case 'simpul-pangkal':
         if (s === 1)
           return (
             <g>
-              <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-              <RopeStroke d="M 52 126 L 236 126" color="red" width={10.5} />
-              <MotionArrow d="M 232 114 C 254 90, 212 72, 184 82" variant="teal" prefix={prefix} />
+              <BambooPole x1={180} y1={28} x2={180} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 52 128 L 214 128" color="blue" width={13.5} endCaps="start" />
+              <MotionArrow d="M 218 114 Q 252 94, 212 80" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Lingkarkan tali dari depan ke belakang tiang" color="#44403C" />
             </g>
           );
         if (s === 2)
           return (
             <g>
-              <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-              <RopeStroke d="M 48 134 L 182 118" color="blue" width={10.5} />
-              <RopeStroke d="M 140 94 L 244 86" color="red" width={10.5} />
-              <MotionArrow d="M 234 74 C 192 52, 126 68, 124 98" variant="amber" prefix={prefix} />
+              <RopeStroke d="M 148 90 C 148 76, 212 76, 212 90" color="red" width={13} halo={false} />
+              <BambooPole x1={180} y1={28} x2={180} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 52 132 L 208 132" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 208 132 C 218 126, 214 114, 152 94" color="red" width={13.5} />
+              <MotionArrow d="M 142 94 Q 112 104, 146 116" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={214} text="Silangkan diagonal di depan tiang" color="#C2410C" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-              <RopeStroke d="M 48 136 L 182 124" color="blue" width={10.5} />
-              {/* Diagonal cross over */}
-              <RopeStroke d="M 136 90 L 186 126" color="red" width={10.5} />
-              <RopeStroke d="M 136 72 L 246 72" color="red" width={10.5} />
-              <MotionArrow d="M 238 88 C 216 112, 182 112, 168 98" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 148 82 C 148 68, 212 68, 212 82" color="red" width={13} halo={false} />
+              <BambooPole x1={180} y1={28} x2={180} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 52 134 L 208 134" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 152 90 L 210 90" color="red" width={13.5} />
+              <RopeStroke d="M 152 134 L 208 90" color="red" width={13.5} />
+              <MotionArrow d="M 224 88 Q 256 106, 224 122" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Bawa melingkar kedua kalinya ke belakang tiang" color="#0F766E" />
             </g>
           );
         if (s === 4)
           return (
             <g>
-              <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-              <RopeStroke d="M 52 132 L 184 126" color="blue" width={10.5} />
-              <RopeStroke d="M 136 80 L 184 74" color="red" width={10.5} />
-              {/* Tucking working end under diagonal crossing */}
-              <RopeStroke d="M 184 98 L 268 78" color="red" width={10.5} />
-              <RopeStroke d="M 136 122 L 186 80" color="red" width={10.5} />
-              <MotionArrow d="M 204 94 L 262 72" variant="amber" prefix={prefix} />
+              <BambooPole x1={180} y1={28} x2={180} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 52 136 L 206 136" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 154 88 L 288 88" color="red" width={13.5} endCaps="end" />
+              <RopeStroke d="M 154 136 L 206 88" color="red" width={13.5} />
+              <MotionArrow d="M 262 72 Q 214 70, 198 102" variant="red" prefix={prefix} />
+              <StepNote x={180} y={214} text="Selipkan ujung merah di bawah jembatan silang" color="#B91C1C" />
             </g>
           );
         if (s === 5)
           return (
             <g>
-              <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-              <RopeStroke d="M 46 126 L 182 120" color="blue" width={11} />
-              <RopeStroke d="M 138 86 L 274 80" color="red" width={11} />
-              <RopeStroke d="M 136 118 L 184 82" color="red" width={11} />
-              <MotionArrow d="M 92 146 L 44 146" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 228 60 L 276 60" variant="teal" prefix={prefix} />
+              <BambooPole x1={180} y1={28} x2={180} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 52 136 L 206 136" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 154 90 L 304 90" color="red" width={13.5} endCaps="end" />
+              <RopeStroke d="M 154 136 L 206 90" color="red" width={13.5} />
+              <MotionArrow d="M 102 158 L 56 158" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 258 68 L 304 68" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Tarik kedua ujung berlawanan hingga menjepit" color="#0F766E" />
             </g>
           );
-        // Step 6 & Final
+        // Final & Step 6: Textbook Clove Hitch around 3D wood post (like #11 in reference!)
         return (
           <g>
-            <BambooPole x1={160} y1={18} x2={160} y2={182} thickness={34} prefix={prefix} />
-            <RopeStroke d="M 42 122 L 182 118" color="blue" width={11.5} />
-            <RopeStroke d="M 138 86 L 278 82" color="red" width={11.5} />
-            <RopeStroke d="M 136 116 L 184 82" color="red" width={11.5} />
-            <text x="160" y="192" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              Silang Diagonal Mengunci Kedua Lilitan (Clove Hitch)
-            </text>
+            {/* Back wrap edges peeking slightly behind cylinder */}
+            <RopeStroke d="M 148 92 C 144 82, 216 82, 212 92" color="red" width={13} halo={false} />
+            <RopeStroke d="M 148 134 C 144 144, 216 144, 212 134" color="blue" width={13} halo={false} />
+            {/* 3D Wooden Post with concentric end-grain top cap */}
+            <BambooPole x1={180} y1={32} x2={180} y2={196} thickness={48} prefix={prefix} nodes={[]} />
+            {/* Bottom horizontal wrap (blue standing part) */}
+            <RopeStroke d="M 42 136 L 208 136" color="blue" width={14} endCaps="start" />
+            {/* Top horizontal wrap (red working end exiting right) */}
+            <RopeStroke d="M 152 92 L 318 92" color="red" width={14} endCaps="end" />
+            {/* Iconic diagonal locking bridge crossing OVER both horizontal turns */}
+            <RopeStroke d="M 150 136 C 170 120, 192 106, 210 92" color="red" width={14} />
           </g>
         );
 
-      // 4. SIMPUL JANGKAR (Cow Hitch)
+      // =======================================================================
+      // 4. SIMPUL JANGKAR (Cow Hitch / Lark's Head on horizontal 3D wood pole)
+      // =======================================================================
       case 'simpul-jangkar':
         if (s === 1)
           return (
             <g>
-              <BambooPole x1={40} y1={72} x2={280} y2={72} thickness={28} prefix={prefix} />
-              <RopeStroke d="M 132 178 L 132 108 C 132 82, 188 82, 188 108 L 188 178" color="red" width={10.5} halo={false} />
-              <MotionArrow d="M 160 80 L 160 36" variant="teal" prefix={prefix} />
+              <BambooPole x1={42} y1={82} x2={318} y2={82} thickness={36} prefix={prefix} nodes={[0.25, 0.78]} />
+              <RopeStroke d="M 164 190 L 164 146 C 164 128, 196 128, 196 146 L 196 190" color="red" width={13} halo={false} endCaps="both" />
+              <MotionArrow d="M 180 124 L 180 48" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Lipat tali (bight), bawa melewati atas tongkat" color="#44403C" />
             </g>
           );
         if (s === 2)
           return (
             <g>
-              <RopeStroke d="M 132 178 L 132 42 C 132 22, 188 22, 188 42 L 188 178" color="blue" width={10.5} halo={false} />
-              <BambooPole x1={40} y1={76} x2={280} y2={76} thickness={28} prefix={prefix} />
-              <MotionArrow d="M 160 30 C 206 30, 206 106, 174 114" variant="amber" prefix={prefix} />
+              <RopeStroke d="M 164 176 L 164 46 C 164 34, 196 34, 196 46 L 196 176" color="red" width={13} halo={false} />
+              <BambooPole x1={42} y1={82} x2={318} y2={82} thickness={36} prefix={prefix} nodes={[0.25, 0.78]} />
+              <RopeStroke d="M 164 62 L 164 180" color="blue" width={13} endCaps="end" />
+              <RopeStroke d="M 196 62 L 196 180" color="blue" width={13} endCaps="end" />
+              <MotionArrow d="M 224 58 Q 248 96, 216 122" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={214} text="Tarik puncak lengkungan ke belakang lalu ke bawah" color="#C2410C" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <BambooPole x1={40} y1={72} x2={280} y2={72} thickness={28} prefix={prefix} />
-              <RopeStroke d="M 134 54 L 134 116 C 134 134, 186 134, 186 116 L 186 54" color="red" width={10.5} />
-              <RopeStroke d="M 142 150 L 142 186 M 178 150 L 178 186" color="blue" width={10.5} halo={false} />
-              <MotionArrow d="M 160 174 L 160 116" variant="teal" prefix={prefix} />
+              <BambooPole x1={42} y1={74} x2={318} y2={74} thickness={36} prefix={prefix} nodes={[0.25, 0.78]} />
+              <RopeStroke d="M 156 54 L 156 112" color="red" width={13} />
+              <RopeStroke d="M 204 54 L 204 112" color="red" width={13} />
+              <RopeStroke d="M 152 114 L 208 114" color="red" width={13} />
+              <RopeStroke d="M 172 114 L 172 184" color="blue" width={13} endCaps="end" />
+              <RopeStroke d="M 188 114 L 188 184" color="blue" width={13} endCaps="end" />
+              <MotionArrow d="M 180 124 L 180 176" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Masukkan kedua ujung menembus kolong depan" color="#0F766E" />
             </g>
           );
         if (s === 4)
           return (
             <g>
-              <BambooPole x1={40} y1={68} x2={280} y2={68} thickness={28} prefix={prefix} />
-              <RopeStroke d="M 136 52 L 136 108" color="red" width={10.5} />
-              <RopeStroke d="M 184 52 L 184 108" color="red" width={10.5} />
-              <RopeStroke d="M 148 92 L 148 182 M 172 92 L 172 182" color="blue" width={10.5} />
-              <RopeStroke d="M 126 108 L 194 108" color="red" width={10.5} />
-              <MotionArrow d="M 160 132 L 160 176" variant="amber" prefix={prefix} />
+              <BambooPole x1={42} y1={74} x2={318} y2={74} thickness={36} prefix={prefix} nodes={[0.25, 0.78]} />
+              <RopeStroke d="M 154 54 L 154 114" color="red" width={13.5} />
+              <RopeStroke d="M 206 54 L 206 114" color="red" width={13.5} />
+              <RopeStroke d="M 171 114 L 171 186" color="blue" width={13.5} endCaps="end" />
+              <RopeStroke d="M 189 114 L 189 186" color="blue" width={13.5} endCaps="end" />
+              <RopeStroke d="M 148 114 L 212 114" color="red" width={13.5} />
+              <MotionArrow d="M 140 144 L 140 186" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 220 144 L 220 186" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Tarik kedua kaki serentak ke bawah" color="#0F766E" />
             </g>
           );
+        // Final & Step 5: Crisp textbook Cow Hitch on horizontal 3D wood beam
         return (
           <g>
-            <BambooPole x1={38} y1={66} x2={282} y2={66} thickness={28} prefix={prefix} />
-            <RopeStroke d="M 138 50 L 138 96" color="red" width={11} />
-            <RopeStroke d="M 182 50 L 182 96" color="red" width={11} />
-            <RopeStroke d="M 150 96 L 150 172" color="blue" width={11} />
-            <RopeStroke d="M 170 96 L 170 172" color="blue" width={11} />
-            <RopeStroke d="M 130 96 L 190 96" color="red" width={11} />
-            <text x="160" y="190" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              Simpul Jangkar Simetris (Cow Hitch)
-            </text>
+            {/* Top loop peeks behind horizontal beam */}
+            <RopeStroke d="M 152 58 C 152 44, 208 44, 208 58" color="red" width={13.5} halo={false} />
+            <BambooPole x1={40} y1={76} x2={320} y2={76} thickness={38} prefix={prefix} nodes={[0.22, 0.78]} />
+            {/* Vertical wraps hugging front of beam */}
+            <RopeStroke d="M 152 55 L 152 114" color="red" width={14} />
+            <RopeStroke d="M 208 55 L 208 114" color="red" width={14} />
+            {/* Parallel hanging blue legs */}
+            <RopeStroke d="M 170 112 L 170 198" color="blue" width={14} endCaps="end" />
+            <RopeStroke d="M 190 112 L 190 198" color="blue" width={14} endCaps="end" />
+            {/* Horizontal locking collar bar crossing OVER both hanging legs */}
+            <RopeStroke d="M 146 114 C 166 118, 194 118, 214 114" color="red" width={14} />
           </g>
         );
 
-      // 5. SIMPUL ANYAM (Sheet Bend)
+      // =======================================================================
+      // 5. SIMPUL ANYAM (Sheet Bend — thick blue bight + thin red working rope)
+      // =======================================================================
       case 'simpul-anyam':
         if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 28 74 L 142 74 C 186 74, 186 130, 142 130 L 28 130" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 292 140 L 222 140" color="red" width={8.5} halo={false} />
-              <MotionArrow d="M 226 124 Q 186 106, 152 102" variant="teal" prefix={prefix} />
-              <text x="86" y="54" fontSize="10" fontWeight="700" fill="#1D4ED8">Tali Besar (Biru)</text>
-              <text x="218" y="164" fontSize="10" fontWeight="700" fill="#B91C1C">Tali Kecil (Merah)</text>
+              <RopeStroke
+                d="M 46 84 L 148 84 C 188 84, 188 144, 148 144 L 46 144"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              <RopeStroke d="M 320 144 L 238 144" color="red" width={11} halo={false} endCaps="both" />
+              <MotionArrow d="M 232 132 Q 198 114, 166 114" variant="teal" prefix={prefix} />
+              <StepNote x={102} y={182} text="Tali Besar (Biru) — Bight" color="#1E40AF" />
+              <StepNote x={274} y={182} text="Tali Kecil (Merah)" color="#991B1B" />
             </g>
           );
         if (s === 2)
           return (
             <g>
-              <RopeStroke d="M 28 74 L 146 74 C 188 74, 188 130, 146 130 L 28 130" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 292 144 L 160 144 C 138 144, 136 118, 146 98" color="red" width={8.5} />
-              <RopeStroke d="M 138 130 L 164 130" color="blue" width={14} />
-              <MotionArrow d="M 148 92 C 136 52, 198 44, 204 82" variant="amber" prefix={prefix} />
+              <RopeStroke
+                d="M 46 86 L 154 86 C 194 86, 194 144, 154 144 L 46 144"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              {/* Red coming up through the bight */}
+              <RopeStroke d="M 320 144 L 222 144 C 186 144, 168 128, 168 108 L 168 74" color="red" width={11} endCaps="both" />
+              <RopeStroke d="M 142 144 C 168 144, 182 134, 186 122" color="blue" width={16} />
+              <MotionArrow d="M 168 64 Q 144 46, 134 74" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={190} text="Masukkan tali merah dari bawah menembus lengkungan" color="#C2410C" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <RopeStroke d="M 148 98 C 148 54, 198 54, 198 102 C 198 144, 146 146, 140 120" color="red" width={8.5} halo={false} />
-              <RopeStroke d="M 28 74 L 146 74 C 188 74, 188 130, 146 130 L 28 130" color="blue" width={14} />
-              <RopeStroke d="M 292 144 L 154 144 C 138 144, 138 118, 146 98" color="red" width={8.5} />
-              <MotionArrow d="M 196 116 L 152 104" variant="teal" prefix={prefix} />
+              {/* Red behind blue legs */}
+              <RopeStroke d="M 150 66 L 150 158" color="red" width={11} halo={false} />
+              <RopeStroke
+                d="M 46 86 L 158 86 C 198 86, 198 144, 158 144 L 46 144"
+                color="blue"
+                width={16}
+                endCaps="both"
+              />
+              <RopeStroke d="M 320 144 L 216 144 C 182 144, 168 118, 154 68" color="red" width={11} endCaps="start" />
+              <MotionArrow d="M 144 162 Q 168 176, 184 150" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={200} text="Lingkarkan merah ke belakang kedua sisi tali biru" color="#0F766E" />
             </g>
           );
         if (s === 4)
           return (
             <g>
-              <RopeStroke d="M 28 74 L 146 74 C 188 74, 188 130, 146 130 L 28 130" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 144 60 L 144 146" color="red" width={8.5} />
-              <RopeStroke d="M 292 134 L 176 134 C 154 134, 152 106, 160 88" color="red" width={8.5} />
-              <RopeStroke d="M 122 102 L 204 102" color="red" width={8.5} />
-              <MotionArrow d="M 132 88 L 100 88" variant="amber" prefix={prefix} />
+              <RopeStroke
+                d="M 46 86 L 158 86 C 198 86, 198 144, 158 144 L 46 144"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              {/* Red wrapping around front & tucking under its own standing part */}
+              <RopeStroke
+                d="M 320 144 L 214 144 C 180 144, 174 70, 152 70 C 132 70, 134 156, 162 156 C 178 156, 184 114, 132 114"
+                color="red"
+                width={11}
+                endCaps="both"
+              />
+              {/* Red standing leg crossing OVER its own tucked working end */}
+              <RopeStroke d="M 218 144 C 186 144, 174 126, 168 98" color="red" width={11} />
+              <MotionArrow d="M 148 114 L 112 114" variant="red" prefix={prefix} />
+              <StepNote x={180} y={196} text="Selipkan ujung merah di bawah talinya sendiri" color="#B91C1C" />
             </g>
           );
         if (s === 5)
           return (
             <g>
-              <RopeStroke d="M 28 76 L 148 76 C 186 76, 186 128, 148 128 L 76 128" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 146 62 L 146 144" color="red" width={8.5} />
-              <RopeStroke d="M 292 128 L 166 128 C 154 128, 154 88, 166 88" color="red" width={8.5} />
-              <RopeStroke d="M 146 104 L 96 104" color="red" width={8.5} />
-              <circle cx="84" cy="128" r="10" fill="none" stroke="#0F766E" strokeWidth="2" strokeDasharray="3 2" />
-              <circle cx="96" cy="104" r="10" fill="none" stroke="#0F766E" strokeWidth="2" strokeDasharray="3 2" />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-                Kedua ujung bebas di sisi yang sama
-              </text>
+              <RopeStroke
+                d="M 46 88 L 160 88 C 196 88, 196 142, 160 142 L 46 142"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              <RopeStroke
+                d="M 320 142 L 212 142 C 182 142, 174 74, 154 74 C 138 74, 138 152, 162 152 C 176 152, 178 114, 122 114"
+                color="red"
+                width={11}
+                endCaps="both"
+              />
+              <RopeStroke d="M 216 142 C 186 142, 174 122, 168 96" color="red" width={11} />
+              <MotionArrow d="M 92 64 L 52 64" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 264 166 L 314 166" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={196} text="Pastikan kedua ujung bebas berada di sisi sama" color="#0F766E" />
             </g>
           );
+        // Final & Step 6: Textbook Sheet Bend (thick blue bight + crisp locking red wrap)
         return (
           <g>
-            <RopeStroke d="M 26 82 L 146 82 C 182 82, 182 122, 146 122 L 74 122" color="blue" width={14} halo={false} />
-            <RopeStroke d="M 148 66 L 148 138" color="red" width={9} />
-            <RopeStroke d="M 294 122 L 168 122 C 156 122, 156 96, 168 96" color="red" width={9} />
-            <RopeStroke d="M 152 102 L 96 102" color="red" width={9} />
-            <RopeStroke d="M 142 74 L 142 132" color="red" width={9} />
-            <text x="160" y="176" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Simpul Anyam Rapat (Sheet Bend)
-            </text>
+            {/* Thick blue bight */}
+            <RopeStroke
+              d="M 38 88 L 162 88 C 200 88, 200 142, 162 142 L 38 142"
+              color="blue"
+              width={16.5}
+              halo={false}
+              endCaps="both"
+            />
+            {/* Red wrap behind top & bottom of blue bight, then tucked cleanly left */}
+            <RopeStroke d="M 148 74 C 134 74, 134 152, 158 152" color="red" width={11.5} halo={false} />
+            <RopeStroke d="M 158 152 C 172 152, 174 114, 114 114" color="red" width={11.5} endCaps="end" />
+            {/* Blue top leg OVER the tucked segment */}
+            <RopeStroke d="M 116 88 L 166 88" color="blue" width={16.5} />
+            {/* Red front collar curving OVER blue bight & pinning its own tucked end */}
+            <RopeStroke
+              d="M 322 142 L 214 142 C 184 142, 178 74, 150 74"
+              color="red"
+              width={11.5}
+              endCaps="start"
+            />
           </g>
         );
 
-      // 6. SIMPUL ANYAM BERGANDA (Double Sheet Bend)
-      case 'simpul-anyam-berganda':
-        if (s <= 3)
-          return (
-            <g>
-              <RopeStroke d="M 26 76 L 146 76 C 192 76, 192 128, 146 128 L 54 128" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 146 62 L 146 142" color="red" width={8.5} />
-              <RopeStroke d="M 294 128 L 166 128 C 154 128, 154 92, 168 92" color="red" width={8.5} />
-              <MotionArrow d="M 164 60 C 122 36, 118 148, 134 148" variant="amber" prefix={prefix} />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Tahap {s}: Buat lilitan pertama mengelilingi lengkungan biru
-              </text>
-            </g>
-          );
-        if (s === 4 || s === 5)
-          return (
-            <g>
-              <RopeStroke d="M 26 76 L 152 76 C 196 76, 196 128, 152 128 L 54 128" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 154 62 L 154 142" color="red" width={8.5} />
-              <RopeStroke d="M 136 62 L 136 142" color="red" width={8.5} />
-              <RopeStroke d="M 294 128 L 172 128" color="red" width={8.5} />
-              <RopeStroke d="M 160 102 L 94 102" color="red" width={8.5} />
-              <MotionArrow d="M 122 102 L 88 102" variant="teal" prefix={prefix} />
-              <text x="160" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Tambahkan lilitan kedua sejajar lalu kunci di bawah tali merah
-              </text>
-            </g>
-          );
-        return (
-          <g>
-            <RopeStroke d="M 24 82 L 154 82 C 192 82, 192 122, 154 122 L 64 122" color="blue" width={14} halo={false} />
-            <RopeStroke d="M 154 66 L 154 138" color="red" width={8.5} />
-            <RopeStroke d="M 138 66 L 138 138" color="red" width={8.5} />
-            <RopeStroke d="M 160 102 L 92 102" color="red" width={8.5} />
-            <RopeStroke d="M 154 66 L 154 106 M 138 66 L 138 106" color="red" width={8.5} />
-            <RopeStroke d="M 296 122 L 174 122" color="red" width={8.5} />
-            <text x="160" y="176" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Dua Lilitan Sejajar Rapat (Double Sheet Bend)
-            </text>
-          </g>
-        );
-
-      // 7. SIMPUL TIANG (Bowline)
+      // =======================================================================
+      // 6. SIMPUL TIANG (Bowline — fixed non-slip loop)
+      // =======================================================================
       case 'simpul-tiang':
-        if (s === 1 || s === 2)
+        if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 142 22 L 142 84 C 142 124, 198 124, 198 84 C 198 48, 142 48, 142 96 L 142 136" color="blue" width={10.5} halo={false} />
-              <RopeStroke d="M 142 136 C 142 178, 224 178, 224 134" color="red" width={10.5} />
-              <MotionArrow d="M 224 126 Q 210 92, 172 86" variant="teal" prefix={prefix} />
-              <text x="230" y="76" fontSize="9.5" fontWeight="700" fill="#1D4ED8">Lubang Kecil</text>
+              <RopeStroke d="M 180 28 L 180 80 C 180 112, 224 112, 224 88 C 224 66, 174 68, 174 100 L 174 142" color="blue" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 174 142 C 174 188, 250 188, 266 154" color="red" width={13} halo={false} endCaps="end" />
+              <RopeStroke d="M 180 68 C 180 86, 180 96, 180 110" color="blue" width={13} />
+              <StepNote x={112} y={88} text="Lubang kecil" color="#1E40AF" />
+              <StepNote x={180} y={208} text="Buat lingkaran kecil pada bagian utama" color="#44403C" />
+            </g>
+          );
+        if (s === 2)
+          return (
+            <g>
+              <RopeStroke d="M 180 24 L 180 84 C 180 110, 224 110, 224 88 C 224 68, 174 70, 174 102" color="blue" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 174 102 C 132 126, 128 192, 184 192 C 242 192, 248 144, 214 118" color="red" width={13} halo={false} endCaps="end" />
+              <MotionArrow d="M 210 112 L 200 88" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Bentuk besar kolong utama di bawah" color="#0F766E" />
             </g>
           );
         if (s === 3)
           return (
             <g>
-              <RopeStroke d="M 142 22 L 142 84 C 142 122, 196 122, 196 84 C 196 50, 142 50, 142 96 L 142 138" color="blue" width={10.5} halo={false} />
-              <RopeStroke d="M 142 138 C 142 178, 222 178, 222 132 C 222 104, 174 102, 168 72" color="red" width={10.5} />
-              <MotionArrow d="M 168 62 C 166 30, 118 30, 118 62" variant="amber" prefix={prefix} />
-              <text x="160" y="192" textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#334155">
-                Ujung merah naik menembus lubang dari bawah
-              </text>
+              <RopeStroke d="M 180 24 L 180 84 C 180 110, 224 110, 224 88 C 224 68, 174 70, 174 102" color="blue" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 174 102 C 132 126, 128 190, 184 190 C 242 190, 244 128, 200 86 L 200 54" color="red" width={13} endCaps="end" />
+              <MotionArrow d="M 200 46 Q 178 30, 154 50" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={214} text="Ujung merah masuk lubang dari bawah ke atas" color="#C2410C" />
+            </g>
+          );
+        if (s === 4)
+          return (
+            <g>
+              {/* Red passes behind standing blue tree */}
+              <RopeStroke d="M 200 56 C 194 42, 152 44, 154 68" color="red" width={13} halo={false} />
+              <RopeStroke d="M 180 22 L 180 86 C 180 112, 224 112, 224 88 C 224 68, 174 70, 174 102" color="blue" width={13} endCaps="start" />
+              <RopeStroke d="M 174 102 C 132 126, 128 190, 184 190 C 242 190, 242 128, 200 84 L 200 56" color="red" width={13} />
+              <MotionArrow d="M 152 74 Q 162 96, 190 92" variant="red" prefix={prefix} />
+              <StepNote x={180} y={214} text="Mengitari belakang batang utama (pohon)" color="#B91C1C" />
+            </g>
+          );
+        if (s === 5)
+          return (
+            <g>
+              <RopeStroke d="M 196 54 C 184 44, 152 46, 154 70" color="red" width={13} halo={false} />
+              <RopeStroke d="M 180 22 L 180 88 C 180 112, 224 112, 224 88 C 224 68, 174 70, 174 102" color="blue" width={13} endCaps="start" />
+              <RopeStroke d="M 174 102 C 130 126, 128 192, 184 192 C 242 192, 242 128, 200 86 L 198 56" color="red" width={13} />
+              <RopeStroke d="M 154 70 C 166 84, 198 84, 192 122" color="red" width={13} endCaps="end" />
+              <MotionArrow d="M 196 128 L 196 154" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Masuk kembali ke lubang dari atas ke bawah" color="#0F766E" />
+            </g>
+          );
+        // Final & Step 6: Textbook Bowline (clear fixed bottom loop + iconic collar)
+        return (
+          <g>
+            {/* Red bight behind standing blue part */}
+            <RopeStroke d="M 198 62 C 194 46, 152 46, 154 68" color="red" width={13.5} halo={false} />
+            {/* Blue standing part entering from top + forming the locking collar */}
+            <RopeStroke
+              d="M 180 20 L 180 88 C 180 114, 222 114, 222 90 C 222 68, 172 70, 172 104"
+              color="blue"
+              width={13.5}
+              endCaps="start"
+            />
+            {/* Big crisp fixed bottom loop */}
+            <RopeStroke
+              d="M 172 104 C 122 124, 122 198, 184 198 C 246 198, 246 128, 198 86 L 198 62"
+              color="red"
+              width={13.5}
+            />
+            {/* Red collar wrap around back + tucked down inside loop */}
+            <RopeStroke d="M 154 68 C 164 84, 194 82, 192 132" color="red" width={13.5} endCaps="end" />
+            {/* Blue lower rim pinning the tuck */}
+            <RopeStroke d="M 180 104 C 194 114, 214 110, 220 94" color="blue" width={13.5} />
+          </g>
+        );
+
+      // =======================================================================
+      // 7. SIMPUL DELAPAN (Figure-Eight Knot — like #2 in reference!)
+      // =======================================================================
+      case 'simpul-delapan':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 48 134 C 138 134, 146 68, 206 68 C 254 68, 266 130, 226 146" color="blue" width={14} halo={false} endCaps="both" />
+              <MotionArrow d="M 222 152 Q 178 164, 146 134" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={194} text="Bentuk lengkungan awal di dekat ujung tali" color="#44403C" />
+            </g>
+          );
+        if (s === 2)
+          return (
+            <g>
+              <RopeStroke d="M 46 128 L 160 128 C 186 128, 194 64, 232 64 C 272 64, 272 138, 226 138" color="blue" width={14} halo={false} endCaps="start" />
+              <RopeStroke d="M 226 138 C 196 138, 174 128, 128 106" color="red" width={14} endCaps="end" />
+              <MotionArrow d="M 122 96 Q 112 66, 152 68" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={190} text="Silangkan ujung merah di atas batang utama" color="#C2410C" />
+            </g>
+          );
+        if (s === 3)
+          return (
+            <g>
+              <RopeStroke d="M 124 112 C 100 94, 106 58, 156 64" color="red" width={14} halo={false} />
+              <RopeStroke d="M 46 128 L 164 128 C 190 128, 198 66, 234 66 C 274 66, 274 140, 224 140" color="blue" width={14} endCaps="start" />
+              <RopeStroke d="M 224 140 C 192 140, 168 134, 124 112" color="red" width={14} />
+              <MotionArrow d="M 164 66 L 214 96" variant="red" prefix={prefix} />
+              <StepNote x={180} y={192} text="Putar ke belakang lalu arahkan masuk ke lingkaran" color="#B91C1C" />
+            </g>
+          );
+        if (s === 4)
+          return (
+            <g>
+              <RopeStroke d="M 44 122 L 106 122 C 138 122, 166 154, 206 154 C 254 154, 266 72, 214 72 C 176 72, 158 148, 122 148" color="blue" width={14} halo={false} endCaps="start" />
+              <RopeStroke d="M 122 148 C 84 148, 84 74, 134 74 C 166 74, 184 118, 220 120 L 306 120" color="red" width={14} endCaps="end" />
+              <MotionArrow d="M 272 96 L 316 96" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={192} text="Masukkan ujung melalui lubang & tarik merata" color="#0F766E" />
+            </g>
+          );
+        // Final & Step 5: Iconic horizontal 3D Figure-Eight Knot (mirrors #2 in user's reference!)
+        return (
+          <g>
+            {/* Left lobe + standing entry */}
+            <RopeStroke
+              d="M 38 124 L 110 124 C 138 124, 164 158, 206 158 C 256 158, 266 72, 212 72 C 178 72, 164 110, 146 134"
+              color="blue"
+              width={15}
+              halo={false}
+              endCaps="start"
+            />
+            {/* Right loop crossing cleanly OVER then tucking under */}
+            <RopeStroke
+              d="M 146 134 C 132 152, 92 154, 92 112 C 92 70, 136 68, 162 84 C 186 100, 198 122, 232 122 L 322 122"
+              color="blue"
+              width={15}
+              endCaps="end"
+            />
+            {/* Re-layer the over-crossing at center-left for exact Figure-8 alternating weave */}
+            <RopeStroke d="M 104 124 C 134 124, 154 146, 178 154" color="blue" width={15} />
+            {/* Re-layer right collar over the exiting tail */}
+            <RopeStroke d="M 244 82 C 260 98, 256 136, 228 152" color="blue" width={15} />
+          </g>
+        );
+
+      // =======================================================================
+      // 8. SIMPUL UJUNG TALI (Overhand Knot — like #1 in reference!)
+      // =======================================================================
+      case 'simpul-ujung-tali':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 46 116 L 314 116" color="orange" width={15} halo={false} endCaps="both" />
+              <MotionArrow d="M 250 96 C 216 56, 144 56, 114 96" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={168} text="Siapkan ujung tali untuk membuat lingkaran" color="#44403C" />
+            </g>
+          );
+        if (s === 2)
+          return (
+            <g>
+              <RopeStroke d="M 46 134 L 180 134 C 232 134, 232 62, 180 62 C 128 62, 128 134, 180 134" color="orange" width={14.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 176 134 L 314 134" color="orange" width={14.5} endCaps="end" />
+              <MotionArrow d="M 262 114 Q 214 92, 180 96" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={184} text="Bentuk satu lingkaran silang" color="#C2410C" />
+            </g>
+          );
+        if (s === 3)
+          return (
+            <g>
+              <RopeStroke d="M 46 136 L 144 136 C 124 94, 152 62, 184 62 C 222 62, 236 108, 208 134" color="orange" width={14.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 208 134 C 194 148, 174 146, 166 124 C 158 102, 186 92, 224 108 L 306 130" color="orange" width={14.5} endCaps="end" />
+              <RopeStroke d="M 142 134 C 166 136, 188 136, 204 136" color="orange" width={14.5} />
+              <MotionArrow d="M 256 96 L 302 108" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={188} text="Masukkan ujung melalui lubang lalu tarik kencang" color="#0F766E" />
+            </g>
+          );
+        // Final & Step 4: Crisp pretzel Overhand Knot (mirrors #1 in user's reference!)
+        return (
+          <g>
+            {/* Back left curve & standing tail */}
+            <RopeStroke
+              d="M 44 128 L 122 128 C 148 128, 168 72, 202 72 C 242 72, 246 144, 198 144 C 166 144, 148 120, 134 102"
+              color="orange"
+              width={15.5}
+              halo={false}
+              endCaps="start"
+            />
+            {/* Front arching bight OVER left & tucking out right */}
+            <RopeStroke
+              d="M 134 102 C 118 78, 148 68, 174 86 C 196 102, 212 128, 246 128 L 316 128"
+              color="orange"
+              width={15.5}
+              endCaps="end"
+            />
+            {/* Right rim crossing OVER exiting tail */}
+            <RopeStroke d="M 226 84 C 244 102, 236 138, 204 144" color="orange" width={15.5} />
+          </g>
+        );
+
+      // =======================================================================
+      // 9. SIMPUL TAMBAT (Timber Hitch on vertical 3D wood post)
+      // =======================================================================
+      case 'simpul-tambat':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 144 114 C 144 96, 224 96, 224 114" color="blue" width={13.5} halo={false} />
+              <BambooPole x1={184} y1={28} x2={184} y2={196} thickness={48} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 42 114 L 158 114" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 212 114 C 242 114, 250 132, 218 144" color="red" width={13.5} endCaps="end" />
+              <MotionArrow d="M 206 148 L 128 148" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={214} text="Lingkarkan tali mengelilingi batang kayu" color="#44403C" />
+            </g>
+          );
+        if (s === 2)
+          return (
+            <g>
+              <BambooPole x1={184} y1={28} x2={184} y2={196} thickness={48} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 42 114 L 210 114" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 158 114 C 134 114, 134 142, 168 142 L 222 142" color="red" width={13.5} endCaps="end" />
+              <MotionArrow d="M 228 142 Q 252 124, 228 104" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={214} text="Silangkan ujung merah ke bawah bagian utama" color="#C2410C" />
+            </g>
+          );
+        if (s === 3)
+          return (
+            <g>
+              <BambooPole x1={184} y1={28} x2={184} y2={196} thickness={48} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 42 114 L 154 114" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 152 114 C 152 94, 216 94, 216 114 C 216 134, 152 134, 152 114" color="blue" width={13} halo={false} />
+              <RopeStroke d="M 164 102 L 176 128" color="red" width={10.5} />
+              <RopeStroke d="M 182 102 L 194 128" color="red" width={10.5} />
+              <MotionArrow d="M 204 94 Q 222 112, 206 136" variant="red" prefix={prefix} />
+              <StepNote x={180} y={214} text="Lilitkan ujung merah mengitari dirinya sendiri" color="#B91C1C" />
+            </g>
+          );
+        if (s === 4)
+          return (
+            <g>
+              <BambooPole x1={184} y1={28} x2={184} y2={196} thickness={48} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 42 114 L 158 114" color="blue" width={13.5} endCaps="start" />
+              <RopeStroke d="M 158 114 L 214 114" color="blue" width={13} />
+              <RopeStroke d="M 160 100 L 172 130" color="red" width={10.5} />
+              <RopeStroke d="M 176 100 L 188 130" color="red" width={10.5} />
+              <RopeStroke d="M 192 100 L 204 130" color="red" width={10.5} />
+              <StepNote x={180} y={214} text="Rapikan minimal 3 lilitan sejajar di sisi kayu" color="#0F766E" />
+            </g>
+          );
+        // Final & Step 5: Textbook Timber Hitch with 3 crisp spiral coils gripping wood post
+        return (
+          <g>
+            {/* Back wrap behind wood post */}
+            <RopeStroke d="M 154 114 C 150 96, 224 96, 220 114" color="blue" width={13.5} halo={false} />
+            <BambooPole x1={188} y1={30} x2={188} y2={196} thickness={50} prefix={prefix} nodes={[]} />
+            {/* Standing blue rope pulling left */}
+            <RopeStroke d="M 40 116 L 160 116" color="blue" width={14.5} endCaps="start" />
+            {/* Collar hugging front of wood post */}
+            <RopeStroke d="M 156 116 L 216 116" color="blue" width={14} />
+            {/* 3 distinct red spiral tuck coils pinned tightly against the bark */}
+            <RopeStroke d="M 162 100 C 166 112, 170 124, 174 134" color="red" width={11} />
+            <RopeStroke d="M 178 100 C 182 112, 186 124, 190 134" color="red" width={11} />
+            <RopeStroke d="M 194 100 C 198 112, 202 124, 206 134" color="red" width={11} />
+            <MotionArrow d="M 110 92 L 54 92" variant="teal" prefix={prefix} />
+          </g>
+        );
+
+      // =======================================================================
+      // 10. SIMPUL DUA SETENGAH LILIT (Two Half Hitches — like #12 in reference!)
+      // =======================================================================
+      case 'simpul-dua-setengah-lilit':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 68 108 C 68 88, 128 88, 128 108" color="blue" width={13.5} halo={false} />
+              <BambooPole x1={98} y1={28} x2={98} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 122 108 L 318 108" color="blue" width={13.5} endCaps="end" />
+              <RopeStroke d="M 74 114 L 194 136" color="red" width={13} endCaps="end" />
+              <MotionArrow d="M 186 148 Q 214 136, 198 94" variant="teal" prefix={prefix} />
+              <StepNote x={218} y={188} text="Lingkarkan tali pada tiang kayu" color="#44403C" />
+            </g>
+          );
+        if (s === 2)
+          return (
+            <g>
+              <BambooPole x1={98} y1={28} x2={98} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 74 112 L 318 112" color="blue" width={13.5} endCaps="end" />
+              {/* First half hitch forming */}
+              <RopeStroke d="M 122 112 C 148 112, 162 146, 184 146 C 204 146, 204 82, 178 82 C 160 82, 160 124, 182 140" color="red" width={12.5} endCaps="end" />
+              <MotionArrow d="M 192 146 L 230 146" variant="amber" prefix={prefix} />
+              <StepNote x={218} y={188} text="Buat setengah lilitan pertama" color="#C2410C" />
+            </g>
+          );
+        if (s === 3)
+          return (
+            <g>
+              <BambooPole x1={98} y1={28} x2={98} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 74 112 L 318 112" color="blue" width={13.5} endCaps="end" />
+              <RopeStroke d="M 168 88 C 184 88, 184 136, 168 136 C 154 136, 154 88, 168 88" color="red" width={12.5} />
+              <RopeStroke d="M 176 132 L 246 132" color="red" width={12.5} endCaps="end" />
+              <MotionArrow d="M 224 148 Q 252 126, 232 88" variant="teal" prefix={prefix} />
+              <StepNote x={218} y={188} text="Rapatkan lilitan pertama, siap lilitan kedua" color="#0F766E" />
+            </g>
+          );
+        if (s === 4)
+          return (
+            <g>
+              <BambooPole x1={98} y1={28} x2={98} y2={196} thickness={44} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 74 112 L 318 112" color="blue" width={13.5} endCaps="end" />
+              <RopeStroke d="M 164 88 C 178 88, 178 136, 164 136 C 150 136, 150 88, 164 88" color="red" width={12.5} />
+              <RopeStroke d="M 204 88 C 218 88, 218 136, 204 136 C 190 136, 190 88, 204 88" color="red" width={12.5} />
+              <RopeStroke d="M 212 132 L 266 150" color="red" width={12.5} endCaps="end" />
+              <StepNote x={218} y={188} text="Buat setengah lilitan kedua searah" color="#B91C1C" />
+            </g>
+          );
+        // Final & Step 5: Textbook Round Turn & Two Half Hitches on 3D wood post
+        return (
+          <g>
+            {/* Back wrap behind wood post */}
+            <RopeStroke d="M 68 104 C 66 90, 130 90, 128 104" color="blue" width={13.5} halo={false} />
+            <BambooPole x1={98} y1={30} x2={98} y2={196} thickness={46} prefix={prefix} nodes={[]} />
+            {/* Round turn front + standing line going right */}
+            <RopeStroke d="M 72 106 L 126 106" color="blue" width={14} />
+            <RopeStroke d="M 72 122 L 322 122" color="blue" width={14} endCaps="end" />
+            {/* Hitch 1 & Hitch 2 neatly side-by-side */}
+            <RopeStroke d="M 122 106 C 142 106, 152 94, 164 94 C 178 94, 178 144, 164 144 C 150 144, 150 96, 164 96" color="red" width={12.5} />
+            <RopeStroke d="M 196 94 C 210 94, 210 144, 196 144 C 182 144, 182 96, 196 96" color="red" width={12.5} />
+            <RopeStroke d="M 204 142 L 258 156" color="red" width={12.5} endCaps="end" />
+          </g>
+        );
+
+      // =======================================================================
+      // 11. SIMPUL ANYAM BERGANDA (Double Sheet Bend)
+      // =======================================================================
+      case 'simpul-anyam-berganda':
+        if (s <= 3)
+          return (
+            <g>
+              <RopeStroke
+                d="M 40 88 L 160 88 C 200 88, 200 142, 160 142 L 40 142"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              <RopeStroke
+                d={
+                  s === 1
+                    ? 'M 320 142 L 240 142'
+                    : s === 2
+                    ? 'M 320 142 L 214 142 C 186 142, 170 116, 170 76'
+                    : 'M 320 142 L 214 142 C 184 142, 176 74, 154 74 C 138 74, 138 152, 164 152'
+                }
+                color="red"
+                width={11}
+                endCaps="both"
+              />
+              <MotionArrow
+                d={s === 1 ? 'M 232 132 L 182 116' : s === 2 ? 'M 170 66 Q 146 50, 140 78' : 'M 168 164 Q 142 174, 128 148'}
+                variant="amber"
+                prefix={prefix}
+              />
+              <StepNote
+                x={180}
+                y={194}
+                text={s === 1 ? 'Buat lengkungan pada tali biru' : s === 2 ? 'Tali merah masuk dari bawah' : 'Buat lilitan pertama mengelilingi bight'}
+              />
             </g>
           );
         if (s === 4 || s === 5)
           return (
             <g>
-              <RopeStroke d="M 142 22 L 142 84 C 142 122, 196 122, 196 84 C 196 50, 142 50, 142 96 L 142 138" color="blue" width={10.5} halo={false} />
-              <RopeStroke d="M 168 72 C 168 38, 120 38, 120 56 C 120 72, 164 68, 170 96" color="red" width={10.5} />
-              <RopeStroke d="M 142 22 L 142 68" color="blue" width={10.5} />
-              <RopeStroke d="M 142 138 C 142 178, 222 178, 222 132 C 222 104, 174 102, 168 72" color="red" width={10.5} />
-              <MotionArrow d="M 176 82 L 184 114" variant="teal" prefix={prefix} />
+              <RopeStroke
+                d="M 40 88 L 164 88 C 202 88, 202 142, 164 142 L 40 142"
+                color="blue"
+                width={16}
+                halo={false}
+                endCaps="both"
+              />
+              <RopeStroke d="M 164 74 C 148 74, 148 152, 168 152" color="red" width={11} />
+              <RopeStroke d="M 142 74 C 126 74, 126 152, 148 152" color="red" width={11} />
+              <RopeStroke d="M 320 142 L 216 142 C 188 142, 182 74, 164 74" color="red" width={11} endCaps="start" />
+              {s === 5 && <RopeStroke d="M 148 152 C 166 152, 170 114, 102 114" color="red" width={11} endCaps="end" />}
+              <MotionArrow
+                d={s === 4 ? 'M 134 62 Q 112 78, 124 114' : 'M 122 114 L 84 114'}
+                variant="teal"
+                prefix={prefix}
+              />
+              <StepNote
+                x={180}
+                y={194}
+                text={s === 4 ? 'Tambahkan lilitan kedua sejajar di sampingnya' : 'Kunci ujung merah di bawah kedua lilitan'}
+                color="#0F766E"
+              />
             </g>
           );
+        // Final & Step 6: Textbook Double Sheet Bend (2 crisp parallel red coils around thick blue bight)
         return (
           <g>
-            {/* Final Bowline */}
-            <RopeStroke d="M 152 18 L 152 72" color="blue" width={11} halo={false} />
-            <RopeStroke d="M 146 112 C 110 118, 110 176, 164 176 C 218 176, 218 118, 180 112" color="red" width={11} halo={false} />
-            {/* Collar */}
-            <RopeStroke d="M 134 72 C 134 108, 190 108, 190 72 C 190 52, 134 52, 134 72" color="blue" width={11} />
-            <RopeStroke d="M 164 64 L 164 126" color="red" width={11} />
-            <RopeStroke d="M 176 64 L 176 126" color="red" width={11} />
-            <RopeStroke d="M 134 86 C 154 96, 178 96, 190 84" color="blue" width={11} />
-            <text x="160" y="194" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              Lingkaran Tetap Tidak Menyempit (Bowline)
-            </text>
+            <RopeStroke
+              d="M 36 88 L 166 88 C 204 88, 204 142, 166 142 L 36 142"
+              color="blue"
+              width={16.5}
+              halo={false}
+              endCaps="both"
+            />
+            {/* Two parallel red coils around bight + tucked exit */}
+            <RopeStroke d="M 140 74 C 124 74, 124 154, 144 154 C 160 154, 164 114, 96 114" color="red" width={11} endCaps="end" />
+            <RopeStroke d="M 162 74 C 146 74, 146 154, 166 154" color="red" width={11} />
+            <RopeStroke d="M 102 88 L 168 88" color="blue" width={16.5} />
+            <RopeStroke d="M 324 142 L 218 142 C 188 142, 182 74, 160 74" color="red" width={11} endCaps="start" />
+            <RopeStroke d="M 140 74 C 148 92, 146 130, 140 152" color="red" width={11} />
           </g>
         );
 
-      // 8. SIMPUL DELAPAN (Figure Eight Knot)
-      case 'simpul-delapan':
-        if (s === 1 || s === 2)
-          return (
-            <g>
-              <RopeStroke d="M 40 132 L 156 132 C 206 132, 206 64, 152 64 C 102 64, 118 116, 158 144" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 140 120 L 204 152" color="red" width={11} />
-              <MotionArrow d="M 206 144 C 244 122, 240 72, 198 76" variant="teal" prefix={prefix} />
-            </g>
-          );
-        if (s === 3 || s === 4)
-          return (
-            <g>
-              <RopeStroke d="M 40 122 L 116 122 C 156 122, 156 66, 196 66 C 234 66, 234 128, 194 128 C 166 128, 162 88, 126 88" color="blue" width={11} halo={false} />
-              <RopeStroke d="M 126 88 C 102 88, 102 128, 134 128 L 164 128" color="red" width={11} />
-              <MotionArrow d="M 148 114 L 122 146" variant="amber" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            {/* Completed Figure 8 */}
-            <RopeStroke d="M 32 104 L 106 104 C 148 104, 154 58, 194 58 C 232 58, 232 138, 194 138 C 154 138, 148 64, 108 64 C 76 64, 76 138, 112 138 L 156 138" color="blue" width={12} halo={false} />
-            <RopeStroke d="M 192 98 L 286 98" color="red" width={12} />
-            <RopeStroke d="M 144 96 C 156 76, 174 58, 194 58" color="blue" width={12} />
-            <RopeStroke d="M 108 64 C 134 64, 148 92, 160 116" color="red" width={12} />
-            <text x="160" y="178" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Bentuk Angka 8 Simetris (Figure Eight Knot)
-            </text>
-          </g>
-        );
-
-      // 9. SIMPUL DELAPAN GANDA (Figure Eight on a Bight)
+      // =======================================================================
+      // 12. SIMPUL DELAPAN GANDA (Figure-Eight on a Bight)
+      // =======================================================================
       case 'simpul-delapan-ganda':
-        if (s === 1 || s === 2)
-          return (
-            <g>
-              <RopeStroke d="M 36 86 L 236 86 C 266 86, 266 116, 236 116 L 36 116" color="blue" width={9.5} halo={false} />
-              <RopeStroke d="M 176 86 L 236 86 C 266 86, 266 116, 236 116 L 176 116" color="red" width={9.5} halo={false} />
-              <MotionArrow d="M 248 74 C 216 32, 134 36, 126 76" variant="teal" prefix={prefix} />
-              <text x="160" y="162" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Lipat menjadi lengkungan ganda (bight)
-              </text>
-            </g>
-          );
-        if (s === 3 || s === 4)
-          return (
-            <g>
-              <RopeStroke d="M 34 114 L 118 114 C 158 114, 162 62, 198 62 C 232 62, 232 128, 192 128" color="blue" width={9} halo={false} />
-              <RopeStroke d="M 34 126 L 118 126 C 166 126, 170 74, 200 74 C 224 74, 224 116, 194 116" color="red" width={9} />
-              <MotionArrow d="M 190 122 L 146 92" variant="amber" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            {/* Completed Figure 8 on a Bight */}
-            <RopeStroke d="M 26 94 L 106 94 M 26 108 L 106 108" color="blue" width={9} halo={false} />
-            {/* Fixed loop on right */}
-            <RopeStroke d="M 206 84 C 284 56, 284 148, 206 120" color="red" width={10} halo={false} />
-            {/* Double 8 body */}
-            <RopeStroke d="M 102 90 C 134 52, 176 52, 208 86 M 102 106 C 134 68, 176 68, 208 102" color="blue" width={9} />
-            <RopeStroke d="M 102 114 C 134 148, 176 148, 208 114 M 116 74 C 148 108, 168 124, 204 122" color="red" width={9} />
-            <text x="160" y="178" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Lingkaran Tetap Ganda (Figure Eight on a Bight)
-            </text>
-          </g>
-        );
-
-      // 10. SIMPUL KEMBAR (Fisherman's Knot)
-      case 'simpul-kembar':
         if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 28 84 L 240 84" color="red" width={10} halo={false} />
-              <RopeStroke d="M 292 116 L 80 116" color="blue" width={10} halo={false} />
-              <MotionArrow d="M 234 72 C 254 96, 232 134, 206 128" variant="amber" prefix={prefix} />
-              <MotionArrow d="M 86 128 C 66 104, 88 66, 114 72" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 46 102 L 244 102 C 282 102, 282 132, 244 132 L 46 132" color="blue" width={12} halo={false} endCaps="both" />
+              <MotionArrow d="M 276 90 Q 248 52, 206 72" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={178} text="Lipat tali menjadi dua untai sejajar (bight)" color="#44403C" />
             </g>
           );
         if (s === 2 || s === 3)
           return (
             <g>
-              <RopeStroke d="M 28 96 L 204 96" color="red" width={10} halo={false} />
-              <RopeStroke d="M 292 108 L 80 108" color="blue" width={10} halo={false} />
-              {/* Overhand knot of red around blue */}
-              <RopeStroke d="M 204 96 C 224 72, 242 132, 212 132 C 194 132, 194 80, 224 84" color="red" width={10} />
-              <MotionArrow d="M 86 122 C 66 96, 88 66, 114 72" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 44 128 L 164 128 C 206 128, 224 66, 266 66 C 306 66, 306 144, 256 144 L 154 144" color="blue" width={11} halo={false} endCaps="start" />
+              <RopeStroke d="M 44 142 L 164 142 C 206 142, 224 80, 266 80 C 292 80, 292 130, 256 130 L 154 130" color="red" width={11} />
+              <MotionArrow d={s === 2 ? 'M 150 136 Q 118 96, 166 72' : 'M 166 72 L 234 102'} variant="amber" prefix={prefix} />
+              <StepNote
+                x={180}
+                y={192}
+                text={s === 2 ? 'Buat putaran angka 8 dengan untai ganda' : 'Putar puncak lengkungan ke belakang batang ganda'}
+                color="#C2410C"
+              />
+            </g>
+          );
+        if (s === 4)
+          return (
+            <g>
+              <RopeStroke d="M 38 112 L 130 112 C 166 112, 184 156, 222 156 C 254 156, 254 74, 214 74 C 178 74, 166 120, 134 120" color="blue" width={11} halo={false} endCaps="start" />
+              <RopeStroke d="M 38 126 L 130 126 C 164 126, 184 142, 222 142 C 242 142, 242 88, 214 88" color="red" width={11} />
+              {/* Emerging fixed bight loop on right */}
+              <RopeStroke d="M 224 98 C 266 78, 326 84, 326 118 C 326 152, 266 156, 224 134" color="red" width={11.5} />
+              <MotionArrow d="M 278 118 L 318 118" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={194} text="Masukkan puncak lengkungan menembus lubang" color="#0F766E" />
+            </g>
+          );
+        // Final & Step 5: Crisp parallel-dressed Figure-Eight on a Bight
+        return (
+          <g>
+            {/* Parallel standing legs left */}
+            <RopeStroke d="M 34 104 L 112 104" color="blue" width={11.5} halo={false} endCaps="start" />
+            <RopeStroke d="M 34 122 L 112 122" color="red" width={11.5} halo={false} endCaps="start" />
+            {/* Fixed loop on right */}
+            <RopeStroke
+              d="M 226 98 C 268 72, 328 76, 328 114 C 328 152, 268 156, 226 130"
+              color="red"
+              width={12.5}
+              halo={false}
+            />
+            {/* Twin figure-8 body */}
+            <RopeStroke
+              d="M 108 104 C 142 104, 164 154, 206 154 C 244 154, 246 76, 204 76 C 170 76, 152 134, 114 134"
+              color="blue"
+              width={11.5}
+            />
+            <RopeStroke
+              d="M 108 122 C 136 122, 158 142, 202 142 C 232 142, 232 88, 202 88 C 172 88, 158 104, 114 104"
+              color="red"
+              width={11.5}
+            />
+            {/* Clean collar over right exit */}
+            <RopeStroke d="M 218 82 C 236 96, 236 134, 218 148" color="blue" width={11.5} />
+          </g>
+        );
+
+      // =======================================================================
+      // 13. SIMPUL KEMBAR (Fisherman's Knot)
+      // =======================================================================
+      case 'simpul-kembar':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 38 96 L 268 96" color="red" width={13} halo={false} endCaps="both" />
+              <RopeStroke d="M 322 132 L 92 132" color="blue" width={13} halo={false} endCaps="both" />
+              <StepNote x={180} y={178} text="Sejajarkan dua ujung tali berlawanan arah" color="#44403C" />
+            </g>
+          );
+        if (s === 2 || s === 3)
+          return (
+            <g>
+              <RopeStroke d="M 38 114 L 222 114" color="red" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 322 114 L 116 114" color="blue" width={13} halo={false} endCaps="both" />
+              {/* Red overhand knot around blue */}
+              <RopeStroke d="M 222 86 C 244 86, 244 142, 222 142 C 202 142, 202 86, 222 86" color="red" width={12.5} />
+              <RopeStroke d="M 222 142 L 252 142" color="red" width={12.5} endCaps="end" />
+              <StepNote
+                x={180}
+                y={184}
+                text={s === 2 ? 'Buat simpul ujung merah melingkari tali biru' : 'Kencangkan simpul pertama pada tali biru'}
+                color="#991B1B"
+              />
             </g>
           );
         if (s === 4 || s === 5)
           return (
             <g>
-              <RopeStroke d="M 28 100 L 220 100" color="red" width={10} halo={false} />
-              <RopeStroke d="M 292 108 L 100 108" color="blue" width={10} halo={false} />
-              <RopeStroke d="M 204 82 C 224 76, 228 128, 204 128 C 188 128, 190 86, 214 86" color="red" width={10} />
-              <RopeStroke d="M 116 126 C 96 132, 92 80, 116 80 C 132 80, 130 122, 106 122" color="blue" width={10} />
-              <MotionArrow d="M 64 78 L 28 78" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 256 78 L 292 78" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 38 114 L 236 114" color="red" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 322 114 L 124 114" color="blue" width={13} halo={false} endCaps="start" />
+              <RopeStroke d="M 226 88 C 244 88, 244 140, 226 140 C 208 140, 208 88, 226 88" color="red" width={12.5} />
+              <RopeStroke d="M 134 88 C 152 88, 152 140, 134 140 C 116 140, 116 88, 134 88" color="blue" width={12.5} />
+              <MotionArrow d="M 90 92 L 50 92" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 270 92 L 310 92" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={186} text="Buat simpul biru pada tali merah lalu tarik mendekat" color="#0F766E" />
             </g>
           );
+        // Final & Step 6: Two opposing knots seated snugly together
         return (
           <g>
-            {/* Completed Fisherman's Knot pulled together */}
-            <RopeStroke d="M 24 102 L 136 102" color="red" width={10.5} halo={false} />
-            <RopeStroke d="M 296 102 L 184 102" color="blue" width={10.5} halo={false} />
-            <RopeStroke d="M 134 80 C 154 80, 154 124, 134 124 C 118 124, 118 80, 134 80" color="blue" width={10.5} />
-            <RopeStroke d="M 186 80 C 166 80, 166 124, 186 124 C 202 124, 202 80, 186 80" color="red" width={10.5} />
-            <text x="160" y="168" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Dua Simpul Bertemu Rapat (Fisherman&apos;s Knot)
-            </text>
+            <RopeStroke d="M 34 114 L 172 114" color="red" width={14} halo={false} endCaps="start" />
+            <RopeStroke d="M 326 114 L 188 114" color="blue" width={14} halo={false} endCaps="start" />
+            {/* Left Blue Overhand */}
+            <RopeStroke d="M 158 84 C 178 84, 178 144, 158 144 C 138 144, 138 84, 158 84" color="blue" width={13} />
+            <RopeStroke d="M 148 144 L 116 154" color="blue" width={12} endCaps="end" />
+            {/* Right Red Overhand */}
+            <RopeStroke d="M 202 84 C 222 84, 222 144, 202 144 C 182 144, 182 84, 202 84" color="red" width={13} />
+            <RopeStroke d="M 212 84 L 244 74" color="red" width={12} endCaps="end" />
           </g>
         );
 
-      // 11. SIMPUL NELAYAN GANDA (Double Fisherman's Knot)
+      // =======================================================================
+      // 14. SIMPUL NELAYAN GANDA (Double Fisherman's Knot)
+      // =======================================================================
       case 'simpul-nelayan-ganda':
         if (s <= 3)
           return (
             <g>
-              <RopeStroke d="M 26 96 L 194 96" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 294 106 L 76 106" color="blue" width={9.5} halo={false} />
-              {/* Double wrap X of red around blue */}
-              <RopeStroke d="M 194 82 L 222 126 M 222 82 L 194 126" color="red" width={9.5} />
-              <MotionArrow d="M 236 96 L 204 96" variant="amber" prefix={prefix} />
-              <text x="160" y="166" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Buat 2 lilitan menyilang X pada sisi pertama
-              </text>
+              <RopeStroke d="M 38 114 L 256 114" color="red" width={12.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 322 114 L 106 114" color="blue" width={12.5} halo={false} endCaps="both" />
+              {s >= 2 && (
+                <g>
+                  <RopeStroke d="M 218 84 L 236 144" color="red" width={11.5} />
+                  <RopeStroke d="M 238 84 L 218 144" color="red" width={11.5} />
+                </g>
+              )}
+              {s === 3 && <MotionArrow d="M 248 144 L 204 114" variant="amber" prefix={prefix} />}
+              <StepNote
+                x={180}
+                y={186}
+                text={
+                  s === 1
+                    ? 'Sejajarkan dua ujung lebih panjang'
+                    : s === 2
+                    ? 'Buat 2 lilitan silang (X) merah mengelilingi biru'
+                    : 'Masukkan ujung merah menembus kedua lilitan'
+                }
+              />
             </g>
           );
         if (s === 4 || s === 5)
           return (
             <g>
-              <RopeStroke d="M 26 100 L 210 100" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 294 104 L 110 104" color="blue" width={9.5} halo={false} />
-              <RopeStroke d="M 196 80 L 224 124 M 224 80 L 196 124" color="red" width={9.5} />
-              <RopeStroke d="M 96 80 L 124 124 M 124 80 L 96 124" color="blue" width={9.5} />
-              <MotionArrow d="M 68 72 L 30 72" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 252 72 L 290 72" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 38 114 L 240 114" color="red" width={12.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 322 114 L 120 114" color="blue" width={12.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 216 84 L 236 144" color="red" width={11.5} />
+              <RopeStroke d="M 236 84 L 216 144" color="red" width={11.5} />
+              <RopeStroke d="M 124 84 L 144 144" color="blue" width={11.5} />
+              <RopeStroke d="M 144 84 L 124 144" color="blue" width={11.5} />
+              <MotionArrow d="M 88 92 L 48 92" variant="teal" prefix={prefix} />
+              <MotionArrow d="M 272 92 L 312 92" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={186} text="Ulangi 2 lilitan biru pada tali merah lalu rapatkan" color="#0F766E" />
             </g>
           );
+        // Final & Step 6: Twin compact X-pattern barrel knots locked together
         return (
           <g>
-            <RopeStroke d="M 24 102 L 124 102" color="red" width={10} halo={false} />
-            <RopeStroke d="M 296 102 L 196 102" color="blue" width={10} halo={false} />
-            <RopeStroke d="M 122 80 L 154 124 M 154 80 L 122 124" color="blue" width={10} />
-            <RopeStroke d="M 166 80 L 198 124 M 198 80 L 166 124" color="red" width={10} />
-            <text x="160" y="168" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Pola Dua X Simetris (Double Fisherman&apos;s Knot)
-            </text>
+            <RopeStroke d="M 32 114 L 178 114" color="red" width={13.5} halo={false} endCaps="start" />
+            <RopeStroke d="M 328 114 L 182 114" color="blue" width={13.5} halo={false} endCaps="start" />
+            {/* Left Blue Double-Wrap Barrel (X face) */}
+            <RopeStroke d="M 136 84 L 166 144" color="blue" width={12} />
+            <RopeStroke d="M 150 84 L 178 144" color="blue" width={12} />
+            <RopeStroke d="M 168 84 L 136 144" color="blue" width={12} />
+            {/* Right Red Double-Wrap Barrel (X face) */}
+            <RopeStroke d="M 192 84 L 222 144" color="red" width={12} />
+            <RopeStroke d="M 206 84 L 234 144" color="red" width={12} />
+            <RopeStroke d="M 224 84 L 192 144" color="red" width={12} />
           </g>
         );
 
-      // 12. SIMPUL TAMBAT (Timber Hitch)
-      case 'simpul-tambat':
-        if (s === 1 || s === 2)
-          return (
-            <g>
-              <BambooPole x1={124} y1={22} x2={124} y2={178} thickness={36} prefix={prefix} />
-              <RopeStroke d="M 142 98 L 288 98" color="blue" width={10} />
-              <RopeStroke d="M 104 98 C 86 98, 86 128, 124 128 L 204 128" color="red" width={10} />
-              <MotionArrow d="M 204 114 C 218 82, 184 78, 174 110" variant="amber" prefix={prefix} />
-            </g>
-          );
-        if (s === 3 || s === 4)
-          return (
-            <g>
-              <BambooPole x1={120} y1={22} x2={120} y2={178} thickness={36} prefix={prefix} />
-              <RopeStroke d="M 138 98 L 290 98" color="blue" width={10} />
-              <RopeStroke d="M 102 98 C 84 98, 84 126, 120 126 L 194 126" color="red" width={10} />
-              {/* 3 twists around itself */}
-              <RopeStroke d="M 146 116 L 154 136 M 162 116 L 170 136 M 178 116 L 186 136" color="red" width={9} />
-              <MotionArrow d="M 222 80 L 278 80" variant="teal" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            <BambooPole x1={116} y1={22} x2={116} y2={178} thickness={38} prefix={prefix} />
-            <RopeStroke d="M 136 96 L 292 96" color="blue" width={10.5} />
-            <RopeStroke d="M 96 96 C 84 96, 84 122, 136 122" color="red" width={10} />
-            <RopeStroke d="M 102 108 L 110 130 M 116 108 L 124 130 M 130 108 L 138 130" color="red" width={9.5} />
-            <text x="160" y="192" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              3 Lilitan Mengunci di Batang Kayu (Timber Hitch)
-            </text>
-          </g>
-        );
-
-      // 13. SIMPUL ERAT (Sheepshank)
+      // =======================================================================
+      // 15. SIMPUL ERAT (Sheepshank)
+      // =======================================================================
       case 'simpul-erat':
         if (s === 1)
           return (
             <g>
-              <RopeStroke d="M 26 70 L 222 70 C 246 70, 246 100, 222 100 L 98 100 C 74 100, 74 130, 98 130 L 294 130" color="blue" width={9.5} halo={false} />
-              <MotionArrow d="M 60 88 L 90 112" variant="teal" prefix={prefix} />
-              <MotionArrow d="M 260 112 L 230 88" variant="amber" prefix={prefix} />
-              <text x="160" y="168" textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
-                Lipat membentuk huruf Z (3 jalur sejajar)
-              </text>
+              <RopeStroke
+                d="M 42 82 L 244 82 C 270 82, 270 114, 244 114 L 116 114 C 90 114, 90 146, 116 146 L 318 146"
+                color="red"
+                width={12.5}
+                halo={false}
+                endCaps="both"
+              />
+              <StepNote x={180} y={190} text="Lipat tali membentuk pola huruf S / Z (3 jalur sejajar)" color="#44403C" />
             </g>
           );
-        if (s <= 4)
+        if (s === 2 || s === 3)
           return (
             <g>
-              <RopeStroke d="M 26 100 L 76 100" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 244 100 L 294 100" color="blue" width={9.5} halo={false} />
-              <RopeStroke d="M 86 76 L 234 76 M 86 100 L 234 100 M 86 124 L 234 124" color="blue" width={9} halo={false} />
-              {/* Left half hitch collar */}
-              <RopeStroke d="M 86 68 C 72 68, 72 132, 86 132" color="red" width={9.5} />
-              <MotionArrow d="M 252 72 Q 236 100, 252 128" variant="amber" prefix={prefix} />
+              <RopeStroke
+                d="M 38 114 L 96 114 M 114 84 L 246 84 C 272 84, 272 114, 246 114 L 114 114 C 88 114, 88 144, 114 144 L 318 144"
+                color="red"
+                width={12}
+                halo={false}
+              />
+              <RopeStroke d="M 98 86 C 114 86, 114 142, 98 142 C 82 142, 82 86, 98 86" color="blue" width={12} />
+              <MotionArrow d="M 102 62 L 102 82" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={190} text="Kunci lengkungan kiri dengan setengah lilitan" color="#0F766E" />
             </g>
           );
+        if (s === 4 || s === 5)
+          return (
+            <g>
+              <RopeStroke d="M 108 86 L 252 86 M 108 114 L 252 114 M 108 142 L 252 142" color="red" width={11.5} halo={false} />
+              <RopeStroke d="M 36 114 L 98 114" color="blue" width={12.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 262 114 L 324 114" color="blue" width={12.5} halo={false} endCaps="end" />
+              <RopeStroke d="M 102 84 C 118 84, 118 144, 102 144 C 86 144, 86 84, 102 84" color="blue" width={12} />
+              <RopeStroke d="M 258 84 C 274 84, 274 144, 258 144 C 242 144, 242 84, 258 84" color="blue" width={12} />
+              <MotionArrow d="M 258 62 L 258 82" variant="amber" prefix={prefix} />
+              <StepNote x={180} y={190} text="Kunci lengkungan kanan dengan setengah lilitan" color="#C2410C" />
+            </g>
+          );
+        // Final & Step 6: Crisp Sheepshank with 3 taut parallel inner strands & twin blue collars
         return (
           <g>
-            <RopeStroke d="M 22 100 L 78 100" color="red" width={10} halo={false} />
-            <RopeStroke d="M 242 100 L 298 100" color="blue" width={10} halo={false} />
-            <RopeStroke d="M 86 76 L 234 76 M 86 100 L 234 100 M 86 124 L 234 124" color="blue" width={9} halo={false} />
-            <RopeStroke d="M 88 68 C 68 68, 68 132, 88 132" color="red" width={10} />
-            <RopeStroke d="M 232 68 C 252 68, 252 132, 232 132" color="red" width={10} />
-            <text x="160" y="170" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Tiga Jalur Pendek Terkunci (Sheepshank)
-            </text>
+            {/* Three taut parallel shortened strands */}
+            <RopeStroke d="M 110 86 L 250 86" color="red" width={12} halo={false} />
+            <RopeStroke d="M 110 114 L 250 114" color="red" width={12} halo={false} />
+            <RopeStroke d="M 110 142 L 250 142" color="red" width={12} halo={false} />
+            {/* End bight ears */}
+            <RopeStroke d="M 112 86 C 84 86, 84 142, 112 142" color="red" width={12} halo={false} />
+            <RopeStroke d="M 248 86 C 276 86, 276 142, 248 142" color="red" width={12} halo={false} />
+            {/* Standing lines + twin blue half-hitch locking collars */}
+            <RopeStroke d="M 32 114 L 96 114" color="blue" width={13} halo={false} endCaps="start" />
+            <RopeStroke d="M 264 114 L 328 114" color="blue" width={13} halo={false} endCaps="end" />
+            <RopeStroke d="M 106 82 C 122 82, 122 146, 106 146 C 92 146, 92 82, 106 82" color="blue" width={12.5} />
+            <RopeStroke d="M 254 82 C 270 82, 270 146, 254 146 C 240 146, 240 82, 254 82" color="blue" width={12.5} />
           </g>
         );
 
-      // 14. SIMPUL UJUNG TALI (Overhand Knot)
-      case 'simpul-ujung-tali':
-        if (s === 1)
-          return (
-            <g>
-              <RopeStroke d="M 40 100 L 164 100" color="blue" width={11.5} halo={false} />
-              <RopeStroke d="M 164 100 L 280 100" color="red" width={11.5} halo={false} />
-              <MotionArrow d="M 254 84 C 216 42, 140 44, 126 86" variant="teal" prefix={prefix} />
-            </g>
-          );
-        if (s === 2)
-          return (
-            <g>
-              <RopeStroke d="M 40 120 L 160 120 C 204 120, 204 54, 158 54 C 114 54, 114 120, 162 120" color="blue" width={11.5} halo={false} />
-              <RopeStroke d="M 142 120 L 246 120" color="red" width={11.5} />
-              <MotionArrow d="M 228 106 Q 198 78, 166 90" variant="amber" prefix={prefix} />
-            </g>
-          );
-        if (s === 3)
-          return (
-            <g>
-              <RopeStroke d="M 40 116 L 146 116 C 188 116, 188 60, 148 60 C 110 60, 110 116, 150 116" color="blue" width={11.5} halo={false} />
-              <RopeStroke d="M 152 94 L 266 94" color="red" width={11.5} />
-              <RopeStroke d="M 118 92 C 122 112, 136 116, 156 116" color="blue" width={11.5} />
-              <MotionArrow d="M 220 76 L 274 76" variant="teal" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            <RopeStroke d="M 32 104 L 136 104" color="blue" width={12} halo={false} />
-            <RopeStroke d="M 184 104 L 288 104" color="red" width={12} halo={false} />
-            <RopeStroke d="M 134 80 C 178 68, 194 126, 152 126 C 122 126, 122 80, 162 82" color="red" width={12} />
-            <RopeStroke d="M 132 104 C 148 104, 154 90, 168 88" color="blue" width={12} />
-            <text x="160" y="168" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Penahan Sederhana (Overhand Knot)
-            </text>
-          </g>
-        );
-
-      // 15. SIMPUL KURSI (Bowline on a Bight)
+      // =======================================================================
+      // 16. SIMPUL KURSI (Bowline on a Bight — twin fixed loops)
+      // =======================================================================
       case 'simpul-kursi':
         if (s <= 3)
           return (
             <g>
-              <RopeStroke d="M 152 18 L 152 72 M 166 18 L 166 72" color="blue" width={8.5} halo={false} />
-              <RopeStroke d="M 132 76 C 132 108, 188 108, 188 76 C 188 52, 132 52, 132 76" color="blue" width={8.5} />
-              <RopeStroke d="M 142 102 C 110 124, 118 168, 160 168 C 202 168, 210 124, 178 102" color="red" width={9} />
-              <MotionArrow d="M 160 88 C 218 88, 224 150, 184 166" variant="amber" prefix={prefix} />
+              <RopeStroke d="M 172 24 L 172 152 C 172 184, 214 184, 214 152 L 214 100" color="blue" width={11} halo={false} endCaps="start" />
+              <RopeStroke d="M 188 24 L 188 148 C 188 172, 224 172, 224 144" color="red" width={11} halo={false} endCaps="start" />
+              {s >= 2 && (
+                <RopeStroke d="M 156 88 C 156 62, 212 62, 212 88 C 212 114, 156 114, 156 88" color="blue" width={11} />
+              )}
+              <MotionArrow d={s === 1 ? 'M 196 172 L 196 112' : 'M 198 104 L 198 54'} variant="teal" prefix={prefix} />
+              <StepNote
+                x={180}
+                y={208}
+                text={s === 1 ? 'Lipat tali membentuk bight panjang' : s === 2 ? 'Buat lubang kecil dengan untai ganda' : 'Masukkan puncak lengkungan dari bawah ke atas'}
+              />
             </g>
           );
         if (s === 4 || s === 5)
           return (
             <g>
-              <RopeStroke d="M 152 18 L 152 72 M 166 18 L 166 72" color="blue" width={8.5} halo={false} />
-              {/* Twin loops */}
-              <RopeStroke d="M 142 98 C 82 108, 82 174, 142 164" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 178 98 C 238 108, 238 174, 178 164" color="red" width={9.5} halo={false} />
-              {/* Collar pulled up */}
-              <RopeStroke d="M 126 78 C 148 96, 172 96, 194 78" color="blue" width={10} />
-              <MotionArrow d="M 160 132 L 160 64" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 172 24 L 172 96 M 188 24 L 188 96" color="blue" width={11} halo={false} />
+              <RopeStroke d="M 168 104 C 98 112, 92 188, 156 188 C 184 188, 184 134, 174 106" color="red" width={12} halo={false} />
+              <RopeStroke d="M 192 104 C 262 112, 268 188, 204 188 C 176 188, 176 134, 186 106" color="red" width={12} halo={false} />
+              <RopeStroke d="M 148 98 C 166 114, 194 114, 212 98" color="blue" width={12} />
+              <MotionArrow d={s === 4 ? 'M 180 54 L 180 144' : 'M 180 144 L 180 86'} variant="amber" prefix={prefix} />
+              <StepNote
+                x={180}
+                y={212}
+                text={s === 4 ? 'Buka puncak bight dan selubungkan ke bawah kedua kolong' : 'Tarik puncak naik mengunci leher simpul'}
+                color="#C2410C"
+              />
             </g>
           );
+        // Final & Step 6: Symmetric twin fixed loops with central blue collar
         return (
           <g>
-            <RopeStroke d="M 152 18 L 152 68 M 168 18 L 168 68" color="blue" width={9} halo={false} />
-            {/* Twin fixed loops */}
-            <RopeStroke d="M 146 96 C 68 96, 68 172, 146 164 C 156 162, 156 112, 152 96" color="red" width={9.5} halo={false} />
-            <RopeStroke d="M 174 96 C 252 96, 252 172, 174 164 C 164 162, 164 112, 168 96" color="red" width={9.5} halo={false} />
-            {/* Locking collar */}
-            <RopeStroke d="M 134 72 L 186 72 M 138 86 L 182 86" color="blue" width={10} />
-            <text x="160" y="192" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              Dua Lingkaran Tetap Seimbang (Bowline on a Bight)
-            </text>
+            {/* Twin top standing legs */}
+            <RopeStroke d="M 171 20 L 171 84" color="blue" width={11.5} halo={false} endCaps="start" />
+            <RopeStroke d="M 189 20 L 189 84" color="blue" width={11.5} halo={false} endCaps="start" />
+            {/* Left & Right symmetric fixed loops */}
+            <RopeStroke d="M 170 98 C 88 102, 86 194, 152 194 C 184 194, 184 132, 174 100" color="red" width={12.5} halo={false} />
+            <RopeStroke d="M 190 98 C 272 102, 274 194, 208 194 C 176 194, 176 132, 186 100" color="red" width={12.5} halo={false} />
+            {/* Locking central collar */}
+            <RopeStroke d="M 152 78 C 152 112, 208 112, 208 78 C 208 58, 152 58, 152 78" color="blue" width={12} />
+            <RopeStroke d="M 156 98 L 204 98" color="red" width={11.5} />
           </g>
         );
 
-      // 16. SIMPUL PENGATUR TENDA (Taut-Line Hitch)
+      // =======================================================================
+      // 17. SIMPUL PENGATUR TENDA (Taut-Line Hitch on angled tent stake)
+      // =======================================================================
       case 'simpul-pengatur-tenda':
         if (s <= 3)
           return (
             <g>
-              <BambooPole x1={264} y1={42} x2={244} y2={168} thickness={18} prefix={prefix} nodes={[]} />
-              <RopeStroke d="M 28 76 L 254 114 C 266 120, 256 138, 240 130 L 150 100" color="blue" width={9.5} halo={false} />
-              {/* 2 inner coils */}
-              <RopeStroke d="M 176 88 L 166 112 M 192 92 L 182 116" color="red" width={9} />
-              <MotionArrow d="M 164 82 Q 134 62, 114 82" variant="amber" prefix={prefix} />
+              <BambooPole x1={302} y1={52} x2={276} y2={184} thickness={22} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 38 96 L 288 96 C 314 96, 314 134, 286 134 L 186 134" color="blue" width={12.5} halo={false} endCaps="start" />
+              {s >= 2 && <RopeStroke d="M 186 84 L 186 136" color="red" width={11} />}
+              {s >= 3 && <RopeStroke d="M 170 84 L 170 136" color="red" width={11} />}
+              <MotionArrow d={s === 1 ? 'M 256 148 L 194 148' : 'M 178 68 Q 160 72, 166 106'} variant="teal" prefix={prefix} />
+              <StepNote
+                x={168}
+                y={196}
+                text={s === 1 ? 'Lingkarkan tali mengelilingi pasak tenda' : s === 2 ? 'Buat lilitan pertama di dalam kolong' : 'Tambahkan lilitan kedua sejajar di dalam kolong'}
+              />
             </g>
           );
         if (s === 4 || s === 5)
           return (
             <g>
-              <BambooPole x1={264} y1={42} x2={244} y2={168} thickness={18} prefix={prefix} nodes={[]} />
-              <RopeStroke d="M 28 76 L 254 114 C 266 120, 256 138, 240 130 L 156 102" color="blue" width={9.5} halo={false} />
-              <RopeStroke d="M 178 88 L 168 112 M 192 92 L 182 116" color="red" width={9} />
-              {/* Outer locking half hitch */}
-              <RopeStroke d="M 142 78 L 132 102" color="red" width={9} />
-              <MotionArrow d="M 118 66 L 168 78" variant="teal" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            <BambooPole x1={268} y1={42} x2={248} y2={168} thickness={18} prefix={prefix} nodes={[]} />
-            <RopeStroke d="M 26 78 L 258 114 C 270 120, 260 138, 244 130 L 160 104" color="blue" width={9.5} halo={false} />
-            <RopeStroke d="M 182 90 L 172 114 M 196 94 L 186 118 M 148 80 L 138 104" color="red" width={9} />
-            <MotionArrow d="M 120 62 L 184 78" variant="teal" prefix={prefix} />
-            <text x="148" y="176" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              2 Lilitan Dalam + 1 Kunci Luar (Taut-Line Hitch)
-            </text>
-          </g>
-        );
-
-      // 17. SIMPUL PRUSIK (Prusik Knot)
-      case 'simpul-prusik':
-        if (s <= 2)
-          return (
-            <g>
-              <RopeStroke d="M 24 72 L 296 72" color="blue" width={14} halo={false} />
-              <RopeStroke d="M 134 56 L 134 110 M 186 56 L 186 110" color="red" width={8} />
-              <RopeStroke d="M 134 110 L 186 110" color="red" width={8} />
-              <RopeStroke d="M 146 110 L 146 168 C 146 180, 174 180, 174 168 L 174 110" color="red" width={8} />
-              <MotionArrow d="M 160 148 C 218 130, 218 46, 178 48" variant="amber" prefix={prefix} />
-            </g>
-          );
-        if (s <= 4)
-          return (
-            <g>
-              <RopeStroke d="M 24 72 L 296 72" color="blue" width={14} halo={false} />
-              {[124, 138, 182, 196].map((x) => (
-                <RopeStroke key={x} d={`M ${x} 54 L ${x} 92`} color="red" width={7.5} />
-              ))}
-              <RopeStroke d="M 122 92 L 198 92" color="red" width={8} />
-              <RopeStroke d="M 148 92 L 148 164 C 148 176, 172 176, 172 164 L 172 92" color="red" width={8} />
-              <MotionArrow d="M 160 132 L 160 166" variant="teal" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            {/* Final 3-wrap Prusik (6 parallel bars + bridge) */}
-            <RopeStroke d="M 22 72 L 298 72" color="blue" width={14} halo={false} />
-            {[114, 126, 138, 182, 194, 206].map((x) => (
-              <RopeStroke key={x} d={`M ${x} 54 L ${x} 92`} color="red" width={7.5} />
-            ))}
-            <RopeStroke d="M 110 92 L 210 92" color="red" width={8} />
-            <RopeStroke d="M 150 92 L 150 156 C 150 168, 170 168, 170 156 L 170 92" color="red" width={8} />
-            <text x="160" y="190" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              3 Lilitan Simetris Mengunci Gesek (Prusik Knot)
-            </text>
-          </g>
-        );
-
-      // 18. SIMPUL DUA SETENGAH LILIT (Two Half Hitches)
-      case 'simpul-dua-setengah-lilit':
-        if (s === 1 || s === 2)
-          return (
-            <g>
-              <BambooPole x1={82} y1={24} x2={82} y2={176} thickness={32} prefix={prefix} />
-              <RopeStroke d="M 64 90 C 48 90, 48 118, 82 118 L 288 118" color="blue" width={10} />
-              <RopeStroke d="M 100 90 L 172 90 C 194 90, 194 134, 168 134" color="red" width={10} />
-              <MotionArrow d="M 176 144 Q 204 120, 186 92" variant="teal" prefix={prefix} />
-            </g>
-          );
-        if (s === 3 || s === 4)
-          return (
-            <g>
-              <BambooPole x1={82} y1={24} x2={82} y2={176} thickness={32} prefix={prefix} />
-              <RopeStroke d="M 64 96 C 48 96, 48 118, 82 118 L 290 118" color="blue" width={10} />
-              <RopeStroke d="M 148 96 L 148 136" color="red" width={10} />
-              <RopeStroke d="M 150 98 L 204 98 C 222 98, 222 136, 196 136" color="red" width={10} />
-              <MotionArrow d="M 206 146 Q 230 120, 212 96" variant="amber" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            <BambooPole x1={82} y1={24} x2={82} y2={176} thickness={32} prefix={prefix} />
-            <RopeStroke d="M 64 98 C 48 98, 48 118, 82 118 L 292 118" color="blue" width={10.5} />
-            <RopeStroke d="M 146 94 L 146 136 M 176 94 L 176 136" color="red" width={10} />
-            <RopeStroke d="M 140 100 L 184 100" color="red" width={9.5} />
-            <RopeStroke d="M 176 134 L 222 152" color="red" width={9.5} />
-            <text x="176" y="182" textAnchor="middle" fontSize="10" fontWeight="700" fill="#0F766E">
-              Dua Setengah Lilit Searah (Two Half Hitches)
-            </text>
-          </g>
-        );
-
-      // 19. SIMPUL RANTAI (Chain Sinnet)
-      case 'simpul-rantai':
-        if (s === 1 || s === 2)
-          return (
-            <g>
-              <RopeStroke d="M 32 104 L 96 104 C 134 104, 134 68, 96 68 C 72 68, 72 132, 108 132" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 108 132 L 154 96 C 186 72, 206 122, 166 122 L 284 122" color="blue" width={9.5} />
-              <MotionArrow d="M 188 86 L 234 86" variant="teal" prefix={prefix} />
-            </g>
-          );
-        if (s === 3 || s === 4)
-          return (
-            <g>
-              {[58, 102, 146, 190].map((x, idx) => (
-                <RopeStroke
-                  key={x}
-                  d={`M ${x} 82 C ${x + 34} 68, ${x + 34} 132, ${x} 118 C ${x - 16} 110, ${x - 16} 90, ${x} 82`}
-                  color={idx % 2 === 0 ? 'red' : 'blue'}
-                  width={9}
-                />
-              ))}
-              <RopeStroke d="M 222 100 L 292 100" color="blue" width={9} />
-              <MotionArrow d="M 244 80 L 284 80" variant="amber" prefix={prefix} />
-            </g>
-          );
-        return (
-          <g>
-            {[46, 86, 126, 166, 206, 246].map((x, idx) => (
-              <RopeStroke
-                key={x}
-                d={`M ${x} 82 C ${x + 32} 70, ${x + 32} 130, ${x} 118 C ${x - 14} 110, ${x - 14} 90, ${x} 82`}
-                color={idx % 2 === 0 ? 'red' : 'blue'}
-                width={9}
+              <BambooPole x1={302} y1={52} x2={276} y2={184} thickness={22} prefix={prefix} nodes={[]} />
+              <RopeStroke d="M 38 98 L 288 98 C 314 98, 314 136, 286 136 L 184 136" color="blue" width={12.5} halo={false} endCaps="start" />
+              <RopeStroke d="M 184 84 L 184 136" color="red" width={11} />
+              <RopeStroke d="M 168 84 L 168 136" color="red" width={11} />
+              <RopeStroke d="M 168 84 L 140 84 C 132 84, 132 116, 142 116" color="red" width={11} endCaps="end" />
+              <MotionArrow d="M 122 100 L 94 100" variant="amber" prefix={prefix} />
+              <StepNote
+                x={168}
+                y={196}
+                text={s === 4 ? 'Bawa ujung merah melangkah keluar di atas lilitan' : 'Buat 1 setengah lilitan pengunci di luar'}
+                color="#C2410C"
               />
-            ))}
-            <RopeStroke d="M 262 100 L 298 100" color="red" width={9} />
-            <text x="160" y="168" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Rangkaian Mata Rantai Rapi (Chain Sinnet)
-            </text>
+            </g>
+          );
+        // Final & Step 6: Textbook Taut-Line Hitch gripping tent guyline + angled 3D stake
+        return (
+          <g>
+            {/* Ground reference line */}
+            <line x1={236} y1={174} x2={334} y2={174} stroke="#A8A29E" strokeWidth={1.8} strokeDasharray="5 4" />
+            <BambooPole x1={304} y1={48} x2={276} y2={186} thickness={22} prefix={prefix} nodes={[]} />
+            <RopeStroke d="M 34 98 L 290 98 C 314 98, 314 138, 286 138 L 194 138" color="blue" width={13} halo={false} endCaps="start" />
+            {/* 2 inner friction turns + 1 outer locking half hitch */}
+            <RopeStroke d="M 192 84 L 192 138" color="red" width={11.5} />
+            <RopeStroke d="M 176 84 L 176 138" color="red" width={11.5} />
+            <RopeStroke d="M 148 84 L 148 118" color="red" width={11.5} />
+            <RopeStroke d="M 176 84 C 164 78, 156 78, 148 84" color="red" width={11.5} />
+            <RopeStroke d="M 148 118 L 116 128" color="red" width={11} endCaps="end" />
+            <MotionArrow d="M 126 62 L 198 62" variant="teal" prefix={prefix} />
+            {!isFinal && <StepNote x={164} y={48} text="Geser atur tegangan tali tenda" color="#0F766E" />}
           </g>
         );
 
-      // 20. SIMPUL TURKI (Turk's Head Knot)
+      // =======================================================================
+      // 18. SIMPUL PRUSIK (Prusik Knot — 3-wrap friction hitch on main rope)
+      // =======================================================================
+      case 'simpul-prusik':
+        if (s === 1)
+          return (
+            <g>
+              <RopeStroke d="M 34 78 L 326 78" color="blue" width={17} halo={false} endCaps="both" />
+              <RopeStroke d="M 148 122 C 148 188, 212 188, 212 122 C 212 104, 148 104, 148 122" color="red" width={9.5} halo={false} />
+              <MotionArrow d="M 180 104 L 180 48" variant="teal" prefix={prefix} />
+              <StepNote x={180} y={208} text="Siapkan tali utama (biru) & lingkaran prusik (merah)" color="#44403C" />
+            </g>
+          );
+        if (s >= 2 && s <= 5) {
+          const wraps = s === 2 ? 1 : s === 3 ? 2 : 3;
+          const xs = wraps === 1 ? [154, 206] : wraps === 2 ? [144, 160, 200, 216] : [134, 148, 162, 198, 212, 226];
+          return (
+            <g>
+              <RopeStroke d="M 34 86 L 326 86" color="blue" width={17} halo={false} endCaps="both" />
+              {xs.map((x) => (
+                <RopeStroke key={x} d={`M ${x} 66 L ${x} 106`} color="red" width={9.5} />
+              ))}
+              {/* Hanging bottom loop */}
+              <RopeStroke d="M 170 108 L 170 170 C 170 186, 190 186, 190 170 L 190 108" color="red" width={9.5} />
+              <RopeStroke d="M 126 108 L 234 108" color="red" width={10} />
+              <StepNote
+                x={180}
+                y={208}
+                text={
+                  s === 2
+                    ? 'Lilitan pertama (seperti Simpul Jangkar)'
+                    : s === 3
+                    ? 'Tambahkan lilitan kedua di bagian dalam'
+                    : s === 4
+                    ? 'Tambahkan lilitan ketiga sejajar'
+                    : 'Susun seluruh 3 pasang lilitan rapi tanpa tumpang tindih'
+                }
+                color="#0F766E"
+              />
+            </g>
+          );
+        }
+        // Final & Step 6: Crisp 3-wrap Prusik Knot around thick horizontal blue main rope
+        return (
+          <g>
+            {/* Top peeks behind main blue rope */}
+            {[132, 146, 160, 200, 214, 228].map((x) => (
+              <RopeStroke key={`b-${x}`} d={`M ${x} 64 L ${x} 76`} color="red" width={9.5} halo={false} />
+            ))}
+            {/* Thick blue main rope */}
+            <RopeStroke d="M 32 86 L 328 86" color="blue" width={18} halo={false} endCaps="both" />
+            {/* 3 symmetrical red wraps hugging front of main rope */}
+            {[132, 146, 160, 200, 214, 228].map((x) => (
+              <RopeStroke key={`f-${x}`} d={`M ${x} 66 L ${x} 108`} color="red" width={10} />
+            ))}
+            {/* Hanging Prusik loop below */}
+            <RopeStroke d="M 168 108 L 168 182 C 168 202, 192 202, 192 182 L 192 108" color="red" width={10} />
+            {/* Bridge locking collar */}
+            <RopeStroke d="M 124 110 C 156 114, 204 114, 236 110" color="red" width={10.5} />
+          </g>
+        );
+
+      // =======================================================================
+      // 19. SIMPUL RANTAI (Chain Sinnet — braided quick-release chain)
+      // =======================================================================
+      case 'simpul-rantai': {
+        const count = s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : s === 4 ? 4 : 5;
+        const startX = 66;
+        const gap = 46;
+        return (
+          <g>
+            <RopeStroke d="M 30 112 L 66 112" color="blue" width={12.5} halo={false} endCaps="start" />
+            {Array.from({ length: count }).map((_, idx) => {
+              const x = startX + idx * gap;
+              return (
+                <g key={idx}>
+                  <RopeStroke
+                    d={`M ${x} 112 C ${x + 12} 76, ${x + 42} 76, ${x + 50} 112 C ${x + 42} 148, ${x + 12} 148, ${x} 112`}
+                    color={idx % 2 === 0 ? 'red' : 'blue'}
+                    width={11.5}
+                  />
+                </g>
+              );
+            })}
+            {/* Final locking tail */}
+            <RopeStroke
+              d={`M ${startX + count * gap - 6} 112 L ${Math.min(330, startX + count * gap + 42)} 112`}
+              color="red"
+              width={12}
+              endCaps="end"
+            />
+            {!isFinal && (
+              <>
+                <MotionArrow
+                  d={`M ${startX + count * gap - 22} 74 Q ${startX + count * gap + 8} 60, ${startX + count * gap + 22} 92`}
+                  variant="teal"
+                  prefix={prefix}
+                />
+                <StepNote
+                  x={180}
+                  y={186}
+                  text={
+                    s === 1
+                      ? 'Awali dengan Simpul Hidup (Slip Knot)'
+                      : s < 5
+                      ? `Tarik lengkungan baru melalui kolong (${count} mata rantai)`
+                      : 'Kunci mata rantai terakhir agar tidak terurai'
+                  }
+                  color="#0F766E"
+                />
+              </>
+            )}
+          </g>
+        );
+      }
+
+      // =======================================================================
+      // 20. SIMPUL TURKI (Turk's Head Knot — 3-lead woven ring / woggle)
+      // =======================================================================
       case 'simpul-turki':
         if (s <= 2)
           return (
             <g>
-              <ellipse cx="160" cy="100" rx="68" ry="52" fill="none" stroke="#CBD5E1" strokeWidth="10" strokeDasharray="5 4" />
-              <RopeStroke d="M 96 76 C 122 46, 198 46, 224 124" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 96 124 C 122 154, 198 154, 224 76" color="blue" width={9.5} />
-              <MotionArrow d="M 226 66 C 254 90, 248 134, 212 146" variant="teal" prefix={prefix} />
+              <RopeStroke d="M 106 112 C 106 54, 254 54, 254 112 C 254 170, 106 170, 106 112" color="blue" width={13} halo={false} />
+              {s === 2 && (
+                <RopeStroke d="M 124 76 C 172 134, 188 134, 236 76" color="red" width={13} />
+              )}
+              <MotionArrow d="M 180 42 Q 248 48, 266 96" variant="teal" prefix={prefix} />
+              <StepNote
+                x={180}
+                y={204}
+                text={s === 1 ? 'Lilitkan tali membentuk 2 putaran silang' : 'Bentuk pola atas-bawah pertama pada persilangan'}
+              />
             </g>
           );
-        if (s <= 4)
+        if (s === 3 || s === 4)
           return (
             <g>
-              {/* 3-bight weave ring in progress */}
-              <RopeStroke d="M 160 40 C 218 40, 228 118, 184 148 C 140 174, 88 128, 108 78" color="red" width={9.5} halo={false} />
-              <RopeStroke d="M 108 78 C 128 32, 206 54, 212 108 C 218 154, 134 166, 102 122" color="blue" width={9.5} />
-              <RopeStroke d="M 102 122 C 84 88, 124 40, 160 40" color="red" width={9.5} />
-              <MotionArrow d="M 160 32 L 198 42" variant="amber" prefix={prefix} />
+              <RopeStroke d="M 106 112 C 106 52, 254 52, 254 112 C 254 172, 106 172, 106 112" color="blue" width={12.5} halo={false} />
+              <RopeStroke d="M 122 76 C 172 136, 188 136, 238 76" color="red" width={12.5} />
+              <RopeStroke d="M 122 148 C 172 88, 188 88, 238 148" color="red" width={12.5} />
+              {s === 4 && (
+                <RopeStroke d="M 152 60 C 180 112, 180 112, 152 164" color="blue" width={12.5} />
+              )}
+              <StepNote
+                x={180}
+                y={204}
+                text={s === 3 ? 'Putar ke sisi belakang membentuk lengkungan balik' : 'Anyam bergantian atas-bawah mengelilingi cincin'}
+                color="#0F766E"
+              />
             </g>
           );
+        // Final & Steps 5–6: Woven decorative 3D Turk's Head Woggle Ring
         return (
           <g>
-            {/* Completed Turk's Head Woggle Ring */}
-            <circle cx="160" cy="96" r="56" fill="none" stroke="#064E3B" strokeWidth="26" />
-            <circle cx="160" cy="96" r="56" fill="none" stroke="#F8FAFC" strokeWidth="14" />
-            {[0, 60, 120, 180, 240, 300].map((deg, idx) => {
-              const rad = (deg * Math.PI) / 180;
-              const rad2 = ((deg + 52) * Math.PI) / 180;
-              const x1 = 160 + Math.cos(rad) * 48;
-              const y1 = 96 + Math.sin(rad) * 48;
-              const x2 = 160 + Math.cos(rad2) * 64;
-              const y2 = 96 + Math.sin(rad2) * 64;
-              return (
-                <RopeStroke
-                  key={deg}
-                  d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${(160 + Math.cos(rad + 0.45) * 68).toFixed(1)} ${(96 + Math.sin(rad + 0.45) * 68).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`}
-                  color={idx % 2 === 0 ? 'red' : 'blue'}
-                  width={8.5}
-                />
-              );
-            })}
-            <text x="160" y="184" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#0F766E">
-              Cincin Anyaman Over–Under (Turk&apos;s Head Knot)
-            </text>
+            {/* Outer braided ring base */}
+            <RopeStroke d="M 98 112 C 98 44, 262 44, 262 112 C 262 180, 98 180, 98 112" color="natural" width={13.5} halo={false} />
+            {/* Inner woven ring */}
+            <RopeStroke d="M 124 112 C 124 68, 236 68, 236 112 C 236 156, 124 156, 124 112" color="red" width={12} />
+            {/* Alternating basketweave over-under diagonal braids */}
+            <RopeStroke d="M 118 76 C 154 110, 166 114, 154 152" color="natural" width={12} />
+            <RopeStroke d="M 242 76 C 206 110, 194 114, 206 152" color="natural" width={12} />
+            <RopeStroke d="M 148 64 C 176 92, 184 92, 212 64" color="red" width={11.5} />
+            <RopeStroke d="M 148 160 C 176 132, 184 132, 212 160" color="red" width={11.5} />
+            {!isFinal && (
+              <StepNote
+                x={180}
+                y={208}
+                text={s === 5 ? 'Gandakan alur anyaman sejajar (2–3 lapis)' : 'Rapikan tegangan & sembunyikan ujung di dalam'}
+                color="#0F766E"
+              />
+            )}
           </g>
         );
     }
@@ -934,14 +1408,13 @@ export const KnotStepIllustration: React.FC<KnotStepIllustrationProps> = ({
 
   return (
     <svg
-      viewBox="0 0 320 200"
+      viewBox="0 0 360 225"
       className={className}
       role="img"
-      aria-label={`Diagram teknis ${knotId} langkah ${step}`}
+      aria-label={`Ilustrasi ${knotId} ${step === 'final' ? 'hasil akhir' : `langkah ${step}`}`}
     >
       <TechnicalSvgDefs prefix={prefix} />
-      <rect width="320" height="200" fill="#F8FAFC" />
-      <rect width="320" height="200" fill={`url(#${prefix}-grid)`} opacity={0.55} />
+      <rect width="360" height="225" fill="#FCFBF7" />
       {renderContent()}
     </svg>
   );
