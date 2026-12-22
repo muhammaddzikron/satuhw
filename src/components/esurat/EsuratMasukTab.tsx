@@ -11,6 +11,7 @@ import {
 import { deleteEsuratMasuk, saveEsuratMasuk } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
 import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
+import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
 interface Props {
   items: EsuratMasuk[];
@@ -283,17 +284,30 @@ export const EsuratMasukTab: React.FC<Props> = ({
               <label className="mb-1 block text-xs font-semibold text-slate-700">Perihal *</label>
               <input required type="text" value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-3">
+              <EsuratPdfDriveField
+                label="Dokumen Surat Masuk (Upload PDF ke Drive / Tautan Google Drive)"
+                value={form.drive_url}
+                fileName={form.drive_file_name}
+                onChangeUrl={(url) => setForm((prev) => ({ ...prev, drive_url: url }))}
+                onChangeFileName={(name) => setForm((prev) => ({ ...prev, drive_file_name: name }))}
+                category="masuk"
+                folderUrl={defaultDriveFolderUrl}
+                folderLinkLabel="Buka Folder Masuk"
+                prefixHint={form.nomor_surat || 'SuratMasuk'}
+                placeholder="https://drive.google.com/file/d/..."
+                onNotify={onNotify}
+                disabled={saving}
+              />
               <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-slate-700">Tautan Google Drive Dokumen</label>
-                  {defaultDriveFolderUrl && <a href={defaultDriveFolderUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] font-semibold text-emerald-700 hover:underline">Buka Folder Masuk</a>}
-                </div>
-                <input type="url" value={form.drive_url} onChange={(e) => setForm({ ...form, drive_url: e.target.value })} placeholder="https://drive.google.com/file/d/..." className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Nama File (Opsional)</label>
-                <input type="text" value={form.drive_file_name} onChange={(e) => setForm({ ...form, drive_file_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Nama File PDF (Opsional)</label>
+                <input
+                  type="text"
+                  value={form.drive_file_name}
+                  onChange={(e) => setForm({ ...form, drive_file_name: e.target.value })}
+                  placeholder="Terisi otomatis setelah unggah PDF"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
               </div>
             </div>
             <div>

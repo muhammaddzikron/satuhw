@@ -173,7 +173,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
-        {activeTab === 'masuk' && <EsuratMasukTab items={bundle.masuk} currentUser={currentUser} defaultDriveFolderUrl={bundle.konfigurasi.folder_drive_masuk_url} onRefresh={refresh} onNotify={notify} />}
+        {activeTab === 'masuk' && <EsuratMasukTab items={bundle.masuk} currentUser={currentUser} defaultDriveFolderUrl={bundle.konfigurasi.folder_drive_masuk_url || bundle.konfigurasi.folder_drive_utama_url} onRefresh={refresh} onNotify={notify} />}
         {activeTab === 'keluar' && (
           <EsuratKeluarTab
             items={bundle.keluar}
@@ -194,6 +194,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
             items={bundle.distribusi}
             penerima={bundle.penerima}
             keluarItems={bundle.keluar}
+            defaultDriveFolderUrl={bundle.konfigurasi.folder_drive_keluar_url || bundle.konfigurasi.folder_drive_utama_url}
             currentUser={currentUser}
             onRefresh={refresh}
             onNotify={notify}

@@ -362,6 +362,10 @@ function doPost(e) {
       return handleUploadImage(data);
     }
 
+    if (action == 'uploadEsuratPdf' || action == 'uploadPdf' || action == 'uploadDocument') {
+      return handleUploadDocument(data);
+    }
+
     if (action == 'deleteKwardaPtmaItem') {
       return handleDeleteKwardaPtmaItem(data.type, data.id);
     }
@@ -2991,12 +2995,17 @@ function ensureDriveUrlIfBase64(val, prefix, nameHint, subFolderName, explicitFo
     else if (mimeType === 'audio/wav' || mimeType === 'audio/wave') extension = '.wav';
     else if (mimeType === 'audio/mp4' || mimeType === 'audio/m4a' || mimeType === 'audio/x-m4a') extension = '.m4a';
     else if (mimeType === 'audio/ogg') extension = '.ogg';
+    else if (mimeType === 'application/pdf') extension = '.pdf';
 
     var cleanPrefix = (prefix || 'HW').toString().replace(/[^a-zA-Z0-9_-]/g, '_');
     var cleanHint = (nameHint || 'file').toString().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
     var timestamp = new Date().getTime().toString();
     var fileName = cleanPrefix + "_" + cleanHint + "_" + timestamp + extension;
-    return uploadBase64ToDrive(val, fileName, subFolderName || cleanPrefix, explicitFolderId || '');
+    var uploadedMeta = uploadBase64ToDriveWithMeta(val, fileName, subFolderName || cleanPrefix, explicitFolderId || '');
+    if (mimeType === 'application/pdf') {
+      return "https://drive.google.com/file/d/" + uploadedMeta.fileId + "/view";
+    }
+    return uploadedMeta.url;
   } catch (err) {
     try { Logger.log('ensureDriveUrlIfBase64 error: ' + err); } catch (e) {}
     return val;
@@ -3032,6 +3041,52 @@ function handleUploadImage(data) {
     success: true,
     url: meta.url,
     previewUrl: meta.previewUrl,
+    driveUrl: meta.driveUrl,
+    fileId: meta.fileId,
+    folderId: meta.folderId,
+    fileName: meta.fileName
+  });
+}
+
+function handleUploadDocument(data) {
+  var base64Data = data.fileData || data.pdfData || data.documentData || data.base64 || data.dataUrl || data.imageData || "";
+  if (!isBase64DataUrl(base64Data)) {
+    return responseError("Data dokumen PDF base64 tidak valid untuk diunggah ke Google Drive.");
+  }
+
+  var mimeType = (base64Data.split(';base64,')[0].split(':')[1] || data.mimeType || 'application/pdf').toString().trim().toLowerCase();
+  var extension = '.pdf';
+  if (mimeType !== 'application/pdf') {
+    if (mimeType === 'image/png') extension = '.png';
+    else if (mimeType === 'image/jpeg' || mimeType === 'image/jpg') extension = '.jpg';
+    else if (mimeType === 'application/msword') extension = '.doc';
+    else if (mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') extension = '.docx';
+  }
+
+  var rawFileName = (data.fileName || ('ESurat_' + new Date().getTime() + extension)).toString().trim();
+  rawFileName = rawFileName.replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, '_');
+  if (!rawFileName) {
+    rawFileName = 'ESurat_' + new Date().getTime() + extension;
+  }
+  if (mimeType === 'application/pdf' && rawFileName.toLowerCase().slice(-4) !== '.pdf') {
+    rawFileName = rawFileName + '.pdf';
+  } else if (rawFileName.indexOf('.') === -1) {
+    rawFileName = rawFileName + extension;
+  }
+
+  var folderName = (data.folder || 'E-Surat').toString().trim();
+  var folderId = (data.folderId || '').toString().trim();
+
+  var meta = uploadBase64ToDriveWithMeta(base64Data, rawFileName, folderName, folderId);
+  var viewUrl = "https://drive.google.com/file/d/" + meta.fileId + "/view";
+  var downloadUrl = "https://drive.google.com/uc?export=download&id=" + meta.fileId;
+
+  return responseOk({
+    success: true,
+    url: viewUrl,
+    viewUrl: viewUrl,
+    previewUrl: viewUrl,
+    downloadUrl: downloadUrl,
     driveUrl: meta.driveUrl,
     fileId: meta.fileId,
     folderId: meta.folderId,

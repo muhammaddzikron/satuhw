@@ -49,9 +49,11 @@ import {
   EsuratPengajuan,
   EsuratPengajuanStatus,
   EsuratTargetScope,
+  extractGoogleDriveFolderId,
   formatOfficialLetterNumber,
   generatePengajuanNumber,
   getEsuratOrgCodeVariants,
+  getGoogleDriveDownloadUrl,
   getTodayIsoDate,
   isValidSafeHttpUrl,
   monthToRoman,
@@ -2021,4 +2023,170 @@ export async function deleteEsuratDistribusi(record: EsuratDistribusi, user?: Us
   });
   broadcastEsuratSync({ entity: 'distribusi', id: record.id });
 }
+
+export type EsuratPdfUploadCategory = 'pengajuan' | 'masuk' | 'keluar' | 'hasil' | 'distribusi';
+
+export const ESURAT_PDF_MAX_SIZE_MB = 10;
+
+export interface EsuratPdfUploadResult {
+  url: string;
+  downloadUrl: string;
+  fileId: string;
+  fileName: string;
+  folderId: string;
+  sizeBytes: number;
+}
+
+const ESURAT_UPLOAD_FOLDER_MAP: Record<EsuratPdfUploadCategory, string> = {
+  pengajuan: 'E-Surat/Pengajuan',
+  masuk: 'E-Surat/Surat_Masuk',
+  keluar: 'E-Surat/Surat_Keluar',
+  hasil: 'E-Surat/Hasil_Pengajuan',
+  distribusi: 'E-Surat/Distribusi',
+};
+
+const readFileAsPdfDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = typeof reader.result === 'string' ? reader.result : '';
+      if (!raw || !raw.includes(';base64,')) {
+        reject(new Error('Gagal membaca berkas PDF. Silakan pilih ulang berkas.'));
+        return;
+      }
+      const base64Body = raw.split(';base64,')[1] || '';
+      if (!base64Body) {
+        reject(new Error('Isi berkas PDF kosong atau tidak dapat dibaca.'));
+        return;
+      }
+      resolve(`data:application/pdf;base64,${base64Body}`);
+    };
+    reader.onerror = () => {
+      reject(new Error('Gagal membaca berkas PDF dari perangkat Anda.'));
+    };
+    reader.readAsDataURL(file);
+  });
+
+const buildSafeEsuratPdfFileName = (originalName: string, prefixHint?: string): string => {
+  const cleanedOrig = String(originalName || '')
+    .trim()
+    .replace(/\.pdf$/i, '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 72);
+
+  const cleanedPrefix = String(prefixHint || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+
+  const baseName = cleanedOrig || 'Dokumen_ESurat';
+  const dateStamp = getTodayIsoDate().replace(/-/g, '');
+  const composed = cleanedPrefix
+    ? `${cleanedPrefix}_${baseName}_${dateStamp}.pdf`
+    : `${baseName}_${dateStamp}.pdf`;
+
+  return composed.slice(0, 120);
+};
+
+export async function uploadEsuratPdfToDrive(params: {
+  file: File;
+  category: EsuratPdfUploadCategory;
+  folderUrl?: string;
+  prefixHint?: string;
+}): Promise<EsuratPdfUploadResult> {
+  const { file, category, folderUrl, prefixHint } = params;
+  if (!file) {
+    throw new Error('Berkas PDF belum dipilih.');
+  }
+
+  const lowerName = String(file.name || '').toLowerCase();
+  const isPdf = file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+  if (!isPdf) {
+    throw new Error('Format berkas harus berupa PDF (.pdf).');
+  }
+
+  const maxBytes = ESURAT_PDF_MAX_SIZE_MB * 1024 * 1024;
+  if (file.size <= 0) {
+    throw new Error('Berkas PDF kosong (0 KB).');
+  }
+  if (file.size > maxBytes) {
+    throw new Error(`Ukuran berkas PDF maksimal ${ESURAT_PDF_MAX_SIZE_MB} MB agar dapat diunggah stabil ke Google Drive.`);
+  }
+
+  updateApiUrlFromStorage();
+  if (!IS_API_VALID) {
+    throw new Error('Koneksi Google Drive / Apps Script belum dikonfigurasi. Anda tetap dapat menempel tautan Google Drive secara manual.');
+  }
+
+  const dataUrl = await readFileAsPdfDataUrl(file);
+  const fileName = buildSafeEsuratPdfFileName(file.name, prefixHint);
+  const subFolder = ESURAT_UPLOAD_FOLDER_MAP[category] || 'E-Surat';
+  const explicitFolderId = extractGoogleDriveFolderId(folderUrl);
+
+  let response: any = null;
+  try {
+    response = await postSheetsApi(
+      {
+        action: 'uploadEsuratPdf',
+        fileData: dataUrl,
+        fileName,
+        mimeType: 'application/pdf',
+        folder: subFolder,
+        folderId: explicitFolderId,
+      },
+      75000
+    );
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    const isActionMissing =
+      msg.includes('Action not found') ||
+      msg.includes('belum tersedia di Apps Script');
+    if (!isActionMissing) {
+      throw new Error(msg || 'Gagal mengunggah PDF ke Google Drive. Silakan coba lagi.');
+    }
+    // Backward-compatible fallback for deployed Code.gs instances that already have uploadImage
+    response = await postSheetsApi(
+      {
+        action: 'uploadImage',
+        imageData: dataUrl,
+        fileName,
+        mimeType: 'application/pdf',
+        folder: subFolder,
+        folderId: explicitFolderId,
+      },
+      75000
+    );
+  }
+
+  if (!response || response.status === 'local') {
+    throw new Error('Gagal terhubung ke layanan penyimpanan Google Drive. Periksa koneksi internet Anda.');
+  }
+
+  const fileId = String(response.fileId || '').trim();
+  const canonicalViewUrl = fileId
+    ? `https://drive.google.com/file/d/${fileId}/view`
+    : String(response.viewUrl || response.url || response.driveUrl || '').trim();
+
+  if (!canonicalViewUrl || !isValidSafeHttpUrl(canonicalViewUrl)) {
+    throw new Error('Upload selesai namun tautan Google Drive tidak ditemukan. Silakan coba ulang.');
+  }
+
+  const downloadUrl = fileId
+    ? `https://drive.google.com/uc?export=download&id=${fileId}`
+    : getGoogleDriveDownloadUrl(canonicalViewUrl);
+
+  return {
+    url: canonicalViewUrl,
+    downloadUrl,
+    fileId,
+    fileName: String(response.fileName || fileName).trim(),
+    folderId: String(response.folderId || explicitFolderId || '').trim(),
+    sizeBytes: file.size,
+  };
+}
+
 

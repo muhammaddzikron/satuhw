@@ -54,6 +54,7 @@ import {
   EsuratPengajuanBadge,
   EsuratToastBanner,
 } from './EsuratShared';
+import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
 type KwardaEsuratTab = 'inbox' | 'ajukan' | 'status' | 'riwayat';
 
@@ -752,17 +753,29 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-bold text-slate-700">Tautan Dokumen Pendukung (Google Drive)</label>
-              <input
-                type="url"
-                value={form.dokumen_pendukung_url}
-                onChange={(e) => setForm((p) => ({ ...p, dokumen_pendukung_url: e.target.value }))}
-                placeholder="https://drive.google.com/..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-              />
-            </div>
+          <div className="space-y-4">
+            <EsuratPdfDriveField
+              label="Dokumen Pendukung (Upload PDF ke Drive / Tautan Google Drive)"
+              value={form.dokumen_pendukung_url}
+              onChangeUrl={(url) => setForm((p) => ({ ...p, dokumen_pendukung_url: url }))}
+              onUploaded={(res) => {
+                setForm((p) => ({
+                  ...p,
+                  dokumen_pendukung_url: res.url,
+                  dokumen_pendukung_catatan: p.dokumen_pendukung_catatan.trim()
+                    ? p.dokumen_pendukung_catatan
+                    : res.fileName,
+                }));
+              }}
+              category="pengajuan"
+              folderUrl={bundle.konfigurasi.folder_drive_pengajuan_url || bundle.konfigurasi.folder_drive_utama_url}
+              folderLinkLabel="Buka Folder Pengajuan"
+              prefixHint={`${org.code}_${form.jenis_surat}`}
+              placeholder="https://drive.google.com/..."
+              helperText="Unggah file PDF langsung ke Google Drive penyimpanan, atau tempel tautan Google Drive secara manual."
+              onNotify={notify}
+              disabled={submitting}
+            />
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Catatan Lampiran Pendukung</label>
               <input

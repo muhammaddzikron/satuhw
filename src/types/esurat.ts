@@ -537,3 +537,19 @@ export function getGoogleDriveDownloadUrl(rawUrl?: string): string {
   }
   return trimmed;
 }
+
+export function extractGoogleDriveFolderId(rawUrl?: string): string {
+  if (!rawUrl) return '';
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return '';
+  const folderMatch = /drive\.google\.com\/(?:drive\/(?:u\/\d+\/)?)?folders\/([a-zA-Z0-9_-]+)/.exec(trimmed);
+  if (folderMatch && folderMatch[1]) {
+    return folderMatch[1];
+  }
+  const idMatch = /[?&]id=([a-zA-Z0-9_-]+)/.exec(trimmed);
+  if (trimmed.includes('drive.google.com') && idMatch && idMatch[1]) {
+    return idMatch[1];
+  }
+  return '';
+}
+

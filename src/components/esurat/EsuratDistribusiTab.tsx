@@ -12,11 +12,13 @@ import {
 import { deleteEsuratDistribusi, distributeEsurat } from '../../services/esuratService';
 import { getKwardaPtmaMasterList } from '../../utils/kwardaPtmaUtils';
 import { EsuratConfirmModal, EsuratDriveLinks, EsuratModalShell } from './EsuratShared';
+import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
 interface Props {
   items: EsuratDistribusi[];
   penerima: EsuratPenerima[];
   keluarItems: EsuratKeluar[];
+  defaultDriveFolderUrl?: string;
   currentUser?: User | null;
   onRefresh: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -24,7 +26,7 @@ interface Props {
   onConsumeInitialKeluar?: () => void;
 }
 
-export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarItems, currentUser, onRefresh, onNotify, initialKeluarId, onConsumeInitialKeluar }) => {
+export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarItems, defaultDriveFolderUrl, currentUser, onRefresh, onNotify, initialKeluarId, onConsumeInitialKeluar }) => {
   const masterOrgs = useMemo(() => getKwardaPtmaMasterList(), []);
   const publishableKeluar = useMemo(() => keluarItems.filter((k) => k.status === 'terbit' || k.status === 'arsip'), [keluarItems]);
   const [search, setSearch] = useState('');
@@ -221,7 +223,19 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
                     </div>
                   </div>
                 )}
-                <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tautan Google Drive Tambahan (Opsional)</label><input type="url" value={driveUrlOverride} onChange={(e) => setDriveUrlOverride(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+                <EsuratPdfDriveField
+                  label="Lampiran PDF Tambahan / Pengganti (Upload PDF ke Drive / Tautan Google Drive, Opsional)"
+                  value={driveUrlOverride}
+                  onChangeUrl={setDriveUrlOverride}
+                  category="distribusi"
+                  folderUrl={defaultDriveFolderUrl}
+                  folderLinkLabel="Buka Folder Drive"
+                  prefixHint="Distribusi"
+                  placeholder="https://drive.google.com/file/d/..."
+                  helperText="Kosongkan jika menggunakan dokumen bawaan dari Surat Keluar, atau unggah PDF khusus distribusi."
+                  onNotify={onNotify}
+                  disabled={sending}
+                />
                 <div><label className="mb-1 block text-xs font-semibold text-slate-700">Catatan / Instruksi untuk Penerima</label><textarea rows={2} value={catatan} onChange={(e) => setCatatan(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
                 <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
                   <button type="button" onClick={() => setShowForm(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>

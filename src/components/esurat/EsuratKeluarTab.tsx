@@ -29,6 +29,7 @@ import {
   EsuratKeluarBadge,
   EsuratModalShell,
 } from './EsuratShared';
+import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
 interface Props {
   items: EsuratKeluar[];
@@ -493,9 +494,31 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
             </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tujuan Surat *</label><input type="text" value={form.tujuan} onChange={(e) => setForm({ ...form, tujuan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Perihal *</label><input type="text" value={form.perihal} onChange={(e) => setForm({ ...form, perihal: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tautan Google Drive Final</label><input type="url" value={form.drive_url} onChange={(e) => setForm({ ...form, drive_url: e.target.value })} placeholder="https://drive.google.com/file/d/..." className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
-              <div><label className="mb-1 block text-xs font-semibold text-slate-700">Nama File PDF</label><input type="text" value={form.drive_file_name} onChange={(e) => setForm({ ...form, drive_file_name: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
+            <div className="space-y-3">
+              <EsuratPdfDriveField
+                label="Dokumen Surat Keluar Final (Upload PDF ke Drive / Tautan Google Drive)"
+                value={form.drive_url}
+                fileName={form.drive_file_name}
+                onChangeUrl={(url) => setForm((prev) => ({ ...prev, drive_url: url }))}
+                onChangeFileName={(name) => setForm((prev) => ({ ...prev, drive_file_name: name }))}
+                category="keluar"
+                folderUrl={konfigurasi.folder_drive_keluar_url || konfigurasi.folder_drive_utama_url}
+                folderLinkLabel="Buka Folder Keluar"
+                prefixHint={form.nomor_surat || form.kode_surat}
+                placeholder="https://drive.google.com/file/d/..."
+                onNotify={onNotify}
+                disabled={saving}
+              />
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Nama File PDF</label>
+                <input
+                  type="text"
+                  value={form.drive_file_name}
+                  onChange={(e) => setForm({ ...form, drive_file_name: e.target.value })}
+                  placeholder="Terisi otomatis setelah unggah PDF"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
             </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Ringkasan / Isi Pokok</label><textarea rows={2} value={form.ringkasan} onChange={(e) => setForm({ ...form, ringkasan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Catatan Internal</label><textarea rows={2} value={form.catatan} onChange={(e) => setForm({ ...form, catatan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>

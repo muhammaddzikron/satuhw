@@ -23,6 +23,7 @@ import {
   EsuratModalShell,
   EsuratPengajuanBadge,
 } from './EsuratShared';
+import { EsuratPdfDriveField } from './EsuratPdfDriveField';
 
 interface Props {
   items: EsuratPengajuan[];
@@ -273,7 +274,18 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
               <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">Tindak Lanjut Admin Kwarwil</p>
               <div><label className="mb-1 block text-xs font-semibold text-slate-700">Catatan Admin / Arahan Revisi</label><textarea rows={2} value={catatanAdmin} onChange={(e) => setCatatanAdmin(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" /></div>
               <div><label className="mb-1 block text-xs font-semibold text-slate-700">Alasan Penolakan (wajib jika ditolak)</label><textarea rows={2} value={alasanPenolakan} onChange={(e) => setAlasanPenolakan(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" /></div>
-              <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tautan Google Drive Surat Hasil Final</label><input type="url" value={fileHasilUrl} onChange={(e) => setFileHasilUrl(e.target.value)} placeholder="https://drive.google.com/file/d/..." className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" /></div>
+              <EsuratPdfDriveField
+                label="Dokumen Surat Hasil Final (Upload PDF ke Drive / Tautan Google Drive)"
+                value={fileHasilUrl}
+                onChangeUrl={setFileHasilUrl}
+                category="hasil"
+                folderUrl={konfigurasi.folder_drive_keluar_url || konfigurasi.folder_drive_pengajuan_url || konfigurasi.folder_drive_utama_url}
+                folderLinkLabel="Buka Folder Drive"
+                prefixHint={selected.nomor_surat_terbit || selected.nomor_pengajuan}
+                placeholder="https://drive.google.com/file/d/..."
+                onNotify={onNotify}
+                disabled={busy}
+              />
               <div className="flex flex-wrap gap-2 pt-1">
                 <button type="button" disabled={busy} onClick={() => handleStatusChange('Sedang Diproses')} className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-100">Sedang Diproses</button>
                 <button type="button" disabled={busy} onClick={() => handleStatusChange('Perlu Perbaikan')} className="rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100">Minta Perbaikan</button>
