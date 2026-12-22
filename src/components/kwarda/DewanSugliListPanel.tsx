@@ -214,7 +214,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
             className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-700 hover:to-blue-800 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
           >
             <Plus size={16} />
-            <span>Tambah {entityActionName}</span>
+            <span>{isPtma ? 'Tambah Pengurus' : `Tambah ${entityActionName}`}</span>
           </button>
         )}
       </div>
@@ -253,7 +253,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
             >
               <Plus size={16} />
-              Tambah Pengurus {entityActionName}
+              {isPtma ? 'Tambah Pengurus' : `Tambah Pengurus ${entityActionName}`}
             </button>
           )}
         </div>
