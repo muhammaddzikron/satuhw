@@ -1002,6 +1002,7 @@ export default function AdminDashboard() {
   const [memberFilterRole, setMemberFilterRole] = useState('semua');
   const [memberFilterStatus, setMemberFilterStatus] = useState<'semua' | 'aktif' | 'menunggu' | 'upgrade'>('semua');
   const [memberFilterGender, setMemberFilterGender] = useState<'semua' | 'L' | 'P'>('semua');
+  const [memberFilterGolongan, setMemberFilterGolongan] = useState<string>('semua');
   const [memberPage, setMemberPage] = useState(1);
   const [memberPageSize] = useState(25);
 
@@ -5527,7 +5528,11 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     doc.setFontSize(14);
     doc.text('Daftar Anggota Terdaftar — SATU HW JATENG', 14, 16);
     doc.setFontSize(9);
-    doc.text(`Dicetak pada: ${getCurrentIndonesianDate()} • Total: ${filteredRegisteredMembers.length} anggota`, 14, 22);
+    const golonganLabel =
+      memberFilterGolongan === 'semua'
+        ? ''
+        : ` • Golongan: ${memberFilterGolongan === 'lainnya' ? 'Belum Diisi / Lainnya' : memberFilterGolongan}`;
+    doc.text(`Dicetak pada: ${getCurrentIndonesianDate()}${golonganLabel} • Total: ${filteredRegisteredMembers.length} anggota`, 14, 22);
 
     autoTable(doc, {
       startY: 28,
@@ -6331,12 +6336,43 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
     });
   }, [deduplicatedMembers, readNotificationIds]);
 
+  const MEMBER_GOLONGAN_LIST = [
+    'Tunas Athfal',
+    'Athfal',
+    'Pengenal',
+    'Penghela',
+    'Penuntun',
+    'Dewasa',
+  ] as const;
+
+  const normalizeMemberGolongan = (raw: unknown): string => {
+    const cleaned = String(raw || '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+    if (!cleaned) return '';
+    if (cleaned.includes('tunas athfal') || cleaned === 'tunasathfal') return 'Tunas Athfal';
+    if (cleaned.includes('athfal')) return 'Athfal';
+    if (cleaned.includes('pengenal')) return 'Pengenal';
+    if (cleaned.includes('penghela')) return 'Penghela';
+    if (cleaned.includes('penuntun')) return 'Penuntun';
+    if (cleaned.includes('dewasa') || cleaned.includes('pelatih')) return 'Dewasa';
+    return '';
+  };
+
   const memberStats = useMemo(() => {
     let aktif = 0;
     let menunggu = 0;
     let upgrade = 0;
     let laki = 0;
     let perempuan = 0;
+    const golonganCounts: Record<string, number> = {
+      'Tunas Athfal': 0,
+      Athfal: 0,
+      Pengenal: 0,
+      Penghela: 0,
+      Penuntun: 0,
+      Dewasa: 0,
+    };
+    let golonganLainnya = 0;
+
     deduplicatedMembers.forEach(m => {
       if (m.isVerified || m.statusAktivasi === 'Aktif' || m.status === 'approved') aktif++;
       else menunggu++;
@@ -6344,6 +6380,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       if (Array.isArray(reqs) && reqs.length > 0) upgrade++;
       if (String(m.jenisKelamin || '').toUpperCase().startsWith('P')) perempuan++;
       else laki++;
+
+      const normGol = normalizeMemberGolongan(m.golongan);
+      if (normGol && Object.prototype.hasOwnProperty.call(golonganCounts, normGol)) {
+        golonganCounts[normGol]++;
+      } else {
+        golonganLainnya++;
+      }
     });
     return {
       total: deduplicatedMembers.length,
@@ -6351,7 +6394,9 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       menunggu,
       upgrade,
       laki,
-      perempuan
+      perempuan,
+      golonganCounts,
+      golonganLainnya,
     };
   }, [deduplicatedMembers]);
 
@@ -6378,6 +6423,15 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
         if (jk !== memberFilterGender) return false;
       }
 
+      if (memberFilterGolongan !== 'semua') {
+        const normGol = normalizeMemberGolongan(m.golongan);
+        if (memberFilterGolongan === 'lainnya') {
+          if (normGol !== '') return false;
+        } else if (normGol !== memberFilterGolongan) {
+          return false;
+        }
+      }
+
       if (q) {
         const matchSearch =
           safeLower(m.namaLengkap).includes(q) ||
@@ -6385,12 +6439,13 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           safeLower(m.noHp).includes(q) ||
           safeLower(m.asalKwarda).includes(q) ||
           safeLower(m.qabilah).includes(q) ||
+          safeLower(m.golongan).includes(q) ||
           safeLower((m as any).noKta || (m as any).nomorKta || m.nbm).includes(q);
         if (!matchSearch) return false;
       }
       return true;
     });
-  }, [deduplicatedMembers, memberSearchQuery, memberFilterRole, memberFilterStatus, memberFilterGender]);
+  }, [deduplicatedMembers, memberSearchQuery, memberFilterRole, memberFilterStatus, memberFilterGender, memberFilterGolongan]);
 
   const totalMemberPages = Math.max(1, Math.ceil(filteredRegisteredMembers.length / memberPageSize));
   const paginatedRegisteredMembers = useMemo(() => {
@@ -6882,10 +6937,10 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
               <div className="p-4 sm:p-6 border-b border-slate-100 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3 bg-white">
                 <button
                   type="button"
-                  onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender('semua'); setMemberPage(1); }}
+                  onClick={() => { setMemberFilterStatus('semua'); setMemberFilterGender('semua'); setMemberFilterGolongan('semua'); setMemberPage(1); }}
                   className={cn(
                     "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
-                    memberFilterStatus === 'semua' && memberFilterGender === 'semua'
+                    memberFilterStatus === 'semua' && memberFilterGender === 'semua' && memberFilterGolongan === 'semua'
                       ? "bg-emerald-50/90 border-emerald-400 shadow-xs"
                       : "bg-slate-50/60 border-slate-200/80 hover:border-emerald-200"
                   )}
@@ -6972,8 +7027,130 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                 </button>
               </div>
 
+              {/* Statistik & Filter Cepat Golongan Anggota */}
+              <div className="px-4 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/40">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Statistik Golongan Anggota
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {memberStats.golonganLainnya > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMemberFilterGolongan(memberFilterGolongan === 'lainnya' ? 'semua' : 'lainnya');
+                          setMemberPage(1);
+                        }}
+                        className={cn(
+                          "px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer",
+                          memberFilterGolongan === 'lainnya'
+                            ? "bg-slate-800 text-white border-slate-800"
+                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                        )}
+                      >
+                        Belum Diisi / Lainnya: {memberStats.golonganLainnya}
+                      </button>
+                    )}
+                    {memberFilterGolongan !== 'semua' && (
+                      <button
+                        type="button"
+                        onClick={() => { setMemberFilterGolongan('semua'); setMemberPage(1); }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <X size={12} />
+                        Reset Golongan
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                  {([
+                    {
+                      key: 'Tunas Athfal',
+                      label: 'Tunas Athfal',
+                      labelCls: 'text-lime-700',
+                      countCls: 'text-lime-950',
+                      activeCls: 'bg-lime-50/90 border-lime-400 shadow-xs',
+                      hoverCls: 'hover:border-lime-300',
+                    },
+                    {
+                      key: 'Athfal',
+                      label: 'Athfal',
+                      labelCls: 'text-teal-700',
+                      countCls: 'text-teal-950',
+                      activeCls: 'bg-teal-50/90 border-teal-400 shadow-xs',
+                      hoverCls: 'hover:border-teal-300',
+                    },
+                    {
+                      key: 'Pengenal',
+                      label: 'Pengenal',
+                      labelCls: 'text-amber-700',
+                      countCls: 'text-amber-950',
+                      activeCls: 'bg-amber-50/90 border-amber-400 shadow-xs',
+                      hoverCls: 'hover:border-amber-300',
+                    },
+                    {
+                      key: 'Penghela',
+                      label: 'Penghela',
+                      labelCls: 'text-sky-700',
+                      countCls: 'text-sky-950',
+                      activeCls: 'bg-sky-50/90 border-sky-400 shadow-xs',
+                      hoverCls: 'hover:border-sky-300',
+                    },
+                    {
+                      key: 'Penuntun',
+                      label: 'Penuntun',
+                      labelCls: 'text-indigo-700',
+                      countCls: 'text-indigo-950',
+                      activeCls: 'bg-indigo-50/90 border-indigo-400 shadow-xs',
+                      hoverCls: 'hover:border-indigo-300',
+                    },
+                    {
+                      key: 'Dewasa',
+                      label: 'Dewasa',
+                      labelCls: 'text-emerald-700',
+                      countCls: 'text-emerald-950',
+                      activeCls: 'bg-emerald-50/90 border-emerald-400 shadow-xs',
+                      hoverCls: 'hover:border-emerald-300',
+                    },
+                  ] as const).map((gol) => {
+                    const count = memberStats.golonganCounts[gol.key] || 0;
+                    const pct = memberStats.total > 0 ? ((count / memberStats.total) * 100).toFixed(1) : '0.0';
+                    const isActive = memberFilterGolongan === gol.key;
+                    return (
+                      <button
+                        key={gol.key}
+                        type="button"
+                        onClick={() => {
+                          setMemberFilterGolongan(isActive ? 'semua' : gol.key);
+                          setMemberPage(1);
+                        }}
+                        className={cn(
+                          "p-3 sm:p-3.5 rounded-xl border text-left transition-all cursor-pointer",
+                          isActive
+                            ? gol.activeCls
+                            : cn("bg-white border-slate-200/80", gol.hoverCls)
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className={cn("text-[11px] font-semibold block truncate", gol.labelCls)}>
+                            {gol.label}
+                          </span>
+                          <span className="text-[10px] font-medium text-slate-400 tabular-nums shrink-0">
+                            {pct}%
+                          </span>
+                        </div>
+                        <span className={cn("text-xl font-bold tabular-nums mt-1 block", gol.countCls)}>
+                          {isMembersSyncing && memberStats.total === 0 ? '...' : count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Filter & Search Bar */}
-              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col md:flex-row gap-2.5 sm:gap-3 items-stretch md:items-center">
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row gap-2.5 sm:gap-3 items-stretch lg:items-center">
                 <div className="relative flex-1 min-w-0">
                   <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                   <input
@@ -6995,11 +7172,28 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex lg:items-center gap-2 shrink-0">
+                  <select
+                    value={memberFilterGolongan}
+                    onChange={(e) => { setMemberFilterGolongan(e.target.value); setMemberPage(1); }}
+                    aria-label="Filter Golongan Anggota"
+                    className="w-full lg:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="semua">Semua Golongan</option>
+                    {MEMBER_GOLONGAN_LIST.map((gol) => (
+                      <option key={gol} value={gol}>
+                        {gol} ({memberStats.golonganCounts[gol] || 0})
+                      </option>
+                    ))}
+                    {memberStats.golonganLainnya > 0 && (
+                      <option value="lainnya">Belum Diisi / Lainnya ({memberStats.golonganLainnya})</option>
+                    )}
+                  </select>
+
                   <select
                     value={memberFilterRole}
                     onChange={(e) => { setMemberFilterRole(e.target.value); setMemberPage(1); }}
-                    className="w-full sm:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                    className="w-full lg:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
                   >
                     <option value="semua">Semua Role</option>
                     <option value="umum">Umum</option>
@@ -7014,7 +7208,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                   <select
                     value={memberFilterStatus}
                     onChange={(e) => { setMemberFilterStatus(e.target.value as any); setMemberPage(1); }}
-                    className="w-full sm:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                    className="w-full lg:w-auto min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
                   >
                     <option value="semua">Semua Status</option>
                     <option value="aktif">Aktif / Terverifikasi</option>
