@@ -58,10 +58,27 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
     return { total: rows.length, read: rows.filter((p) => p.is_read).length };
   };
 
+  const selectedSurat = useMemo(
+    () => publishableKeluar.find((k) => k.id === selectedKeluarId) || null,
+    [publishableKeluar, selectedKeluarId],
+  );
+  const lockedOrgCode = String(selectedSurat?.org_code_terkait || '').trim();
+
+  const applySuratSelection = (keluarId: string) => {
+    setSelectedKeluarId(keluarId);
+    const matched = publishableKeluar.find((k) => k.id === keluarId);
+    const linkedCode = String(matched?.org_code_terkait || '').trim();
+    if (linkedCode) {
+      setTargetScope('selected');
+      setSelectedOrgCodes([linkedCode]);
+    } else {
+      setTargetScope('all');
+      setSelectedOrgCodes([]);
+    }
+  };
+
   const openCreate = (preselectId?: string) => {
-    setSelectedKeluarId(preselectId || publishableKeluar[0]?.id || '');
-    setTargetScope('all');
-    setSelectedOrgCodes([]);
+    applySuratSelection(preselectId || publishableKeluar[0]?.id || '');
     setCatatan('');
     setDriveUrlOverride('');
     setShowForm(true);
@@ -69,9 +86,7 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
 
   useEffect(() => {
     if (initialKeluarId) {
-      setSelectedKeluarId(initialKeluarId);
-      setTargetScope('all');
-      setSelectedOrgCodes([]);
+      applySuratSelection(initialKeluarId);
       setCatatan('');
       setDriveUrlOverride('');
       setShowForm(true);
@@ -188,19 +203,28 @@ export const EsuratDistribusiTab: React.FC<Props> = ({ items, penerima, keluarIt
               <>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Pilih Surat Keluar Resmi *</label>
-                  <select required value={selectedKeluarId} onChange={(e) => setSelectedKeluarId(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <select required value={selectedKeluarId} onChange={(e) => applySuratSelection(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
                     {publishableKeluar.map((k) => <option key={k.id} value={k.id}>{k.nomor_surat} — {k.perihal}</option>)}
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-700">Sasaran Penerima</label>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {(['all', 'kwarda', 'ptma', 'selected'] as EsuratTargetScope[]).map((scope) => (
-                      <button key={scope} type="button" onClick={() => setTargetScope(scope)} className={`rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${targetScope === scope ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-100' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{ESURAT_TARGET_SCOPE_LABELS[scope]}</button>
-                    ))}
+                {lockedOrgCode ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                    <p className="font-bold">Penerima Dikunci ke Organisasi Terkait</p>
+                    <p className="mt-0.5">
+                      Surat ini ditetapkan khusus untuk <strong>[{lockedOrgCode}] {selectedSurat?.org_name_terkait || `Organisasi [${lockedOrgCode}]`}</strong> sehingga hanya dapat dilihat oleh organisasi tersebut.
+                    </p>
                   </div>
-                </div>
-                {targetScope === 'selected' && (
+                ) : (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-700">Sasaran Penerima</label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {(['all', 'kwarda', 'ptma', 'selected'] as EsuratTargetScope[]).map((scope) => (
+                        <button key={scope} type="button" onClick={() => setTargetScope(scope)} className={`rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${targetScope === scope ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-100' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{ESURAT_TARGET_SCOPE_LABELS[scope]}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {!lockedOrgCode && targetScope === 'selected' && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-700">Pilih Organisasi ({selectedOrgCodes.length} dipilih)</span>

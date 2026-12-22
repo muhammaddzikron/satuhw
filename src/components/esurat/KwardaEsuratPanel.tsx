@@ -34,6 +34,7 @@ import {
 } from '../../types/esurat';
 import {
   ESURAT_SYNC_CHANNEL,
+  applyLinkedOrgRestrictions,
   countUnreadDistribusiForOrg,
   deleteEsuratPengajuan,
   fetchEsuratBundle,
@@ -200,12 +201,17 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
     });
     const onSync = () => {
       const cached = getCachedEsuratBundle();
+      const restrictedDist = applyLinkedOrgRestrictions(cached.distribusi, cached.keluar);
+      const orgDist = filterDistribusiForOrg(restrictedDist, org.code, org.type);
+      const allowedDistIds = new Set(orgDist.map((d) => d.id));
       setBundle({
         masuk: [],
         keluar: [],
         pengajuan: filterPengajuanForOrg(cached.pengajuan, org.code),
-        distribusi: filterDistribusiForOrg(cached.distribusi, org.code, org.type),
-        penerima: cached.penerima.filter((p) => normalizeEsuratOrgCode(p.org_code) === normOrgCode),
+        distribusi: orgDist,
+        penerima: cached.penerima.filter(
+          (p) => normalizeEsuratOrgCode(p.org_code) === normOrgCode && allowedDistIds.has(p.distribusi_id),
+        ),
         konfigurasi: cached.konfigurasi,
         logs: [],
       });

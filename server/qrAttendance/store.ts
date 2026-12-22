@@ -335,11 +335,12 @@ export async function getQrAttendanceState(forceRemoteRefresh = false): Promise<
   const shouldPull = forceRemoteRefresh || now - sheetPullTimestamp > 20_000;
   if (shouldPull) {
     sheetPullTimestamp = now;
-    const [remoteQrs, remoteAtt, remoteNotifs, remoteLogs] = await Promise.all([
+    const [remoteQrs, remoteAtt, remoteNotifs, remoteLogs, remoteOwners] = await Promise.all([
       callAppsScriptGet('getAllMemberQrs'),
       callAppsScriptGet('getEventAttendance'),
       callAppsScriptGet('getAttendanceNotifications'),
-      callAppsScriptGet('getAttendanceLogs')
+      callAppsScriptGet('getAttendanceLogs'),
+      callAppsScriptGet('getActivityOwners')
     ]);
 
     let changed = false;
@@ -372,6 +373,28 @@ export async function getQrAttendanceState(forceRemoteRefresh = false): Promise<
       memoryState.logs = mergeByKey(memoryState.logs, remoteLogs as AttendanceScanLog[], (l) => l.logId, true);
       changed = true;
     }
+    if (Array.isArray(remoteOwners) && remoteOwners.length > 0) {
+      const normalizedOwners: ActivityOwnerRecord[] = (remoteOwners as any[])
+        .map((o) => ({
+          eventId: String(o?.eventId || '').trim(),
+          ownerId: String(o?.ownerId || '').trim(),
+          ownerEmail: String(o?.ownerEmail || '').trim().toLowerCase(),
+          ownerName: String(o?.ownerName || 'Panitia HW').trim(),
+          ownerOrgCode: o?.ownerOrgCode ? String(o.ownerOrgCode).trim() : undefined,
+          ownerOrgName: o?.ownerOrgName ? String(o.ownerOrgName).trim() : undefined,
+          createdAt: String(o?.createdAt || new Date().toISOString()).trim()
+        }))
+        .filter((o) => Boolean(o.eventId && (o.ownerId || o.ownerEmail)));
+      if (normalizedOwners.length > 0) {
+        memoryState.activityOwners = mergeByKey(
+          memoryState.activityOwners || [],
+          normalizedOwners,
+          (o) => o.eventId,
+          true
+        );
+        changed = true;
+      }
+    }
     if (changed) {
       await writeDiskState(memoryState);
     }
@@ -393,6 +416,10 @@ let directoryCache: {
   activities: Array<Record<string, unknown>>;
   activityApps: Array<Record<string, unknown>>;
 } | null = null;
+
+export function invalidateSatuHwDirectoryCache(): void {
+  directoryCache = null;
+}
 
 export async function fetchSatuHwDirectory(forceRefresh = false): Promise<{
   members: Array<Record<string, unknown>>;
@@ -928,7 +955,7 @@ export async function markMemberNotificationRead(
 export async function registerActivityOwnerRecord(
   input: Omit<ActivityOwnerRecord, 'createdAt'> & { createdAt?: string },
   allowOverwrite = false
-): Promise<{ ok: boolean; record?: ActivityOwnerRecord; existing?: ActivityOwnerRecord }> {
+): Promise<{ ok: boolean; record?: ActivityOwnerRecord; existing?: ActivityOwnerRecord; sheetSynced?: boolean }> {
   const cleanEventId = String(input.eventId || '').trim();
   if (!cleanEventId) return { ok: false };
   return withAtomicLock(`activity_owner:${cleanEventId}`, async () => {
@@ -963,21 +990,34 @@ export async function registerActivityOwnerRecord(
     }
     state.activityOwners = list;
     await saveQrAttendanceState(state);
-    return { ok: true, record };
+    invalidateSatuHwDirectoryCache();
+
+    const remoteRes = await callAppsScriptPost('upsertActivityOwner', {
+      ...record,
+      allowOverwrite
+    });
+    const sheetSynced = Boolean(remoteRes && (remoteRes.success === true || remoteRes.ok === true));
+    return { ok: true, record, sheetSynced };
   });
 }
 
-export async function removeActivityOwnerRecord(eventId: string): Promise<boolean> {
+export async function removeActivityOwnerRecord(eventId: string): Promise<{ removed: boolean; sheetSynced: boolean }> {
   const cleanEventId = String(eventId || '').trim();
-  if (!cleanEventId) return false;
+  if (!cleanEventId) return { removed: false, sheetSynced: false };
   return withAtomicLock(`activity_owner:${cleanEventId}`, async () => {
     const state = await getQrAttendanceState(false);
     const list = Array.isArray(state.activityOwners) ? state.activityOwners : [];
     const next = list.filter((r) => String(r.eventId || '').trim() !== cleanEventId);
-    if (next.length === list.length) return false;
-    state.activityOwners = next;
-    await saveQrAttendanceState(state);
-    return true;
+    const removed = next.length !== list.length;
+    if (removed) {
+      state.activityOwners = next;
+      await saveQrAttendanceState(state);
+    }
+    invalidateSatuHwDirectoryCache();
+
+    const remoteRes = await callAppsScriptPost('deleteActivityOwner', { eventId: cleanEventId });
+    const sheetSynced = Boolean(remoteRes && (remoteRes.success === true || remoteRes.ok === true));
+    return { removed, sheetSynced };
   });
 }
 

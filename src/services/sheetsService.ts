@@ -6709,7 +6709,7 @@ export const sheetsService = {
         intervalMs: 30000,
         minFocusGapMs: 8000,
         windowEventNames: ['hw_activities_updated'],
-        storageKeys: ['hw_activities', 'hw_deleted_activities'],
+        storageKeys: ['hw_activities', 'hw_deleted_activities', 'hw_activity_owners_map'],
         readLocal: () => {
           try {
             const stored = localStorage.getItem('hw_activities');
@@ -6779,7 +6779,7 @@ export const sheetsService = {
       updateApiUrlFromStorage();
       const [sheetData, serverOwners] = await Promise.all([
         IS_API_VALID ? fetchSheetsApi('getActivities', {}, 10000).catch(() => null) : Promise.resolve(null),
-        qrAttendanceService.getActivityOwners().catch(() => [])
+        qrAttendanceService.getActivityOwners(forceRefresh).catch(() => [])
       ]);
 
       if (Array.isArray(serverOwners) && serverOwners.length > 0) {
@@ -7315,6 +7315,8 @@ export const sheetsService = {
       try {
         await this.post({ action: 'saveActivity', ...sheetPayload });
         clearSheetsCache('activities');
+        emitEvent('hw_activities_updated');
+        broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_saved_confirmed', id: actId });
       } catch (e) {
         console.warn('saveActivity Sheets warning:', e);
       }
@@ -7400,7 +7402,7 @@ export const sheetsService = {
       }
     } catch {}
 
-    void qrAttendanceService.removeActivityOwner(cleanId);
+    await qrAttendanceService.removeActivityOwner(cleanId);
 
     emitEvent('hw_activities_updated');
     broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_deleted', id: cleanId });
@@ -7415,6 +7417,8 @@ export const sheetsService = {
           namaKegiatan: resolvedTitle
         });
         clearSheetsCache('activities');
+        emitEvent('hw_activities_updated');
+        broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_deleted_confirmed', id: cleanId });
       } catch (e) {
         console.warn('deleteActivity Sheets warning:', e);
       }

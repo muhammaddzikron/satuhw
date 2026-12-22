@@ -175,11 +175,14 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
     setSaving(true);
     try {
       const selectedOrg = masterOrgs.find((o) => o.code === form.org_code_terkait);
+      const effectiveOrgCode = form.org_code_terkait.trim();
+      const effectiveOrgName = effectiveOrgCode ? (selectedOrg ? selectedOrg.name : form.org_name_terkait) : '';
       const saved = await saveEsuratKeluar(
         {
           ...form,
           nomor_surat: form.nomor_surat.trim(),
-          org_name_terkait: selectedOrg ? selectedOrg.name : form.org_name_terkait,
+          org_code_terkait: effectiveOrgCode,
+          org_name_terkait: effectiveOrgName,
           publish: editingLocked ? false : publish,
           manual_nomor: true,
           status: editingLocked ? editingLocked.status : publish ? 'terbit' : 'draft',
@@ -187,9 +190,11 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
         currentUser,
       );
       let distributedCount: number | null = null;
-      if (publish && !editingLocked && formDistOption !== 'none') {
+      const effectiveDistOption: PublishDistOption =
+        saved.org_code_terkait && formDistOption !== 'none' ? 'selected' : formDistOption;
+      if (publish && !editingLocked && effectiveDistOption !== 'none') {
         try {
-          distributedCount = await maybeAutoDistribute(saved, formDistOption);
+          distributedCount = await maybeAutoDistribute(saved, effectiveDistOption);
         } catch {
           // letter is still published and auto-readable; warn subtly
         }
@@ -246,9 +251,11 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
         currentUser,
       );
       let distributedCount: number | null = null;
-      if (publishDistOption !== 'none') {
+      const effectivePublishDistOption: PublishDistOption =
+        saved.org_code_terkait && publishDistOption !== 'none' ? 'selected' : publishDistOption;
+      if (effectivePublishDistOption !== 'none') {
         try {
-          distributedCount = await maybeAutoDistribute(saved, publishDistOption);
+          distributedCount = await maybeAutoDistribute(saved, effectivePublishDistOption);
         } catch {
           // non-fatal
         }
@@ -486,10 +493,24 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Organisasi Terkait (Opsional)</label>
-                <select value={form.org_code_terkait} onChange={(e) => { const org = masterOrgs.find((o) => o.code === e.target.value); setForm({ ...form, org_code_terkait: e.target.value, org_name_terkait: org?.name || '' }); }} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                <select
+                  value={form.org_code_terkait}
+                  onChange={(e) => {
+                    const nextCode = e.target.value;
+                    const org = masterOrgs.find((o) => o.code === nextCode);
+                    setForm({ ...form, org_code_terkait: nextCode, org_name_terkait: nextCode ? (org?.name || '') : '' });
+                    setFormDistOption(nextCode ? 'selected' : 'all');
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
                   <option value="">-- Umum / Lintas Organisasi --</option>
                   {masterOrgs.map((org) => <option key={org.code} value={org.code}>[{org.code}] {org.name}</option>)}
                 </select>
+                {form.org_code_terkait && (
+                  <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                    Hanya <strong>{form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</strong> yang dapat melihat surat ini. Kwarda / PTMA lain tidak dapat melihatnya.
+                  </p>
+                )}
               </div>
             </div>
             <div><label className="mb-1 block text-xs font-semibold text-slate-700">Tujuan Surat *</label><input type="text" value={form.tujuan} onChange={(e) => setForm({ ...form, tujuan: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" /></div>
@@ -526,15 +547,25 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
               <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
                 <label className="mb-1 block text-xs font-bold text-sky-900">Distribusi Otomatis Saat Diterbitkan</label>
                 <select value={formDistOption} onChange={(e) => setFormDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm text-slate-800">
-                  <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
-                  <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
-                  <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
-                  {form.org_code_terkait && (
-                    <option value="selected">Hanya {form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</option>
+                  {form.org_code_terkait ? (
+                    <>
+                      <option value="selected">Hanya {form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</option>
+                      <option value="none">Jangan distribusikan dulu (Internal)</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
+                      <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
+                      <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
+                      <option value="none">Jangan distribusikan dulu (Internal)</option>
+                    </>
                   )}
-                  <option value="none">Jangan distribusikan dulu (Internal)</option>
                 </select>
-                <p className="mt-1 text-[11px] text-sky-800">Saat Anda menekan <strong>Terbitkan Resmi</strong>, surat akan langsung dikirim ke dasbor tujuan lengkap dengan notifikasi belum dibaca.</p>
+                <p className="mt-1 text-[11px] text-sky-800">
+                  {form.org_code_terkait
+                    ? 'Karena Organisasi Terkait dipilih, distribusi dikunci khusus untuk organisasi tersebut.'
+                    : <>Saat Anda menekan <strong>Terbitkan Resmi</strong>, surat akan langsung dikirim ke dasbor tujuan lengkap dengan notifikasi belum dibaca.</>}
+                </p>
               </div>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
@@ -592,13 +623,19 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Distribusi ke Dasbor Kwarda / PTMA</label>
               <select value={publishDistOption} onChange={(e) => setPublishDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
-                <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
-                <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
-                <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
-                {confirmPublish.org_code_terkait && (
-                  <option value="selected">Hanya {confirmPublish.org_name_terkait || `Organisasi [${confirmPublish.org_code_terkait}]`}</option>
+                {confirmPublish.org_code_terkait ? (
+                  <>
+                    <option value="selected">Hanya {confirmPublish.org_name_terkait || `Organisasi [${confirmPublish.org_code_terkait}]`}</option>
+                    <option value="none">Jangan distribusikan dulu (Internal)</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
+                    <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
+                    <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
+                    <option value="none">Jangan distribusikan dulu (Internal)</option>
+                  </>
                 )}
-                <option value="none">Jangan distribusikan dulu (Internal)</option>
               </select>
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">

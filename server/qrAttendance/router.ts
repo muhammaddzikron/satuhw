@@ -357,9 +357,9 @@ export function createQrAttendanceRouter() {
   });
 
   // 1b. Authenticated Activity Ownership Registry (enables strict Kwarda/PTMA owner-only management across devices)
-  router.get('/activity-owners', requireGptAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  router.get('/activity-owners', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const state = await getQrAttendanceState(false);
+      const state = await getQrAttendanceState(req.query.refresh === '1');
       res.json({ items: Array.isArray(state.activityOwners) ? state.activityOwners : [] });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Gagal memuat daftar pemilik kegiatan.' });
@@ -381,8 +381,8 @@ export function createQrAttendanceRouter() {
       }
 
       const [state, directory] = await Promise.all([
-        getQrAttendanceState(false),
-        fetchSatuHwDirectory(false)
+        getQrAttendanceState(true),
+        fetchSatuHwDirectory(true)
       ]);
 
       // Prevent non-admin users from claiming pre-existing activities created by other members/admins
@@ -428,7 +428,7 @@ export function createQrAttendanceRouter() {
         res.status(403).json({ error: 'Kegiatan ini sudah terdaftar milik anggota lain.' });
         return;
       }
-      res.json({ ok: true, record: outcome.record });
+      res.json({ ok: true, record: outcome.record, sheetSynced: Boolean(outcome.sheetSynced) });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Gagal mencatat kepemilikan kegiatan.' });
     }
@@ -443,15 +443,15 @@ export function createQrAttendanceRouter() {
         return;
       }
       const [state, directory] = await Promise.all([
-        getQrAttendanceState(false),
-        fetchSatuHwDirectory(false)
+        getQrAttendanceState(true),
+        fetchSatuHwDirectory(true)
       ]);
       if (!canManageQrEvent(sessionUser, eventId, state, directory.activities)) {
         res.status(403).json({ error: 'Anda tidak berwenang menghapus data kegiatan ini.' });
         return;
       }
-      await removeActivityOwnerRecord(eventId);
-      res.json({ ok: true });
+      const result = await removeActivityOwnerRecord(eventId);
+      res.json({ ok: true, removed: result.removed, sheetSynced: result.sheetSynced });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Gagal menghapus data kepemilikan kegiatan.' });
     }

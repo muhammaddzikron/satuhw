@@ -378,6 +378,7 @@ export const qrAttendanceService = {
     attendances: any[];
     notifications: AttendanceNotificationRecord[];
     logs: AttendanceScanLog[];
+    activityOwners: any[];
   }> {
     const res = await authorizedFetch('/api/qr-attendance/admin/backup');
     const data = await res.json().catch(() => ({}));
@@ -388,7 +389,8 @@ export const qrAttendanceService = {
       memberQrs: Array.isArray(data.state.memberQrs) ? data.state.memberQrs : [],
       attendances: Array.isArray(data.state.attendances) ? data.state.attendances : [],
       notifications: Array.isArray(data.state.notifications) ? data.state.notifications : [],
-      logs: Array.isArray(data.state.logs) ? data.state.logs : []
+      logs: Array.isArray(data.state.logs) ? data.state.logs : [],
+      activityOwners: Array.isArray(data.state.activityOwners) ? data.state.activityOwners : []
     };
   },
 
@@ -397,6 +399,7 @@ export const qrAttendanceService = {
     attendances?: any[];
     notifications?: any[];
     logs?: any[];
+    activityOwners?: any[];
   }): Promise<{ success: boolean; counts?: Record<string, number> }> {
     const res = await authorizedFetch('/api/qr-attendance/admin/restore', {
       method: 'POST',
@@ -410,7 +413,7 @@ export const qrAttendanceService = {
     return data;
   },
 
-  async getActivityOwners(): Promise<Array<{
+  async getActivityOwners(forceRefresh = false): Promise<Array<{
     eventId: string;
     ownerId: string;
     ownerEmail: string;
@@ -422,7 +425,7 @@ export const qrAttendanceService = {
     try {
       const ctx = getCurrentAuthContext();
       if (!ctx) return [];
-      const res = await authorizedFetch('/api/qr-attendance/activity-owners');
+      const res = await authorizedFetch(`/api/qr-attendance/activity-owners${forceRefresh ? '?refresh=1' : ''}`);
       if (!res.ok) return [];
       const data = await res.json().catch(() => ({}));
       return Array.isArray(data?.items) ? data.items : [];

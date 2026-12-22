@@ -155,6 +155,10 @@ function doGet(e) {
     return handleGetAttendanceLogs(e.parameter.eventId);
   }
 
+  if (action == 'getActivityOwners') {
+    return handleGetActivityOwners();
+  }
+
   if (action == 'fixAnggotaHwNames') {
     return handleFixAnggotaHwNames();
   }
@@ -533,6 +537,18 @@ function doPost(e) {
       return handleMarkAttendanceNotificationRead(data.notificationId);
     }
 
+    if (action == 'getActivityOwners') {
+      return handleGetActivityOwners();
+    }
+
+    if (action == 'upsertActivityOwner') {
+      return handleUpsertActivityOwner(data);
+    }
+
+    if (action == 'deleteActivityOwner') {
+      return handleDeleteActivityOwner(data.eventId || data.id);
+    }
+
     // === MODUL PELATIHAN ADD-ON: PENILAIAN PELATIH, PENILAIAN PELATIHAN & FORM SUPERVISOR (NON-DESTRUCTIVE) ===
     if (action == 'getTrainerEvaluations') {
       return handleGetTrainerEvaluations(data.trainingId, data.participantId);
@@ -688,7 +704,8 @@ function getSheet(name) {
     'penilaianpeserta': ['penilaianpeserta', 'penilaian_peserta', 'peerevaluations', 'peer_evaluations', 'participantpeerevaluations', 'participant_peer_evaluations'],
     'formsupervisorpelatihan': ['formsupervisorpelatihan', 'form_supervisor_pelatihan', 'supervisorforms', 'training_supervisor_forms'],
     'pesananlagu': ['pesananlagu', 'pesanan_lagu', 'songrequests', 'song_requests'],
-    'rekeningdonasilagu': ['rekeningdonasilagu', 'rekening_donasi_lagu', 'songdonationsettings', 'song_donation_settings']
+    'rekeningdonasilagu': ['rekeningdonasilagu', 'rekening_donasi_lagu', 'songdonationsettings', 'song_donation_settings'],
+    'activityowners': ['activityowners', 'activity_owners', 'pemilikkegiatan', 'pemilik_kegiatan']
   };
 
   var targetAliases = aliases[nameClean] || [nameClean];
@@ -721,7 +738,9 @@ function getSheet(name) {
   } else if (name == 'Activity_Applications') {
     sheet.appendRow(['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
   } else if (name == 'Activities') {
-    sheet.appendRow(['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
+    sheet.appendRow(['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdBy', 'createdById', 'createdByEmail', 'creatorName', 'createdByOrgCode', 'createdByOrgName', 'createdAt', 'updatedAt']);
+  } else if (name == 'Activity_Owners') {
+    sheet.appendRow(ACTIVITY_OWNER_HEADERS);
   } else if (name == 'Activity_Categories') {
     sheet.appendRow(['id', 'name', 'createdAt']);
     var defaultCats = ['Silaturahmi', 'Baitul Arqam', 'Latihan', 'Rapat', 'Lainnya'];
@@ -830,7 +849,7 @@ function handleSyncDatabase() {
   ensureHeaders('Playlist', ['id', 'judul', 'pencipta', 'audioUrl', 'lirik', 'createdAt']);
   ensureHeaders('Training_Applications', TRAINING_APPLICATION_REQUIRED_HEADERS_);
   ensureHeaders('Activity_Applications', ['id', 'activityId', 'namaKegiatan', 'userId', 'namaLengkap', 'email', 'unsur', 'utusan', 'qabilahPtma', 'jabatan', 'kategoriUndangan', 'noHp', 'asalKwarda', 'qabilah', 'status', 'tanggalDaftar']);
-  ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt']);
+  ensureHeaders('Activities', ['id', 'namaKegiatan', 'kategori', 'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl', 'themeSongTitle', 'youtubeUrl', 'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdBy', 'createdById', 'createdByEmail', 'creatorName', 'createdByOrgCode', 'createdByOrgName', 'createdAt', 'updatedAt']);
   ensureHeaders('Activity_Categories', ['id', 'name', 'createdAt']);
   ensureHeaders('Settings', ['key', 'value']);
   ensureHeaders('KwardaPtma_Pengurus', ['id', 'orgCode', 'jabatan', 'nama', 'namaLengkap', 'sortOrder', 'nbm', 'periode', 'noHp', 'createdAt', 'updatedAt']);
@@ -844,6 +863,7 @@ function handleSyncDatabase() {
   ensureHeaders('Event_Attendance', ['attendanceId', 'eventId', 'eventName', 'eventDate', 'eventLocation', 'memberId', 'memberEmail', 'memberName', 'ktaNumber', 'membershipType', 'kwarda', 'qabilah', 'attendanceStatus', 'checkInTime', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
   ensureHeaders('Attendance_Notifications', ['notificationId', 'memberId', 'memberEmail', 'eventId', 'eventName', 'eventDate', 'checkInTime', 'title', 'message', 'notificationStatus', 'createdAt']);
   ensureHeaders('Attendance_Logs', ['logId', 'eventId', 'eventName', 'memberId', 'memberName', 'ktaNumber', 'qrToken', 'action', 'result', 'reason', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt']);
+  ensureHeaders('Activity_Owners', ACTIVITY_OWNER_HEADERS);
   ensureHeaders('KwardaPtma_Keuangan_Iuran', ['id', 'namaIuran', 'nominalDefault', 'periode', 'tanggalMulai', 'batasAkhir', 'keterangan', 'status', 'targetScope', 'targetOrgCodes', 'createdBy', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Keuangan_Tagihan', ['id', 'feeTypeId', 'orgCode', 'orgName', 'orgType', 'namaIuran', 'periode', 'nominalTagihan', 'tanggalMulai', 'batasAkhir', 'keterangan', 'statusIuran', 'isCustomNominal', 'adjustmentHistory', 'createdBy', 'createdAt', 'updatedAt']);
   ensureHeaders('KwardaPtma_Keuangan_Pembayaran', ['id', 'billId', 'feeTypeId', 'orgCode', 'orgName', 'namaIuran', 'periode', 'nominal', 'tanggalBayar', 'metodePembayaran', 'noReferensi', 'buktiUrl', 'keterangan', 'status', 'allowOverpayment', 'cancelReason', 'cancelledBy', 'cancelledAt', 'clientRequestId', 'recordedBy', 'recordedById', 'recordedByEmail', 'createdAt', 'updatedAt']);
@@ -4320,6 +4340,17 @@ function handleGetActivities() {
     return val.toString().trim();
   }
 
+  var ownerLookup = {};
+  try {
+    var ownerSh = ss.getSheetByName('Activity_Owners');
+    if (ownerSh && ownerSh.getLastRow() > 1) {
+      getRowsAsObjects(ownerSh).forEach(function(o) {
+        var evId = String(o.eventId || o.eventid || '').trim();
+        if (evId) ownerLookup[evId] = o;
+      });
+    }
+  } catch (e) {}
+
   var allSheets = ss.getSheets();
   // Prioritize primary 'Activities' sheet first
   allSheets.sort(function(a, b) {
@@ -4421,6 +4452,36 @@ function handleGetActivities() {
             registrationType: rawRegType === 'external' || rawRegType === 'eksternal' ? 'external' : 'internal',
             externalLinks: rawExtLinks,
             status: getRobustValue(row, ['status', 'Status']) || 'Buka',
+            createdBy: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['createdBy', 'createdby', 'created_by']) || own.ownerEmail || own.owneremail || own.ownerId || own.ownerid || '').trim();
+            })(),
+            createdById: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['createdById', 'createdbyid', 'created_by_id']) || own.ownerId || own.ownerid || '').trim();
+            })(),
+            createdByEmail: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['createdByEmail', 'createdbyemail', 'created_by_email']) || own.ownerEmail || own.owneremail || '').trim().toLowerCase();
+            })(),
+            creatorName: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['creatorName', 'creatorname', 'creator_name']) || own.ownerName || own.ownername || '').trim();
+            })(),
+            createdByOrgCode: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['createdByOrgCode', 'createdbyorgcode', 'created_by_org_code']) || own.ownerOrgCode || own.ownerorgcode || '').trim();
+            })(),
+            createdByOrgName: (function() {
+              var resolvedId = rId || ('keg-' + (rIdx + 1) + '-' + cleanKey(rNama).replace(/[^a-z0-9]/g, '').slice(0, 12));
+              var own = ownerLookup[resolvedId] || {};
+              return String(getRobustValue(row, ['createdByOrgName', 'createdbyorgname', 'created_by_org_name']) || own.ownerOrgName || own.ownerorgname || '').trim();
+            })(),
             createdAt: formatTimestampVal(getRobustValue(row, ['createdAt', 'createdat', 'created_at'])),
             updatedAt: formatTimestampVal(getRobustValue(row, ['updatedAt', 'updatedat', 'updated_at']))
           };
@@ -4647,6 +4708,27 @@ function handleSaveActivity(data) {
     });
   } catch (e) {}
 
+  // Keep Activity_Owners sheet synchronized (immutable owner once created)
+  try {
+    var ownerIdVal = String((existing && (existing.createdbyid || existing.createdById)) || data.createdById || '').trim();
+    var ownerEmailVal = String((existing && (existing.createdbyemail || existing.createdByEmail)) || data.createdByEmail || data.createdBy || '').trim().toLowerCase();
+    var ownerNameVal = String((existing && (existing.creatorname || existing.creatorName)) || data.creatorName || '').trim();
+    var ownerOrgCodeVal = String((existing && (existing.createdbyorgcode || existing.createdByOrgCode)) || data.createdByOrgCode || '').trim();
+    var ownerOrgNameVal = String((existing && (existing.createdbyorgname || existing.createdByOrgName)) || data.createdByOrgName || '').trim();
+    if (actId && (ownerIdVal || ownerEmailVal)) {
+      upsertActivityOwnerRow_({
+        eventId: actId,
+        ownerId: ownerIdVal,
+        ownerEmail: ownerEmailVal,
+        ownerName: ownerNameVal || 'Panitia HW',
+        ownerOrgCode: ownerOrgCodeVal,
+        ownerOrgName: ownerOrgNameVal,
+        createdAt: (existing && (existing.createdat || existing.createdAt)) || nowIso,
+        updatedAt: nowIso
+      }, false);
+    }
+  } catch (e) {}
+
   return responseOk({ success: true, message: "Kegiatan/Pelatihan berhasil disimpan ke Spreadsheet", activity: data, updatedAt: nowIso });
 }
 
@@ -4696,6 +4778,12 @@ function handleDeleteActivity(dataOrId) {
     if (!isMainActivitySheetName_(sh.getName())) return;
     totalDeleted += deleteMatchingActivityRowsFromSheet_(sh, targetId, targetTitle);
   });
+
+  if (targetId) {
+    try {
+      deleteActivityOwnerRows_(targetId);
+    } catch (e) {}
+  }
 
   if (totalDeleted > 0) {
     return responseOk({ success: true, deletedCount: totalDeleted, message: "Kegiatan/Pelatihan berhasil dihapus dari Spreadsheet" });
@@ -5734,6 +5822,7 @@ var MEMBER_QR_HEADERS = ['memberId', 'memberEmail', 'memberName', 'ktaNumber', '
 var EVENT_ATTENDANCE_HEADERS = ['attendanceId', 'eventId', 'eventName', 'eventDate', 'eventLocation', 'memberId', 'memberEmail', 'memberName', 'ktaNumber', 'membershipType', 'kwarda', 'qabilah', 'attendanceStatus', 'checkInTime', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt'];
 var ATTENDANCE_NOTIFICATION_HEADERS = ['notificationId', 'memberId', 'memberEmail', 'eventId', 'eventName', 'eventDate', 'checkInTime', 'title', 'message', 'notificationStatus', 'createdAt'];
 var ATTENDANCE_LOG_HEADERS = ['logId', 'eventId', 'eventName', 'memberId', 'memberName', 'ktaNumber', 'qrToken', 'action', 'result', 'reason', 'scannerAdminId', 'scannerAdminName', 'scannerDevice', 'createdAt'];
+var ACTIVITY_OWNER_HEADERS = ['eventId', 'ownerId', 'ownerEmail', 'ownerName', 'ownerOrgCode', 'ownerOrgName', 'createdAt', 'updatedAt'];
 
 function handleGetAllMemberQrs() {
   var sheet = getSheet('Member_QR');
@@ -6011,6 +6100,114 @@ function handleLogQrScanAttempt(data) {
   var row = headers.map(function(h) { return data[h] !== undefined ? data[h] : ''; });
   sheet.appendRow(row);
   return responseOk({ success: true });
+}
+
+function upsertActivityOwnerRow_(data, allowOverwrite) {
+  var eventId = String(data.eventId || data.id || '').trim();
+  if (!eventId) return { ok: false, error: 'eventId wajib diisi.' };
+  var sheet = getSheet('Activity_Owners');
+  ensureHeaders('Activity_Owners', ACTIVITY_OWNER_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  var nowIso = new Date().toISOString();
+  var idx = rows.findIndex(function(r) {
+    return String(r.eventId || r.eventid || '').trim() === eventId;
+  });
+
+  if (idx >= 0) {
+    var existing = rows[idx];
+    var exOwnerId = String(existing.ownerId || existing.ownerid || '').trim().toLowerCase();
+    var exOwnerEmail = String(existing.ownerEmail || existing.owneremail || '').trim().toLowerCase();
+    var inOwnerId = String(data.ownerId || '').trim().toLowerCase();
+    var inOwnerEmail = String(data.ownerEmail || '').trim().toLowerCase();
+    var sameOwner = (exOwnerId && inOwnerId && exOwnerId === inOwnerId) || (exOwnerEmail && inOwnerEmail && exOwnerEmail === inOwnerEmail);
+    if (!allowOverwrite && !sameOwner) {
+      return { ok: false, conflict: true, record: existing };
+    }
+    var merged = {
+      eventId: eventId,
+      ownerId: String(existing.ownerId || data.ownerId || '').trim(),
+      ownerEmail: String(existing.ownerEmail || data.ownerEmail || '').trim().toLowerCase(),
+      ownerName: String(data.ownerName || existing.ownerName || 'Panitia HW').trim(),
+      ownerOrgCode: String(data.ownerOrgCode || existing.ownerOrgCode || '').trim(),
+      ownerOrgName: String(data.ownerOrgName || existing.ownerOrgName || '').trim(),
+      createdAt: String(existing.createdAt || data.createdAt || nowIso),
+      updatedAt: String(data.updatedAt || nowIso)
+    };
+    var rowValues = headers.map(function(h) { return merged[h] !== undefined ? merged[h] : ''; });
+    sheet.getRange(idx + 2, 1, 1, headers.length).setValues([rowValues]);
+    SpreadsheetApp.flush();
+    return { ok: true, record: merged };
+  }
+
+  var created = {
+    eventId: eventId,
+    ownerId: String(data.ownerId || '').trim(),
+    ownerEmail: String(data.ownerEmail || '').trim().toLowerCase(),
+    ownerName: String(data.ownerName || 'Panitia HW').trim(),
+    ownerOrgCode: String(data.ownerOrgCode || '').trim(),
+    ownerOrgName: String(data.ownerOrgName || '').trim(),
+    createdAt: String(data.createdAt || nowIso),
+    updatedAt: String(data.updatedAt || nowIso)
+  };
+  var newRow = headers.map(function(h) { return created[h] !== undefined ? created[h] : ''; });
+  sheet.appendRow(newRow);
+  SpreadsheetApp.flush();
+  return { ok: true, record: created };
+}
+
+function deleteActivityOwnerRows_(eventId) {
+  var target = String(eventId || '').trim();
+  if (!target) return 0;
+  var sheet = getSheet('Activity_Owners');
+  ensureHeaders('Activity_Owners', ACTIVITY_OWNER_HEADERS);
+  if (sheet.getLastRow() <= 1) return 0;
+  var rows = getRowsAsObjects(sheet);
+  var deleted = 0;
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var rowEventId = String(rows[i].eventId || rows[i].eventid || '').trim();
+    if (rowEventId === target) {
+      sheet.deleteRow(i + 2);
+      deleted++;
+    }
+  }
+  if (deleted > 0) SpreadsheetApp.flush();
+  return deleted;
+}
+
+function handleGetActivityOwners() {
+  var sheet = getSheet('Activity_Owners');
+  ensureHeaders('Activity_Owners', ACTIVITY_OWNER_HEADERS);
+  var rows = getRowsAsObjects(sheet);
+  var items = rows.filter(function(r) {
+    return String(r.eventId || r.eventid || '').trim() !== '';
+  }).map(function(r) {
+    return {
+      eventId: String(r.eventId || r.eventid || '').trim(),
+      ownerId: String(r.ownerId || r.ownerid || '').trim(),
+      ownerEmail: String(r.ownerEmail || r.owneremail || '').trim().toLowerCase(),
+      ownerName: String(r.ownerName || r.ownername || '').trim(),
+      ownerOrgCode: String(r.ownerOrgCode || r.ownerorgcode || '').trim(),
+      ownerOrgName: String(r.ownerOrgName || r.ownerorgname || '').trim(),
+      createdAt: String(r.createdAt || r.createdat || '').trim()
+    };
+  });
+  return responseOk(items);
+}
+
+function handleUpsertActivityOwner(data) {
+  var result = upsertActivityOwnerRow_(data || {}, Boolean(data && data.allowOverwrite));
+  if (!result.ok) {
+    return responseError(result.conflict ? 'Kegiatan ini sudah dimiliki oleh anggota lain.' : (result.error || 'Gagal menyimpan pemilik kegiatan.'));
+  }
+  return responseOk({ success: true, record: result.record });
+}
+
+function handleDeleteActivityOwner(eventId) {
+  var target = String(eventId || '').trim();
+  if (!target) return responseError('eventId wajib diisi.');
+  var deleted = deleteActivityOwnerRows_(target);
+  return responseOk({ success: true, deletedCount: deleted });
 }
 
 // ============================================================
@@ -10366,9 +10563,26 @@ function handleGetEsuratBundle(orgCode, orgType) {
   var penerima = esuratReadAll_('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
 
   if (code) {
+    var keluarRowsForScope = esuratReadAll_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_);
+    var linkedOrgByKeluarId = {};
+    var linkedOrgByNomor = {};
+    for (var kIdx = 0; kIdx < keluarRowsForScope.length; kIdx++) {
+      var kr = keluarRowsForScope[kIdx];
+      var linkedCode = esuratNormalizeOrgCode_(kr.org_code_terkait || '');
+      if (!linkedCode) continue;
+      if (kr.id) linkedOrgByKeluarId[String(kr.id).trim()] = linkedCode;
+      var normNo = String(kr.nomor_surat || '').trim().toLowerCase();
+      if (normNo && normNo !== '(tanpa nomor)') linkedOrgByNomor[normNo] = linkedCode;
+    }
+
     pengajuan = pengajuan.filter(function(p) { return esuratNormalizeOrgCode_(p.org_code) === code; });
-    penerima = penerima.filter(function(p) { return esuratNormalizeOrgCode_(p.org_code) === code; });
     distribusi = distribusi.filter(function(d) {
+      var dKeluarId = String(d.surat_keluar_id || '').trim();
+      var dNomor = String(d.nomor_surat || '').trim().toLowerCase();
+      var restrictedCode = (dKeluarId && linkedOrgByKeluarId[dKeluarId]) || (dNomor && linkedOrgByNomor[dNomor]) || '';
+      if (restrictedCode) {
+        return restrictedCode === code;
+      }
       var scope = String(d.target_scope || 'all').toLowerCase().trim();
       if (scope === 'all' || scope === 'semua') return true;
       if (scope === 'kwarda' && typeLower.indexOf('kwarda') !== -1) return true;
@@ -10376,6 +10590,13 @@ function handleGetEsuratBundle(orgCode, orgType) {
       var codes = [];
       try { codes = typeof d.target_org_codes === 'string' ? JSON.parse(d.target_org_codes) : (d.target_org_codes || []); } catch (e) { codes = []; }
       return codes.map(esuratNormalizeOrgCode_).indexOf(code) !== -1;
+    });
+    var allowedDistMap = {};
+    distribusi.forEach(function(d) {
+      if (d && d.id) allowedDistMap[String(d.id).trim()] = true;
+    });
+    penerima = penerima.filter(function(p) {
+      return esuratNormalizeOrgCode_(p.org_code) === code && allowedDistMap[String(p.distribusi_id || '').trim()];
     });
     return responseOk({
       masuk: [],
@@ -10450,6 +10671,50 @@ function handleSaveEsuratKeluar(record, shouldPublish) {
       record.status = record.status === 'arsip' ? 'arsip' : 'terbit';
     }
     var saved = esuratUpsertRow_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, record);
+
+    // Enforce Organisasi Terkait visibility strictly on existing ESURAT_DISTRIBUSI & ESURAT_PENERIMA rows
+    try {
+      var restrictedCode = esuratNormalizeOrgCode_(saved.org_code_terkait || '');
+      if (restrictedCode && saved.id) {
+        var restrictedName = String(saved.org_name_terkait || ('Organisasi [' + restrictedCode + ']')).trim();
+        var distRows = esuratReadAll_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_);
+        var normSavedNo = String(saved.nomor_surat || '').trim().toLowerCase();
+        var updatedDistIds = {};
+        distRows.forEach(function(dr) {
+          var drKeluarId = String(dr.surat_keluar_id || '').trim();
+          var drNo = String(dr.nomor_surat || '').trim().toLowerCase();
+          if (drKeluarId === String(saved.id).trim() || (normSavedNo && normSavedNo !== '(tanpa nomor)' && drNo === normSavedNo)) {
+            dr.target_scope = 'selected';
+            dr.target_org_codes = [restrictedCode];
+            dr.target_org_names = [restrictedName];
+            dr.total_penerima = 1;
+            dr.updated_at = new Date().toISOString();
+            esuratUpsertRow_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, dr);
+            if (dr.id) updatedDistIds[String(dr.id).trim()] = true;
+          }
+        });
+        // Remove stale recipient rows belonging to any other organization
+        ensureHeaders('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
+        var penSheet = getSheet('ESURAT_PENERIMA');
+        var penVals = penSheet.getDataRange().getValues();
+        if (penVals.length > 1) {
+          var pHeaders = penVals[0].map(function(h) { return String(h || '').trim(); });
+          var pDistIdx = pHeaders.indexOf('distribusi_id');
+          var pKelIdx = pHeaders.indexOf('surat_keluar_id');
+          var pOrgIdx = pHeaders.indexOf('org_code');
+          for (var pr = penVals.length - 1; pr >= 1; pr--) {
+            var pDistId = pDistIdx !== -1 ? String(penVals[pr][pDistIdx] || '').trim() : '';
+            var pKelId = pKelIdx !== -1 ? String(penVals[pr][pKelIdx] || '').trim() : '';
+            var pOrg = pOrgIdx !== -1 ? esuratNormalizeOrgCode_(penVals[pr][pOrgIdx] || '') : '';
+            if ((pKelId === String(saved.id).trim() || updatedDistIds[pDistId]) && pOrg !== restrictedCode) {
+              penSheet.deleteRow(pr + 1);
+            }
+          }
+          SpreadsheetApp.flush();
+        }
+      }
+    } catch (e) {}
+
     return responseOk({ success: true, data: saved });
   } finally {
     try { lock.releaseLock(); } catch (e) {}
