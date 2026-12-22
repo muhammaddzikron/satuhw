@@ -75,7 +75,8 @@ function getCurrentAuthContext(): { user: User; authToken: string | null } | nul
 }
 
 function getUserSessionKey(user: User): string {
-  return `${user.id || ''}::${user.email || ''}::${user.role || ''}::${user.activeRole || ''}`;
+  const rolesKey = Array.isArray(user.roles) ? user.roles.join(',') : '';
+  return `${user.id || ''}::${user.email || ''}::${user.role || ''}::${user.activeRole || ''}::${rolesKey}`;
 }
 
 export function clearQrAttendanceSession(): void {
@@ -407,5 +408,56 @@ export const qrAttendanceService = {
     }
     window.dispatchEvent(new CustomEvent('qr_attendance_updated', { detail: { eventId: 'semua' } }));
     return data;
+  },
+
+  async getActivityOwners(): Promise<Array<{
+    eventId: string;
+    ownerId: string;
+    ownerEmail: string;
+    ownerName: string;
+    ownerOrgCode?: string;
+    ownerOrgName?: string;
+    createdAt: string;
+  }>> {
+    try {
+      const ctx = getCurrentAuthContext();
+      if (!ctx) return [];
+      const res = await authorizedFetch('/api/qr-attendance/activity-owners');
+      if (!res.ok) return [];
+      const data = await res.json().catch(() => ({}));
+      return Array.isArray(data?.items) ? data.items : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async registerActivityOwner(payload: {
+    eventId: string;
+    ownerOrgCode?: string;
+    ownerOrgName?: string;
+  }): Promise<boolean> {
+    try {
+      const ctx = getCurrentAuthContext();
+      if (!ctx) return false;
+      const res = await authorizedFetch('/api/qr-attendance/activity-owner', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  async removeActivityOwner(eventId: string): Promise<void> {
+    try {
+      const ctx = getCurrentAuthContext();
+      if (!ctx || !eventId) return;
+      await authorizedFetch(`/api/qr-attendance/activity-owner/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE'
+      });
+    } catch {
+      // Non-fatal cleanup
+    }
   }
 };

@@ -4445,7 +4445,9 @@ function handleSaveActivity(data) {
     'lokasi', 'tanggal', 'biaya', 'kuota', 'penyelenggara', 'status', 'deskripsi', 'persyaratan',
     'gambarUrl', 'rekeningPembayaran', 'noWhatsappPanitia', 'proposalUrl', 'nomorSuratPiagam', 'piagamTemplateUrl', 'themeSongUrl',
     'themeSongTitle', 'youtubeUrl', 'registrationType', 'externalLinks', 'isPelatihan',
-    'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota', 'createdAt', 'updatedAt'
+    'pelatih', 'asistenPelatih', 'pelatihGolongan', 'golonganAnggota',
+    'createdBy', 'createdById', 'createdByEmail', 'creatorName', 'createdByOrgCode', 'createdByOrgName',
+    'createdAt', 'updatedAt'
   ];
   ensureHeaders('Activities', requiredHeaders);
 
@@ -4586,6 +4588,36 @@ function handleSaveActivity(data) {
     }
     else if (normHeader === 'kategori' || normHeader === 'category') {
       val = pickDefined(['kategori', 'category'], existing ? (existing.kategori || existing.category || '') : '');
+    }
+    else if (normHeader === 'createdby') {
+      val = (existing && (existing.createdby || existing.createdBy))
+        ? (existing.createdby || existing.createdBy)
+        : pickDefined(['createdBy', 'createdByEmail'], '');
+    }
+    else if (normHeader === 'createdbyid') {
+      val = (existing && (existing.createdbyid || existing.createdById))
+        ? (existing.createdbyid || existing.createdById)
+        : pickDefined(['createdById'], '');
+    }
+    else if (normHeader === 'createdbyemail') {
+      val = (existing && (existing.createdbyemail || existing.createdByEmail))
+        ? (existing.createdbyemail || existing.createdByEmail)
+        : pickDefined(['createdByEmail', 'createdBy'], '');
+    }
+    else if (normHeader === 'creatorname') {
+      val = (existing && (existing.creatorname || existing.creatorName))
+        ? (existing.creatorname || existing.creatorName)
+        : pickDefined(['creatorName'], '');
+    }
+    else if (normHeader === 'createdbyorgcode') {
+      val = (existing && (existing.createdbyorgcode || existing.createdByOrgCode))
+        ? (existing.createdbyorgcode || existing.createdByOrgCode)
+        : pickDefined(['createdByOrgCode'], '');
+    }
+    else if (normHeader === 'createdbyorgname') {
+      val = (existing && (existing.createdbyorgname || existing.createdByOrgName))
+        ? (existing.createdbyorgname || existing.createdByOrgName)
+        : pickDefined(['createdByOrgName'], '');
     }
     else if (normHeader === 'createdat') {
       val = data.createdAt !== undefined && data.createdAt !== "" ? data.createdAt : (existing && (existing.createdat || existing.createdAt) ? (existing.createdat || existing.createdAt) : nowIso);

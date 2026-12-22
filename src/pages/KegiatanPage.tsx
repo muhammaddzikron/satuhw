@@ -10,6 +10,8 @@ import {
   getExternalLinks,
   ExternalRegistrationLinkItem,
   buildActivityShareWhatsAppUrl,
+  buildActivityParticipantsRecapText,
+  buildActivityParticipantsWhatsAppUrl,
   hasActivityFee
 } from '../utils/activityUtils';
 import { 
@@ -51,7 +53,9 @@ import {
   Link2,
   LayoutGrid,
   Tent,
-  Landmark
+  Landmark,
+  QrCode,
+  Eye
 } from 'lucide-react';
 import { formatAudioUrl, handleAudioFileUpload } from '../utils/audioUtils';
 import { formatDocumentUrl, handleDocumentFileUpload, handleDownloadDocument } from '../utils/documentUtils';
@@ -67,6 +71,8 @@ import {
 } from '../data/activityFormOptions';
 import { ThemeSongPlayer } from '../components/ThemeSongPlayer';
 import { KegiatanPiagamModal } from '../components/qr/KegiatanPiagamModal';
+import { AdminQrScannerModal } from '../components/qr/AdminQrScannerModal';
+import { AdminAttendanceRecapPanel } from '../components/qr/AdminAttendanceRecapPanel';
 import {
   hasValidKtaNumber,
   KTA_REGISTRATION_URL,
@@ -77,7 +83,17 @@ import { sheetsService, clearSheetsCache } from '../services/sheetsService';
 import { KWARDA_QABILAH_JATENG } from '../data/kwardaList';
 import { CopyAccountButton } from '../components/CopyAccountButton';
 import { uploadImageToDrive } from '../utils/imageUploadUtils';
-import { isAdminPortalUser, isPanduAdminUser, isSuperAdminUser } from '../utils/authRoles';
+import {
+  canCreateActivity,
+  canDeleteSpecificActivity,
+  canManageActivity,
+  isActivityCreator,
+  isAdminPortalUser,
+  isKwardaPtmaRoleUser,
+  isPanduAdminUser,
+  isSuperAdminUser
+} from '../utils/authRoles';
+import { resolveUserOrgAccess } from '../utils/kwardaPtmaUtils';
 import { buildWaDigits } from '../utils/contentUtils';
 import { qrAttendanceService } from '../services/qrAttendanceService';
 import type { MemberAttendanceHistoryItem } from '../types';
@@ -88,11 +104,19 @@ export default function KegiatanPage() {
   const { user, isAuthenticated } = useAuthStore();
 
   const isAdmin = isAdminPortalUser(user);
+  const isKwardaPtma = isKwardaPtmaRoleUser(user);
+  const canCreate = canCreateActivity(user);
   const canViewWaContact = Boolean((isAuthenticated && user) || isAdmin || isSuperAdminUser(user));
-  const canDeleteActivity = isAdmin && !isPanduAdminUser(user);
+  const userOrgAccess = useMemo(() => (user ? resolveUserOrgAccess(user) : null), [user]);
   const [myAttendanceHistory, setMyAttendanceHistory] = useState<MemberAttendanceHistoryItem[]>([]);
   const [myPiagamTarget, setMyPiagamTarget] = useState<{ activity: any; ktaNumber: string; myAtt: MemberAttendanceHistoryItem } | null>(null);
   const [missingKtaPiagamOpen, setMissingKtaPiagamOpen] = useState(false);
+
+  // Owner / Admin QR Scanner, Attendance Recap & Rekap WA Modal State
+  const [scannerActivity, setScannerActivity] = useState<any | null>(null);
+  const [presensiActivity, setPresensiActivity] = useState<any | null>(null);
+  const [rekapWaActivity, setRekapWaActivity] = useState<any | null>(null);
+  const [copiedRekapWa, setCopiedRekapWa] = useState(false);
 
   const [activities, setActivities] = useState<any[]>(() => {
     try {
@@ -150,14 +174,31 @@ export default function KegiatanPage() {
     }, 4000);
   }, []);
 
-  // Activity Participant Edit / Delete State (Admin)
+  // Activity Participant Edit / Delete State (Admin or Activity Creator Owner)
   const [editingParticipant, setEditingParticipant] = useState<any | null>(null);
   const [isEditParticipantModalOpen, setIsEditParticipantModalOpen] = useState(false);
   const [isSavingParticipant, setIsSavingParticipant] = useState(false);
   const [participantEditError, setParticipantEditError] = useState<string>('');
 
-  const handleStartEditParticipant = (participant: any) => {
-    if (!isAdmin) return;
+  const resolveActivityForParticipant = useCallback(
+    (participant: any, explicitActivity?: any) => {
+      if (explicitActivity) return explicitActivity;
+      const pid = String(participant?.activityId || participant?.activity_id || participant?.kegiatanId || '').trim();
+      if (pid) {
+        const found = activities.find((a) => String(a?.id || '').trim() === pid);
+        if (found) return found;
+      }
+      return selectedActivityForParticipants || selectedActivity || null;
+    },
+    [activities, selectedActivityForParticipants, selectedActivity]
+  );
+
+  const handleStartEditParticipant = (participant: any, explicitActivity?: any) => {
+    const targetAct = resolveActivityForParticipant(participant, explicitActivity);
+    if (!canManageActivity(user, targetAct)) {
+      showToast('error', 'Anda hanya dapat mengelola peserta pada kegiatan yang Anda buat sendiri.');
+      return;
+    }
     const normalizedOrigin = normalizeActivityParticipantOrigin(participant);
     setParticipantEditError('');
     setEditingParticipant({
@@ -165,9 +206,9 @@ export default function KegiatanPage() {
       _originalId: participant.id || '',
       _originalNama: participant.namaLengkap || participant.nama || '',
       _originalNoHp: participant.noHp || participant.noWa || '',
-      _originalActivityId: participant.activityId || participant.activity_id || participant.kegiatanId || (selectedActivityForParticipants?.id || selectedActivity?.id || ''),
+      _originalActivityId: participant.activityId || participant.activity_id || participant.kegiatanId || (targetAct?.id || ''),
       id: participant.id,
-      activityId: participant.activityId || participant.activity_id || participant.kegiatanId || (selectedActivityForParticipants?.id || selectedActivity?.id || ''),
+      activityId: participant.activityId || participant.activity_id || participant.kegiatanId || (targetAct?.id || ''),
       namaLengkap: participant.namaLengkap || participant.nama || '',
       noKta: participant.noKta || participant.nomorKta || '',
       noHp: participant.noHp || participant.noWa || '',
@@ -185,6 +226,11 @@ export default function KegiatanPage() {
   const handleSaveParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingParticipant) return;
+    const targetAct = resolveActivityForParticipant(editingParticipant);
+    if (!canManageActivity(user, targetAct)) {
+      setParticipantEditError('Anda hanya dapat mengubah data peserta pada kegiatan yang Anda buat sendiri.');
+      return;
+    }
     if (!editingParticipant.namaLengkap?.trim()) {
       setParticipantEditError('Nama peserta wajib diisi.');
       return;
@@ -246,6 +292,7 @@ export default function KegiatanPage() {
       }
       setIsEditParticipantModalOpen(false);
       setEditingParticipant(null);
+      showToast('success', 'Data peserta berhasil diperbarui.');
     } catch (err: any) {
       setParticipantEditError('Gagal memperbarui data peserta: ' + (err?.message || 'Cek koneksi internet'));
     } finally {
@@ -253,9 +300,10 @@ export default function KegiatanPage() {
     }
   };
 
-  const handleDeleteParticipant = async (participant: any) => {
-    if (!isAdmin) {
-      alert('Hanya Admin yang memiliki hak akses untuk menghapus data peserta.');
+  const handleDeleteParticipant = async (participant: any, explicitActivity?: any) => {
+    const targetAct = resolveActivityForParticipant(participant, explicitActivity);
+    if (!canManageActivity(user, targetAct)) {
+      showToast('error', 'Anda hanya dapat menghapus data peserta pada kegiatan yang Anda buat sendiri.');
       return;
     }
     const participantName = participant.namaLengkap || participant.nama || 'Peserta';
@@ -275,9 +323,9 @@ export default function KegiatanPage() {
       if (updated) {
         setActivityApps(updated);
       }
-      alert(`Peserta "${participantName}" berhasil dihapus dari kegiatan.`);
+      showToast('success', `Peserta "${participantName}" berhasil dihapus dari kegiatan.`);
     } catch (err: any) {
-      alert('Gagal menghapus data peserta: ' + (err.message || 'Cek koneksi internet'));
+      showToast('error', 'Gagal menghapus data peserta: ' + (err.message || 'Cek koneksi internet'));
     }
   };
 
@@ -418,7 +466,7 @@ export default function KegiatanPage() {
       if (foundByQuery) {
         const statusLower = String(foundByQuery.status || '').trim().toLowerCase();
         const isClosed = statusLower === 'selesai' || statusLower === 'tutup';
-        if (!isClosed || isAdmin) {
+        if (!isClosed || isAdmin || canManageActivity(user, foundByQuery)) {
           lastDeepLinkedIdRef.current = queryActId;
           setSelectedActivity(foundByQuery);
           const openRegParam = hashParams.get('daftar') || windowParams.get('daftar');
@@ -439,8 +487,8 @@ export default function KegiatanPage() {
       if (target) {
         const statusLower = String(target.status || '').trim().toLowerCase();
         const isClosed = statusLower === 'selesai' || statusLower === 'tutup';
-        if (isClosed && !isAdmin) {
-          return; // Restrict completed/closed activity access to admins only
+        if (isClosed && !isAdmin && !canManageActivity(user, target)) {
+          return; // Restrict completed/closed activity access to admins & activity creator
         }
         setSelectedActivity(target);
         if (location.state.openRegister) {
@@ -450,7 +498,7 @@ export default function KegiatanPage() {
         }
       }
     }
-  }, [location.search, location.state, activities, isAdmin]);
+  }, [location.search, location.state, activities, isAdmin, user]);
 
   useEffect(() => {
     if (selectedActivity && activities.length > 0) {
@@ -588,11 +636,13 @@ export default function KegiatanPage() {
       const myAtt = getMyAttendanceForActivity(act);
       const hasAttended = Boolean(myAtt && (myAtt.attendanceStatus === 'HADIR' || myAtt.attendanceStatus === 'IZIN'));
       const isRegistered = isUserRegisteredForActivity(act);
+      const isCreatorOwner = isActivityCreator(user, act);
+      const isOwnerManaged = canManageActivity(user, act);
 
-      // Completed / Closed activities: accessible by Admin OR by logged-in member who attended it in "Kegiatan Saya"
+      // Completed / Closed activities: accessible by Admin, creator owner, OR logged-in member who attended in "Kegiatan Saya"
       const statusLower = String(act.status || '').trim().toLowerCase();
       const isCompleted = statusLower === 'selesai' || statusLower === 'tutup';
-      if (isCompleted && !isAdmin && !(selectedCategory === 'Kegiatan Saya' && hasAttended)) {
+      if (isCompleted && !isAdmin && !isOwnerManaged && !(selectedCategory === 'Kegiatan Saya' && hasAttended)) {
         return false;
       }
 
@@ -603,7 +653,7 @@ export default function KegiatanPage() {
 
       if (selectedCategory === 'Kegiatan Saya') {
         if (!isAuthenticated || !user) return false;
-        return hasAttended || isRegistered;
+        return hasAttended || isRegistered || isCreatorOwner;
       }
       return selectedCategory === 'Semua' || act.kategori === selectedCategory;
     });
@@ -698,27 +748,32 @@ export default function KegiatanPage() {
 
   const handleSaveNewActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) {
-      alert('Hanya Admin yang memiliki hak akses untuk menambah atau mengedit kegiatan.');
+    if (editingActivity) {
+      if (!canManageActivity(user, editingActivity)) {
+        showToast('error', 'Anda hanya dapat mengedit kegiatan yang Anda buat sendiri.');
+        return;
+      }
+    } else if (!canCreate) {
+      showToast('error', 'Hanya Admin atau anggota Kwarda/PTMA yang dapat membuat kegiatan baru.');
       return;
     }
     if (!newActivityForm.namaKegiatan.trim()) {
-      alert('Nama Kegiatan wajib diisi.');
+      showToast('error', 'Nama Kegiatan wajib diisi.');
       return;
     }
     if (!newActivityForm.tanggal.trim()) {
-      alert('Tanggal pelaksanaan wajib diisi.');
+      showToast('error', 'Tanggal pelaksanaan wajib diisi.');
       return;
     }
     if (!newActivityForm.lokasi.trim()) {
-      alert('Lokasi / Tempat kegiatan wajib diisi.');
+      showToast('error', 'Lokasi / Tempat kegiatan wajib diisi.');
       return;
     }
 
     if (newActivityForm.registrationType === 'external') {
       const validLinks = (newActivityForm.externalLinks || []).filter(l => l && l.url && l.url.trim().length > 0);
       if (validLinks.length === 0) {
-        alert('Untuk mode Pendaftaran Eksternal, silakan masukkan minimal 1 URL/Link Pendaftaran (misal: link Google Form).');
+        showToast('error', 'Untuk mode Pendaftaran Eksternal, silakan masukkan minimal 1 URL/Link Pendaftaran.');
         return;
       }
     }
@@ -729,6 +784,8 @@ export default function KegiatanPage() {
       const imgClean = newActivityForm.gambarUrl.trim();
       const isExt = newActivityForm.registrationType === 'external';
       const validLinks = isExt ? (newActivityForm.externalLinks || []).filter(l => l && l.url && l.url.trim().length > 0) : [];
+      const creatorEmailClean = String(editingActivity?.createdByEmail || user?.email || '').trim().toLowerCase();
+      const creatorIdClean = String(editingActivity?.createdById || user?.id || (user as any)?.uid || '').trim();
 
       const payload = {
         ...(editingActivity || {}),
@@ -775,8 +832,12 @@ export default function KegiatanPage() {
         themeSongTitle: newActivityForm.themeSongTitle || '',
         isPublished: true,
         isPelatihan: false,
-        createdBy: editingActivity?.createdBy || user?.email || 'muhammaddzikron@gmail.com',
-        creatorName: editingActivity?.creatorName || user?.namaLengkap || 'Panitia HW Jateng',
+        createdBy: editingActivity?.createdBy || creatorEmailClean || creatorIdClean || '',
+        createdById: creatorIdClean,
+        createdByEmail: creatorEmailClean,
+        creatorName: editingActivity?.creatorName || user?.namaLengkap || (user as any)?.nama || 'Panitia HW',
+        createdByOrgCode: editingActivity?.createdByOrgCode || (isKwardaPtma && !isAdmin ? (userOrgAccess?.orgCode || '') : ''),
+        createdByOrgName: editingActivity?.createdByOrgName || (isKwardaPtma && !isAdmin ? (userOrgAccess?.orgName || '') : ''),
         createdAt: editingActivity?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
@@ -843,8 +904,8 @@ export default function KegiatanPage() {
   };
 
   const handleEditActivity = (act: any) => {
-    if (!isAdmin) {
-      showToast('error', 'Hanya Admin yang memiliki hak akses untuk mengedit kegiatan.');
+    if (!canManageActivity(user, act)) {
+      showToast('error', 'Anda hanya dapat mengedit kegiatan yang Anda buat sendiri.');
       return;
     }
     setEditingActivity(act);
@@ -877,19 +938,26 @@ export default function KegiatanPage() {
     setIsAddActivityModalOpen(true);
   };
 
-  const handleDeleteActivity = async (actId: string, actTitle: string) => {
-    if (!canDeleteActivity) {
-      showToast('error', 'Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.');
+  const handleDeleteActivity = async (act: any) => {
+    const actId = String(act?.id || '');
+    const actTitle = act?.namaKegiatan || act?.title || '';
+    if (!canDeleteSpecificActivity(user, act)) {
+      showToast(
+        'error',
+        isPanduAdminUser(user)
+          ? 'Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.'
+          : 'Anda hanya dapat menghapus kegiatan yang Anda buat sendiri.'
+      );
       return;
     }
     if (!confirm(`Apakah Anda yakin ingin menghapus kegiatan "${actTitle}"?`)) return;
     try {
-      setActivities(prev => (prev || []).filter(a => String(a.id) !== String(actId)));
-      if (selectedActivity && String(selectedActivity.id) === String(actId)) {
+      setActivities(prev => (prev || []).filter(a => String(a.id) !== actId));
+      if (selectedActivity && String(selectedActivity.id) === actId) {
         setSelectedActivity(null);
         setIsDetailModalOpen(false);
       }
-      if (selectedActivityForParticipants && String(selectedActivityForParticipants.id) === String(actId)) {
+      if (selectedActivityForParticipants && String(selectedActivityForParticipants.id) === actId) {
         setSelectedActivityForParticipants(null);
         setIsParticipantsModalOpen(false);
       }
@@ -904,6 +972,31 @@ export default function KegiatanPage() {
     } catch (err: any) {
       showToast('error', 'Gagal menghapus kegiatan: ' + (err.message || 'Error koneksi'));
     }
+  };
+
+  const handleOpenPresensi = (act: any) => {
+    if (!canManageActivity(user, act)) {
+      showToast('error', 'Anda hanya dapat mengelola presensi pada kegiatan yang Anda buat sendiri.');
+      return;
+    }
+    setPresensiActivity(act);
+  };
+
+  const handleOpenScanner = (act: any) => {
+    if (!canManageActivity(user, act)) {
+      showToast('error', 'Anda hanya dapat memindai presensi QR pada kegiatan yang Anda buat sendiri.');
+      return;
+    }
+    setScannerActivity(act);
+  };
+
+  const handleOpenRekapWa = (act: any) => {
+    if (!canManageActivity(user, act)) {
+      showToast('error', 'Anda hanya dapat membagikan rekap peserta pada kegiatan yang Anda buat sendiri.');
+      return;
+    }
+    setCopiedRekapWa(false);
+    setRekapWaActivity(act);
   };
 
   return (
@@ -940,10 +1033,18 @@ export default function KegiatanPage() {
         >
           <ArrowLeft size={16} /> Beranda
         </button>
-        {isAdmin && (
+        {canCreate && (
           <button
             onClick={() => {
               setEditingActivity(null);
+              const defaultOrgName =
+                isKwardaPtma && !isAdmin && userOrgAccess?.orgName
+                  ? userOrgAccess.orgName
+                  : 'Kwartir Wilayah HW Jawa Tengah';
+              const defaultWa =
+                isKwardaPtma && !isAdmin && user?.noHp
+                  ? String(user.noHp).trim()
+                  : '089688754000';
               setNewActivityForm({
                 namaKegiatan: '',
                 kategori: activityCategoriesList.filter(c => c.toLowerCase() !== 'pelatihan')[0] || 'Rapat HW',
@@ -951,7 +1052,7 @@ export default function KegiatanPage() {
                 lokasi: '',
                 biaya: 'Gratis',
                 kuota: 'Terbuka',
-                penyelenggara: 'Kwartir Wilayah HW Jawa Tengah',
+                penyelenggara: defaultOrgName,
                 gambarUrl: '',
                 youtubeUrl: '',
                 deskripsi: '',
@@ -962,7 +1063,7 @@ export default function KegiatanPage() {
                 themeSongTitle: '',
                 proposalUrl: '',
                 rekeningPembayaran: 'Bank Syariah Indonesia (BSI) 7307427448 a.n. Kwarwil HW Jateng',
-                konfirmasiPembayaran: '089688754000'
+                konfirmasiPembayaran: defaultWa
               });
               setIsAddActivityModalOpen(true);
             }}
@@ -1090,10 +1191,17 @@ export default function KegiatanPage() {
               Rekap Kegiatan &amp; Presensi Saya
             </h2>
             <p className="text-xs text-emerald-800/90">
-              Menampilkan kegiatan yang Anda daftar atau sudah terekap hadir melalui pemindaian QR Code HW Jawa Tengah.
+              {isKwardaPtma && !isAdmin
+                ? 'Menampilkan kegiatan yang Anda buat/kelola sendiri, Anda daftar, atau sudah terekap hadir melalui pemindaian QR Code HW Jawa Tengah.'
+                : 'Menampilkan kegiatan yang Anda daftar atau sudah terekap hadir melalui pemindaian QR Code HW Jawa Tengah.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isKwardaPtma && !isAdmin && (
+              <span className="px-3 py-1.5 rounded-xl bg-teal-600 text-white text-xs font-black">
+                Dikelola Anda: {filteredActivities.filter((a) => isActivityCreator(user, a)).length}
+              </span>
+            )}
             <span className="px-3 py-1.5 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-black">
               Hadir QR: {filteredActivities.filter((a) => getMyAttendanceForActivity(a)?.attendanceStatus === 'HADIR').length}
             </span>
@@ -1127,6 +1235,12 @@ export default function KegiatanPage() {
             const coverSrc = resolveImageUrl(activity.gambarUrl);
             const myAtt = isAuthenticated && user ? getMyAttendanceForActivity(activity) : undefined;
             const myRegistered = isAuthenticated && user ? isUserRegisteredForActivity(activity) : false;
+            const isOwnerManaged = canManageActivity(user, activity);
+            const canDeleteThis = canDeleteSpecificActivity(user, activity);
+            const isCreatedByMe = isActivityCreator(user, activity);
+            const isClosedStatus =
+              String(activity.status || '').trim().toLowerCase() === 'tutup' ||
+              String(activity.status || '').trim().toLowerCase() === 'selesai';
 
             return (
               <div
@@ -1152,24 +1266,29 @@ export default function KegiatanPage() {
                       <span className="text-[11px] font-bold uppercase tracking-wider">{activity.kategori || 'Agenda HW'}</span>
                     </div>
                   )}
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
+                  <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap max-w-[70%]">
                     {isExt ? (
                       <span className="bg-blue-600/90 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
                         <Globe size={11} /> Link Eksternal
                       </span>
                     ) : (
                       <span className="bg-emerald-700/90 backdrop-blur-xs text-white text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md flex items-center gap-1">
-                        <CheckCircle2 size={11} /> Pendaftaran di Aplikasi
+                        <CheckCircle2 size={11} /> Internal App
+                      </span>
+                    )}
+                    {isCreatedByMe && !isAdmin && (
+                      <span className="bg-amber-500/95 backdrop-blur-xs text-slate-950 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full shadow-md">
+                        Kegiatan Anda
                       </span>
                     )}
                   </div>
                   <div className={`absolute top-3 right-3 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-md flex items-center gap-1 ${
-                    (activity.status === 'Tutup' || activity.status === 'Selesai') ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
+                    isClosedStatus ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
                   }`}>
-                    {(activity.status === 'Tutup' || activity.status === 'Selesai') ? (
+                    {isClosedStatus ? (
                       <>
                         <ShieldCheck size={12} />
-                        Selesai (Khusus Admin)
+                        {isAdmin ? 'Selesai (Admin)' : 'Selesai'}
                       </>
                     ) : (
                       (activity.status || 'Buka')
@@ -1278,72 +1397,167 @@ export default function KegiatanPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-gray-100">
-                    <button
-                      onClick={() => {
-                        setSelectedActivity(activity);
-                        setIsDetailModalOpen(true);
-                      }}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
-                    >
-                      Detail &amp; Daftar <ChevronRight size={14} />
-                    </button>
-                    {!isExt ? (
-                      <button
-                        onClick={() => {
-                          setSelectedActivityForParticipants(activity);
-                          setIsParticipantsModalOpen(true);
-                        }}
-                        className="py-2.5 px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                      >
-                        <Users size={14} className="text-emerald-600" />
-                        <span>({participantCountMap[activity.id] || 0})</span>
-                      </button>
-                    ) : (
-                      extLinks.length > 0 && extLinks[0].url && (
+                  {isOwnerManaged ? (
+                    <div className="space-y-2 pt-2.5 border-t border-gray-100">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!isExt ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedActivityForParticipants(activity);
+                              setIsParticipantsModalOpen(true);
+                            }}
+                            className="flex-1 min-w-[120px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs active:scale-95"
+                          >
+                            <Users size={13} />
+                            <span>Cek Peserta ({participantCountMap[activity.id] || 0})</span>
+                          </button>
+                        ) : (
+                          extLinks.length > 0 && extLinks[0].url && (
+                            <a
+                              href={extLinks[0].url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex-1 min-w-[110px] py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                            >
+                              <ExternalLink size={13} />
+                              <span>Link ({extLinks.length})</span>
+                            </a>
+                          )
+                        )}
                         <a
-                          href={extLinks[0].url}
+                          href={buildActivityShareWhatsAppUrl(activity)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-2.5 px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
-                          title="Buka Formulir Pendaftaran Eksternal"
+                          title="Bagikan link pendaftaran kegiatan ke WhatsApp"
+                          className="py-2 px-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                         >
-                          <ExternalLink size={14} className="text-blue-600" />
-                          <span>Link ({extLinks.length})</span>
+                          <Share2 size={12} />
+                          <span>Share WA</span>
                         </a>
-                      )
-                    )}
-                    <a
-                      href={buildActivityShareWhatsAppUrl(activity)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Bagikan link pendaftaran kegiatan ini ke WhatsApp"
-                      className="py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
-                    >
-                      <Share2 size={14} className="text-emerald-600" />
-                      <span>Share WA</span>
-                    </a>
-                    {isAdmin && (
-                      <div className="flex items-center gap-1">
+                        {!isExt && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRekapWa(activity)}
+                            title="Rekap daftar peserta ke WhatsApp"
+                            className="py-2 px-2.5 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            <MessageCircle size={12} />
+                            <span>Rekap WA</span>
+                          </button>
+                        )}
                         <button
+                          type="button"
                           onClick={() => handleEditActivity(activity)}
                           title="Edit Kegiatan"
-                          className="p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-2xl text-xs font-bold transition-all cursor-pointer"
+                          className="py-2 px-2.5 bg-white hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
                         >
-                          <Edit3 size={14} />
+                          <Edit3 size={12} />
+                          <span>Edit</span>
                         </button>
-                        {canDeleteActivity && (
+                        {canDeleteThis && (
                           <button
-                            onClick={() => handleDeleteActivity(activity.id, activity.namaKegiatan || activity.title || '')}
+                            type="button"
+                            onClick={() => handleDeleteActivity(activity)}
                             title="Hapus Kegiatan"
-                            className="p-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-2xl text-xs font-bold transition-all cursor-pointer"
+                            className="py-2 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={12} />
+                            <span>Hapus</span>
                           </button>
                         )}
                       </div>
-                    )}
-                  </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedActivity(activity);
+                            setIsDetailModalOpen(true);
+                          }}
+                          className="py-2 px-2.5 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+                        >
+                          <Eye size={13} />
+                          <span>Preview</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPresensi(activity)}
+                          className="py-2 px-2.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+                        >
+                          <CheckCircle2 size={13} />
+                          <span>Presensi</span>
+                        </button>
+                        {!isClosedStatus ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenScanner(activity)}
+                            className="py-2 px-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-[11px] font-black inline-flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs active:scale-95"
+                          >
+                            <QrCode size={13} />
+                            <span className="truncate">Scan</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="py-2 px-2.5 bg-slate-100 text-slate-400 border border-slate-200 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-not-allowed"
+                            title="Kegiatan sudah ditutup"
+                          >
+                            <QrCode size={13} />
+                            <span>Ditutup</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-gray-100">
+                      <button
+                        onClick={() => {
+                          setSelectedActivity(activity);
+                          setIsDetailModalOpen(true);
+                        }}
+                        className="flex-1 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 hover:from-emerald-700 hover:to-sky-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-sm flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                      >
+                        Detail &amp; Daftar <ChevronRight size={14} />
+                      </button>
+                      {!isExt ? (
+                        <button
+                          onClick={() => {
+                            setSelectedActivityForParticipants(activity);
+                            setIsParticipantsModalOpen(true);
+                          }}
+                          className="py-2.5 px-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                        >
+                          <Users size={14} className="text-emerald-600" />
+                          <span>({participantCountMap[activity.id] || 0})</span>
+                        </button>
+                      ) : (
+                        extLinks.length > 0 && extLinks[0].url && (
+                          <a
+                            href={extLinks[0].url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="py-2.5 px-3.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/80 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                            title="Buka Formulir Pendaftaran Eksternal"
+                          >
+                            <ExternalLink size={14} className="text-blue-600" />
+                            <span>Link ({extLinks.length})</span>
+                          </a>
+                        )
+                      )}
+                      <a
+                        href={buildActivityShareWhatsAppUrl(activity)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Bagikan link pendaftaran kegiatan ini ke WhatsApp"
+                        className="py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-2xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                      >
+                        <Share2 size={14} className="text-emerald-600" />
+                        <span>Share WA</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -1782,11 +1996,11 @@ export default function KegiatanPage() {
                                 </div>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  {isAdmin && (
+                                  {canManageActivity(user, selectedActivity) && (
                                     <>
                                       <button
                                         type="button"
-                                        onClick={() => handleStartEditParticipant(app)}
+                                        onClick={() => handleStartEditParticipant(app, selectedActivity)}
                                         className="p-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                                         title="Edit Data Peserta"
                                       >
@@ -1794,7 +2008,7 @@ export default function KegiatanPage() {
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => handleDeleteParticipant(app)}
+                                        onClick={() => handleDeleteParticipant(app, selectedActivity)}
                                         className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                                         title="Hapus Peserta"
                                       >
@@ -2396,11 +2610,11 @@ export default function KegiatanPage() {
                             </div>
 
                             <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 shrink-0">
-                              {isAdmin && (
+                              {canManageActivity(user, selectedActivityForParticipants) && (
                                 <>
                                   <button
                                     type="button"
-                                    onClick={() => handleStartEditParticipant(app)}
+                                    onClick={() => handleStartEditParticipant(app, selectedActivityForParticipants)}
                                     className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
                                     title="Edit Data Peserta"
                                   >
@@ -2409,7 +2623,7 @@ export default function KegiatanPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => handleDeleteParticipant(app)}
+                                    onClick={() => handleDeleteParticipant(app, selectedActivityForParticipants)}
                                     className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
                                     title="Hapus Peserta"
                                   >
@@ -3412,6 +3626,151 @@ export default function KegiatanPage() {
           </div>
         </div>
       )}
+      {/* QR SCANNER MODAL (Admin / Kwarda-PTMA Activity Creator) */}
+      <AdminQrScannerModal
+        isOpen={Boolean(scannerActivity)}
+        onClose={() => setScannerActivity(null)}
+        activity={scannerActivity}
+        onAttendanceRecorded={(res) => {
+          if (res?.ok && res?.member?.memberName) {
+            showToast('success', `Presensi ${res.member.memberName} berhasil dicatat HADIR.`);
+          }
+        }}
+      />
+
+      {/* ATTENDANCE RECAP MODAL (Scoped strictly to owned activity for Kwarda/PTMA creators) */}
+      {presensiActivity && canManageActivity(user, presensiActivity) && (
+        <div
+          className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+          onClick={() => setPresensiActivity(null)}
+        >
+          <div
+            className="bg-white rounded-3xl sm:rounded-[2rem] border border-slate-200 shadow-2xl max-w-6xl w-full max-h-[90vh] flex flex-col overflow-hidden my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300 block">
+                  Rekap &amp; Manajemen Presensi QR
+                </span>
+                <h3 className="text-sm sm:text-base font-display font-black truncate">
+                  {presensiActivity.namaKegiatan || presensiActivity.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPresensiActivity(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer shrink-0"
+                aria-label="Tutup Rekap Presensi"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1">
+              <AdminAttendanceRecapPanel
+                activities={[presensiActivity]}
+                initialEventId={String(presensiActivity.id)}
+                ownerMode={!isAdmin}
+                onOpenScanner={(act) => {
+                  setPresensiActivity(null);
+                  handleOpenScanner(act);
+                }}
+                showToast={showToast}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REKAP WA MODAL (Admin / Kwarda-PTMA Activity Creator) */}
+      {rekapWaActivity && canManageActivity(user, rekapWaActivity) && (() => {
+        const recapParticipants = sortActivityAppsByDate(
+          activityApps.filter((app) => isParticipantOfActivity(app, rekapWaActivity)),
+          true
+        );
+        const recapText = buildActivityParticipantsRecapText(rekapWaActivity, recapParticipants);
+        const recapWaUrl = buildActivityParticipantsWhatsAppUrl(rekapWaActivity, recapParticipants);
+
+        return (
+          <div
+            className="fixed inset-0 z-[80] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+            onClick={() => setRekapWaActivity(null)}
+          >
+            <div
+              className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-xl w-full max-h-[88vh] flex flex-col overflow-hidden my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-200 block">
+                    Rekap Peserta WhatsApp
+                  </span>
+                  <h3 className="text-sm font-display font-black truncate">
+                    {rekapWaActivity.namaKegiatan || rekapWaActivity.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRekapWaActivity(null)}
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                  aria-label="Tutup Rekap WA"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                  <span>Total Peserta Terdaftar:</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black">
+                    {recapParticipants.length} Peserta
+                  </span>
+                </div>
+                <textarea
+                  readOnly
+                  value={recapText}
+                  rows={12}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs font-mono text-slate-800 leading-relaxed outline-none"
+                />
+              </div>
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRekapWaActivity(null)}
+                  className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(recapText);
+                      setCopiedRekapWa(true);
+                      showToast('success', 'Teks rekap peserta berhasil disalin.');
+                      setTimeout(() => setCopiedRekapWa(false), 2500);
+                    } catch {
+                      showToast('error', 'Gagal menyalin teks. Silakan salin manual dari kotak teks.');
+                    }
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedRekapWa ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiedRekapWa ? 'Tersalin' : 'Salin Teks'}</span>
+                </button>
+                <a
+                  href={recapWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <MessageCircle size={14} />
+                  <span>Kirim ke WhatsApp</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

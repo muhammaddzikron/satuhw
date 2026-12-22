@@ -330,4 +330,123 @@ export const canManageSktAdmin = (user?: User | null): boolean => {
   return false;
 };
 
+const KWARDA_PTMA_ROLE_KEYS = new Set<string>([
+  'kwarda',
+  'admin_kwarda',
+  'ptma',
+  'qabilah',
+  'qabilah_ptma',
+]);
 
+/**
+ * Checks whether the user holds the Kwarda / PTMA role (via role, activeRole, or multi-role roles array).
+ */
+export const isKwardaPtmaRoleUser = (user?: User | null): boolean => {
+  if (!user) return false;
+  const allRoles = [
+    ...(Array.isArray(user.roles) ? user.roles : []),
+    user.role,
+    user.activeRole,
+  ].map(normalizeRoleStr);
+
+  return allRoles.some((r) => KWARDA_PTMA_ROLE_KEYS.has(r));
+};
+
+const normalizeIdentityStr = (val: unknown): string =>
+  String(val ?? '')
+    .trim()
+    .toLowerCase();
+
+/**
+ * Strictly verifies whether the logged-in user is the creator/owner of a specific activity.
+ * Returns false if the activity has no creator metadata (e.g., legacy admin-created activities).
+ */
+export const isActivityCreator = (user?: User | null, activity?: any | null): boolean => {
+  if (!user || !activity || typeof activity !== 'object') return false;
+
+  const userIds = [user.id, (user as any).uid]
+    .map(normalizeIdentityStr)
+    .filter((v) => Boolean(v) && v.length >= 2);
+  const userEmail = normalizeIdentityStr(user.email);
+
+  const actCreatorIds = [
+    activity.createdById,
+    activity.createdbyid,
+    activity.ownerId,
+    activity.ownerid,
+  ]
+    .map(normalizeIdentityStr)
+    .filter(Boolean);
+
+  const actCreatorEmails = [
+    activity.createdByEmail,
+    activity.createdbyemail,
+    activity.ownerEmail,
+    activity.owneremail,
+    activity.createdBy,
+    activity.createdby,
+  ]
+    .map(normalizeIdentityStr)
+    .filter(Boolean);
+
+  if (actCreatorIds.length === 0 && actCreatorEmails.length === 0) {
+    return false;
+  }
+
+  if (userIds.length > 0) {
+    for (const uid of userIds) {
+      if (actCreatorIds.includes(uid) || actCreatorEmails.includes(uid)) {
+        return true;
+      }
+    }
+  }
+
+  if (userEmail && userEmail.includes('@')) {
+    if (actCreatorEmails.includes(userEmail)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Checks whether the user is allowed to create new activities in the Kegiatan module.
+ * Allowed for Admin portal users (except finance-only Admin Bendahara) and Kwarda/PTMA members.
+ */
+export const canCreateActivity = (user?: User | null): boolean => {
+  if (!user) return false;
+  if (isAdminPortalUser(user) && !isBendaharaAdminUser(user)) return true;
+  if (isKwardaPtmaRoleUser(user)) return true;
+  return false;
+};
+
+/**
+ * Checks whether the user is allowed to manage (edit, participant management, Rekap WA,
+ * Presensi recap, Scan Presensi QR) a specific activity.
+ * - Admins (except Bendahara) can manage all activities.
+ * - Kwarda/PTMA members can ONLY manage activities that they created themselves.
+ */
+export const canManageActivity = (user?: User | null, activity?: any | null): boolean => {
+  if (!user || !activity) return false;
+  if (isAdminPortalUser(user) && !isBendaharaAdminUser(user)) return true;
+  if (isKwardaPtmaRoleUser(user) && isActivityCreator(user, activity)) return true;
+  return false;
+};
+
+/**
+ * Checks whether the user is allowed to delete a specific activity.
+ * - Super Admin / Admin / Admin Diklat: allowed.
+ * - Admin Pandu / Admin Bendahara: denied.
+ * - Kwarda/PTMA members: allowed ONLY for activities that they created themselves.
+ */
+export const canDeleteSpecificActivity = (user?: User | null, activity?: any | null): boolean => {
+  if (!user || !activity) return false;
+  if (isAdminPortalUser(user)) {
+    return !isPanduAdminUser(user) && !isBendaharaAdminUser(user);
+  }
+  if (isKwardaPtmaRoleUser(user) && isActivityCreator(user, activity)) {
+    return true;
+  }
+  return false;
+};

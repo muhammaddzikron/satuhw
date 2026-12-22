@@ -63,6 +63,9 @@ import {
   isValidMemberName
 } from '../utils/memberUtils';
 import {
+  canCreateActivity,
+  canDeleteSpecificActivity,
+  canManageActivity,
   canManageMemberRoles,
   isAdminPortalUser,
   isPanduAdminUser,
@@ -71,6 +74,7 @@ import {
   REQUESTABLE_MEMBER_ROLES
 } from '../utils/authRoles';
 import { useAuthStore } from '../store/useAuthStore';
+import { qrAttendanceService } from './qrAttendanceService';
 import { pickLatestSingletonContent } from '../utils/contentUtils';
 import {
   buildCompactTestAccessPayload,
@@ -6738,6 +6742,30 @@ export const sheetsService = {
         if (!Array.isArray(localActs)) localActs = [];
       } catch {}
 
+      const ownerMap = new Map<string, {
+        ownerId: string;
+        ownerEmail: string;
+        ownerName: string;
+        ownerOrgCode?: string;
+        ownerOrgName?: string;
+      }>();
+      try {
+        const storedOwners = JSON.parse(localStorage.getItem('hw_activity_owners_map') || '{}');
+        if (storedOwners && typeof storedOwners === 'object') {
+          Object.entries(storedOwners).forEach(([evId, rec]: [string, any]) => {
+            if (evId && rec && typeof rec === 'object') {
+              ownerMap.set(String(evId).trim(), {
+                ownerId: String(rec.ownerId || '').trim(),
+                ownerEmail: String(rec.ownerEmail || '').trim().toLowerCase(),
+                ownerName: String(rec.ownerName || '').trim(),
+                ownerOrgCode: rec.ownerOrgCode ? String(rec.ownerOrgCode).trim() : '',
+                ownerOrgName: rec.ownerOrgName ? String(rec.ownerOrgName).trim() : ''
+              });
+            }
+          });
+        }
+      } catch {}
+
       const localMap = new Map<string, any>();
       localActs.forEach(a => {
         if (a && a.id && !isActivityDeleted(a, deletedIds, deletedTitles) && !isLegacySoloOrPlainJayaMelati1Activity(a)) {
@@ -6749,9 +6777,31 @@ export const sheetsService = {
       let usedRemoteSheet = false;
 
       updateApiUrlFromStorage();
-      const sheetData = IS_API_VALID
-        ? await fetchSheetsApi('getActivities', {}, 10000).catch(() => null)
-        : null;
+      const [sheetData, serverOwners] = await Promise.all([
+        IS_API_VALID ? fetchSheetsApi('getActivities', {}, 10000).catch(() => null) : Promise.resolve(null),
+        qrAttendanceService.getActivityOwners().catch(() => [])
+      ]);
+
+      if (Array.isArray(serverOwners) && serverOwners.length > 0) {
+        const mergedLocalOwners: Record<string, any> = {};
+        ownerMap.forEach((v, k) => {
+          mergedLocalOwners[k] = v;
+        });
+        serverOwners.forEach((rec) => {
+          const evId = String(rec?.eventId || '').trim();
+          if (!evId) return;
+          const normalized = {
+            ownerId: String(rec.ownerId || '').trim(),
+            ownerEmail: String(rec.ownerEmail || '').trim().toLowerCase(),
+            ownerName: String(rec.ownerName || '').trim(),
+            ownerOrgCode: rec.ownerOrgCode ? String(rec.ownerOrgCode).trim() : '',
+            ownerOrgName: rec.ownerOrgName ? String(rec.ownerOrgName).trim() : ''
+          };
+          ownerMap.set(evId, normalized);
+          mergedLocalOwners[evId] = normalized;
+        });
+        safeStorageSet('hw_activity_owners_map', mergedLocalOwners);
+      }
 
       if (Array.isArray(sheetData)) {
         usedRemoteSheet = true;
@@ -6836,6 +6886,56 @@ export const sheetsService = {
             ? String(bestOverlay?.piagamTemplateUrl ?? '').trim()
             : (sheetPiagamTemplate || localPiagamTemplate || '');
 
+          const ownerEntry = ownerMap.get(actId);
+          const resolvedCreatedById = String(
+            ownerEntry?.ownerId ||
+            sheetAct.createdbyid ||
+            sheetAct.createdById ||
+            bestOverlay?.createdById ||
+            ''
+          ).trim();
+          const resolvedCreatedByEmail = String(
+            ownerEntry?.ownerEmail ||
+            sheetAct.createdbyemail ||
+            sheetAct.createdByEmail ||
+            sheetAct.createdby ||
+            sheetAct.createdBy ||
+            bestOverlay?.createdByEmail ||
+            bestOverlay?.createdBy ||
+            ''
+          ).trim().toLowerCase();
+          const resolvedCreatedBy = String(
+            ownerEntry?.ownerEmail ||
+            ownerEntry?.ownerId ||
+            sheetAct.createdby ||
+            sheetAct.createdBy ||
+            bestOverlay?.createdBy ||
+            resolvedCreatedByEmail ||
+            resolvedCreatedById ||
+            ''
+          ).trim();
+          const resolvedCreatorName = String(
+            ownerEntry?.ownerName ||
+            sheetAct.creatorname ||
+            sheetAct.creatorName ||
+            bestOverlay?.creatorName ||
+            ''
+          ).trim();
+          const resolvedCreatorOrgCode = String(
+            ownerEntry?.ownerOrgCode ||
+            sheetAct.createdbyorgcode ||
+            sheetAct.createdByOrgCode ||
+            bestOverlay?.createdByOrgCode ||
+            ''
+          ).trim();
+          const resolvedCreatorOrgName = String(
+            ownerEntry?.ownerOrgName ||
+            sheetAct.createdbyorgname ||
+            sheetAct.createdByOrgName ||
+            bestOverlay?.createdByOrgName ||
+            ''
+          ).trim();
+
           const normalizedSheetAct = {
             ...(bestOverlay || {}),
             ...sheetAct,
@@ -6886,6 +6986,12 @@ export const sheetsService = {
             externalUrl: (preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL)[0]?.url || '',
             linkPendaftaran: (preferOverlay && Array.isArray(bestOverlay?.externalLinks) ? bestOverlay.externalLinks : extL)[0]?.url || '',
             status: preferOverlay ? (bestOverlay?.status || sheetAct.status || 'Buka') : (sheetAct.status || 'Buka'),
+            createdBy: resolvedCreatedBy,
+            createdById: resolvedCreatedById,
+            createdByEmail: resolvedCreatedByEmail,
+            creatorName: resolvedCreatorName,
+            createdByOrgCode: resolvedCreatorOrgCode,
+            createdByOrgName: resolvedCreatorOrgName,
             updatedAt: preferOverlay ? (bestOverlay?.updatedAt || sheetAct.updatedAt || '') : (sheetAct.updatedAt || sheetAct.updatedat || bestOverlay?.updatedAt || '')
           };
 
@@ -6933,9 +7039,40 @@ export const sheetsService = {
           if (!mergedItem.piagamTemplateUrl) {
             mergedItem.piagamTemplateUrl = item.piagamTemplateUrl || deduped[existingIdx].piagamTemplateUrl || '';
           }
+          if (!mergedItem.createdBy) {
+            mergedItem.createdBy = item.createdBy || deduped[existingIdx].createdBy || '';
+          }
+          if (!mergedItem.createdById) {
+            mergedItem.createdById = item.createdById || deduped[existingIdx].createdById || '';
+          }
+          if (!mergedItem.createdByEmail) {
+            mergedItem.createdByEmail = item.createdByEmail || deduped[existingIdx].createdByEmail || '';
+          }
+          if (!mergedItem.creatorName) {
+            mergedItem.creatorName = item.creatorName || deduped[existingIdx].creatorName || '';
+          }
+          if (!mergedItem.createdByOrgCode) {
+            mergedItem.createdByOrgCode = item.createdByOrgCode || deduped[existingIdx].createdByOrgCode || '';
+          }
+          if (!mergedItem.createdByOrgName) {
+            mergedItem.createdByOrgName = item.createdByOrgName || deduped[existingIdx].createdByOrgName || '';
+          }
           deduped[existingIdx] = mergedItem;
         } else {
-          deduped.push(item);
+          const itemOwner = ownerMap.get(String(item.id || '').trim());
+          if (itemOwner) {
+            deduped.push({
+              ...item,
+              createdBy: item.createdBy || itemOwner.ownerEmail || itemOwner.ownerId,
+              createdById: item.createdById || itemOwner.ownerId,
+              createdByEmail: item.createdByEmail || itemOwner.ownerEmail,
+              creatorName: item.creatorName || itemOwner.ownerName,
+              createdByOrgCode: item.createdByOrgCode || itemOwner.ownerOrgCode || '',
+              createdByOrgName: item.createdByOrgName || itemOwner.ownerOrgName || ''
+            });
+          } else {
+            deduped.push(item);
+          }
         }
       }
 
@@ -6945,8 +7082,37 @@ export const sheetsService = {
   },
 
   async saveActivity(activityData: any): Promise<any> {
-    clearSheetsCache('activities');
+    const actor = useAuthStore.getState().user;
     const actId = activityData.id || `keg-${Date.now()}`;
+    let existingLocalActivity: any = null;
+    try {
+      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+      if (Array.isArray(localActs)) {
+        existingLocalActivity = localActs.find((a: any) => a && String(a.id || '').trim() === String(actId).trim()) || null;
+      }
+      const storedOwners = JSON.parse(localStorage.getItem('hw_activity_owners_map') || '{}');
+      const ownerRec = storedOwners?.[String(actId).trim()];
+      if (ownerRec && existingLocalActivity) {
+        existingLocalActivity = {
+          ...existingLocalActivity,
+          createdBy: existingLocalActivity.createdBy || ownerRec.ownerEmail || ownerRec.ownerId,
+          createdById: existingLocalActivity.createdById || ownerRec.ownerId,
+          createdByEmail: existingLocalActivity.createdByEmail || ownerRec.ownerEmail
+        };
+      }
+    } catch {}
+
+    if (actor) {
+      if (existingLocalActivity) {
+        if (!canManageActivity(actor, existingLocalActivity)) {
+          throw new Error('Anda tidak memiliki hak akses untuk mengubah kegiatan yang dibuat oleh anggota lain.');
+        }
+      } else if (!canCreateActivity(actor)) {
+        throw new Error('Anda tidak memiliki hak akses untuk membuat kegiatan baru.');
+      }
+    }
+
+    clearSheetsCache('activities');
     const nowIso = new Date().toISOString();
     const titleVal = activityData.namaKegiatan || activityData.title || activityData.jenisPelatihan || '';
     const prevTitleVal = (activityData.previousTitle || activityData.oldTitle || '').toString().trim();
@@ -7005,6 +7171,29 @@ export const sheetsService = {
           jenisPelatihan: activityData.jenisPelatihan
         }));
 
+    const actorId = String(actor?.id || (actor as any)?.uid || '').trim();
+    const actorEmail = String(actor?.email || '').trim().toLowerCase();
+    const actorName = String(actor?.namaLengkap || (actor as any)?.nama || '').trim();
+
+    const finalCreatedById = String(
+      existingLocalActivity?.createdById || activityData.createdById || actorId || ''
+    ).trim();
+    const finalCreatedByEmail = String(
+      existingLocalActivity?.createdByEmail || activityData.createdByEmail || actorEmail || ''
+    ).trim().toLowerCase();
+    const finalCreatedBy = String(
+      existingLocalActivity?.createdBy || activityData.createdBy || finalCreatedByEmail || finalCreatedById || ''
+    ).trim();
+    const finalCreatorName = String(
+      existingLocalActivity?.creatorName || activityData.creatorName || actorName || 'Panitia HW Jateng'
+    ).trim();
+    const finalCreatorOrgCode = String(
+      existingLocalActivity?.createdByOrgCode || activityData.createdByOrgCode || ''
+    ).trim();
+    const finalCreatorOrgName = String(
+      existingLocalActivity?.createdByOrgName || activityData.createdByOrgName || ''
+    ).trim();
+
     const normalizedPayload = cleanData({
       ...activityData,
       id: actId,
@@ -7056,6 +7245,12 @@ export const sheetsService = {
       externalUrl: cleanedLinks[0]?.url || '',
       linkPendaftaran: cleanedLinks[0]?.url || '',
       status: activityData.status || 'Buka',
+      createdBy: finalCreatedBy,
+      createdById: finalCreatedById,
+      createdByEmail: finalCreatedByEmail,
+      creatorName: finalCreatorName,
+      createdByOrgCode: finalCreatorOrgCode,
+      createdByOrgName: finalCreatorOrgName,
       updatedAt: nowIso
     });
 
@@ -7079,7 +7274,31 @@ export const sheetsService = {
       if (idx >= 0) arr[idx] = { ...arr[idx], ...normalizedPayload };
       else arr.unshift(normalizedPayload);
       safeStorageSet('hw_activities', arr);
+
+      if (finalCreatedById || finalCreatedByEmail) {
+        const storedOwners = JSON.parse(localStorage.getItem('hw_activity_owners_map') || '{}');
+        const nextOwners = storedOwners && typeof storedOwners === 'object' ? { ...storedOwners } : {};
+        if (!nextOwners[actId]) {
+          nextOwners[actId] = {
+            ownerId: finalCreatedById,
+            ownerEmail: finalCreatedByEmail,
+            ownerName: finalCreatorName,
+            ownerOrgCode: finalCreatorOrgCode,
+            ownerOrgName: finalCreatorOrgName
+          };
+          safeStorageSet('hw_activity_owners_map', nextOwners);
+        }
+      }
     } catch {}
+
+    // Register ownership on the server so QR Scan Presensi & Rekap Presensi verify owner strictly
+    if (!existingLocalActivity && actor) {
+      await qrAttendanceService.registerActivityOwner({
+        eventId: actId,
+        ownerOrgCode: finalCreatorOrgCode || undefined,
+        ownerOrgName: finalCreatorOrgName || undefined
+      });
+    }
 
     emitEvent('hw_activities_updated');
     broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_saved', id: actId });
@@ -7106,11 +7325,34 @@ export const sheetsService = {
 
   async deleteActivity(id: string, title?: string): Promise<boolean> {
     const actor = useAuthStore.getState().user;
+    const cleanId = String(id || '').trim();
     if (actor && isPanduAdminUser(actor)) {
       throw new Error('Admin Pandu tidak memiliki hak akses untuk menghapus kegiatan yang sudah ada.');
     }
+
+    let matchedActivity: any = null;
+    try {
+      const localActs = JSON.parse(localStorage.getItem('hw_activities') || '[]');
+      if (Array.isArray(localActs)) {
+        matchedActivity = localActs.find((a: any) => a && String(a.id || '').trim() === cleanId) || null;
+      }
+      const storedOwners = JSON.parse(localStorage.getItem('hw_activity_owners_map') || '{}');
+      const ownerRec = storedOwners?.[cleanId];
+      if (ownerRec) {
+        matchedActivity = {
+          ...(matchedActivity || { id: cleanId }),
+          createdBy: matchedActivity?.createdBy || ownerRec.ownerEmail || ownerRec.ownerId,
+          createdById: matchedActivity?.createdById || ownerRec.ownerId,
+          createdByEmail: matchedActivity?.createdByEmail || ownerRec.ownerEmail
+        };
+      }
+    } catch {}
+
+    if (actor && !canDeleteSpecificActivity(actor, matchedActivity || { id: cleanId })) {
+      throw new Error('Anda hanya dapat menghapus kegiatan yang Anda buat sendiri.');
+    }
+
     clearSheetsCache('activities');
-    const cleanId = String(id || '').trim();
     let resolvedTitle = String(title || '').trim();
 
     try {
@@ -7149,6 +7391,16 @@ export const sheetsService = {
         }
       }
     } catch {}
+
+    try {
+      const storedOwners = JSON.parse(localStorage.getItem('hw_activity_owners_map') || '{}');
+      if (storedOwners && typeof storedOwners === 'object' && cleanId in storedOwners) {
+        delete storedOwners[cleanId];
+        safeStorageSet('hw_activity_owners_map', storedOwners);
+      }
+    } catch {}
+
+    void qrAttendanceService.removeActivityOwner(cleanId);
 
     emitEvent('hw_activities_updated');
     broadcastSpreadsheetSync('hw_activities_sync', { type: 'activity_deleted', id: cleanId });

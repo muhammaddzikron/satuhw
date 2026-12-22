@@ -38,6 +38,7 @@ interface AdminAttendanceRecapPanelProps {
   activities: any[];
   members?: any[];
   initialEventId?: string;
+  ownerMode?: boolean;
   onOpenScanner: (activity: any) => void;
   showToast?: (type: 'success' | 'error', text: string) => void;
 }
@@ -138,6 +139,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
   activities,
   members: membersProp,
   initialEventId,
+  ownerMode = false,
   onOpenScanner,
   showToast
 }) => {
@@ -437,12 +439,12 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
   useEffect(() => {
     if (subView === 'recap') {
       void loadRecap(false);
-    } else if (subView === 'qr_tokens') {
+    } else if (subView === 'qr_tokens' && !ownerMode) {
       void loadQrTokens(false);
     } else {
       void loadLogs(false);
     }
-  }, [selectedEventId, subView]);
+  }, [selectedEventId, subView, ownerMode]);
 
   useEffect(() => {
     const onUpdated = () => {
@@ -661,7 +663,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
             onChange={(e) => setSelectedEventId(e.target.value)}
             className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 flex-1 min-w-0"
           >
-            <option value="semua">Semua Kegiatan HW Jateng</option>
+            {!ownerMode && <option value="semua">Semua Kegiatan HW Jateng</option>}
             {activities.map((act) => (
               <option key={act.id} value={act.id}>
                 {act.namaKegiatan || act.title} ({act.status || 'Buka'})
@@ -721,17 +723,19 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
         >
           <Users size={14} /> Rekap Presensi
         </button>
-        <button
-          type="button"
-          onClick={() => setSubView('qr_tokens')}
-          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-            subView === 'qr_tokens'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-          }`}
-        >
-          <QrCode size={14} /> Kartu &amp; Token QR Anggota
-        </button>
+        {!ownerMode && (
+          <button
+            type="button"
+            onClick={() => setSubView('qr_tokens')}
+            className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              subView === 'qr_tokens'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }`}
+          >
+            <QrCode size={14} /> Kartu &amp; Token QR Anggota
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setSubView('logs')}

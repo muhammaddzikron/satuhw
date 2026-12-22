@@ -77,12 +77,23 @@ export interface CancelledAttendanceTombstone {
   cancelledAt: string;
 }
 
+export interface ActivityOwnerRecord {
+  eventId: string;
+  ownerId: string;
+  ownerEmail: string;
+  ownerName: string;
+  ownerOrgCode?: string;
+  ownerOrgName?: string;
+  createdAt: string;
+}
+
 export interface QrAttendanceStateFile {
   memberQrs: MemberQrRecord[];
   attendances: EventAttendanceRecord[];
   notifications: AttendanceNotificationRecord[];
   logs: AttendanceScanLog[];
   cancelledAttendances?: CancelledAttendanceTombstone[];
+  activityOwners?: ActivityOwnerRecord[];
 }
 
 export interface ScanValidationResponse {

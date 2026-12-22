@@ -127,13 +127,26 @@ export function isAdminUserRecord(u: Record<string, unknown> | null | undefined)
     role === 'admin' ||
     role === 'diklat' ||
     role === 'admin_diklat' ||
+    role === 'admin_pandu' ||
     activeRole === 'admin' ||
+    activeRole === 'admin_pandu' ||
     roles.includes('admin') ||
     roles.includes('diklat') ||
     roles.includes('admin_diklat') ||
-    ['admin', 'diklat', 'materi', 'medkom'].includes(adminType);
+    roles.includes('admin_pandu') ||
+    ['admin', 'diklat', 'materi', 'medkom', 'pandu', 'admin_pandu'].includes(adminType);
 
   return { isAdmin, isSuperAdmin };
+}
+
+export function isKwardaPtmaUserRecord(u: Record<string, unknown> | null | undefined): boolean {
+  if (!u) return false;
+  const role = String(getFieldCI(u, ['role']) || '').trim().toLowerCase();
+  const activeRole = String(getFieldCI(u, ['activeRole']) || '').trim().toLowerCase();
+  const roles = parseListField(getFieldCI(u, ['roles', 'hakAkses', 'Hak Akses']));
+  const kwardaKeys = new Set(['kwarda', 'admin_kwarda', 'ptma', 'qabilah', 'qabilah_ptma']);
+  if (kwardaKeys.has(role) || kwardaKeys.has(activeRole)) return true;
+  return roles.some((r) => kwardaKeys.has(r));
 }
 
 export function resolveAllowedCategories(
@@ -255,7 +268,7 @@ function findMatchingSheetMember(
 }
 
 function stripUnverifiedAdminClaims(record: Record<string, unknown>): Record<string, unknown> {
-  const adminRoles = new Set(['superadmin', 'admin', 'diklat', 'admin_diklat']);
+  const adminRoles = new Set(['superadmin', 'admin', 'diklat', 'admin_diklat', 'admin_pandu', 'admin_bendahara']);
   const filteredRoles = parseListField(record.roles).filter((r) => !adminRoles.has(r));
   const rawRole = String(record.role || '').trim().toLowerCase();
   const rawActive = String(record.activeRole || '').trim().toLowerCase();
@@ -349,6 +362,7 @@ export async function resolveVerifiedUserFromLoginPayload(body: Record<string, u
   }
 
   const { isAdmin, isSuperAdmin } = isAdminUserRecord(authoritativeRecord);
+  const isKwardaPtma = isKwardaPtmaUserRecord(authoritativeRecord);
   const hasKta = isAdmin || hasValidKtaNumber(authoritativeRecord);
   const trainingApps = Array.isArray(body?.trainingApps) ? (body.trainingApps as Array<Record<string, unknown>>) : [];
   const allowedCategories = resolveAllowedCategories(authoritativeRecord, trainingApps);
@@ -359,6 +373,7 @@ export async function resolveVerifiedUserFromLoginPayload(body: Record<string, u
     displayName,
     isAdmin,
     isSuperAdmin,
+    isKwardaPtma,
     hasKta,
     allowedCategories
   };
@@ -399,6 +414,7 @@ export function verifySessionToken(token: string): GptSessionUser | null {
       displayName: String(decoded.displayName || 'Anggota HW'),
       isAdmin: Boolean(decoded.isAdmin),
       isSuperAdmin: Boolean(decoded.isSuperAdmin),
+      isKwardaPtma: Boolean(decoded.isKwardaPtma),
       hasKta: Boolean(decoded.hasKta),
       allowedCategories: Array.isArray(decoded.allowedCategories) ? decoded.allowedCategories : ['umum']
     };

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getValidatedAppsScriptUrl } from '../articleSeo.ts';
 import type {
+  ActivityOwnerRecord,
   AttendanceNotificationRecord,
   AttendanceScanLog,
   CancelledAttendanceTombstone,
@@ -165,7 +166,8 @@ function emptyState(): QrAttendanceStateFile {
     attendances: [],
     notifications: [],
     logs: [],
-    cancelledAttendances: []
+    cancelledAttendances: [],
+    activityOwners: []
   };
 }
 
@@ -209,7 +211,8 @@ async function readDiskState(): Promise<QrAttendanceStateFile> {
         attendances: Array.isArray(parsed.attendances) ? parsed.attendances : [],
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
         logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-        cancelledAttendances: Array.isArray(parsed.cancelledAttendances) ? parsed.cancelledAttendances : []
+        cancelledAttendances: Array.isArray(parsed.cancelledAttendances) ? parsed.cancelledAttendances : [],
+        activityOwners: Array.isArray(parsed.activityOwners) ? parsed.activityOwners : []
       };
     } catch {
       // try next path
@@ -920,6 +923,62 @@ export async function markMemberNotificationRead(
   await saveQrAttendanceState(state);
   void callAppsScriptPost('markAttendanceNotificationRead', { notificationId });
   return true;
+}
+
+export async function registerActivityOwnerRecord(
+  input: Omit<ActivityOwnerRecord, 'createdAt'> & { createdAt?: string },
+  allowOverwrite = false
+): Promise<{ ok: boolean; record?: ActivityOwnerRecord; existing?: ActivityOwnerRecord }> {
+  const cleanEventId = String(input.eventId || '').trim();
+  if (!cleanEventId) return { ok: false };
+  return withAtomicLock(`activity_owner:${cleanEventId}`, async () => {
+    const state = await getQrAttendanceState(false);
+    const list = Array.isArray(state.activityOwners) ? state.activityOwners : [];
+    const idx = list.findIndex((r) => String(r.eventId || '').trim() === cleanEventId);
+    const existing = idx >= 0 ? list[idx] : undefined;
+    if (existing && !allowOverwrite) {
+      const sameId =
+        Boolean(input.ownerId && existing.ownerId) &&
+        String(existing.ownerId).trim().toLowerCase() === String(input.ownerId).trim().toLowerCase();
+      const sameEmail =
+        Boolean(input.ownerEmail && existing.ownerEmail) &&
+        String(existing.ownerEmail).trim().toLowerCase() === String(input.ownerEmail).trim().toLowerCase();
+      if (!sameId && !sameEmail) {
+        return { ok: false, existing };
+      }
+    }
+    const record: ActivityOwnerRecord = {
+      eventId: cleanEventId,
+      ownerId: String(input.ownerId || '').trim().slice(0, 128),
+      ownerEmail: String(input.ownerEmail || '').trim().toLowerCase().slice(0, 160),
+      ownerName: String(input.ownerName || 'Panitia HW').trim().slice(0, 140),
+      ownerOrgCode: input.ownerOrgCode ? String(input.ownerOrgCode).trim().slice(0, 32) : undefined,
+      ownerOrgName: input.ownerOrgName ? String(input.ownerOrgName).trim().slice(0, 160) : undefined,
+      createdAt: existing?.createdAt || input.createdAt || new Date().toISOString()
+    };
+    if (idx >= 0) {
+      list[idx] = record;
+    } else {
+      list.unshift(record);
+    }
+    state.activityOwners = list;
+    await saveQrAttendanceState(state);
+    return { ok: true, record };
+  });
+}
+
+export async function removeActivityOwnerRecord(eventId: string): Promise<boolean> {
+  const cleanEventId = String(eventId || '').trim();
+  if (!cleanEventId) return false;
+  return withAtomicLock(`activity_owner:${cleanEventId}`, async () => {
+    const state = await getQrAttendanceState(false);
+    const list = Array.isArray(state.activityOwners) ? state.activityOwners : [];
+    const next = list.filter((r) => String(r.eventId || '').trim() !== cleanEventId);
+    if (next.length === list.length) return false;
+    state.activityOwners = next;
+    await saveQrAttendanceState(state);
+    return true;
+  });
 }
 
 // Helper for automated tests / verification isolation

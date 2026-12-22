@@ -21,6 +21,8 @@ import {
   markMemberNotificationRead,
   normalizeKtaValue,
   recordAtomicQrAttendance,
+  registerActivityOwnerRecord,
+  removeActivityOwnerRecord,
   saveQrAttendanceState,
   updateMemberQrStatusBySuperAdmin,
   upsertMemberQrRecord,
@@ -272,6 +274,58 @@ function resolveOfficialMember(
   return { matchedVia: 'NONE' };
 }
 
+function matchesVerifiedEventOwner(
+  sessionUser: NonNullable<AuthenticatedRequest['gptUser']>,
+  eventId: string,
+  state: QrAttendanceStateFile,
+  directoryActivities: Array<Record<string, unknown>>
+): boolean {
+  const cleanEventId = String(eventId || '').trim();
+  if (!cleanEventId || cleanEventId === 'semua') return false;
+
+  const uId = String(sessionUser.userId || '').trim().toLowerCase();
+  const uEmail = String(sessionUser.email || '').trim().toLowerCase();
+  if (!uId && !uEmail) return false;
+
+  // 1. Check authoritative server-side activity owner registry
+  const ownerRec = (state.activityOwners || []).find(
+    (o) => String(o.eventId || '').trim() === cleanEventId
+  );
+  if (ownerRec) {
+    const oId = String(ownerRec.ownerId || '').trim().toLowerCase();
+    const oEmail = String(ownerRec.ownerEmail || '').trim().toLowerCase();
+    if ((uId && oId && uId === oId) || (uEmail && oEmail && uEmail === oEmail)) {
+      return true;
+    }
+    return false;
+  }
+
+  // 2. Check authoritative Google Sheets activity creator metadata
+  const sheetEvent = directoryActivities.find(
+    (a) => extractFieldCI(a, ['id']) === cleanEventId
+  );
+  if (!sheetEvent) return false;
+
+  const creatorId = extractFieldCI(sheetEvent, ['createdById', 'createdbyid', 'ownerId']).toLowerCase();
+  const creatorEmail = extractFieldCI(sheetEvent, ['createdByEmail', 'createdbyemail', 'createdBy', 'createdby', 'ownerEmail']).toLowerCase();
+
+  if (!creatorId && !creatorEmail) return false;
+  if (uId && ((creatorId && uId === creatorId) || (creatorEmail && uId === creatorEmail))) return true;
+  if (uEmail && uEmail.includes('@') && creatorEmail && uEmail === creatorEmail) return true;
+  return false;
+}
+
+function canManageQrEvent(
+  sessionUser: NonNullable<AuthenticatedRequest['gptUser']>,
+  eventId: string,
+  state: QrAttendanceStateFile,
+  directoryActivities: Array<Record<string, unknown>>
+): boolean {
+  if (sessionUser.isAdmin) return true;
+  if (!sessionUser.isKwardaPtma) return false;
+  return matchesVerifiedEventOwner(sessionUser, eventId, state, directoryActivities);
+}
+
 export function createQrAttendanceRouter() {
   const router = express.Router();
   router.use(express.json({ limit: '2mb' }));
@@ -293,11 +347,113 @@ export function createQrAttendanceRouter() {
           displayName: verifiedUser.displayName,
           isAdmin: verifiedUser.isAdmin,
           isSuperAdmin: verifiedUser.isSuperAdmin,
+          isKwardaPtma: Boolean(verifiedUser.isKwardaPtma),
           hasKta: verifiedUser.hasKta
         }
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'Gagal menginisialisasi sesi QR.' });
+    }
+  });
+
+  // 1b. Authenticated Activity Ownership Registry (enables strict Kwarda/PTMA owner-only management across devices)
+  router.get('/activity-owners', requireGptAuth, async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const state = await getQrAttendanceState(false);
+      res.json({ items: Array.isArray(state.activityOwners) ? state.activityOwners : [] });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal memuat daftar pemilik kegiatan.' });
+    }
+  });
+
+  router.post('/activity-owner', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const sessionUser = req.gptUser!;
+      if (!sessionUser.isAdmin && !sessionUser.isKwardaPtma) {
+        res.status(403).json({ error: 'Hanya Admin atau anggota Kwarda/PTMA yang dapat mendaftarkan kegiatan.' });
+        return;
+      }
+
+      const eventId = String(req.body?.eventId || '').trim().slice(0, 128);
+      if (!eventId || eventId === 'semua') {
+        res.status(400).json({ error: 'ID kegiatan tidak valid.' });
+        return;
+      }
+
+      const [state, directory] = await Promise.all([
+        getQrAttendanceState(false),
+        fetchSatuHwDirectory(false)
+      ]);
+
+      // Prevent non-admin users from claiming pre-existing activities created by other members/admins
+      if (!sessionUser.isAdmin) {
+        const existingOwner = (state.activityOwners || []).find(
+          (o) => String(o.eventId || '').trim() === eventId
+        );
+        if (existingOwner) {
+          const sameId = Boolean(sessionUser.userId && existingOwner.ownerId) &&
+            existingOwner.ownerId.trim().toLowerCase() === sessionUser.userId.trim().toLowerCase();
+          const sameEmail = Boolean(sessionUser.email && existingOwner.ownerEmail) &&
+            existingOwner.ownerEmail.trim().toLowerCase() === sessionUser.email.trim().toLowerCase();
+          if (!sameId && !sameEmail) {
+            res.status(403).json({ error: 'Kegiatan ini sudah dimiliki oleh anggota lain.' });
+            return;
+          }
+        } else {
+          const existingSheetAct = directory.activities.find(
+            (a) => extractFieldCI(a, ['id']) === eventId
+          );
+          if (existingSheetAct && !matchesVerifiedEventOwner(sessionUser, eventId, state, directory.activities)) {
+            res.status(403).json({ error: 'Anda tidak dapat mengklaim kepemilikan kegiatan yang sudah dibuat pihak lain.' });
+            return;
+          }
+        }
+      }
+
+      const ownerOrgCode = String(req.body?.ownerOrgCode || '').trim().slice(0, 32);
+      const ownerOrgName = String(req.body?.ownerOrgName || '').trim().slice(0, 160);
+      const outcome = await registerActivityOwnerRecord(
+        {
+          eventId,
+          ownerId: sessionUser.userId,
+          ownerEmail: sessionUser.email,
+          ownerName: sessionUser.displayName,
+          ownerOrgCode: ownerOrgCode || undefined,
+          ownerOrgName: ownerOrgName || undefined
+        },
+        false
+      );
+
+      if (!outcome.ok) {
+        res.status(403).json({ error: 'Kegiatan ini sudah terdaftar milik anggota lain.' });
+        return;
+      }
+      res.json({ ok: true, record: outcome.record });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal mencatat kepemilikan kegiatan.' });
+    }
+  });
+
+  router.delete('/activity-owner/:eventId', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const sessionUser = req.gptUser!;
+      const eventId = String(req.params.eventId || '').trim().slice(0, 128);
+      if (!eventId) {
+        res.status(400).json({ error: 'ID kegiatan tidak valid.' });
+        return;
+      }
+      const [state, directory] = await Promise.all([
+        getQrAttendanceState(false),
+        fetchSatuHwDirectory(false)
+      ]);
+      if (!canManageQrEvent(sessionUser, eventId, state, directory.activities)) {
+        res.status(403).json({ error: 'Anda tidak berwenang menghapus data kegiatan ini.' });
+        return;
+      }
+      await removeActivityOwnerRecord(eventId);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'Gagal menghapus data kepemilikan kegiatan.' });
     }
   });
 
@@ -661,10 +817,19 @@ export function createQrAttendanceRouter() {
     }
   });
 
-  // 5. ADMIN ONLY: Scan QR Code for Event Attendance (Server-side 6-point validation + rate limiting)
-  router.post('/scan', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  // 5. ADMIN OR KWARDA/PTMA OWNER: Scan QR Code for Event Attendance (Server-side ownership + 6-point validation + rate limiting)
+  router.post('/scan', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const adminUser = req.gptUser!;
+      if (!adminUser.isAdmin && !adminUser.isKwardaPtma) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          title: 'AKSES DITOLAK',
+          message: 'Fitur Scan Presensi QR hanya dapat digunakan oleh Admin atau pembuat kegiatan Kwarda/PTMA.'
+        });
+        return;
+      }
       const rateLimitKey = `qr-scan:${adminUser.userId}:${req.ip || 'local'}`;
       const rl = checkUserRateLimit(rateLimitKey, 45, 60);
       if (!rl.allowed) {
@@ -698,6 +863,16 @@ export function createQrAttendanceRouter() {
         getQrAttendanceState(false),
         fetchSatuHwDirectory(false)
       ]);
+
+      if (!canManageQrEvent(adminUser, eventId, state, directory.activities)) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          title: 'AKSES DITOLAK',
+          message: 'Anda hanya dapat memindai presensi pada kegiatan yang Anda buat sendiri.'
+        });
+        return;
+      }
 
       // Resolve authoritative event record (fallback to payload if created offline/recently)
       const sheetEvent = directory.activities.find((a) => extractFieldCI(a, ['id']) === eventId);
@@ -1215,9 +1390,18 @@ export function createQrAttendanceRouter() {
     };
   };
 
-  router.post('/admin/direct-checkin', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/admin/direct-checkin', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const adminUser = req.gptUser!;
+      if (!adminUser.isAdmin && !adminUser.isKwardaPtma) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          title: 'AKSES DITOLAK',
+          message: 'Fitur Presensi Langsung hanya tersedia untuk Admin atau pembuat kegiatan Kwarda/PTMA.'
+        });
+        return;
+      }
       const rateLimitKey = `direct-checkin:${adminUser.userId}:${req.ip || 'local'}`;
       const rl = checkUserRateLimit(rateLimitKey, 60, 60);
       if (!rl.allowed) {
@@ -1251,6 +1435,15 @@ export function createQrAttendanceRouter() {
         getQrAttendanceState(false),
         fetchSatuHwDirectory(false)
       ]);
+      if (!canManageQrEvent(adminUser, eventId, state, directory.activities)) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN',
+          title: 'AKSES DITOLAK',
+          message: 'Anda hanya dapat mencatat presensi pada kegiatan yang Anda buat sendiri.'
+        });
+        return;
+      }
       let memberIndex = buildMemberDirectoryIndex(directory.members, state.memberQrs);
 
       // If KTA is supplied and not found in cached directory, pull fresh directory once
@@ -1287,9 +1480,16 @@ export function createQrAttendanceRouter() {
     }
   });
 
-  router.post('/admin/direct-checkin-bulk', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  router.post('/admin/direct-checkin-bulk', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const adminUser = req.gptUser!;
+      if (!adminUser.isAdmin && !adminUser.isKwardaPtma) {
+        res.status(403).json({
+          ok: false,
+          error: 'Fitur Presensi Langsung Massal hanya tersedia untuk Admin atau pembuat kegiatan Kwarda/PTMA.'
+        });
+        return;
+      }
       const rateLimitKey = `direct-checkin-bulk:${adminUser.userId}:${req.ip || 'local'}`;
       const rl = checkUserRateLimit(rateLimitKey, 15, 60);
       if (!rl.allowed) {
@@ -1314,6 +1514,21 @@ export function createQrAttendanceRouter() {
         getQrAttendanceState(false),
         fetchSatuHwDirectory(false)
       ]);
+
+      // Verify ownership for every item in bulk request when caller is non-admin Kwarda/PTMA
+      if (!adminUser.isAdmin) {
+        for (const rawItem of rawItems) {
+          const itemEvId = String((rawItem as any)?.eventId || req.body?.eventId || '').trim().slice(0, 128);
+          if (!canManageQrEvent(adminUser, itemEvId, state, directory.activities)) {
+            res.status(403).json({
+              ok: false,
+              error: 'Anda hanya dapat melakukan presensi massal pada kegiatan yang Anda buat sendiri.'
+            });
+            return;
+          }
+        }
+      }
+
       const memberIndex = buildMemberDirectoryIndex(directory.members, state.memberQrs);
 
       let succeeded = 0;
@@ -1384,10 +1599,17 @@ export function createQrAttendanceRouter() {
     }
   });
 
-  // 5c. ADMIN ONLY: Cancel / Undo Check-In (reverts status back to BELUM_HADIR and logs audit trail)
-  router.post('/admin/cancel-checkin', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  // 5c. ADMIN OR KWARDA/PTMA OWNER: Cancel / Undo Check-In (reverts status back to BELUM_HADIR and logs audit trail)
+  router.post('/admin/cancel-checkin', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const adminUser = req.gptUser!;
+      if (!adminUser.isAdmin && !adminUser.isKwardaPtma) {
+        res.status(403).json({
+          ok: false,
+          error: 'Anda tidak memiliki hak akses untuk membatalkan presensi peserta.'
+        });
+        return;
+      }
       const rateLimitKey = `cancel-checkin:${adminUser.userId}:${req.ip || 'local'}`;
       const rl = checkUserRateLimit(rateLimitKey, 60, 60);
       if (!rl.allowed) {
@@ -1414,6 +1636,24 @@ export function createQrAttendanceRouter() {
           error: 'Data presensi yang akan dibatalkan tidak lengkap.'
         });
         return;
+      }
+
+      if (!adminUser.isAdmin) {
+        const [state, directory] = await Promise.all([
+          getQrAttendanceState(false),
+          fetchSatuHwDirectory(false)
+        ]);
+        const targetAtt = attendanceId
+          ? state.attendances.find((a) => String(a.attendanceId || '').trim() === attendanceId)
+          : undefined;
+        const resolvedEventId = String(targetAtt?.eventId || eventId || '').trim();
+        if (!canManageQrEvent(adminUser, resolvedEventId, state, directory.activities)) {
+          res.status(403).json({
+            ok: false,
+            error: 'Anda hanya dapat membatalkan presensi pada kegiatan yang Anda buat sendiri.'
+          });
+          return;
+        }
       }
 
       const outcome = await cancelAtomicQrAttendance({
@@ -1452,15 +1692,24 @@ export function createQrAttendanceRouter() {
     }
   });
 
-  // 6. ADMIN ONLY: Attendance Recap with registered participants + realtime stats + KTA account match status
-  router.get('/admin/recap', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  // 6. ADMIN OR KWARDA/PTMA OWNER: Attendance Recap with registered participants + realtime stats + KTA account match status
+  router.get('/admin/recap', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const sessionUser = req.gptUser!;
+      if (!sessionUser.isAdmin && !sessionUser.isKwardaPtma) {
+        res.status(403).json({ error: 'Akses ditolak. Rekap presensi hanya untuk Admin atau pembuat kegiatan Kwarda/PTMA.' });
+        return;
+      }
       const eventId = String(req.query.eventId || '').trim();
       const forceRefresh = req.query.refresh === '1';
       const [state, directory] = await Promise.all([
         getQrAttendanceState(forceRefresh),
         fetchSatuHwDirectory(forceRefresh)
       ]);
+      if (!canManageQrEvent(sessionUser, eventId, state, directory.activities)) {
+        res.status(403).json({ error: 'Anda hanya dapat melihat rekap presensi pada kegiatan yang Anda buat sendiri.' });
+        return;
+      }
 
       const filteredAttendances = eventId && eventId !== 'semua'
         ? state.attendances.filter((a) => a.eventId === eventId)
@@ -1760,11 +2009,23 @@ export function createQrAttendanceRouter() {
     }
   });
 
-  // 9. ADMIN ONLY: Scan activity audit logs
-  router.get('/admin/logs', requireGptAuth, requireGptAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  // 9. ADMIN OR KWARDA/PTMA OWNER: Scan activity audit logs
+  router.get('/admin/logs', requireGptAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const state = await getQrAttendanceState(req.query.refresh === '1');
+      const sessionUser = req.gptUser!;
+      if (!sessionUser.isAdmin && !sessionUser.isKwardaPtma) {
+        res.status(403).json({ error: 'Akses ditolak.' });
+        return;
+      }
       const eventId = String(req.query.eventId || '').trim();
+      const [state, directory] = await Promise.all([
+        getQrAttendanceState(req.query.refresh === '1'),
+        sessionUser.isAdmin ? Promise.resolve({ members: [], activities: [], activityApps: [] }) : fetchSatuHwDirectory(false)
+      ]);
+      if (!canManageQrEvent(sessionUser, eventId, state, directory.activities)) {
+        res.status(403).json({ error: 'Anda hanya dapat melihat log presensi pada kegiatan yang Anda buat sendiri.' });
+        return;
+      }
       const items = eventId && eventId !== 'semua'
         ? state.logs.filter((l) => l.eventId === eventId)
         : state.logs;
@@ -1788,7 +2049,8 @@ export function createQrAttendanceRouter() {
           memberQrs: Array.isArray(state.memberQrs) ? state.memberQrs : [],
           attendances: Array.isArray(state.attendances) ? state.attendances : [],
           notifications: Array.isArray(state.notifications) ? state.notifications : [],
-          logs: Array.isArray(state.logs) ? state.logs : []
+          logs: Array.isArray(state.logs) ? state.logs : [],
+          activityOwners: Array.isArray(state.activityOwners) ? state.activityOwners : []
         }
       });
     } catch (err: any) {
@@ -1809,11 +2071,15 @@ export function createQrAttendanceRouter() {
         return;
       }
 
+      const currentState = await getQrAttendanceState(true);
       const nextState: QrAttendanceStateFile = {
         memberQrs: Array.isArray(raw.memberQrs) ? raw.memberQrs : [],
         attendances: Array.isArray(raw.attendances) ? raw.attendances : [],
         notifications: Array.isArray(raw.notifications) ? raw.notifications : [],
-        logs: Array.isArray(raw.logs) ? raw.logs : []
+        logs: Array.isArray(raw.logs) ? raw.logs : [],
+        activityOwners: Array.isArray(raw.activityOwners)
+          ? raw.activityOwners
+          : (Array.isArray(currentState.activityOwners) ? currentState.activityOwners : [])
       };
 
       await withAtomicLock('qr_attendance_full_restore', async () => {
@@ -1826,7 +2092,8 @@ export function createQrAttendanceRouter() {
           memberQrs: nextState.memberQrs.length,
           attendances: nextState.attendances.length,
           notifications: nextState.notifications.length,
-          logs: nextState.logs.length
+          logs: nextState.logs.length,
+          activityOwners: (nextState.activityOwners || []).length
         }
       });
     } catch (err: any) {

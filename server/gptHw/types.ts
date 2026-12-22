@@ -87,6 +87,7 @@ export interface GptSessionUser {
   displayName: string;
   isAdmin: boolean;
   isSuperAdmin: boolean;
+  isKwardaPtma?: boolean;
   hasKta: boolean;
   allowedCategories: string[];
 }
