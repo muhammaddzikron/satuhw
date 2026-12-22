@@ -803,8 +803,8 @@ const Navigation = () => {
 };
 
 const PageTransition = ({ children, fullWidth }: { children: React.ReactNode, fullWidth?: boolean, homeWidth?: boolean }) => (
-  <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-4 sm:px-6 w-full print:p-0">
-    <div className={cn("mx-auto w-full print:max-w-none", fullWidth ? "max-w-[1440px]" : "max-w-7xl")}>
+  <div className="pb-24 sm:pb-28 pt-4 sm:pt-6 px-3 sm:px-5 lg:px-6 w-full print:p-0">
+    <div className={cn("mx-auto w-full min-w-0 print:max-w-none", fullWidth ? "max-w-[1440px]" : "max-w-7xl")}>
       {children}
     </div>
   </div>
@@ -857,7 +857,7 @@ const AnimatedRoutes = () => {
           <Route path="/artikel/:slug" element={<PageTransition><ArticleDetailPage /></PageTransition>} />
           <Route path="/pesan-lagu" element={<PageTransition><PesanLaguPage /></PageTransition>} />
           <Route path="/hw-go" element={<PageTransition fullWidth><HwGoPage /></PageTransition>} />
-          <Route path="/admin" element={<PageTransition fullWidth><AdminDashboard /></PageTransition>} />
+          <Route path="/admin" element={<PageTransition homeWidth><AdminDashboard /></PageTransition>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

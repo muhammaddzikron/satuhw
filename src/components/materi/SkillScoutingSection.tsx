@@ -422,11 +422,11 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-800 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
             >
               <ArrowLeft size={14} />
-              <span>Kembali ke 8 Menu Skill Scouting</span>
+              <span>Kembali ke 8 Menu Scouting Skill</span>
             </button>
 
             <div className="text-xs text-slate-500 font-medium">
-              Skill Scouting <span aria-hidden="true">·</span> Teknik {activeSkill.number} dari 08
+              Scouting Skill <span aria-hidden="true">·</span> Teknik {activeSkill.number} dari 08
             </div>
           </div>
 
@@ -591,7 +591,7 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
       <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6">
         <div className="space-y-1.5 max-w-3xl">
           <div className="text-xs font-semibold text-emerald-700">
-            Menu Skill Scouting <span aria-hidden="true">·</span> 8 Teknik Keterampilan Kepanduan
+            Menu Scouting Skill <span aria-hidden="true">·</span> 8 Teknik Keterampilan Kepanduan
           </div>
           <h2 className="text-lg sm:text-xl font-display font-bold text-slate-900 leading-tight">
             Keterampilan Dasar Pandu Hizbul Wathan
@@ -606,7 +606,7 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
       {searchQuery.trim().length > 0 && (
         <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           <div className="text-slate-700">
-            Menampilkan <strong className="text-emerald-800 tabular-nums">{filteredSkills.length}</strong> dari 8 teknik Skill Scouting untuk{' '}
+            Menampilkan <strong className="text-emerald-800 tabular-nums">{filteredSkills.length}</strong> dari 8 teknik Scouting Skill untuk{' '}
             <strong className="text-slate-900">&ldquo;{searchQuery.trim()}&rdquo;</strong>
           </div>
           {onResetSearch && (
@@ -742,7 +742,7 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
           <Compass size={32} className="mx-auto text-slate-300" />
           <div className="space-y-1">
             <h4 className="font-display font-bold text-sm text-slate-800">
-              Teknik Skill Scouting Tidak Ditemukan
+              Teknik Scouting Skill Tidak Ditemukan
             </h4>
             <p className="text-xs text-slate-500">
               Coba kata kunci lain seperti Tali-temali, Bahasa Isyarat, PBB, Pemetaan, Menaksir, PP, Kompas, atau Kesehatan.

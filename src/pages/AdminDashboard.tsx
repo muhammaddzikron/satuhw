@@ -6581,7 +6581,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
   const trainingQueueCount = pendingTrainingApps.length + submittedTaskApps.length;
 
   return (
-    <div className="space-y-4 sm:space-y-5 pb-24 print:pb-0 print:space-y-0">
+    <div className="w-full max-w-full min-w-0 space-y-4 sm:space-y-5 pb-24 print:pb-0 print:space-y-0">
       {/* Executive Header */}
       <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-950 via-emerald-950 to-teal-950 border border-emerald-800/40 shadow-md p-4 sm:p-6 text-white print:hidden">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-amber-300/80 via-emerald-400/80 to-teal-300/80" />
@@ -6762,7 +6762,7 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.16 }}
-          className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden min-h-[400px]"
+          className="w-full min-w-0 bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden min-h-[400px]"
         >
           {/* ANGGOTA TAB (Pendaftar Aplikasi - Tanpa KTA) */}
           {activeTab === 'anggota' && !isDiklatAdmin && !isPanduAdmin && !isBendaharaAdmin && !isPelatihOnly && (

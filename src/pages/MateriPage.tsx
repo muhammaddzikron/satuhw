@@ -37,7 +37,7 @@ import { normalizeTrainingKey, resolveTrainingRoleFromApp, isActiveRegisteredTra
 import { SkillScoutingSection } from '../components/materi/SkillScoutingSection';
 
 const ROLE_DISPLAY: Record<string, string> = {
-  skill_scouting: 'Skill Scouting',
+  skill_scouting: 'Scouting Skill',
   umum: 'Umum',
   umum_pandu: 'Umum Pandu',
   jati1: 'Jaya Melati 1 (Jati 1)',
@@ -56,7 +56,7 @@ const ROLE_DISPLAY: Record<string, string> = {
 };
 
 const MATERI_FILTER_TABS: { key: string; label: string }[] = [
-  { key: 'skill_scouting', label: 'Skill Scouting' },
+  { key: 'skill_scouting', label: 'Scouting Skill' },
   { key: 'umum', label: 'Umum' },
   { key: 'umum_pandu', label: 'Umum Pandu' },
   { key: 'jati1', label: 'Jati 1' },
@@ -564,7 +564,7 @@ export default function MateriPage() {
                 type="text" 
                 placeholder={
                   filter === 'skill_scouting'
-                    ? "Cari 8 teknik Skill Scouting (Tali-temali, PBB, Kompas...)"
+                    ? "Cari 8 teknik Scouting Skill (Tali-temali, PBB, Kompas...)"
                     : isSuperAdmin
                     ? "Cari materi tersimpan (judul, isi, pemateri)..."
                     : "Cari judul atau isi materi..."
@@ -603,7 +603,7 @@ export default function MateriPage() {
             onClick={() => setFilter('skill_scouting')}
             className="px-3.5 py-1.5 bg-emerald-800 hover:bg-emerald-700 rounded-lg text-[11px] font-bold text-white transition-colors whitespace-nowrap cursor-pointer self-end sm:self-auto"
           >
-            Skill Scouting (8 Teknik)
+            Scouting Skill (8 Teknik)
           </button>
         </div>
       )}
