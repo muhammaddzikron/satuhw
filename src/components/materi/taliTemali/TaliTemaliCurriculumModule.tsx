@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Anchor,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -104,10 +105,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
   const [knotSearch, setKnotSearch] = useState('');
   const [knotDifficulty, setKnotDifficulty] = useState<'Semua' | DifficultyLevel>('Semua');
   const [selectedKnotId, setSelectedKnotId] = useState<string | null>(null);
-  const [focusedKnotStep, setFocusedKnotStep] = useState<number>(1);
-
   const [selectedLashingId, setSelectedLashingId] = useState<string | null>(null);
-  const [focusedLashingStageIdx, setFocusedLashingStageIdx] = useState<number>(0);
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [pioneeringDifficulty, setPioneeringDifficulty] = useState<'Semua' | DifficultyLevel>('Semua');
@@ -188,16 +186,14 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
 
   const openKnotDetail = (knot: KnotCatalogItem) => {
     setSelectedKnotId(knot.id);
-    setFocusedKnotStep(1);
   };
 
   const openLashingDetail = (lashing: LashingCatalogItem) => {
     setSelectedLashingId(lashing.id);
-    setFocusedLashingStageIdx(0);
   };
 
   // ===========================================================================
-  // REUSABLE ZOOMABLE DIAGRAM FRAME
+  // REUSABLE ZOOMABLE DIAGRAM FRAME (CLEAN & UNOBSTRUCTED)
   // ===========================================================================
   const DiagramFrame: React.FC<{
     aspectClass?: string;
@@ -206,7 +202,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
     caption?: string;
     renderGraphic: () => React.ReactNode;
   }> = ({ aspectClass = 'aspect-[16/10]', title, subtitle, caption, renderGraphic }) => (
-    <div className="relative group rounded-2xl overflow-hidden border border-stone-200/90 bg-[#FCFBF7]">
+    <div className="relative group rounded-2xl overflow-hidden border border-stone-200/80 bg-[#FCFBF7]">
       <div
         role="button"
         tabIndex={0}
@@ -225,11 +221,11 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
       <button
         type="button"
         onClick={() => openLightbox({ title, subtitle, caption, renderGraphic })}
-        className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/95 hover:bg-emerald-700 text-slate-700 hover:text-white border border-slate-200/90 text-[11px] font-bold shadow-sm transition-colors cursor-pointer"
-        title="Perbesar ilustrasi"
+        className="absolute bottom-2 right-2 w-7 h-7 inline-flex items-center justify-center rounded-lg bg-white/85 hover:bg-emerald-700 text-slate-600 hover:text-white border border-stone-200/90 opacity-75 group-hover:opacity-100 shadow-2xs transition-all cursor-pointer"
+        title="Perbesar gambar"
+        aria-label={`Perbesar gambar ${title}`}
       >
         <Maximize2 size={12} />
-        <span>Perbesar</span>
       </button>
     </div>
   );
@@ -621,7 +617,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
         <div className="space-y-5">
           {selectedKnot ? (
             // -----------------------------------------------------------------
-            // DETAIL TUTORIAL SIMPUL
+            // DETAIL TUTORIAL SIMPUL — POSTER VERTIKAL SEDERHANA & MUDAH DIPAHAMI
             // -----------------------------------------------------------------
             (() => {
               const idxInCategory = allCategoryKnots.findIndex((k) => k.id === selectedKnot.id);
@@ -630,14 +626,11 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                 idxInCategory >= 0 && idxInCategory < allCategoryKnots.length - 1
                   ? allCategoryKnots[idxInCategory + 1]
                   : null;
-              const activeStepObj =
-                selectedKnot.steps.find((st) => st.stepNumber === focusedKnotStep) ??
-                selectedKnot.steps[0];
 
               return (
-                <div className="space-y-5">
+                <div className="space-y-4">
                   {/* Top Bar: Back + Prev/Next Knot */}
-                  <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-slate-200/80">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <button
                       type="button"
                       onClick={() => setSelectedKnotId(null)}
@@ -645,7 +638,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                     >
                       <ArrowLeft size={14} />
                       <span>
-                        Kembali ke Daftar{' '}
+                        Kembali ke{' '}
                         {activeTab === 'simpul-dasar' ? 'Simpul Dasar' : 'Simpul Lanjutan'}
                       </span>
                     </button>
@@ -676,182 +669,52 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Knot Overview + Finished Diagram */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    <div className="lg:col-span-5 space-y-2.5">
-                      <DiagramFrame
-                        title={`${selectedKnot.name} — Hasil Jadi`}
-                        subtitle={`${selectedKnot.internationalName} · ${selectedKnot.abokRef}`}
-                        caption={selectedKnot.primaryFunction}
-                        renderGraphic={() => (
-                          <KnotStepIllustration knotId={selectedKnot.id} step="final" />
-                        )}
-                      />
-                      <p className="text-[11px] text-slate-500 text-center">
-                        Ilustrasi hasil akhir simpul jadi · Klik gambar untuk memperbesar
+                  {/* Clean Printable-Style Step-by-Step Poster Sheet */}
+                  <article className="max-w-3xl mx-auto bg-white rounded-3xl border border-stone-200/90 shadow-xs px-4 py-6 sm:px-8 sm:py-8 space-y-6">
+                    {/* Centered Poster Title Header */}
+                    <header className="text-center space-y-2.5 pb-2">
+                      <h4 className="text-2xl sm:text-3xl font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                        {selectedKnot.name}
+                      </h4>
+                      <div className="flex items-center justify-center gap-3 max-w-[240px] mx-auto">
+                        <span className="h-px flex-1 bg-slate-300" />
+                        <Anchor size={16} className="text-slate-700 shrink-0" />
+                        <span className="h-px flex-1 bg-slate-300" />
+                      </div>
+                      <p className="text-xs font-semibold text-slate-500">
+                        <span>{selectedKnot.internationalName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span className={getDifficultyTextClass(selectedKnot.difficulty)}>
+                          Tingkat {selectedKnot.difficulty}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>{selectedKnot.steps.length} Langkah</span>
                       </p>
-                    </div>
-
-                    <div className="lg:col-span-7 space-y-4">
-                      <div className="space-y-1.5">
-                        <div className="text-xs font-bold text-slate-500">
-                          <span className={getDifficultyTextClass(selectedKnot.difficulty)}>
-                            Tingkat {selectedKnot.difficulty}
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{selectedKnot.internationalName}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span className="font-mono">{selectedKnot.abokRef}</span>
-                        </div>
-                        <h4 className="text-xl sm:text-2xl font-display font-bold text-slate-900">
-                          {selectedKnot.name}
-                        </h4>
-                        <p className="text-sm font-semibold text-emerald-800 leading-relaxed">
-                          Fungsi Utama: {selectedKnot.primaryFunction}
-                        </p>
-                        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                          {selectedKnot.definition}
-                        </p>
+                      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
+                          <span>Tali Merah: ujung yang digerakkan</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
+                          <span>Tali Biru: bagian penahan</span>
+                        </span>
                       </div>
+                    </header>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-                          <div className="text-xs font-bold text-slate-900">Contoh Penggunaan</div>
-                          <ul className="space-y-1.5 text-xs text-slate-700 leading-relaxed">
-                            {selectedKnot.examples.map((ex, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
-                                <span>{ex}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3.5 space-y-2">
-                          <div className="text-xs font-bold text-sky-900">
-                            Pemeriksaan Kerapian Simpul
-                          </div>
-                          <ul className="space-y-1.5 text-xs text-sky-950/90 leading-relaxed">
-                            {selectedKnot.checkPoints.map((cp, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <ShieldCheck size={13} className="text-sky-700 shrink-0 mt-0.5" />
-                                <span>{cp}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Interactive Focused Stepper */}
-                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-bold text-emerald-700">
-                          Panduan Interaktif Langkah demi Langkah
-                        </div>
-                        <h5 className="text-sm sm:text-base font-display font-bold text-slate-900">
-                          Cara Membuat {selectedKnot.name} ({selectedKnot.steps.length} Langkah)
-                        </h5>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {selectedKnot.steps.map((st) => (
-                          <button
-                            key={st.stepNumber}
-                            type="button"
-                            onClick={() => setFocusedKnotStep(st.stepNumber)}
-                            className={`w-9 h-9 rounded-xl text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
-                              focusedKnotStep === st.stepNumber
-                                ? 'bg-emerald-700 text-white border-emerald-700'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
-                            }`}
-                          >
-                            {st.stepNumber}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {activeStepObj && (
-                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                        <div className="md:col-span-6">
-                          <DiagramFrame
-                            title={`${selectedKnot.name} — Langkah ${activeStepObj.stepNumber}`}
-                            subtitle={activeStepObj.title}
-                            caption={activeStepObj.instruction}
-                            renderGraphic={() => (
-                              <KnotStepIllustration
-                                knotId={selectedKnot.id}
-                                step={activeStepObj.stepNumber}
-                              />
-                            )}
-                          />
-                        </div>
-                        <div className="md:col-span-6 space-y-3">
-                          <div className="text-xs font-mono font-bold text-emerald-700 tabular-nums">
-                            Langkah {activeStepObj.stepNumber} dari {selectedKnot.steps.length}
-                          </div>
-                          <h6 className="text-base font-display font-bold text-slate-900">
-                            {activeStepObj.title}
-                          </h6>
-                          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                            {activeStepObj.instruction}
-                          </p>
-                          {activeStepObj.tip && (
-                            <div className="bg-amber-50/80 border border-amber-200/80 rounded-xl p-3 text-xs text-amber-950 leading-relaxed">
-                              <strong>Tips Praktik: </strong>
-                              {activeStepObj.tip}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={activeStepObj.stepNumber <= 1}
-                              onClick={() =>
-                                setFocusedKnotStep((s) => Math.max(1, s - 1))
-                              }
-                              className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-800 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ChevronLeft size={14} />
-                              <span>Langkah Sebelumnya</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={activeStepObj.stepNumber >= selectedKnot.steps.length}
-                              onClick={() =>
-                                setFocusedKnotStep((s) =>
-                                  Math.min(selectedKnot.steps.length, s + 1)
-                                )
-                              }
-                              className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <span>Langkah Berikutnya</span>
-                              <ChevronRight size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* All Steps Visual Overview Grid */}
-                    <div className="space-y-2.5 pt-2">
-                      <div className="text-xs font-bold text-slate-700">
-                        Ringkasan Seluruh Langkah ({selectedKnot.steps.length} Tahap Visual)
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                        {selectedKnot.steps.map((st) => {
-                          const isCurrent = st.stepNumber === focusedKnotStep;
-                          return (
-                            <div
-                              key={st.stepNumber}
-                              className={`bg-white rounded-2xl p-3.5 border transition-colors flex flex-col gap-2.5 ${
-                                isCurrent
-                                  ? 'border-emerald-600 ring-1 ring-emerald-600/20'
-                                  : 'border-slate-200/90'
-                              }`}
-                            >
+                    {/* Sequential Vertical Steps (1, 2, 3, ...) */}
+                    <ol className="divide-y divide-stone-100">
+                      {selectedKnot.steps.map((st) => (
+                        <li
+                          key={st.stepNumber}
+                          className="py-5 first:pt-2 last:pb-2 grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 items-center"
+                        >
+                          {/* Left: Bold Red Number + Crisp Illustration */}
+                          <div className="sm:col-span-5 flex items-start gap-2.5 sm:gap-3">
+                            <span className="text-xl sm:text-2xl font-display font-extrabold text-red-600 tabular-nums leading-none pt-1.5 w-7 shrink-0 text-right">
+                              {st.stepNumber}.
+                            </span>
+                            <div className="flex-1 min-w-0">
                               <DiagramFrame
                                 title={`${selectedKnot.name} — Langkah ${st.stepNumber}`}
                                 subtitle={st.title}
@@ -863,27 +726,62 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                                   />
                                 )}
                               />
-                              <button
-                                type="button"
-                                onClick={() => setFocusedKnotStep(st.stepNumber)}
-                                className="text-left space-y-1 cursor-pointer"
-                              >
-                                <div className="text-[11px] font-mono font-bold text-emerald-700 tabular-nums">
-                                  Langkah 0{st.stepNumber}
-                                </div>
-                                <div className="text-xs font-bold text-slate-900 leading-snug">
-                                  {st.title}
-                                </div>
-                                <p className="text-xs text-slate-600 leading-relaxed">
-                                  {st.instruction}
-                                </p>
-                              </button>
                             </div>
-                          );
-                        })}
+                          </div>
+
+                          {/* Right: Clear Langkah Heading + Simple Bullet Instruction */}
+                          <div className="sm:col-span-7 space-y-2 pl-9 sm:pl-0">
+                            <div>
+                              <h5 className="text-base sm:text-lg font-display font-bold text-slate-900 leading-snug">
+                                Langkah {st.stepNumber}
+                              </h5>
+                              <p className="text-xs sm:text-sm font-semibold text-emerald-700">
+                                {st.title}
+                              </p>
+                            </div>
+                            <ul className="space-y-1.5 text-sm text-slate-700 leading-relaxed list-disc pl-4 marker:text-slate-400">
+                              <li>{st.instruction}</li>
+                              {st.tip && (
+                                <li className="text-xs sm:text-sm text-slate-600">
+                                  <span className="font-semibold text-amber-800">Tips: </span>
+                                  {st.tip}
+                                </li>
+                              )}
+                            </ul>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+
+                    {/* Bottom 2-Column Summary Box (Fungsi | Kelebihan & Cek Kerapian) */}
+                    <footer className="rounded-2xl border border-sky-300/80 bg-sky-50/70 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-0 sm:divide-x sm:divide-sky-200">
+                      <div className="sm:pr-5 space-y-2">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                          <Anchor size={16} className="text-sky-800 shrink-0" />
+                          <span>Fungsi</span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                          {selectedKnot.definition}
+                        </p>
+                        <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-sky-600 leading-relaxed">
+                          {selectedKnot.examples.slice(0, 3).map((ex, i) => (
+                            <li key={i}>{ex}</li>
+                          ))}
+                        </ul>
                       </div>
-                    </div>
-                  </div>
+
+                      <div className="sm:pl-5 space-y-2">
+                        <div className="text-xs sm:text-sm font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                          Kelebihan &amp; Cek Kerapian
+                        </div>
+                        <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc pl-4 marker:text-emerald-600 leading-relaxed">
+                          {selectedKnot.checkPoints.map((cp, i) => (
+                            <li key={i}>{cp}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </footer>
+                  </article>
                 </div>
               );
             })()
@@ -905,7 +803,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                       : 'Simpul Lanjutan untuk Perkemahan & Pionering'}
                   </h4>
                   <p className="text-xs sm:text-sm text-slate-600">
-                    Pilih kartu simpul di bawah untuk membuka tutorial langkah demi langkah lengkap dengan ilustrasi teknis.
+                    Pilih simpul di bawah untuk membuka panduan langkah demi langkah yang ringkas dan mudah diikuti.
                   </p>
                 </div>
 
@@ -951,7 +849,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                     >
                       <DiagramFrame
                         title={knot.name}
-                        subtitle={`${knot.internationalName} · ${knot.abokRef}`}
+                        subtitle={knot.internationalName}
                         caption={knot.primaryFunction}
                         renderGraphic={() => (
                           <KnotStepIllustration knotId={knot.id} step="final" />
@@ -971,14 +869,10 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                           <span>{knot.steps.length} Langkah</span>
                         </div>
 
-                        <h5 className="text-sm sm:text-base font-display font-bold text-slate-900 leading-snug">
+                        <h5 className="text-base font-display font-bold text-slate-900 leading-snug">
                           {knot.name}
                         </h5>
-                        <div className="text-[11px] font-semibold text-slate-500">
-                          {knot.internationalName} <span aria-hidden="true">·</span>{' '}
-                          <span className="font-mono">{knot.abokRef}</span>
-                        </div>
-                        <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                        <p className="text-xs text-slate-600 leading-relaxed">
                           {knot.primaryFunction}
                         </p>
                       </div>
@@ -988,7 +882,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                         onClick={() => openKnotDetail(knot)}
                         className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                       >
-                        <span>Lihat Tutorial {knot.steps.length} Langkah</span>
+                        <span>Pelajari {knot.steps.length} Langkah</span>
                         <ArrowRight size={14} />
                       </button>
                     </article>
@@ -1023,11 +917,17 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
         <div className="space-y-5">
           {selectedLashing ? (
             (() => {
-              const stageObj =
-                selectedLashing.stages[focusedLashingStageIdx] ?? selectedLashing.stages[0];
+              const lashingIdx = LASHINGS_CATALOG.findIndex((l) => l.id === selectedLashing.id);
+              const prevLashing = lashingIdx > 0 ? LASHINGS_CATALOG[lashingIdx - 1] : null;
+              const nextLashing =
+                lashingIdx >= 0 && lashingIdx < LASHINGS_CATALOG.length - 1
+                  ? LASHINGS_CATALOG[lashingIdx + 1]
+                  : null;
+
               return (
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
+                <div className="space-y-4">
+                  {/* Top Bar: Back + Prev/Next Lashing */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <button
                       type="button"
                       onClick={() => setSelectedLashingId(null)}
@@ -1036,214 +936,145 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                       <ArrowLeft size={14} />
                       <span>Kembali ke 6 Jenis Ikatan</span>
                     </button>
-                    <div className="text-xs font-semibold text-slate-500">
-                      Ikatan {selectedLashing.code} <span aria-hidden="true">·</span>{' '}
-                      {selectedLashing.internationalName}
+
+                    <div className="flex items-center gap-2">
+                      {prevLashing && (
+                        <button
+                          type="button"
+                          onClick={() => openLashingDetail(prevLashing)}
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft size={14} />
+                          <span className="hidden sm:inline">{prevLashing.name}</span>
+                          <span className="sm:hidden">Sebelumnya</span>
+                        </button>
+                      )}
+                      {nextLashing && (
+                        <button
+                          type="button"
+                          onClick={() => openLashingDetail(nextLashing)}
+                          className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/80 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <span className="hidden sm:inline">{nextLashing.name}</span>
+                          <span className="sm:hidden">Berikutnya</span>
+                          <ChevronRight size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* Header & Structural Summary */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                    <div className="lg:col-span-5">
-                      <DiagramFrame
-                        title={`${selectedLashing.name} — Hasil Jadi`}
-                        subtitle={selectedLashing.internationalName}
-                        caption={selectedLashing.primaryFunction}
-                        renderGraphic={() => (
-                          <LashingStageIllustration
-                            lashingId={selectedLashing.id}
-                            stage="hasil"
-                          />
-                        )}
-                      />
-                    </div>
+                  {/* Clean Printable-Style 6-Step Lashing Poster */}
+                  <article className="max-w-3xl mx-auto bg-white rounded-3xl border border-stone-200/90 shadow-xs px-4 py-6 sm:px-8 sm:py-8 space-y-6">
+                    <header className="text-center space-y-2.5 pb-2">
+                      <h4 className="text-2xl sm:text-3xl font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                        {selectedLashing.name}
+                      </h4>
+                      <div className="flex items-center justify-center gap-3 max-w-[240px] mx-auto">
+                        <span className="h-px flex-1 bg-slate-300" />
+                        <Link2 size={16} className="text-slate-700 shrink-0" />
+                        <span className="h-px flex-1 bg-slate-300" />
+                      </div>
+                      <p className="text-xs font-semibold text-slate-500">
+                        <span>{selectedLashing.internationalName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span className={getDifficultyTextClass(selectedLashing.difficulty)}>
+                          Tingkat {selectedLashing.difficulty}
+                        </span>
+                        <span aria-hidden="true"> · </span>
+                        <span>
+                          {selectedLashing.usesFrapping ? 'Memakai Frapping' : 'Tanpa Frapping'}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
+                          <span>Merah: lilitan utama (wrapping)</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
+                          <span>Biru: simpul pembuka, frapping &amp; penutup</span>
+                        </span>
+                      </div>
+                    </header>
 
-                    <div className="lg:col-span-7 space-y-4">
-                      <div className="space-y-1">
-                        <div className="text-xs font-bold text-slate-500">
-                          <span className={getDifficultyTextClass(selectedLashing.difficulty)}>
-                            Tingkat {selectedLashing.difficulty}
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{selectedLashing.internationalName}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>
-                            {selectedLashing.usesFrapping ? 'Memakai Frapping' : 'Tanpa Frapping'}
-                          </span>
+                    {/* Sequential Vertical Steps (1 to 6) */}
+                    <ol className="divide-y divide-stone-100">
+                      {selectedLashing.stages.map((st, idx) => (
+                        <li
+                          key={st.stageKey}
+                          className="py-5 first:pt-2 last:pb-2 grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 items-center"
+                        >
+                          <div className="sm:col-span-5 flex items-start gap-2.5 sm:gap-3">
+                            <span className="text-xl sm:text-2xl font-display font-extrabold text-red-600 tabular-nums leading-none pt-1.5 w-7 shrink-0 text-right">
+                              {idx + 1}.
+                            </span>
+                            <div className="flex-1 min-w-0">
+                              <DiagramFrame
+                                title={`${selectedLashing.name} — ${st.stageLabel}`}
+                                subtitle={st.title}
+                                caption={st.description}
+                                renderGraphic={() => (
+                                  <LashingStageIllustration
+                                    lashingId={selectedLashing.id}
+                                    stage={st.stageKey}
+                                  />
+                                )}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-7 space-y-2 pl-9 sm:pl-0">
+                            <div>
+                              <h5 className="text-base sm:text-lg font-display font-bold text-slate-900 leading-snug">
+                                Langkah {idx + 1}
+                              </h5>
+                              <p className="text-xs sm:text-sm font-semibold text-emerald-700">
+                                {st.title}
+                              </p>
+                            </div>
+                            <ul className="space-y-1.5 text-sm text-slate-700 leading-relaxed list-disc pl-4 marker:text-slate-400">
+                              <li>{st.description}</li>
+                            </ul>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+
+                    {/* Bottom 2-Column Summary Box */}
+                    <footer className="rounded-2xl border border-sky-300/80 bg-sky-50/70 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-0 sm:divide-x sm:divide-sky-200">
+                      <div className="sm:pr-5 space-y-2">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                          <Link2 size={16} className="text-sky-800 shrink-0" />
+                          <span>Fungsi &amp; Pengunci</span>
                         </div>
-                        <h4 className="text-xl sm:text-2xl font-display font-bold text-slate-900">
-                          {selectedLashing.code}. {selectedLashing.name}
-                        </h4>
-                        <p className="text-sm text-slate-700 leading-relaxed">
+                        <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                           {selectedLashing.primaryFunction}
                         </p>
+                        <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4 marker:text-sky-600 leading-relaxed">
+                          <li>
+                            <strong>Pembuka:</strong> {selectedLashing.openingKnot}
+                          </li>
+                          <li>
+                            <strong>Penutup:</strong> {selectedLashing.closingKnot}
+                          </li>
+                          {selectedLashing.examples.slice(0, 2).map((ex, i) => (
+                            <li key={i}>{ex}</li>
+                          ))}
+                        </ul>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl p-3.5 space-y-1">
-                          <div className="font-bold text-emerald-900">Simpul Pembuka</div>
-                          <p className="text-emerald-950/90 leading-relaxed">
-                            {selectedLashing.openingKnot}
-                          </p>
+                      <div className="sm:pl-5 space-y-2">
+                        <div className="text-xs sm:text-sm font-display font-extrabold tracking-wide text-slate-900 uppercase">
+                          Hindari Kesalahan Ini
                         </div>
-                        <div className="bg-sky-50/70 border border-sky-200/80 rounded-xl p-3.5 space-y-1">
-                          <div className="font-bold text-sky-900">Simpul Penutup</div>
-                          <p className="text-sky-950/90 leading-relaxed">
-                            {selectedLashing.closingKnot}
-                          </p>
-                        </div>
+                        <ul className="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc pl-4 marker:text-amber-600 leading-relaxed">
+                          {selectedLashing.commonMistakes.map((m, i) => (
+                            <li key={i}>{m}</li>
+                          ))}
+                        </ul>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-1.5">
-                          <div className="font-bold text-slate-900">Contoh Penerapan</div>
-                          <ul className="space-y-1 text-slate-700 leading-relaxed">
-                            {selectedLashing.examples.map((ex, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <CheckCircle2 size={13} className="text-emerald-600 shrink-0 mt-0.5" />
-                                <span>{ex}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 space-y-1.5">
-                          <div className="font-bold text-amber-900">Kesalahan Umum yang Dihindari</div>
-                          <ul className="space-y-1 text-amber-950/90 list-disc pl-4 leading-relaxed">
-                            {selectedLashing.commonMistakes.map((m, i) => (
-                              <li key={i}>{m}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Interactive 6-Stage Lashing Tutorial */}
-                  <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="text-xs font-bold text-emerald-700">
-                          6 Tahap Sistematis Pembuatan Ikatan
-                        </div>
-                        <h5 className="text-sm sm:text-base font-display font-bold text-slate-900">
-                          Langkah Membuat {selectedLashing.name}
-                        </h5>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {selectedLashing.stages.map((st, idx) => (
-                          <button
-                            key={st.stageKey}
-                            type="button"
-                            onClick={() => setFocusedLashingStageIdx(idx)}
-                            className={`min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
-                              focusedLashingStageIdx === idx
-                                ? 'bg-emerald-700 text-white border-emerald-700'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50'
-                            }`}
-                          >
-                            0{idx + 1}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Focused Stage Card */}
-                    {stageObj && (
-                      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                        <div className="md:col-span-6">
-                          <DiagramFrame
-                            title={`${selectedLashing.name} — ${stageObj.stageLabel}`}
-                            subtitle={stageObj.title}
-                            caption={stageObj.description}
-                            renderGraphic={() => (
-                              <LashingStageIllustration
-                                lashingId={selectedLashing.id}
-                                stage={stageObj.stageKey}
-                              />
-                            )}
-                          />
-                        </div>
-                        <div className="md:col-span-6 space-y-3">
-                          <div className="text-xs font-bold text-emerald-700">
-                            {stageObj.stageLabel}
-                          </div>
-                          <h6 className="text-base font-display font-bold text-slate-900">
-                            {stageObj.title}
-                          </h6>
-                          <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                            {stageObj.description}
-                          </p>
-                          <div className="flex items-center gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={focusedLashingStageIdx <= 0}
-                              onClick={() =>
-                                setFocusedLashingStageIdx((i) => Math.max(0, i - 1))
-                              }
-                              className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 text-slate-800 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <ChevronLeft size={14} />
-                              <span>Tahap Sebelumnya</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={focusedLashingStageIdx >= selectedLashing.stages.length - 1}
-                              onClick={() =>
-                                setFocusedLashingStageIdx((i) =>
-                                  Math.min(selectedLashing.stages.length - 1, i + 1)
-                                )
-                              }
-                              className="inline-flex items-center gap-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
-                            >
-                              <span>Tahap Berikutnya</span>
-                              <ChevronRight size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* All 6 Stages Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {selectedLashing.stages.map((st, idx) => (
-                        <div
-                          key={st.stageKey}
-                          className={`bg-white rounded-2xl p-3.5 border flex flex-col gap-2.5 ${
-                            idx === focusedLashingStageIdx
-                              ? 'border-emerald-600 ring-1 ring-emerald-600/20'
-                              : 'border-slate-200/90'
-                          }`}
-                        >
-                          <DiagramFrame
-                            title={`${selectedLashing.name} — ${st.stageLabel}`}
-                            subtitle={st.title}
-                            caption={st.description}
-                            renderGraphic={() => (
-                              <LashingStageIllustration
-                                lashingId={selectedLashing.id}
-                                stage={st.stageKey}
-                              />
-                            )}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setFocusedLashingStageIdx(idx)}
-                            className="text-left space-y-1 cursor-pointer"
-                          >
-                            <div className="text-[11px] font-bold text-emerald-700">
-                              {st.stageLabel}
-                            </div>
-                            <div className="text-xs font-bold text-slate-900 leading-snug">
-                              {st.title}
-                            </div>
-                            <p className="text-xs text-slate-600 leading-relaxed">
-                              {st.description}
-                            </p>
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                    </footer>
+                  </article>
                 </div>
               );
             })()
@@ -1257,7 +1088,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                   Menyatukan Tongkat &amp; Bambu dengan Presisi
                 </h4>
                 <p className="text-xs sm:text-sm text-slate-600">
-                  Setiap ikatan dilengkapi 6 ilustrasi tahapan: posisi awal tongkat, simpul pembuka, wrapping, frapping (atau penjelasan tanpa frapping), simpul penutup, dan hasil akhir.
+                  Pilih jenis ikatan di bawah untuk melihat panduan 6 langkah yang runtut dari posisi awal hingga terkunci rapi.
                 </p>
               </div>
 
@@ -1285,13 +1116,10 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                         <span aria-hidden="true"> · </span>
                         <span>{lashing.usesFrapping ? 'Dengan Frapping' : 'Tanpa Frapping'}</span>
                       </div>
-                      <h5 className="text-sm sm:text-base font-display font-bold text-slate-900">
+                      <h5 className="text-base font-display font-bold text-slate-900">
                         {lashing.name}
                       </h5>
-                      <div className="text-[11px] font-semibold text-slate-500">
-                        {lashing.internationalName}
-                      </div>
-                      <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                      <p className="text-xs text-slate-600 leading-relaxed">
                         {lashing.primaryFunction}
                       </p>
                     </div>
@@ -1300,7 +1128,7 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
                       onClick={() => openLashingDetail(lashing)}
                       className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <span>Pelajari 6 Tahap Ikatan</span>
+                      <span>Pelajari 6 Langkah</span>
                       <ArrowRight size={14} />
                     </button>
                   </article>
