@@ -196,19 +196,19 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
               key={item.id}
               className="group bg-white border border-slate-200/90 hover:border-emerald-400 rounded-2xl overflow-hidden flex flex-col transition-all hover:shadow-sm"
             >
-              {/* Foto Model Tali Real */}
-              <div className="relative aspect-[4/3] w-full bg-[#F4F3EE] overflow-hidden border-b border-slate-100">
+              {/* Foto / Diagram Model Tali Temali */}
+              <div className="relative aspect-[4/3] w-full bg-white overflow-hidden border-b border-slate-100">
                 <button
                   type="button"
                   onClick={() => openLightbox(item)}
-                  className="block w-full h-full cursor-zoom-in focus:outline-none"
-                  aria-label={`Perbesar foto ${item.name}`}
+                  className="flex items-center justify-center w-full h-full p-2 cursor-zoom-in focus:outline-none"
+                  aria-label={`Perbesar gambar ${item.name}`}
                 >
                   <img
                     src={item.photo}
-                    alt={`Model tali temali asli ${item.name} (${item.internationalName})`}
+                    alt={`Model tali temali ${item.name} (${item.internationalName})`}
                     loading="lazy"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    className="max-w-full max-h-full w-auto h-auto object-contain transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 </button>
                 <button
@@ -321,12 +321,17 @@ export const TaliTemaliCurriculumModule: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex-1 overflow-auto bg-[#F4F3EE] p-4 sm:p-6 flex items-center justify-center">
+            <div className="flex-1 overflow-auto bg-white p-4 sm:p-6 flex">
               <img
                 src={lightboxItem.photo}
-                alt={`Model tali temali asli ${lightboxItem.name}`}
-                style={{ width: `${zoomScale * 100}%` }}
-                className="max-w-none rounded-2xl shadow-sm transition-all duration-200"
+                alt={`Model tali temali ${lightboxItem.name}`}
+                className={
+                  zoomScale === 1
+                    ? 'm-auto max-w-full max-h-[64vh] w-auto h-auto object-contain rounded-xl transition-all duration-200'
+                    : zoomScale === 1.4
+                    ? 'm-auto w-[140%] max-w-none h-auto object-contain rounded-xl transition-all duration-200'
+                    : 'm-auto w-[180%] max-w-none h-auto object-contain rounded-xl transition-all duration-200'
+                }
               />
             </div>
 
