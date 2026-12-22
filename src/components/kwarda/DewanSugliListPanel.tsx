@@ -38,7 +38,10 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
 
-  const orgEntityName = org.type === 'Kwarda' ? 'Dewan Sugli Daerah' : 'Dewan Kafilah PTMA';
+  const isPtma = org.type !== 'Kwarda';
+  const orgEntityName = org.type === 'Kwarda' ? 'Dewan Sugli Daerah' : 'Kafilah Penuntun';
+  const entityShortName = isPtma ? 'Kafilah Penuntun' : 'Dewan Sugli / Kafilah';
+  const entityActionName = isPtma ? 'Kafilah Penuntun' : 'Dewan Sugli';
 
   const loadData = async (forceRefresh = false, silent = false) => {
     if (!silent) setLoading(true);
@@ -152,7 +155,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
       await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
     } catch (err: any) {
       setItems(prevItems);
-      setActionError(err?.message || 'Gagal memperbarui urutan Dewan Sugli ke Spreadsheet');
+      setActionError(err?.message || `Gagal memperbarui urutan ${entityActionName} ke Spreadsheet`);
     }
   };
 
@@ -187,7 +190,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
       await kwardaPtmaService.saveAllDewanSugliOrder(org.code, newItems);
     } catch (err: any) {
       setItems(prevItems);
-      setActionError(err?.message || 'Gagal menyimpan urutan Dewan Sugli ke Spreadsheet');
+      setActionError(err?.message || `Gagal menyimpan urutan ${entityActionName} ke Spreadsheet`);
     }
   };
 
@@ -201,7 +204,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
             Susunan {orgEntityName}
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Total {items.length} Pengurus Dewan Sugli / Kafilah terdaftar.
+            Total {items.length} Pengurus {entityShortName} terdaftar.
           </p>
         </div>
         {canManage && (
@@ -211,7 +214,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
             className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-700 hover:from-cyan-700 hover:to-blue-800 text-white rounded-xl text-xs font-bold shadow-sm active:scale-95 transition-all cursor-pointer touch-manipulation shrink-0"
           >
             <Plus size={16} />
-            <span>Tambah Dewan Sugli</span>
+            <span>Tambah {entityActionName}</span>
           </button>
         )}
       </div>
@@ -232,14 +235,14 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
       {loading ? (
         <div className="flex flex-col items-center justify-center py-16 text-gray-400 gap-2">
           <div className="w-8 h-8 border-3 border-cyan-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-medium">Memuat data dewan sugli...</p>
+          <p className="text-xs font-medium">Memuat data {isPtma ? 'kafilah penuntun' : 'dewan sugli'}...</p>
         </div>
       ) : items.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-gray-200 p-8">
           <div className="w-12 h-12 bg-cyan-50 text-cyan-600 rounded-full flex items-center justify-center mx-auto mb-3">
             <Shield size={24} />
           </div>
-          <h4 className="text-sm font-bold text-gray-800">Belum Ada Data Dewan Sugli / Kafilah</h4>
+          <h4 className="text-sm font-bold text-gray-800">Belum Ada Data {entityShortName}</h4>
           <p className="text-xs text-gray-500 max-w-sm mx-auto mt-1 mb-4">
             Struktur susunan pengurus {orgEntityName} belum ditambahkan.
           </p>
@@ -250,7 +253,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
             >
               <Plus size={16} />
-              Tambah Pengurus Dewan Sugli
+              Tambah Pengurus {entityActionName}
             </button>
           )}
         </div>
@@ -345,7 +348,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Shield className="text-cyan-600" size={20} />
-                {editingItem ? 'Edit Dewan Sugli' : 'Tambah Dewan Sugli Baru'}
+                {editingItem ? `Edit ${entityActionName}` : `Tambah ${entityActionName} Baru`}
               </h3>
               <button
                 type="button"
@@ -434,7 +437,7 @@ export const DewanSugliListPanel: React.FC<DewanSugliListPanelProps> = ({ org, c
               <Trash2 size={24} />
             </div>
             <div>
-              <h3 className="text-base font-bold text-gray-900">Hapus Data Dewan Sugli?</h3>
+              <h3 className="text-base font-bold text-gray-900">Hapus Data {entityActionName}?</h3>
               <p className="text-xs text-gray-500 mt-1">
                 Apakah Anda yakin ingin menghapus <strong>{itemToDelete.nama}</strong> ({itemToDelete.jabatan})?
               </p>

@@ -156,6 +156,12 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
     });
   }, [org.code, org.type]);
 
+  useEffect(() => {
+    if (org.type !== 'Kwarda' && activeSubTab === 'ukt_qabilah') {
+      setActiveSubTab('dashboard');
+    }
+  }, [org.type, activeSubTab]);
+
   return (
     <div className="space-y-6">
       {/* Workspace Header */}
@@ -279,7 +285,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
 
               <div className="bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/10">
                 <div className="flex items-center justify-between text-cyan-300 mb-1">
-                  <span className="text-xs font-bold uppercase tracking-wider">Dewan Sugli / Kafilah</span>
+                  <span className="text-xs font-bold uppercase tracking-wider">Kafilah Penuntun</span>
                   <Shield size={18} />
                 </div>
                 <p className="text-2xl font-black text-white">{sugliCount}</p>
@@ -359,7 +365,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           }`}
         >
           <Shield size={16} className="shrink-0" />
-          <span className="leading-snug">Dewan Sugli ({sugliCount})</span>
+          <span className="leading-snug">{org.type === 'Kwarda' ? 'Dewan Sugli' : 'Kafilah Penuntun'} ({sugliCount})</span>
         </button>
 
         {org.type === 'Kwarda' && (
@@ -418,19 +424,21 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           <span className="leading-snug">Keuangan</span>
         </button>
 
-        {/* Tab UKT Qabilah (Monitoring SKT HW Read-Only) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('ukt_qabilah')}
-          className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
-            activeSubTab === 'ukt_qabilah'
-              ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
-              : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
-          }`}
-        >
-          <Award size={16} className="shrink-0" />
-          <span className="leading-snug">UKT Qabilah</span>
-        </button>
+        {/* Tab UKT Qabilah (Monitoring SKT HW Read-Only - Khusus Kwarda) */}
+        {org.type === 'Kwarda' && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('ukt_qabilah')}
+            className={`min-h-[52px] lg:min-h-0 flex items-center gap-2 px-3.5 lg:px-4 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-left touch-manipulation active:scale-[0.98] ${
+              activeSubTab === 'ukt_qabilah'
+                ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                : 'bg-slate-50/70 lg:bg-transparent text-slate-700 border-slate-200/80 lg:border-transparent hover:bg-slate-100'
+            }`}
+          >
+            <Award size={16} className="shrink-0" />
+            <span className="leading-snug">UKT Qabilah</span>
+          </button>
+        )}
 
         {/* Tab Kirim Berita (Pop-Up Pengiriman Berita untuk Review Admin - Khusus Akses Kelola Kwarda/PTMA) */}
         {canManage && (
@@ -744,7 +752,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                   </h4>
                   <ul className="text-xs text-emerald-900/80 space-y-1.5 list-disc list-inside">
                     <li>Data Kwarda / Qabilah PTMA ini terintegrasi penuh dengan Master Data SATU HW Jateng.</li>
-                    <li>Pengurus dan Dewan Sugli / Kafilah dapat diatur urutannya secara fleksibel menggunakan fitur drag & drop.</li>
+                    <li>Pengurus dan {org.type === 'Kwarda' ? 'Dewan Sugli / Kafilah' : 'Kafilah Penuntun'} dapat diatur urutannya secara fleksibel menggunakan fitur drag & drop.</li>
                     {org.type === 'Kwarda' && (
                       <li>Data Qabilah menampilkan seluruh pangkalan satuan pandu di daerah beserta jumlah anggota aktif.</li>
                     )}
@@ -794,7 +802,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
                     >
                       <div className="flex items-center gap-2.5">
                         <Shield size={16} className="text-cyan-600" />
-                        <span>Dewan Sugli / Kafilah</span>
+                        <span>{org.type === 'Kwarda' ? 'Dewan Sugli / Kafilah' : 'Kafilah Penuntun'}</span>
                       </div>
                       <span className="bg-white text-cyan-700 px-2 py-0.5 rounded-lg text-[10px] font-black shadow-2xs">
                         {sugliCount}
@@ -895,7 +903,7 @@ export const OrgDetailWorkspace: React.FC<OrgDetailWorkspaceProps> = ({
           <KwardaFinanceSection org={org} />
         )}
 
-        {activeSubTab === 'ukt_qabilah' && (
+        {activeSubTab === 'ukt_qabilah' && org.type === 'Kwarda' && (
           <KwardaUktQabilahPanel org={org} />
         )}
 
