@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   UserCheck,
   CreditCard,
-  LayoutGrid,
+  Tent,
   ShieldCheck,
   GraduationCap,
   Compass,
@@ -34,9 +34,10 @@ import { Materi } from '../types';
 import LoadingPage from './LoadingPage';
 import { safeJsonParse, getCorsSafeUrl } from '../lib/utils';
 import { normalizeTrainingKey, resolveTrainingRoleFromApp, isActiveRegisteredTrainingApp, TRAINING_ROLE_KEYS } from '../utils/trainingUtils';
+import { SkillScoutingSection } from '../components/materi/SkillScoutingSection';
 
 const ROLE_DISPLAY: Record<string, string> = {
-  semua: 'Semua',
+  skill_scouting: 'Skill Scouting',
   umum: 'Umum',
   umum_pandu: 'Umum Pandu',
   jati1: 'Jaya Melati 1 (Jati 1)',
@@ -55,7 +56,7 @@ const ROLE_DISPLAY: Record<string, string> = {
 };
 
 const MATERI_FILTER_TABS: { key: string; label: string }[] = [
-  { key: 'semua', label: 'Semua' },
+  { key: 'skill_scouting', label: 'Skill Scouting' },
   { key: 'umum', label: 'Umum' },
   { key: 'umum_pandu', label: 'Umum Pandu' },
   { key: 'jati1', label: 'Jati 1' },
@@ -192,7 +193,7 @@ export default function MateriPage() {
 
   const [materi, setMateri] = useState<Materi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState(() => 'semua');
+  const [filter, setFilter] = useState(() => 'skill_scouting');
   const [search, setSearch] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<Materi | null>(null);
   const [modalImgError, setModalImgError] = useState(false);
@@ -265,7 +266,7 @@ export default function MateriPage() {
       setSearch(location.state.searchQuery);
     }
     if (location.state?.filter) {
-      setFilter(location.state.filter);
+      setFilter(location.state.filter === 'semua' ? 'skill_scouting' : location.state.filter);
     }
   }, [location.state]);
 
@@ -379,7 +380,7 @@ export default function MateriPage() {
   }, [location.state?.selectedMateriId, materi, isAuthenticated, hasKtaNumber]);
 
   const hasAccess = (cat: string) => {
-    if (!cat || cat === 'semua') return true;
+    if (!cat || cat === 'skill_scouting' || cat === 'semua') return true;
     if (isSuperAdmin || isPrivileged) return true;
     const normCat = normalizeTrainingKey(cat) || cat.toLowerCase().trim();
     if (normCat === 'umum') return true;
@@ -407,7 +408,7 @@ export default function MateriPage() {
       }
       const searchStr = String(search || '').toLowerCase().trim();
       const kat = normalizeTrainingKey(m.kategori) || String(m.kategori || 'umum').toLowerCase().trim();
-      const currentFilter = normalizeTrainingKey(filter) || String(filter || 'semua').toLowerCase().trim();
+      const currentFilter = normalizeTrainingKey(filter) || String(filter || 'skill_scouting').toLowerCase().trim();
 
       // Anggota yang belum melengkapi Nomor KTA HW Jateng tidak dapat melihat materi Umum Pandu
       if (kat === 'umum_pandu' && !canViewUmumPandu) {
@@ -415,7 +416,7 @@ export default function MateriPage() {
       }
       
       let matchFilter = true;
-      if (currentFilter !== 'semua') {
+      if (currentFilter !== 'semua' && currentFilter !== 'skill_scouting') {
         if (currentFilter === 'umum') {
           matchFilter = kat === 'umum';
         } else if (currentFilter === 'kwarda') {
@@ -518,7 +519,7 @@ export default function MateriPage() {
   if (loading) return <LoadingPage />;
 
   const isUmumPanduLocked = filter === 'umum_pandu' && !canViewUmumPandu;
-  const noAccess = isUmumPanduLocked || (filter !== 'semua' && !hasAccess(filter) && !search);
+  const noAccess = isUmumPanduLocked || (filter !== 'skill_scouting' && !hasAccess(filter) && !search);
 
   return (
     <div className="space-y-6 pb-10">
@@ -561,7 +562,13 @@ export default function MateriPage() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
               <input 
                 type="text" 
-                placeholder={isSuperAdmin ? "Cari semua materi tersimpan (judul, isi, pemateri)..." : "Cari judul atau isi materi..."} 
+                placeholder={
+                  filter === 'skill_scouting'
+                    ? "Cari 8 teknik Skill Scouting (Tali-temali, PBB, Kompas...)"
+                    : isSuperAdmin
+                    ? "Cari materi tersimpan (judul, isi, pemateri)..."
+                    : "Cari judul atau isi materi..."
+                } 
                 value={search || ''}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-white/95 border border-white/40 rounded-xl py-3.5 pl-11 pr-10 focus:bg-white focus:ring-2 focus:ring-sky-300/60 outline-none text-sm text-slate-900 placeholder:text-slate-400 shadow-sm"
@@ -593,10 +600,10 @@ export default function MateriPage() {
           </div>
           <button
             type="button"
-            onClick={() => setFilter('semua')}
+            onClick={() => setFilter('skill_scouting')}
             className="px-3.5 py-1.5 bg-emerald-800 hover:bg-emerald-700 rounded-lg text-[11px] font-bold text-white transition-colors whitespace-nowrap cursor-pointer self-end sm:self-auto"
           >
-            Semua Materi ({materi.length})
+            Skill Scouting (8 Teknik)
           </button>
         </div>
       )}
@@ -609,8 +616,17 @@ export default function MateriPage() {
           </span>
           {!noAccess && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700 shrink-0 tabular-nums">
-              <BookOpen size={14} className="text-teal-600 shrink-0" />
-              <span>{filteredMateri.length} materi ditampilkan</span>
+              {filter === 'skill_scouting' ? (
+                <>
+                  <Tent size={14} className="text-teal-600 shrink-0" />
+                  <span>8 teknik kepanduan</span>
+                </>
+              ) : (
+                <>
+                  <BookOpen size={14} className="text-teal-600 shrink-0" />
+                  <span>{filteredMateri.length} materi ditampilkan</span>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -620,8 +636,8 @@ export default function MateriPage() {
             const active = filter === tab.key;
             const showLockBadge = tab.key === 'umum_pandu' && !canViewUmumPandu;
             const TabIcon =
-              tab.key === 'semua'
-                ? LayoutGrid
+              tab.key === 'skill_scouting'
+                ? Tent
                 : tab.key === 'umum'
                 ? BookOpen
                 : tab.key === 'umum_pandu'
@@ -669,72 +685,36 @@ export default function MateriPage() {
         </div>
       </div>
 
-      {/* Inline KTA Notification Banner on 'Semua' tab when logged-in member hasn't filled Nomor KTA HW Jateng */}
-      {isAuthenticated && !canViewUmumPandu && filter === 'semua' && (
-        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0 mt-0.5">
-              <ShieldAlert size={20} />
+      {/* Menu Skill Scouting (8 Teknik Keterampilan Kepanduan) atau Daftar Materi Kategori */}
+      {filter === 'skill_scouting' ? (
+        <SkillScoutingSection
+          materiList={materi}
+          searchQuery={search}
+          onResetSearch={() => setSearch('')}
+          onOpenMateriModal={(item) => handleItemClick(item)}
+        />
+      ) : (
+        <>
+          {/* Active Search Summary Bar */}
+          {search.trim().length > 0 && !noAccess && (
+            <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-slate-700 leading-relaxed">
+                Menampilkan <strong className="text-emerald-800 tabular-nums">{filteredMateri.length}</strong> hasil pencarian untuk{' '}
+                <strong className="text-slate-900">&ldquo;{search.trim()}&rdquo;</strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100/70 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <X size={13} />
+                Reset Pencarian
+              </button>
             </div>
-            <div className="space-y-1">
-              <h4 className="text-xs sm:text-sm font-display font-bold text-amber-950">
-                Materi Umum Pandu Terkunci — Nomor KTA HW Jateng Belum Dilengkapi
-              </h4>
-              <p className="text-xs text-amber-900/85 leading-relaxed">
-                Untuk dapat melihat <strong>Materi Umum Pandu</strong>, silakan masukkan <strong>Nomor KTA HW Jateng</strong> pada menu <strong>Profil Data Anggota</strong>. Jika belum mempunyai KTA HW Jateng, silakan mendaftar melalui{' '}
-                <a
-                  href="https://kta.hwjateng.org"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
-                >
-                  https://kta.hwjateng.org
-                </a>.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate('/profile', { state: { openEdit: true, focusKta: true } })}
-              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-            >
-              <UserCheck size={14} />
-              Isi Nomor KTA
-            </button>
-            <a
-              href="https://kta.hwjateng.org"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3.5 py-2 bg-white hover:bg-amber-100/70 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-            >
-              Daftar KTA
-              <ExternalLink size={13} />
-            </a>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Active Search Summary Bar */}
-      {search.trim().length > 0 && !noAccess && (
-        <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-          <div className="text-slate-700 leading-relaxed">
-            Menampilkan <strong className="text-emerald-800 tabular-nums">{filteredMateri.length}</strong> hasil pencarian untuk{' '}
-            <strong className="text-slate-900">&ldquo;{search.trim()}&rdquo;</strong>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSearch('')}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100/70 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <X size={13} />
-            Reset Pencarian
-          </button>
-        </div>
-      )}
-
-      {/* Materi Responsive Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+          {/* Materi Responsive Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
         {noAccess ? (
           isUmumPanduLocked ? (
             <div className="col-span-full bg-white rounded-3xl p-7 sm:p-10 text-center space-y-6 shadow-sm border border-amber-200/80 max-w-2xl mx-auto w-full">
@@ -1015,7 +995,9 @@ export default function MateriPage() {
             </div>
           </div>
         )}
-      </div>
+          </div>
+        </>
+      )}
 
       {!isAuthenticated && (
         <div className="bg-hw-blue/10 p-5 rounded-3xl border border-hw-blue/20 flex gap-4 items-start">
