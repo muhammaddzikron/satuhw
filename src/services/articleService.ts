@@ -317,7 +317,8 @@ export const articleService = {
         ? input.status
         : 'draft';
 
-    const existingList = readLocalArticles();
+    const existingList =
+      memoryArticles && memoryIncludesAll ? memoryArticles : readLocalArticles();
     const existing = input.id ? existingList.find((a) => a.id === input.id) : undefined;
     const resolvedId = existing?.id || input.id || `art-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 
@@ -341,11 +342,17 @@ export const articleService = {
     const metaTitle = String(input.meta_title || '').trim() || judul;
     const metaDesc = String(input.meta_description || '').trim() || cuplikan;
     const metaImage = resolveArticleImageUrl(input.meta_image || '') || thumbUrl;
+    const resolvedCreatedAt =
+      String(existing?.tanggal_dibuat || '').trim() ||
+      String(input.tanggal_dibuat || '').trim() ||
+      nowIso;
     const tanggalPublikasi =
       status === 'pending_review'
         ? ''
         : String(input.tanggal_publikasi || '').trim() ||
-          (status === 'published' ? (existing?.tanggal_publikasi || nowIso) : (existing?.tanggal_publikasi || ''));
+          (status === 'published'
+            ? (existing?.tanggal_publikasi || String(input.tanggal_dibuat || '').trim() || nowIso)
+            : (existing?.tanggal_publikasi || ''));
 
     const payload: Article = {
       id: resolvedId,
@@ -356,7 +363,7 @@ export const articleService = {
       thumbnail_url: thumbUrl,
       thumbnail_drive_id: String(input.thumbnail_drive_id || '').trim(),
       status,
-      tanggal_dibuat: existing?.tanggal_dibuat || input.tanggal_dibuat || nowIso,
+      tanggal_dibuat: resolvedCreatedAt,
       tanggal_diperbarui: nowIso,
       tanggal_publikasi: tanggalPublikasi,
       total_views: existing ? existing.total_views : Math.max(0, Number(input.total_views) || 0),

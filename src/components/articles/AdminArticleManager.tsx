@@ -26,7 +26,8 @@ import {
   Clock,
   CheckCircle2,
   RotateCcw,
-  Send
+  Send,
+  FileCode2
 } from 'lucide-react';
 import { Article, ArticleStatus } from '../../types';
 import { articleService, isKwardaSubmittedArticle } from '../../services/articleService';
@@ -42,6 +43,7 @@ import {
 } from '../../utils/articleUtils';
 import { RichTextEditor } from './RichTextEditor';
 import { ArticleShareButtons } from './ArticleShareButtons';
+import { WordPressXmlImportModal } from './WordPressXmlImportModal';
 
 interface AdminArticleManagerProps {
   currentUserName?: string;
@@ -105,9 +107,10 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     meta_description: ''
   });
 
-  // Preview, Share, and Delete Confirmation modals
+  // Preview, Share, Import XML, and Delete Confirmation modals
   const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
   const [shareArticle, setShareArticle] = useState<Article | null>(null);
+  const [showXmlImport, setShowXmlImport] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Article | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -835,6 +838,14 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setShowXmlImport(true)}
+            className="px-4 py-2.5 bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-100 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FileCode2 size={15} />
+            <span>Import XML</span>
+          </button>
+          <button
+            type="button"
             onClick={openCreateForm}
             className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl text-xs font-bold shadow-md inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -1423,6 +1434,19 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 }
               : undefined
           }
+        />
+      )}
+
+      {/* Import WordPress XML Modal */}
+      {showXmlImport && (
+        <WordPressXmlImportModal
+          existingArticles={articles}
+          currentUserName={currentUserName}
+          onClose={() => setShowXmlImport(false)}
+          onImported={async () => {
+            await loadArticles(true);
+          }}
+          showToast={showToast}
         />
       )}
 

@@ -5543,7 +5543,7 @@ function handleSaveArticle(data) {
       ? (data.tanggal_publikasi || '').toString().trim()
       : (existing ? existing.tanggal_publikasi : ''));
   if (status === 'published' && !tanggalPublikasi) {
-    tanggalPublikasi = nowIso;
+    tanggalPublikasi = tanggalDibuat || nowIso;
   }
 
   // Always preserve existing views on edit unless creating brand new
