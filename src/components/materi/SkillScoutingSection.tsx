@@ -23,6 +23,15 @@ import {
   SkillScoutingId,
   SkillScoutingItem,
 } from '../../data/skillScoutingData';
+import { TaliTemaliCurriculumModule } from './taliTemali/TaliTemaliCurriculumModule';
+import bgTaliTemaliImg from '../../assets/images/bg_skill_tali_temali_1797914551579.jpg';
+import bgBahasaIsyaratImg from '../../assets/images/bg_hw_semafor_hijau_tongkat.jpg';
+import bgPbbImg from '../../assets/images/bg_hw_pbb_no_flag_1797915730522.jpg';
+import bgPemetaanImg from '../../assets/images/bg_hw_pemetaan_1797915286305.jpg';
+import bgMenaksirImg from '../../assets/images/bg_hw_menaksir_1797915287643.jpg';
+import bgPertolonganPertamaImg from '../../assets/images/bg_hw_pp_athfal_putra_1797915731875.jpg';
+import bgKompasImg from '../../assets/images/bg_skill_kompas_1797914551849.jpg';
+import bgKesehatanImg from '../../assets/images/bg_hw_kesehatan_1797915292907.jpg';
 
 interface SkillScoutingSectionProps {
   materiList: Materi[];
@@ -40,6 +49,76 @@ const SKILL_ICON_MAP: Record<SkillScoutingId, React.ComponentType<{ size?: numbe
   'pertolongan-pertama': HeartPulse,
   kompas: Compass,
   kesehatan: ShieldPlus,
+};
+
+const SKILL_CARD_THEMES: Record<
+  SkillScoutingId,
+  {
+    cardBg: string;
+    scrimBg: string;
+    ctaText: string;
+    image: string;
+    imageAlt: string;
+    imagePosition?: string;
+  }
+> = {
+  'tali-temali': {
+    cardBg: 'from-emerald-700 via-emerald-800 to-green-900',
+    scrimBg: 'from-emerald-950/90 via-emerald-800/75 to-emerald-600/38',
+    ctaText: 'text-emerald-800',
+    image: bgTaliTemaliImg,
+    imageAlt: 'Ilustrasi tali-temali simpul dan ikatan pionering kepanduan',
+  },
+  'bahasa-isyarat': {
+    cardBg: 'from-blue-700 via-sky-700 to-cyan-800',
+    scrimBg: 'from-blue-950/90 via-sky-800/74 to-cyan-600/35',
+    ctaText: 'text-blue-800',
+    image: bgBahasaIsyaratImg,
+    imageAlt: 'Ilustrasi pandu Hizbul Wathan mengibarkan bendera semafor hijau kuning',
+    imagePosition: 'object-[80%_20%]',
+  },
+  'baris-berbaris': {
+    cardBg: 'from-orange-600 via-orange-700 to-amber-800',
+    scrimBg: 'from-orange-950/90 via-orange-700/76 to-amber-500/38',
+    ctaText: 'text-orange-800',
+    image: bgPbbImg,
+    imageAlt: 'Ilustrasi barisan pandu berbaris rapi dalam latihan PBB',
+  },
+  pemetaan: {
+    cardBg: 'from-teal-700 via-emerald-700 to-teal-900',
+    scrimBg: 'from-teal-950/90 via-teal-800/75 to-emerald-600/38',
+    ctaText: 'text-teal-800',
+    image: bgPemetaanImg,
+    imageAlt: 'Ilustrasi pemetaan jalur dan navigasi medan kepanduan',
+  },
+  menaksir: {
+    cardBg: 'from-sky-700 via-blue-700 to-blue-900',
+    scrimBg: 'from-blue-950/90 via-blue-800/75 to-sky-500/38',
+    ctaText: 'text-blue-800',
+    image: bgMenaksirImg,
+    imageAlt: 'Ilustrasi menaksir lebar sungai dan tinggi pohon di alam bebas',
+  },
+  'pertolongan-pertama': {
+    cardBg: 'from-amber-600 via-orange-700 to-orange-900',
+    scrimBg: 'from-orange-950/90 via-orange-700/76 to-amber-500/38',
+    ctaText: 'text-orange-800',
+    image: bgPertolonganPertamaImg,
+    imageAlt: 'Ilustrasi perlengkapan pertolongan pertama darurat lapangan',
+  },
+  kompas: {
+    cardBg: 'from-green-700 via-emerald-700 to-teal-900',
+    scrimBg: 'from-green-950/90 via-emerald-800/75 to-teal-600/38',
+    ctaText: 'text-emerald-800',
+    image: bgKompasImg,
+    imageAlt: 'Ilustrasi kompas bidik di atas peta topografi kepanduan',
+  },
+  kesehatan: {
+    cardBg: 'from-cyan-700 via-sky-700 to-blue-900',
+    scrimBg: 'from-sky-950/90 via-cyan-800/75 to-sky-500/38',
+    ctaText: 'text-sky-800',
+    image: bgKesehatanImg,
+    imageAlt: 'Ilustrasi kebersihan dan sanitasi lingkungan perkemahan sehat',
+  },
 };
 
 function getCardinalDirection(deg: number): { label: string; abbr: string } {
@@ -423,74 +502,80 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
             </div>
           </div>
 
-          {/* Learning Objectives */}
-          <div className="space-y-2.5">
-            <h3 className="text-sm font-display font-bold text-slate-900">
-              Tujuan Penguasaan Keterampilan
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {activeSkill.learningObjectives.map((obj, idx) => (
-                <div
-                  key={idx}
-                  className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-3.5 flex items-start gap-2.5"
-                >
-                  <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
-                  <p className="text-xs text-slate-700 leading-relaxed">{obj}</p>
+          {activeSkill.id === 'tali-temali' ? (
+            <TaliTemaliCurriculumModule />
+          ) : (
+            <>
+              {/* Learning Objectives */}
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-display font-bold text-slate-900">
+                  Tujuan Penguasaan Keterampilan
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {activeSkill.learningObjectives.map((obj, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-slate-50/80 border border-slate-200/70 rounded-2xl p-3.5 flex items-start gap-2.5"
+                    >
+                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-xs text-slate-700 leading-relaxed">{obj}</p>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
-          {/* Interactive Field Tools for Kompas & Menaksir */}
-          {activeSkill.id === 'kompas' && <CompassAzimuthSimulator />}
-          {activeSkill.id === 'menaksir' && <MenaksirTinggiCalculator />}
+              {/* Interactive Field Tools for Kompas & Menaksir */}
+              {activeSkill.id === 'kompas' && <CompassAzimuthSimulator />}
+              {activeSkill.id === 'menaksir' && <MenaksirTinggiCalculator />}
 
-          {/* Structured Sub-Modules */}
-          <div className="space-y-3">
-            <h3 className="text-sm font-display font-bold text-slate-900">
-              Materi Pokok &amp; Panduan Praktik Lapangan
-            </h3>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {activeSkill.subModules.map((mod, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 space-y-3 flex flex-col"
-                >
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-mono font-bold text-slate-400">
-                      Bagian 0{idx + 1}
-                    </span>
-                    <h4 className="font-display font-bold text-sm text-slate-900 leading-snug">
-                      {mod.title}
-                    </h4>
-                    <p className="text-xs text-slate-500 leading-relaxed">{mod.summary}</p>
+              {/* Structured Sub-Modules */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-display font-bold text-slate-900">
+                  Materi Pokok &amp; Panduan Praktik Lapangan
+                </h3>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  {activeSkill.subModules.map((mod, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 space-y-3 flex flex-col"
+                    >
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-mono font-bold text-slate-400">
+                          Bagian 0{idx + 1}
+                        </span>
+                        <h4 className="font-display font-bold text-sm text-slate-900 leading-snug">
+                          {mod.title}
+                        </h4>
+                        <p className="text-xs text-slate-500 leading-relaxed">{mod.summary}</p>
+                      </div>
+                      <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-700 leading-relaxed">
+                        {mod.points.map((pt, pIdx) => (
+                          <li key={pIdx} className="flex items-start gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-teal-600 shrink-0 mt-1.5" />
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Field Tips */}
+              {activeSkill.fieldTips.length > 0 && (
+                <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 sm:p-5 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+                    <Lightbulb size={15} className="text-amber-700 shrink-0" />
+                    <span>Catatan Praktik &amp; Keselamatan Lapangan</span>
                   </div>
-                  <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-700 leading-relaxed">
-                    {mod.points.map((pt, pIdx) => (
-                      <li key={pIdx} className="flex items-start gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-teal-600 shrink-0 mt-1.5" />
-                        <span>{pt}</span>
-                      </li>
+                  <ul className="space-y-1.5 text-xs text-amber-950/90 leading-relaxed pl-5 list-disc">
+                    {activeSkill.fieldTips.map((tip, idx) => (
+                      <li key={idx}>{tip}</li>
                     ))}
                   </ul>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Field Tips */}
-          {activeSkill.fieldTips.length > 0 && (
-            <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 sm:p-5 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                <Lightbulb size={15} className="text-amber-700 shrink-0" />
-                <span>Catatan Praktik &amp; Keselamatan Lapangan</span>
-              </div>
-              <ul className="space-y-1.5 text-xs text-amber-950/90 leading-relaxed pl-5 list-disc">
-                {activeSkill.fieldTips.map((tip, idx) => (
-                  <li key={idx}>{tip}</li>
-                ))}
-              </ul>
-            </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -503,8 +588,8 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
   return (
     <div className="space-y-5">
       {/* Section Header */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1.5 max-w-2xl">
+      <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-6">
+        <div className="space-y-1.5 max-w-3xl">
           <div className="text-xs font-semibold text-emerald-700">
             Menu Skill Scouting <span aria-hidden="true">·</span> 8 Teknik Keterampilan Kepanduan
           </div>
@@ -515,15 +600,6 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
             Pilih salah satu dari 8 teknik keterampilan kepanduan di bawah ini untuk mempelajari panduan lapangan, simulasi praktik, modul resmi, atau membuka fitur interaktif Bahasa Isyarat.
           </p>
         </div>
-
-        <Link
-          to="/bahasa-isyarat"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 self-start md:self-center"
-        >
-          <Flag size={15} />
-          <span>Langsung ke Bahasa Isyarat</span>
-          <ArrowRight size={14} />
-        </Link>
       </div>
 
       {/* Active Search Indicator */}
@@ -546,11 +622,12 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
         </div>
       )}
 
-      {/* 8 Skill Scouting Cards Grid */}
+      {/* 8 Skill Scouting Cards Grid — Responsive Mobile (1 col), iPad (2 col), Desktop (4 col) */}
       {filteredSkills.length > 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5 items-stretch">
           {filteredSkills.map((skill) => {
             const Icon = SKILL_ICON_MAP[skill.id];
+            const theme = SKILL_CARD_THEMES[skill.id];
             const linkedMateri = matchedMateriBySkill[skill.id];
             const driveUrl = linkedMateri?.driveUrl || skill.defaultDriveUrl;
             const isDirectRoute = Boolean(skill.routeTo);
@@ -559,39 +636,54 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
               <article
                 key={skill.id}
                 onClick={() => handleOpenSkill(skill)}
-                className={`bg-white rounded-2xl p-5 border border-slate-200/80 ${skill.accent.hoverBorder} hover:shadow-md transition-all group flex flex-col justify-between gap-4 cursor-pointer`}
+                className={`relative overflow-hidden rounded-2xl sm:rounded-3xl p-4 sm:p-5 bg-gradient-to-br ${theme.cardBg} text-white border border-white/15 shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all group flex flex-col justify-between gap-4 cursor-pointer min-h-[260px]`}
               >
-                <div className="space-y-3.5">
+                {/* Themed Background Illustration + Directional Colorful Scrim */}
+                <img
+                  src={theme.image}
+                  alt={theme.imageAlt}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className={`pointer-events-none absolute inset-0 w-full h-full object-cover ${theme.imagePosition || 'object-center'} opacity-90 transition-transform duration-500 group-hover:scale-105`}
+                />
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${theme.scrimBg}`}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-slate-950/15"
+                />
+
+                <div className="relative z-10 space-y-3.5">
                   {/* Top Row: Icon + Editorial Index */}
                   <div className="flex items-start justify-between gap-3">
-                    <div
-                      className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${skill.accent.iconBg} ${skill.accent.iconText}`}
-                    >
-                      <Icon size={20} />
+                    <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
+                      <Icon size={21} />
                     </div>
-                    <span className={`font-mono text-sm font-bold tabular-nums ${skill.accent.numberText}`}>
+                    <span className="font-mono text-base font-black tabular-nums text-white/85">
                       {skill.number}
                     </span>
                   </div>
 
                   {/* Title & Clean Unboxed Metadata */}
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium text-slate-500">
+                    <div className="text-[11px] font-semibold text-white/85">
                       <span>{skill.focusLabel}</span>
                       <span aria-hidden="true"> · </span>
                       <span>{isDirectRoute ? 'Menu Interaktif' : 'Panduan & Modul'}</span>
                     </div>
-                    <h3 className="font-display font-bold text-slate-900 text-base leading-snug group-hover:text-emerald-700 transition-colors">
+                    <h3 className="font-display font-extrabold text-white text-base sm:text-[17px] leading-snug">
                       {skill.title}
                     </h3>
-                    <p className="text-xs text-slate-600 leading-relaxed">
+                    <p className="text-xs sm:text-[13px] text-white/90 leading-relaxed">
                       {skill.description}
                     </p>
                   </div>
                 </div>
 
-                {/* Footer Actions */}
-                <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                {/* Responsive Footer Actions */}
+                <div className="relative z-10 pt-3.5 border-t border-white/20 flex flex-wrap items-center gap-2">
                   {isDirectRoute ? (
                     <>
                       <a
@@ -599,19 +691,19 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-teal-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 touch-manipulation"
                         title="Buka folder modul Google Drive Bahasa Isyarat"
                       >
                         <span>Modul Drive</span>
-                        <ExternalLink size={11} />
+                        <ExternalLink size={12} className="shrink-0" />
                       </a>
                       <Link
                         to={skill.routeTo!}
                         onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0"
+                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-white hover:bg-white/95 ${theme.ctaText} rounded-xl text-xs font-extrabold shadow-xs transition-all whitespace-nowrap flex-1 min-w-[162px] touch-manipulation active:scale-[0.98]`}
                       >
-                        <span>{skill.routeButtonLabel || 'Buka Menu'}</span>
-                        <ArrowRight size={13} />
+                        <span>{skill.routeButtonLabel || 'Buka Bahasa Isyarat'}</span>
+                        <ArrowRight size={14} className="shrink-0" />
                       </Link>
                     </>
                   ) : (
@@ -621,11 +713,11 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-emerald-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 touch-manipulation"
                         title={`Buka modul resmi ${skill.title} di Google Drive`}
                       >
                         <span>Modul PDF</span>
-                        <ExternalLink size={11} />
+                        <ExternalLink size={12} className="shrink-0" />
                       </a>
                       <button
                         type="button"
@@ -633,10 +725,10 @@ export const SkillScoutingSection: React.FC<SkillScoutingSectionProps> = ({
                           e.stopPropagation();
                           handleOpenSkill(skill);
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] bg-emerald-50 text-emerald-800 group-hover:bg-emerald-700 group-hover:text-white border border-emerald-200/80 group-hover:border-emerald-700 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] bg-white hover:bg-white/95 ${theme.ctaText} rounded-xl text-xs font-extrabold shadow-xs transition-all whitespace-nowrap flex-1 min-w-[108px] cursor-pointer touch-manipulation active:scale-[0.98]`}
                       >
                         <span>Pelajari</span>
-                        <ArrowRight size={13} />
+                        <ArrowRight size={14} className="shrink-0" />
                       </button>
                     </>
                   )}

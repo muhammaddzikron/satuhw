@@ -2,7 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  ChevronRight,
+  ArrowRight,
+  CheckCircle2,
   Flag,
   Hand,
   KeyRound,
@@ -17,29 +18,45 @@ import {
   convertToMorse,
 } from '../components/tools/PanduSignalTranslators';
 import { SandiKepanduanModule } from '../components/sandi/SandiKepanduanModule';
+import bgSandiImg from '../assets/images/bg_isyarat_sandi_1797914548356.jpg';
+import bgSemaforImg from '../assets/images/bg_hw_semafor_hijau_tongkat.jpg';
+import bgMorseImg from '../assets/images/bg_isyarat_morse_1797914551005.jpg';
 
 type SignalMenuId = 'sandi' | 'semafor' | 'morse';
 
 interface SignalMenuItem {
   id: SignalMenuId;
+  number: string;
   title: string;
   subtitle: string;
   meta: string;
+  ctaLabel: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
-  iconBg: string;
-  activeBorder: string;
+  cardBg: string;
+  scrimBg: string;
+  ctaText: string;
+  activeRing: string;
+  image: string;
+  imageAlt: string;
+  imagePosition?: string;
   keywords: string[];
 }
 
 const SIGNAL_MENUS: SignalMenuItem[] = [
   {
     id: 'sandi',
+    number: '01',
     title: 'Sandi',
-    subtitle: 'Konverter, ensiklopedia, referensi & latihan 22 sandi HW',
+    subtitle: 'Konverter, ensiklopedia, referensi & latihan 22 sandi kepanduan Hizbul Wathan secara dua arah.',
     meta: '22 Jenis Sandi · 2 Arah',
+    ctaLabel: 'Buka Sandi',
     icon: KeyRound,
-    iconBg: 'from-emerald-800 to-teal-900 text-amber-200',
-    activeBorder: 'border-emerald-500 ring-2 ring-emerald-500/20 bg-emerald-50/40',
+    cardBg: 'from-emerald-700 via-emerald-800 to-green-900',
+    scrimBg: 'from-emerald-950/90 via-emerald-800/74 to-green-600/36',
+    ctaText: 'text-emerald-800',
+    activeRing: 'ring-4 ring-emerald-500/40 border-white/60 shadow-xl',
+    image: bgSandiImg,
+    imageAlt: 'Ilustrasi buku catatan sandi kepanduan, roda sandi, dan kunci kuningan',
     keywords: [
       'sandi', 'kode', 'az', 'caesar', 'terbalik', 'angka', 'geser', 'nomor',
       'kotak', 'pigpen', 'simbol', 'rumput', 'gambar', 'cermin', 'baca',
@@ -48,22 +65,35 @@ const SIGNAL_MENUS: SignalMenuItem[] = [
   },
   {
     id: 'semafor',
+    number: '02',
     title: 'Semafor',
-    subtitle: 'Penerjemah teks ke isyarat bendera semafor',
-    meta: 'Visualisasi 2 lengan · Bendera',
+    subtitle: 'Penerjemah teks ke isyarat bendera semafor lengkap dengan visualisasi posisi dua lengan per karakter.',
+    meta: 'Visualisasi 2 Lengan · Bendera',
+    ctaLabel: 'Buka Semafor',
     icon: Flag,
-    iconBg: 'from-slate-800 to-slate-950 text-emerald-300',
-    activeBorder: 'border-teal-600 ring-2 ring-teal-500/20 bg-teal-50/40',
+    cardBg: 'from-blue-700 via-sky-700 to-cyan-800',
+    scrimBg: 'from-blue-950/90 via-sky-800/74 to-cyan-500/35',
+    ctaText: 'text-blue-800',
+    activeRing: 'ring-4 ring-sky-500/40 border-white/60 shadow-xl',
+    image: bgSemaforImg,
+    imageAlt: 'Ilustrasi pandu Hizbul Wathan mengibarkan dua bendera semafor hijau kuning',
+    imagePosition: 'object-[80%_20%]',
     keywords: ['semafor', 'semaphore', 'semafora', 'bendera', 'lengan', 'isyarat', 'penerjemah', 'translate'],
   },
   {
     id: 'morse',
+    number: '03',
     title: 'Morse',
-    subtitle: 'Penerjemah teks ke sandi titik dan garis',
+    subtitle: 'Penerjemah teks ke sandi titik dan garis Morse untuk latihan komunikasi peluit, senter, dan semboyan.',
     meta: 'Titik (.) · Garis (-)',
+    ctaLabel: 'Buka Morse',
     icon: Zap,
-    iconBg: 'from-amber-500 to-amber-700 text-white',
-    activeBorder: 'border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/40',
+    cardBg: 'from-orange-600 via-orange-700 to-amber-800',
+    scrimBg: 'from-orange-950/90 via-orange-700/75 to-amber-500/36',
+    ctaText: 'text-orange-800',
+    activeRing: 'ring-4 ring-orange-500/40 border-white/60 shadow-xl',
+    image: bgMorseImg,
+    imageAlt: 'Ilustrasi peluit, senter, dan kunci telegraf sandi Morse di perkemahan',
     keywords: ['morse', 'peluit', 'senter', 'titik', 'garis', 'dot', 'dash', 'penerjemah', 'translate'],
   },
 ];
@@ -236,7 +266,7 @@ export default function BahasaIsyaratPage() {
         </div>
 
         {filteredMenus.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 items-stretch">
             {filteredMenus.map((item) => {
               const Icon = item.icon;
               const isActive = activeMenu === item.id;
@@ -247,37 +277,79 @@ export default function BahasaIsyaratPage() {
                   onClick={() => handleSelectMenu(item.id)}
                   aria-pressed={isActive}
                   className={cn(
-                    'group text-left p-5 rounded-2xl border transition-all duration-200 flex items-start gap-4 cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600',
+                    'relative overflow-hidden group text-left rounded-2xl sm:rounded-3xl p-5 sm:p-6 bg-gradient-to-br text-white border transition-all duration-200 flex flex-col justify-between gap-5 min-h-[250px] sm:min-h-[270px] cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-600/40 active:scale-[0.99]',
+                    item.cardBg,
                     isActive
-                      ? item.activeBorder
-                      : 'bg-white border-slate-200/90 hover:border-emerald-300 hover:shadow-md hover:-translate-y-0.5'
+                      ? item.activeRing
+                      : 'border-white/15 shadow-sm hover:shadow-xl hover:-translate-y-0.5'
                   )}
                 >
-                  <div
+                  {/* Themed Background Image + Colorful Directional Scrim */}
+                  <img
+                    src={item.image}
+                    alt={item.imageAlt}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
                     className={cn(
-                      'w-12 h-12 rounded-xl bg-gradient-to-br flex items-center justify-center shrink-0 shadow-sm ring-1 ring-inset ring-white/20 transition-transform duration-200 group-hover:scale-105',
-                      item.iconBg
+                      'pointer-events-none absolute inset-0 w-full h-full object-cover opacity-90 transition-transform duration-500 group-hover:scale-105',
+                      item.imagePosition || 'object-center'
                     )}
-                  >
-                    <Icon size={22} strokeWidth={2} />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display font-bold text-base text-slate-900">
+                  />
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      'pointer-events-none absolute inset-0 bg-gradient-to-br',
+                      item.scrimBg
+                    )}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-slate-950/15"
+                  />
+
+                  {/* Top + Body Content */}
+                  <div className="relative z-10 space-y-4 w-full">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0 backdrop-blur-xs transition-transform duration-200 group-hover:scale-105">
+                        <Icon size={23} strokeWidth={2} />
+                      </div>
+                      <span className="font-mono text-base font-black tabular-nums text-white/85">
+                        {item.number}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] sm:text-xs font-semibold text-white/85">
+                        {item.meta}
+                      </div>
+                      <h3 className="font-display font-extrabold text-xl sm:text-2xl text-white leading-tight">
                         {item.title}
                       </h3>
-                      <ChevronRight
-                        size={17}
-                        className={cn(
-                          'shrink-0 transition-transform duration-200',
-                          isActive
-                            ? 'text-emerald-700 translate-x-0.5'
-                            : 'text-slate-400 group-hover:text-emerald-700 group-hover:translate-x-0.5'
-                        )}
-                      />
+                      <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
+                        {item.subtitle}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-600 leading-relaxed">{item.subtitle}</p>
-                    <p className="text-xs font-medium text-slate-500 pt-0.5">{item.meta}</p>
+                  </div>
+
+                  {/* Responsive Bottom Action Bar */}
+                  <div className="relative z-10 pt-3.5 border-t border-white/20 w-full flex items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        'w-full inline-flex items-center justify-between gap-2 px-4 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-[13px] font-extrabold transition-all shadow-xs',
+                        isActive
+                          ? 'bg-white text-slate-900'
+                          : cn('bg-white/95 group-hover:bg-white', item.ctaText)
+                      )}
+                    >
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                        {isActive && <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />}
+                        <span>{isActive ? `${item.title} Aktif` : item.ctaLabel}</span>
+                      </span>
+                      <ArrowRight
+                        size={15}
+                        className="shrink-0 transition-transform duration-200 group-hover:translate-x-0.5"
+                      />
+                    </span>
                   </div>
                 </button>
               );
