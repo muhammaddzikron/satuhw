@@ -5,6 +5,8 @@ import { compressImageFileToBase64 } from '../utils/imageUploadUtils';
 import {
   generateArticleExcerpt,
   generateArticleSlug,
+  isArticleThumbnailInDrive,
+  isSafeHttpUrl,
   resolveArticleImageUrl,
   sanitizeArticleHtml
 } from '../utils/articleUtils';
@@ -298,6 +300,291 @@ export const articleService = {
       url,
       fileId,
       previewUrl: url
+    };
+  },
+
+  /**
+   * Downloads an external thumbnail URL (via SSRF-safe server proxy + CORS/image-proxy fallbacks),
+   * normalizes & compresses it to JPEG/PNG/WEBP <= 5MB, and uploads it to Google Drive
+   * inside SATU_HW/ARTIKEL_BERITA/THUMBNAIL.
+   */
+  async migrateThumbnailUrlToDrive(
+    rawImageUrl: string,
+    nameHint?: string
+  ): Promise<UploadArticleImageResult> {
+    const cleanUrl = String(rawImageUrl || '').trim();
+    if (!cleanUrl) {
+      throw new Error('URL thumbnail kosong.');
+    }
+
+    updateApiUrlFromStorage();
+    if (!IS_API_VALID) {
+      throw new Error(
+        'URL Google Spreadsheet/Drive Web App belum dikonfigurasi. Atur URL Apps Script terlebih dahulu di Pengaturan.'
+      );
+    }
+
+    const cleanHint = (nameHint || 'artikel')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || 'artikel';
+
+    const normalizeBlobToDataUrl = async (blob: Blob): Promise<{ dataUrl: string; fileName: string }> => {
+      const rawType = (blob.type || '').toLowerCase().split(';')[0].trim();
+      const isPng = rawType === 'image/png';
+      const isWebp = rawType === 'image/webp';
+      const ext = isPng ? '.png' : isWebp ? '.webp' : '.jpg';
+      const safeType = isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
+
+      // Wrap as File so compressImageFileToBase64 resizes cleanly (max 1280px) and converts GIF/AVIF/BMP -> JPEG
+      const tempFile = new File([blob], `${cleanHint}${ext}`, {
+        type: rawType.startsWith('image/') && rawType !== 'image/svg+xml' ? rawType : safeType
+      });
+
+      let base64Data = await compressImageFileToBase64(tempFile, {
+        maxDim: 1280,
+        quality: 0.84,
+        preservePng: isPng,
+        maxSizeMb: 10
+      });
+
+      // Guarantee MIME accepted by Apps Script (jpeg/png/webp only)
+      const mimeOut = (base64Data.split(';base64,')[0].split(':')[1] || '').toLowerCase();
+      if (!ALLOWED_UPLOAD_MIMES.has(mimeOut)) {
+        // Re-encode via canvas to JPEG
+        base64Data = await new Promise<string>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1280;
+            let w = img.naturalWidth || img.width || maxDim;
+            let h = img.naturalHeight || img.height || maxDim;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) {
+                h = Math.max(1, Math.round((h * maxDim) / w));
+                w = maxDim;
+              } else {
+                w = Math.max(1, Math.round((w * maxDim) / h));
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Gagal memproses kanvas gambar.'));
+              return;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const encoded = canvas.toDataURL('image/jpeg', 0.84);
+            if (encoded.startsWith('data:image/jpeg;base64,')) resolve(encoded);
+            else reject(new Error('Gagal mengonversi format gambar ke JPEG.'));
+          };
+          img.onerror = () => reject(new Error('Gambar tidak dapat dibaca oleh browser.'));
+          img.src = base64Data;
+        });
+      }
+
+      const finalMime = (base64Data.split(';base64,')[0].split(':')[1] || 'image/jpeg').toLowerCase();
+      const finalExt = finalMime === 'image/png' ? '.png' : finalMime === 'image/webp' ? '.webp' : '.jpg';
+      return { dataUrl: base64Data, fileName: `${cleanHint}${finalExt}` };
+    };
+
+    const uploadNormalizedBase64 = async (
+      dataUrl: string,
+      fileName: string
+    ): Promise<UploadArticleImageResult> => {
+      const res = await postSheetsApi(
+        {
+          action: 'uploadArticleImage',
+          imageData: dataUrl,
+          category: 'thumbnail',
+          fileName,
+          nameHint: nameHint || fileName
+        },
+        45000
+      );
+
+      const url = String(res?.previewUrl || res?.url || res?.driveUrl || '').trim();
+      const fileId = String(res?.fileId || '').trim();
+      if (!url || !url.startsWith('http')) {
+        throw new Error(res?.message || 'Respons unggah Google Drive tidak mengembalikan tautan file.');
+      }
+      return { url, fileId, previewUrl: url };
+    };
+
+    // Case 1: Inline base64 thumbnail
+    if (cleanUrl.startsWith('data:image/')) {
+      const resp = await fetch(cleanUrl);
+      const blob = await resp.blob();
+      const { dataUrl, fileName } = await normalizeBlobToDataUrl(blob);
+      return uploadNormalizedBase64(dataUrl, fileName);
+    }
+
+    if (!isSafeHttpUrl(cleanUrl)) {
+      throw new Error('URL thumbnail tidak valid (harus diawali http:// atau https://).');
+    }
+
+    // Case 2: Fetch external image through resilient multi-tier proxy chain
+    const strippedProto = cleanUrl.replace(/^https?:\/\//i, '');
+    const candidates: Array<{ label: string; url: string; timeoutMs: number }> = [
+      {
+        label: 'proxy-server',
+        url: `/api/article-image-proxy?url=${encodeURIComponent(cleanUrl)}`,
+        timeoutMs: 16000
+      },
+      {
+        label: 'direct-cors',
+        url: cleanUrl,
+        timeoutMs: 8000
+      },
+      {
+        label: 'weserv',
+        url: `https://images.weserv.nl/?url=${encodeURIComponent(strippedProto)}&output=jpg&q=85`,
+        timeoutMs: 12000
+      },
+      {
+        label: 'wsrv',
+        url: `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}&output=jpg&q=85`,
+        timeoutMs: 12000
+      }
+    ];
+
+    let downloadedBlob: Blob | null = null;
+    let lastDownloadError = '';
+
+    for (const candidate of candidates) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
+      try {
+        const resp = await fetch(candidate.url, {
+          method: 'GET',
+          signal: controller.signal,
+          credentials: 'omit'
+        });
+        clearTimeout(timer);
+
+        if (!resp.ok) {
+          let errText = `HTTP ${resp.status}`;
+          if (candidate.label === 'proxy-server') {
+            try {
+              const jsonErr = await resp.json();
+              if (jsonErr?.error) errText = String(jsonErr.error);
+            } catch {
+              // ignore non-JSON
+            }
+          }
+          lastDownloadError = errText;
+          continue;
+        }
+
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('image/svg')) {
+          lastDownloadError = `Format respons bukan gambar (${ct || 'unknown'})`;
+          continue;
+        }
+
+        const blob = await resp.blob();
+        if (blob.size > 0 && blob.size <= 10 * 1024 * 1024) {
+          downloadedBlob = blob;
+          break;
+        }
+        lastDownloadError = blob.size === 0 ? 'File gambar kosong (0 byte).' : 'Ukuran gambar melebihi 10MB.';
+      } catch (err: any) {
+        clearTimeout(timer);
+        lastDownloadError = err?.name === 'AbortError' ? 'Waktu unduh habis (timeout).' : (err?.message || 'Gagal mengunduh gambar.');
+      }
+    }
+
+    if (downloadedBlob) {
+      const { dataUrl, fileName } = await normalizeBlobToDataUrl(downloadedBlob);
+      return uploadNormalizedBase64(dataUrl, fileName);
+    }
+
+    // Case 3: Final fallback via Google Apps Script UrlFetchApp (works if latest Code.gs is deployed)
+    try {
+      const gasRes = await postSheetsApi(
+        {
+          action: 'uploadArticleImageFromUrl',
+          imageUrl: cleanUrl,
+          category: 'thumbnail',
+          nameHint: nameHint || cleanHint
+        },
+        45000
+      );
+      const url = String(gasRes?.previewUrl || gasRes?.url || gasRes?.driveUrl || '').trim();
+      const fileId = String(gasRes?.fileId || '').trim();
+      if (url && url.startsWith('http')) {
+        return { url, fileId, previewUrl: url };
+      }
+    } catch {
+      // Ignore if GAS doesn't yet have uploadArticleImageFromUrl deployed
+    }
+
+    throw new Error(
+      lastDownloadError || 'Gambar thumbnail tidak dapat diakses dari server asalnya (404/diblokir/timeout).'
+    );
+  },
+
+  /**
+   * Migrates a single article's external thumbnail into Google Drive and saves the updated
+   * thumbnail_url, thumbnail_drive_id, and meta_image back to ARTIKEL_BERITA sheet.
+   */
+  async migrateArticleThumbnailToDrive(
+    article: Article,
+    options?: {
+      dedupCache?: Map<string, UploadArticleImageResult>;
+      reuseIdenticalUrl?: boolean;
+    }
+  ): Promise<{
+    article: Article;
+    driveResult: UploadArticleImageResult;
+    synced: boolean;
+    reusedCache: boolean;
+  }> {
+    const rawThumb = String(article.thumbnail_url || '').trim();
+    if (!rawThumb) {
+      throw new Error('Artikel ini tidak memiliki thumbnail.');
+    }
+    if (isArticleThumbnailInDrive(rawThumb, article.thumbnail_drive_id)) {
+      throw new Error('Thumbnail artikel ini sudah tersimpan di Google Drive.');
+    }
+
+    const cacheKey = rawThumb.trim();
+    const shouldReuse = Boolean(options?.reuseIdenticalUrl && options?.dedupCache);
+    let driveResult: UploadArticleImageResult;
+    let reusedCache = false;
+
+    if (shouldReuse && options!.dedupCache!.has(cacheKey)) {
+      driveResult = options!.dedupCache!.get(cacheKey)!;
+      reusedCache = true;
+    } else {
+      driveResult = await this.migrateThumbnailUrlToDrive(rawThumb, article.slug || article.judul);
+      if (options?.dedupCache) {
+        options.dedupCache.set(cacheKey, driveResult);
+      }
+    }
+
+    const currentMetaImg = String(article.meta_image || '').trim();
+    const shouldUpdateMeta =
+      !currentMetaImg ||
+      currentMetaImg === rawThumb ||
+      !isArticleThumbnailInDrive(currentMetaImg, null);
+
+    const { article: savedArticle, synced } = await this.saveArticle({
+      ...article,
+      thumbnail_url: driveResult.url,
+      thumbnail_drive_id: driveResult.fileId,
+      meta_image: shouldUpdateMeta ? driveResult.url : currentMetaImg
+    });
+
+    return {
+      article: savedArticle,
+      driveResult,
+      synced,
+      reusedCache
     };
   },
 

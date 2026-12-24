@@ -513,6 +513,10 @@ function doPost(e) {
       return handleUploadArticleImage(data);
     }
 
+    if (action == 'uploadArticleImageFromUrl') {
+      return handleUploadArticleImageFromUrl(data);
+    }
+
     if (action == 'upsertMemberQr') {
       return handleUpsertMemberQr(data);
     }
@@ -5536,6 +5540,77 @@ function handleUploadArticleImage(data) {
   var fileName = prefix + cleanHint + '_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000) + ext;
 
   var meta = uploadBase64ToDriveWithMeta(base64Data, fileName, subFolder);
+  return responseOk({
+    success: true,
+    fileId: meta.fileId,
+    url: meta.previewUrl || meta.url,
+    driveUrl: meta.url,
+    previewUrl: meta.previewUrl,
+    fileName: meta.fileName,
+    folder: subFolder
+  });
+}
+
+function handleUploadArticleImageFromUrl(data) {
+  var imageUrl = (data && (data.imageUrl || data.url) ? (data.imageUrl || data.url) : '').toString().trim();
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) {
+    return responseError('URL gambar eksternal tidak valid.');
+  }
+
+  var response;
+  try {
+    response = UrlFetchApp.fetch(imageUrl, {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; SatuHW-ThumbnailMigrator/1.0)',
+        Accept: 'image/webp,image/png,image/jpeg,image/*,*/*;q=0.8'
+      }
+    });
+  } catch (err) {
+    return responseError('Gagal mengunduh gambar dari URL: ' + err.toString());
+  }
+
+  var statusCode = response.getResponseCode();
+  if (statusCode < 200 || statusCode >= 300) {
+    return responseError('Server gambar mengembalikan status HTTP ' + statusCode + '.');
+  }
+
+  var blob = response.getBlob();
+  var bytes = blob.getBytes();
+  if (!bytes || bytes.length === 0) {
+    return responseError('File gambar kosong (0 byte).');
+  }
+  if (bytes.length > 5 * 1024 * 1024) {
+    return responseError('Ukuran gambar eksternal melebihi batas 5MB.');
+  }
+
+  var contentType = (blob.getContentType() || '').toLowerCase().split(';')[0].trim();
+  var ext = '.jpg';
+  if (contentType === 'image/png') {
+    ext = '.png';
+  } else if (contentType === 'image/webp') {
+    ext = '.webp';
+  } else if (contentType === 'image/jpeg' || contentType === 'image/jpg') {
+    contentType = 'image/jpeg';
+    ext = '.jpg';
+  } else if (contentType.indexOf('image/') === 0) {
+    ext = '.jpg';
+  } else {
+    return responseError('URL tidak mengembalikan gambar yang valid (' + (contentType || 'unknown') + ').');
+  }
+
+  var category = (data.category || 'thumbnail').toString().trim().toLowerCase();
+  var subFolder = category === 'content' || category === 'gambar_artikel'
+    ? 'SATU_HW/ARTIKEL_BERITA/GAMBAR_ARTIKEL'
+    : 'SATU_HW/ARTIKEL_BERITA/THUMBNAIL';
+
+  var cleanHint = (data.nameHint || data.fileName || 'artikel').toString().replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40);
+  var prefix = category === 'content' || category === 'gambar_artikel' ? 'Artikel_Konten_' : 'Artikel_Thumb_';
+  var fileName = prefix + cleanHint + '_' + new Date().getTime() + '_' + Math.floor(Math.random() * 1000) + ext;
+
+  var base64Url = 'data:' + contentType + ';base64,' + Utilities.base64Encode(bytes);
+  var meta = uploadBase64ToDriveWithMeta(base64Url, fileName, subFolder);
   return responseOk({
     success: true,
     fileId: meta.fileId,

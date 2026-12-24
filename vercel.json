@@ -67,6 +67,10 @@
       "destination": "/api/drive-pdf"
     },
     {
+      "source": "/api/article-image-proxy",
+      "destination": "/api/article-image-proxy"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

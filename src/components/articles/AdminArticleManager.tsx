@@ -27,7 +27,8 @@ import {
   CheckCircle2,
   RotateCcw,
   Send,
-  FileCode2
+  FileCode2,
+  CloudUpload
 } from 'lucide-react';
 import { Article, ArticleStatus } from '../../types';
 import { articleService, isKwardaSubmittedArticle } from '../../services/articleService';
@@ -37,13 +38,16 @@ import {
   formatArticleViews,
   generateArticleExcerpt,
   generateArticleSlug,
+  isArticleThumbnailInDrive,
   isSafeHttpUrl,
+  needsThumbnailDriveMigration,
   resolveArticleImageUrl,
   sanitizeArticleHtml
 } from '../../utils/articleUtils';
 import { RichTextEditor } from './RichTextEditor';
 import { ArticleShareButtons } from './ArticleShareButtons';
 import { WordPressXmlImportModal } from './WordPressXmlImportModal';
+import { MigrateThumbnailsToDriveModal } from './MigrateThumbnailsToDriveModal';
 
 interface AdminArticleManagerProps {
   currentUserName?: string;
@@ -107,10 +111,12 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     meta_description: ''
   });
 
-  // Preview, Share, Import XML, and Delete Confirmation modals
+  // Preview, Share, Import XML, Migrate Thumbnails, and Delete Confirmation modals
   const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
   const [shareArticle, setShareArticle] = useState<Article | null>(null);
   const [showXmlImport, setShowXmlImport] = useState(false);
+  const [showMigrateThumbs, setShowMigrateThumbs] = useState(false);
+  const [migratingSingleThumb, setMigratingSingleThumb] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Article | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -145,7 +151,8 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     const published = articles.filter((a) => a.status === 'published').length;
     const draft = articles.filter((a) => a.status === 'draft').length;
     const totalViews = articles.reduce((sum, a) => sum + (Number(a.total_views) || 0), 0);
-    return { total, pendingReview, published, draft, totalViews };
+    const externalThumbCount = articles.filter((a) => needsThumbnailDriveMigration(a)).length;
+    return { total, pendingReview, published, draft, totalViews, externalThumbCount };
   }, [articles]);
 
   // Filtered + sorted table list
@@ -255,6 +262,31 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
       showToast('error', err?.message || 'Gagal mengunggah thumbnail ke Google Drive.');
     } finally {
       setUploadingThumb(false);
+    }
+  };
+
+  const handleMigrateEditorThumbToDrive = async () => {
+    const currentUrl = formData.thumbnail_url.trim();
+    if (!currentUrl || isArticleThumbnailInDrive(currentUrl, formData.thumbnail_drive_id)) {
+      return;
+    }
+    setMigratingSingleThumb(true);
+    try {
+      const res = await articleService.migrateThumbnailUrlToDrive(
+        currentUrl,
+        formData.slug || formData.judul || 'thumbnail-artikel'
+      );
+      setFormData((prev) => ({
+        ...prev,
+        thumbnail_url: res.url,
+        thumbnail_drive_id: res.fileId
+      }));
+      setThumbMode('upload');
+      showToast('success', 'Thumbnail eksternal berhasil dipindahkan ke Google Drive. Jangan lupa klik Simpan.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Gagal memindahkan thumbnail ke Google Drive.');
+    } finally {
+      setMigratingSingleThumb(false);
     }
   };
 
@@ -723,6 +755,26 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                       Hapus Thumbnail
                     </button>
                   </div>
+                  {!isArticleThumbnailInDrive(formData.thumbnail_url, formData.thumbnail_drive_id) && (
+                    <button
+                      type="button"
+                      disabled={migratingSingleThumb || uploadingThumb}
+                      onClick={handleMigrateEditorThumbToDrive}
+                      className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {migratingSingleThumb ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" />
+                          <span>Memindahkan ke Google Drive...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CloudUpload size={13} />
+                          <span>Pindahkan Thumbnail Ini ke Google Drive</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="aspect-[16/9] w-full rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-4 text-center text-slate-400 gap-1.5">
@@ -835,6 +887,20 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           >
             <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
             <span>Sinkronkan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMigrateThumbs(true)}
+            className="px-4 py-2.5 bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/35 text-sky-100 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            title="Pindahkan semua gambar thumbnail eksternal artikel agar tersimpan aman di Google Drive"
+          >
+            <CloudUpload size={15} />
+            <span>Pindah Thumbnail ke Drive</span>
+            {stats.externalThumbCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-md bg-sky-300 text-slate-950 text-[10px] font-black leading-none tabular-nums">
+                {stats.externalThumbCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -1444,6 +1510,21 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           currentUserName={currentUserName}
           onClose={() => setShowXmlImport(false)}
           onImported={async () => {
+            await loadArticles(true);
+          }}
+          showToast={showToast}
+        />
+      )}
+
+      {/* Migrate All External Thumbnails to Google Drive Modal */}
+      {showMigrateThumbs && (
+        <MigrateThumbnailsToDriveModal
+          articles={articles}
+          onClose={() => setShowMigrateThumbs(false)}
+          onArticleUpdated={(updated) => {
+            setArticles((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          }}
+          onCompleted={async () => {
             await loadArticles(true);
           }}
           showToast={showToast}

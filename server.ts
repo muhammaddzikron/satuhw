@@ -21,6 +21,7 @@ import { createDriveImageRouter } from './server/driveImage.ts';
 import { createMaterialSubmissionsRouter } from './server/materialSubmissions/router.ts';
 import { createEmagazineRouter } from './server/emagazine/router.ts';
 import drivePdfHandler from './api/drive-pdf.ts';
+import articleImageProxyHandler from './api/article-image-proxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -159,6 +160,9 @@ async function startServer() {
   app.use('/api/emagazine', createEmagazineRouter());
   app.get('/api/drive-pdf', (req: Request, res: Response) => {
     void drivePdfHandler(req, res);
+  });
+  app.get('/api/article-image-proxy', (req: Request, res: Response) => {
+    void articleImageProxyHandler(req, res);
   });
 
   // Mount Vite middleware in dev or static built assets in production

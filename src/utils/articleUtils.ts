@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Article } from '../types';
-import { getDriveDirectLink } from '../lib/utils';
+import { extractDriveFileId, getDriveDirectLink } from '../lib/utils';
 
 const DEFAULT_SITE_TITLE = 'SATU HW JATENG';
 const DEFAULT_SITE_DESCRIPTION =
@@ -138,6 +138,52 @@ export function resolveArticleImageUrl(rawUrl?: string | null): string {
   const driveDirect = getDriveDirectLink(trimmed);
   const finalUrl = driveDirect || trimmed;
   return isSafeHttpUrl(finalUrl) ? finalUrl : '';
+}
+
+/**
+ * Checks whether an article thumbnail is already stored on Google Drive.
+ */
+export function isArticleThumbnailInDrive(
+  thumbnailUrl?: string | null,
+  thumbnailDriveId?: string | null
+): boolean {
+  if (thumbnailDriveId && String(thumbnailDriveId).trim().length >= 10) {
+    return true;
+  }
+  const url = String(thumbnailUrl || '').trim();
+  if (!url) return false;
+  if (extractDriveFileId(url)) return true;
+  const lower = url.toLowerCase();
+  return (
+    lower.includes('drive.google.com/') ||
+    lower.includes('drive.usercontent.google.com/') ||
+    lower.includes('lh3.googleusercontent.com/d/') ||
+    lower.includes('docs.google.com/uc')
+  );
+}
+
+/**
+ * Checks whether an article has a non-Drive thumbnail URL that can be migrated to Google Drive.
+ */
+export function needsThumbnailDriveMigration(article: Pick<Article, 'thumbnail_url' | 'thumbnail_drive_id'>): boolean {
+  const url = String(article?.thumbnail_url || '').trim();
+  if (!url) return false;
+  if (isArticleThumbnailInDrive(url, article?.thumbnail_drive_id)) return false;
+  return isSafeHttpUrl(url) || url.startsWith('data:image/');
+}
+
+/**
+ * Extracts a short readable hostname label from an external thumbnail URL.
+ */
+export function getExternalImageHost(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '-';
+  if (trimmed.startsWith('data:image/')) return 'Base64 Inline';
+  try {
+    return new URL(trimmed).hostname.replace(/^www\./i, '');
+  } catch {
+    return trimmed.slice(0, 32);
+  }
 }
 
 function sanitizeInlineStyle(rawStyle: string): string {
