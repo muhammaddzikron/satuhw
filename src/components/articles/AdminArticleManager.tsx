@@ -43,14 +43,12 @@ import {
   getArticleThumbnailSrc,
   isArticleThumbnailInDrive,
   isSafeHttpUrl,
-  needsThumbnailDriveMigration,
   resolveArticleImageUrl,
   sanitizeArticleHtml
 } from '../../utils/articleUtils';
 import { RichTextEditor } from './RichTextEditor';
 import { ArticleShareButtons } from './ArticleShareButtons';
 import { WordPressXmlImportModal } from './WordPressXmlImportModal';
-import { MigrateThumbnailsToDriveModal } from './MigrateThumbnailsToDriveModal';
 
 interface AdminArticleManagerProps {
   currentUserName?: string;
@@ -114,11 +112,10 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     meta_description: ''
   });
 
-  // Preview, Share, Import XML, Migrate Thumbnails, and Delete Confirmation modals
+  // Preview, Share, Import XML, and Delete Confirmation modals
   const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
   const [shareArticle, setShareArticle] = useState<Article | null>(null);
   const [showXmlImport, setShowXmlImport] = useState(false);
-  const [showMigrateThumbs, setShowMigrateThumbs] = useState(false);
   const [migratingSingleThumb, setMigratingSingleThumb] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Article | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -154,8 +151,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
     const published = articles.filter((a) => a.status === 'published').length;
     const draft = articles.filter((a) => a.status === 'draft').length;
     const totalViews = articles.reduce((sum, a) => sum + (Number(a.total_views) || 0), 0);
-    const externalThumbCount = articles.filter((a) => needsThumbnailDriveMigration(a)).length;
-    return { total, pendingReview, published, draft, totalViews, externalThumbCount };
+    return { total, pendingReview, published, draft, totalViews };
   }, [articles]);
 
   // Filtered + sorted table list
@@ -903,20 +899,6 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowMigrateThumbs(true)}
-            className="px-4 py-2.5 bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/35 text-sky-100 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            title="Pindahkan semua gambar thumbnail eksternal artikel agar tersimpan aman di Google Drive"
-          >
-            <CloudUpload size={15} />
-            <span>Pindah Thumbnail ke Drive</span>
-            {stats.externalThumbCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-sky-300 text-slate-950 text-[10px] font-black leading-none tabular-nums">
-                {stats.externalThumbCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
             onClick={() => setShowXmlImport(true)}
             className="px-4 py-2.5 bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-amber-100 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
@@ -1515,21 +1497,6 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           currentUserName={currentUserName}
           onClose={() => setShowXmlImport(false)}
           onImported={async () => {
-            await loadArticles(true);
-          }}
-          showToast={showToast}
-        />
-      )}
-
-      {/* Migrate All External Thumbnails to Google Drive Modal */}
-      {showMigrateThumbs && (
-        <MigrateThumbnailsToDriveModal
-          articles={articles}
-          onClose={() => setShowMigrateThumbs(false)}
-          onArticleUpdated={(updated) => {
-            setArticles((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-          }}
-          onCompleted={async () => {
             await loadArticles(true);
           }}
           showToast={showToast}
