@@ -6,6 +6,7 @@ const DEFAULT_SITE_TITLE = 'SATU HW JATENG';
 const DEFAULT_SITE_DESCRIPTION =
   'Aplikasi Super Apps Hizbul Wathan Jawa Tengah - Manajemen KTA, Pelatihan, Kegiatan, Modul Kwarda & Qabilah PTMA, serta Materi Kepanduan HW.';
 const DEFAULT_SITE_IMAGE = 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png';
+export const DEFAULT_ARTICLE_THUMBNAIL = '/assets/aistudio/THUMBNAIL_BERITA_SATUHW__4__1f7c0167.png';
 
 const ALLOWED_HTML_TAGS = [
   'h1', 'h2', 'h3', 'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'del',
@@ -138,6 +139,22 @@ export function resolveArticleImageUrl(rawUrl?: string | null): string {
   const driveDirect = getDriveDirectLink(trimmed);
   const finalUrl = driveDirect || trimmed;
   return isSafeHttpUrl(finalUrl) ? finalUrl : '';
+}
+
+/**
+ * Returns the resolved article thumbnail URL, or the default SATU HW article thumbnail when empty/invalid.
+ */
+export function getArticleThumbnailSrc(rawUrl?: string | null): string {
+  return resolveArticleImageUrl(rawUrl) || DEFAULT_ARTICLE_THUMBNAIL;
+}
+
+/**
+ * Safely swaps a broken article thumbnail <img> to DEFAULT_ARTICLE_THUMBNAIL once (prevents infinite onError loops).
+ */
+export function applyArticleThumbnailFallback(img: HTMLImageElement | null): void {
+  if (!img || img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = DEFAULT_ARTICLE_THUMBNAIL;
 }
 
 /**
@@ -548,9 +565,11 @@ export function applyArticleSeoMeta(article: Article | null) {
     return;
   }
 
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://satuhw.com';
+  const defaultArticleOgImage = `${origin}${DEFAULT_ARTICLE_THUMBNAIL}`;
   const title = (article.meta_title || article.judul || DEFAULT_SITE_TITLE).trim();
   const description = (article.meta_description || article.cuplikan || generateArticleExcerpt(article.isi_artikel, 160) || DEFAULT_SITE_DESCRIPTION).trim();
-  const image = resolveArticleImageUrl(article.meta_image || article.thumbnail_url) || DEFAULT_SITE_IMAGE;
+  const image = resolveArticleImageUrl(article.meta_image || article.thumbnail_url) || defaultArticleOgImage;
   const canonicalUrl = buildArticleShareUrl(article.slug);
   const publishedTime = article.tanggal_publikasi || article.tanggal_dibuat || new Date().toISOString();
   const modifiedTime = article.tanggal_diperbarui || publishedTime;

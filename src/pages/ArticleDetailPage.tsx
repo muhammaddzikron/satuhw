@@ -14,7 +14,9 @@ import { articleService } from '../services/articleService';
 import { useAuthStore } from '../store/useAuthStore';
 import { isAdminPortalUser } from '../utils/authRoles';
 import {
+  DEFAULT_ARTICLE_THUMBNAIL,
   applyArticleSeoMeta,
+  applyArticleThumbnailFallback,
   estimateReadingMinutes,
   formatArticleDate,
   formatArticleViews,
@@ -28,21 +30,26 @@ const RelatedThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt })
   const [failed, setFailed] = useState(false);
   const resolved = resolveArticleImageUrl(src);
 
-  if (!resolved || failed) {
-    return (
-      <div className="w-full h-full bg-gradient-to-br from-emerald-900 via-teal-800 to-sky-900 flex items-center justify-center">
-        <Newspaper size={22} className="text-emerald-200/90" />
-      </div>
-    );
-  }
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
+  const effectiveSrc = !resolved || failed ? DEFAULT_ARTICLE_THUMBNAIL : resolved;
 
   return (
     <img
-      src={resolved}
+      key={effectiveSrc}
+      src={effectiveSrc}
       alt={alt}
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={(e) => {
+        if (resolved && !failed) {
+          setFailed(true);
+        } else {
+          applyArticleThumbnailFallback(e.currentTarget);
+        }
+      }}
       className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
     />
   );
@@ -295,20 +302,25 @@ export default function ArticleDetailPage() {
           </div>
         </header>
 
-        {/* Hero 16:9 Thumbnail */}
-        {heroImageUrl && !heroImageFailed && (
-          <figure className="mt-7 mb-8">
-            <div className="aspect-video max-h-[540px] w-full overflow-hidden rounded-2xl bg-slate-100 border border-slate-200/80 shadow-xs">
-              <img
-                src={heroImageUrl}
-                alt={article.judul}
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImageFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </figure>
-        )}
+        {/* Hero 16:9 Thumbnail (falls back to default SATU HW banner if empty or broken) */}
+        <figure className="mt-7 mb-8">
+          <div className="aspect-video max-h-[540px] w-full overflow-hidden rounded-2xl bg-slate-100 border border-slate-200/80 shadow-xs">
+            <img
+              key={heroImageUrl && !heroImageFailed ? heroImageUrl : DEFAULT_ARTICLE_THUMBNAIL}
+              src={heroImageUrl && !heroImageFailed ? heroImageUrl : DEFAULT_ARTICLE_THUMBNAIL}
+              alt={article.judul}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                if (heroImageUrl && !heroImageFailed) {
+                  setHeroImageFailed(true);
+                } else {
+                  applyArticleThumbnailFallback(e.currentTarget);
+                }
+              }}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        </figure>
 
         {/* Sanitized Rich Text Article Body */}
         <div className="mt-8 bg-white rounded-2xl border border-slate-200/75 p-5 sm:p-8 lg:p-10 shadow-xs">

@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import { Article, ArticleStatus } from '../../types';
 import { articleService } from '../../services/articleService';
-import { formatArticleDate, formatArticleDateTime } from '../../utils/articleUtils';
+import {
+  applyArticleThumbnailFallback,
+  formatArticleDate,
+  formatArticleDateTime,
+  getArticleThumbnailSrc,
+} from '../../utils/articleUtils';
 import {
   MAX_WP_XML_SIZE_MB,
   ParsedWordPressArticle,
@@ -557,17 +562,15 @@ export const WordPressXmlImportModal: React.FC<WordPressXmlImportModalProps> = (
                         />
 
                         <div className="w-14 aspect-[16/10] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 hidden sm:flex items-center justify-center">
-                          {item.thumbnail_url ? (
-                            <img
-                              src={item.thumbnail_url}
-                              alt={item.judul}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Newspaper size={14} className="text-slate-400" />
-                          )}
+                          <img
+                            key={getArticleThumbnailSrc(item.thumbnail_url)}
+                            src={getArticleThumbnailSrc(item.thumbnail_url)}
+                            alt={item.judul}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
 
                         <div className="min-w-0 flex-1 space-y-1">

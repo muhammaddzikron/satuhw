@@ -18,6 +18,7 @@ export interface ServerArticleRecord {
 
 const DEFAULT_ORIGIN = 'https://satuhw.com';
 const DEFAULT_SITE_IMAGE = 'https://upload.wikimedia.org/wikipedia/id/b/ba/Logo_Hizbul_Wathan.png';
+const DEFAULT_ARTICLE_THUMBNAIL_PATH = '/assets/aistudio/THUMBNAIL_BERITA_SATUHW__4__1f7c0167.png';
 const ALLOWED_GSCRIPT_HOSTS = new Set([
   'script.google.com',
   'script.googleusercontent.com'
@@ -64,10 +65,14 @@ export function isSafeHttpUrl(raw?: string | null): boolean {
   }
 }
 
-export function resolveCrawlerImageUrl(rawUrl?: string | null, origin = DEFAULT_ORIGIN): string {
-  if (!rawUrl || typeof rawUrl !== 'string') return DEFAULT_SITE_IMAGE;
+export function resolveCrawlerImageUrl(
+  rawUrl?: string | null,
+  origin = DEFAULT_ORIGIN,
+  fallbackUrl = DEFAULT_SITE_IMAGE
+): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallbackUrl;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith('data:')) return DEFAULT_SITE_IMAGE;
+  if (!trimmed || trimmed.startsWith('data:')) return fallbackUrl;
 
   if (trimmed.startsWith('/')) {
     return `${resolveSafeOrigin(origin)}${trimmed}`;
@@ -82,7 +87,7 @@ export function resolveCrawlerImageUrl(rawUrl?: string | null, origin = DEFAULT_
     return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w800`;
   }
 
-  return isSafeHttpUrl(trimmed) ? trimmed : DEFAULT_SITE_IMAGE;
+  return isSafeHttpUrl(trimmed) ? trimmed : fallbackUrl;
 }
 
 export function stripHtmlToExcerpt(html?: string | null, maxLen = 160): string {
@@ -122,8 +127,10 @@ function normalizeServerArticle(raw: Record<string, unknown>): ServerArticleReco
 
   const isi = String(raw?.isi_artikel ?? raw?.isiArtikel ?? raw?.content ?? '');
   const cuplikan = String(raw?.cuplikan || raw?.excerpt || '').trim() || stripHtmlToExcerpt(isi, 165);
-  const thumb = resolveCrawlerImageUrl(String(raw?.thumbnail_url || raw?.thumbnailUrl || ''));
-  const metaImg = resolveCrawlerImageUrl(String(raw?.meta_image || raw?.metaImage || '')) || thumb;
+  const rawThumbStr = String(raw?.thumbnail_url || raw?.thumbnailUrl || '').trim();
+  const rawMetaImgStr = String(raw?.meta_image || raw?.metaImage || '').trim();
+  const thumb = rawThumbStr ? resolveCrawlerImageUrl(rawThumbStr, DEFAULT_ORIGIN, '') : '';
+  const metaImg = (rawMetaImgStr ? resolveCrawlerImageUrl(rawMetaImgStr, DEFAULT_ORIGIN, '') : '') || thumb;
 
   return {
     id: String(raw?.id || '').trim(),
@@ -272,6 +279,8 @@ export function injectArticleMetaIntoHtml(
 ): string {
   const safeOrigin = resolveSafeOrigin(origin);
 
+  const defaultArticleImage = `${safeOrigin}${DEFAULT_ARTICLE_THUMBNAIL_PATH}`;
+
   if (!article) {
     const title = 'Artikel & Berita Terkini | SATU HW';
     const description =
@@ -283,12 +292,12 @@ export function injectArticleMetaIntoHtml(
       `<meta property="og:site_name" content="SATU HW" />`,
       `<meta property="og:title" content="${escapeHtml(title)}" />`,
       `<meta property="og:description" content="${escapeHtml(description)}" />`,
-      `<meta property="og:image" content="${escapeHtml(DEFAULT_SITE_IMAGE)}" />`,
+      `<meta property="og:image" content="${escapeHtml(defaultArticleImage)}" />`,
       `<meta property="og:url" content="${escapeHtml(url)}" />`,
       `<meta name="twitter:card" content="summary_large_image" />`,
       `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
       `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
-      `<meta name="twitter:image" content="${escapeHtml(DEFAULT_SITE_IMAGE)}" />`
+      `<meta name="twitter:image" content="${escapeHtml(defaultArticleImage)}" />`
     ].join('\n    ');
     return replaceOrInjectHeadMeta(html, title, description, tags);
   }
@@ -301,7 +310,11 @@ export function injectArticleMetaIntoHtml(
     stripHtmlToExcerpt(article.isi_artikel, 160) ||
     'Berita resmi Gerakan Kepanduan Hizbul Wathan Jawa Tengah.'
   ).trim();
-  const image = resolveCrawlerImageUrl(article.meta_image || article.thumbnail_url);
+  const image = resolveCrawlerImageUrl(
+    article.meta_image || article.thumbnail_url,
+    safeOrigin,
+    defaultArticleImage
+  );
   const canonicalUrl = `${safeOrigin}/artikel/${encodeURIComponent(article.slug)}`;
   const publishedTime = article.tanggal_publikasi || article.tanggal_dibuat || new Date().toISOString();
   const modifiedTime = article.tanggal_diperbarui || publishedTime;

@@ -18,11 +18,12 @@ import {
 import { Article } from '../../types';
 import { articleService, UploadArticleImageResult } from '../../services/articleService';
 import {
+  applyArticleThumbnailFallback,
+  getArticleThumbnailSrc,
   getExternalImageHost,
   isArticleThumbnailInDrive,
   isSafeHttpUrl,
-  needsThumbnailDriveMigration,
-  resolveArticleImageUrl
+  needsThumbnailDriveMigration
 } from '../../utils/articleUtils';
 import { IS_API_VALID, updateApiUrlFromStorage } from '../../utils/sheetsClient';
 
@@ -863,7 +864,7 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
                 const st: ItemRunState = itemStates[art.id] || { status: 'idle' };
                 const isDone = st.status === 'done' || isArticleThumbnailInDrive(art.thumbnail_url, art.thumbnail_drive_id);
                 const isChecked = !isDone && selectedIds.has(art.id);
-                const previewSrc = resolveArticleImageUrl(art.thumbnail_url);
+                const previewSrc = getArticleThumbnailSrc(art.thumbnail_url);
 
                 return (
                   <div
@@ -891,17 +892,15 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
 
                     {/* Thumbnail Preview */}
                     <div className="w-20 sm:w-24 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
-                      {previewSrc ? (
-                        <img
-                          src={previewSrc}
-                          alt={art.judul}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <ImageIcon size={16} className="text-slate-400" />
-                      )}
+                      <img
+                        key={previewSrc}
+                        src={previewSrc}
+                        alt={art.judul}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
 
                     {/* Title & Source URL */}

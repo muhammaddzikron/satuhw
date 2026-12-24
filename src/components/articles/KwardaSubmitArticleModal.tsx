@@ -22,10 +22,13 @@ import {
 import { Article, KwardaPtmaEntity } from '../../types';
 import { articleService } from '../../services/articleService';
 import {
+  DEFAULT_ARTICLE_THUMBNAIL,
+  applyArticleThumbnailFallback,
   buildArticleShareUrl,
   formatArticleDate,
   generateArticleExcerpt,
   generateArticleSlug,
+  getArticleThumbnailSrc,
   isSafeHttpUrl,
   resolveArticleImageUrl,
   sanitizeArticleHtml
@@ -375,7 +378,7 @@ export const KwardaSubmitArticleModal: React.FC<KwardaSubmitArticleModalProps> =
               ) : (
                 <div className="space-y-3">
                   {orgArticles.map((art) => {
-                    const thumb = resolveArticleImageUrl(art.thumbnail_url);
+                    const thumb = getArticleThumbnailSrc(art.thumbnail_url);
                     const badge =
                       art.status === 'published'
                         ? {
@@ -403,19 +406,15 @@ export const KwardaSubmitArticleModal: React.FC<KwardaSubmitArticleModalProps> =
                         className="bg-white rounded-2xl border border-slate-200/80 p-3.5 sm:p-4 flex flex-col sm:flex-row items-start gap-3.5"
                       >
                         <div className="w-full sm:w-28 aspect-[16/9] rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={art.judul}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-slate-400">
-                              <Newspaper size={18} />
-                            </div>
-                          )}
+                          <img
+                            key={thumb}
+                            src={thumb}
+                            alt={art.judul}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
@@ -647,9 +646,11 @@ export const KwardaSubmitArticleModal: React.FC<KwardaSubmitArticleModalProps> =
                       <div className="space-y-2">
                         <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                           <img
+                            key={resolvedThumb}
                             src={resolvedThumb}
                             alt={formData.judul || 'Preview Thumbnail'}
                             referrerPolicy="no-referrer"
+                            onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -674,9 +675,17 @@ export const KwardaSubmitArticleModal: React.FC<KwardaSubmitArticleModalProps> =
                         </div>
                       </div>
                     ) : (
-                      <div className="aspect-[16/9] w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-4 text-center text-slate-400 gap-1.5">
-                        <ImageIcon size={24} />
-                        <span className="text-xs font-medium text-slate-500">Belum ada thumbnail</span>
+                      <div className="space-y-1.5">
+                        <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-dashed border-slate-300 bg-slate-100">
+                          <img
+                            src={DEFAULT_ARTICLE_THUMBNAIL}
+                            alt="Thumbnail Default SATU HW"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-500 text-center">
+                          Menggunakan thumbnail default SATU HW (tampil otomatis jika kosong/rusak)
+                        </p>
                       </div>
                     )}
 
@@ -856,16 +865,16 @@ export const KwardaSubmitArticleModal: React.FC<KwardaSubmitArticleModalProps> =
                 </div>
               </div>
 
-              {resolvedThumb && (
-                <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-                  <img
-                    src={resolvedThumb}
-                    alt={formData.judul || 'Thumbnail berita'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
+              <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+                <img
+                  key={resolvedThumb || DEFAULT_ARTICLE_THUMBNAIL}
+                  src={resolvedThumb || DEFAULT_ARTICLE_THUMBNAIL}
+                  alt={formData.judul || 'Thumbnail berita'}
+                  referrerPolicy="no-referrer"
+                  onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                  className="w-full h-full object-cover"
+                />
+              </div>
 
               <div
                 className="article-prose"

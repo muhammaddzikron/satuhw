@@ -33,11 +33,14 @@ import {
 import { Article, ArticleStatus } from '../../types';
 import { articleService, isKwardaSubmittedArticle } from '../../services/articleService';
 import {
+  DEFAULT_ARTICLE_THUMBNAIL,
+  applyArticleThumbnailFallback,
   buildArticleShareUrl,
   formatArticleDate,
   formatArticleViews,
   generateArticleExcerpt,
   generateArticleSlug,
+  getArticleThumbnailSrc,
   isArticleThumbnailInDrive,
   isSafeHttpUrl,
   needsThumbnailDriveMigration,
@@ -730,9 +733,11 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 <div className="space-y-2">
                   <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-200">
                     <img
+                      key={resolvedThumb}
                       src={resolvedThumb}
                       alt={formData.judul || 'Preview Thumbnail'}
                       referrerPolicy="no-referrer"
+                      onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -777,9 +782,17 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="aspect-[16/9] w-full rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-4 text-center text-slate-400 gap-1.5">
-                  <ImageIcon size={24} />
-                  <span className="text-xs font-medium text-slate-500">Belum ada thumbnail</span>
+                <div className="space-y-1.5">
+                  <div className="aspect-[16/9] w-full rounded-xl overflow-hidden border border-dashed border-slate-300 bg-slate-100">
+                    <img
+                      src={DEFAULT_ARTICLE_THUMBNAIL}
+                      alt="Thumbnail Default SATU HW"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    Menggunakan thumbnail default SATU HW (tampil otomatis jika kosong/rusak)
+                  </p>
                 </div>
               )}
 
@@ -1105,7 +1118,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
               <tbody className="divide-y divide-slate-100 text-xs">
                 {paginatedArticles.map((art, idx) => {
                   const rowNum = (currentPage - 1) * ITEMS_PER_PAGE + idx + 1;
-                  const thumb = resolveArticleImageUrl(art.thumbnail_url);
+                  const thumb = getArticleThumbnailSrc(art.thumbnail_url);
                   const isKwardaSubmission = isKwardaSubmittedArticle(art);
                   return (
                     <tr
@@ -1119,19 +1132,15 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                       <td className="py-3 px-3 text-center font-mono text-slate-500 tabular-nums">{rowNum}</td>
                       <td className="py-3 px-3">
                         <div className="w-20 aspect-[16/9] rounded-lg overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={art.judul}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-slate-400">
-                              <Newspaper size={14} />
-                            </div>
-                          )}
+                          <img
+                            key={thumb}
+                            src={thumb}
+                            alt={art.judul}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
                       </td>
                       <td className="py-3 px-3 max-w-md min-w-0">
@@ -1278,7 +1287,7 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
           <div className="xl:hidden p-3 sm:p-4 bg-slate-50/50 grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-3.5">
             {paginatedArticles.map((art, idx) => {
               const rowNum = (currentPage - 1) * ITEMS_PER_PAGE + idx + 1;
-              const thumb = resolveArticleImageUrl(art.thumbnail_url);
+              const thumb = getArticleThumbnailSrc(art.thumbnail_url);
               const isKwardaSubmission = isKwardaSubmittedArticle(art);
               return (
                 <div
@@ -1291,19 +1300,15 @@ export const AdminArticleManager: React.FC<AdminArticleManagerProps> = ({
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-24 sm:w-28 aspect-[16/10] rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80 shrink-0">
-                      {thumb ? (
-                        <img
-                          src={thumb}
-                          alt={art.judul}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-400">
-                          <Newspaper size={18} />
-                        </div>
-                      )}
+                      <img
+                        key={thumb}
+                        src={thumb}
+                        alt={art.judul}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1631,7 +1636,7 @@ const ArticlePreviewModal: React.FC<{
   onReturnToDraft?: () => void;
   onEdit?: () => void;
 }> = ({ article, onClose, isBusy = false, onApprove, onReturnToDraft, onEdit }) => {
-  const thumb = resolveArticleImageUrl(article.thumbnail_url);
+  const thumb = getArticleThumbnailSrc(article.thumbnail_url);
   const safeHtml = sanitizeArticleHtml(article.isi_artikel);
 
   return (
@@ -1684,16 +1689,16 @@ const ArticlePreviewModal: React.FC<{
             </div>
           </div>
 
-          {thumb && (
-            <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
-              <img
-                src={thumb}
-                alt={article.judul}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            </div>
-          )}
+          <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
+            <img
+              key={thumb}
+              src={thumb}
+              alt={article.judul}
+              referrerPolicy="no-referrer"
+              onError={(e) => applyArticleThumbnailFallback(e.currentTarget)}
+              className="w-full h-full object-cover"
+            />
+          </div>
 
           <div
             className="article-prose"

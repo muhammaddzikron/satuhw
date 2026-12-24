@@ -13,7 +13,9 @@ import {
 import { Article } from '../types';
 import { articleService } from '../services/articleService';
 import {
+  DEFAULT_ARTICLE_THUMBNAIL,
   applyArticleSeoMeta,
+  applyArticleThumbnailFallback,
   formatArticleDate,
   formatArticleViews,
   generateArticleExcerpt,
@@ -26,24 +28,26 @@ const ListThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) =>
   const [failed, setFailed] = useState(false);
   const resolved = resolveArticleImageUrl(src);
 
-  if (!resolved || failed) {
-    return (
-      <div className="w-full h-full bg-gradient-to-br from-emerald-900 via-teal-800 to-sky-900 flex flex-col items-center justify-center p-6 text-center">
-        <Newspaper size={28} className="text-emerald-200/90 mb-2" />
-        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100/80">
-          SATU HW News
-        </span>
-      </div>
-    );
-  }
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
+  const effectiveSrc = !resolved || failed ? DEFAULT_ARTICLE_THUMBNAIL : resolved;
 
   return (
     <img
-      src={resolved}
+      key={effectiveSrc}
+      src={effectiveSrc}
       alt={alt}
       loading="lazy"
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={(e) => {
+        if (resolved && !failed) {
+          setFailed(true);
+        } else {
+          applyArticleThumbnailFallback(e.currentTarget);
+        }
+      }}
       className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
     />
   );
