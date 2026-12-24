@@ -304,13 +304,20 @@ export const articleService = {
   },
 
   /**
-   * Downloads an external thumbnail URL (via SSRF-safe server proxy + CORS/image-proxy fallbacks),
-   * normalizes & compresses it to JPEG/PNG/WEBP <= 5MB, and uploads it to Google Drive
-   * inside SATU_HW/ARTIKEL_BERITA/THUMBNAIL.
+   * Downloads an external thumbnail URL using a browser-first + proxy fallback chain:
+   * 1) Browser direct CORS fetch on www/apex/same-origin variants (with cache: 'no-store' to avoid opaque <img> cache poisoning, skipping 308 apex redirects that drop CORS headers),
+   * 2) Browser HTMLImageElement (crossOrigin='anonymous') -> canvas export,
+   * 3) Same-origin SSRF-safe server proxy (/api/article-image-proxy),
+   * 4) Public image proxies (images.weserv.nl / wsrv.nl),
+   * 5) Google Apps Script UrlFetchApp fallback (if deployed).
+   * Then compresses cleanly to JPEG/PNG/WEBP <= 5MB and uploads to Google Drive (SATU_HW/ARTIKEL_BERITA/THUMBNAIL).
    */
   async migrateThumbnailUrlToDrive(
     rawImageUrl: string,
-    nameHint?: string
+    nameHint?: string,
+    options?: {
+      mirrorOrigin?: string;
+    }
   ): Promise<UploadArticleImageResult> {
     const cleanUrl = String(rawImageUrl || '').trim();
     if (!cleanUrl) {
@@ -351,7 +358,6 @@ export const articleService = {
       // Guarantee MIME accepted by Apps Script (jpeg/png/webp only)
       const mimeOut = (base64Data.split(';base64,')[0].split(':')[1] || '').toLowerCase();
       if (!ALLOWED_UPLOAD_MIMES.has(mimeOut)) {
-        // Re-encode via canvas to JPEG
         base64Data = await new Promise<string>((resolve, reject) => {
           const img = new Image();
           img.onload = () => {
@@ -427,48 +433,72 @@ export const articleService = {
       throw new Error('URL thumbnail tidak valid (harus diawali http:// atau https://).');
     }
 
-    // Case 2: Fetch external image through resilient multi-tier proxy chain
-    const strippedProto = cleanUrl.replace(/^https?:\/\//i, '');
-    const candidates: Array<{ label: string; url: string; timeoutMs: number }> = [
-      {
-        label: 'proxy-server',
-        url: `/api/article-image-proxy?url=${encodeURIComponent(cleanUrl)}`,
-        timeoutMs: 16000
-      },
-      {
-        label: 'direct-cors',
-        url: cleanUrl,
-        timeoutMs: 8000
-      },
-      {
-        label: 'weserv',
-        url: `https://images.weserv.nl/?url=${encodeURIComponent(strippedProto)}&output=jpg&q=85`,
-        timeoutMs: 12000
-      },
-      {
-        label: 'wsrv',
-        url: `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}&output=jpg&q=85`,
-        timeoutMs: 12000
-      }
-    ];
+    // Build smart URL variants (handling apex -> www 308 redirects, same-origin, and optional mirror origin)
+    const buildDirectVariants = (rawUrl: string): string[] => {
+      const variants: string[] = [];
+      const addUnique = (u: string) => {
+        if (u && !variants.includes(u)) variants.push(u);
+      };
 
-    let downloadedBlob: Blob | null = null;
-    let lastDownloadError = '';
-
-    for (const candidate of candidates) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), candidate.timeoutMs);
       try {
-        const resp = await fetch(candidate.url, {
+        const parsed = new URL(rawUrl);
+        const mirror = String(options?.mirrorOrigin || '').trim().replace(/\/+$/, '');
+        if (mirror && isSafeHttpUrl(mirror)) {
+          addUnique(`${mirror}${parsed.pathname}${parsed.search}`);
+        }
+
+        // If user is currently viewing the same site (with or without www), prefer same-origin relative path first
+        if (typeof window !== 'undefined' && window.location?.hostname) {
+          const curHost = window.location.hostname.toLowerCase().replace(/^www\./, '');
+          const imgHost = parsed.hostname.toLowerCase().replace(/^www\./, '');
+          if (curHost && curHost === imgHost) {
+            addUnique(`${window.location.origin}${parsed.pathname}${parsed.search}`);
+          }
+        }
+
+        // Prefer www. variant before apex to avoid 308 redirect without CORS headers (e.g. hwjateng.com -> www.hwjateng.com)
+        if (!parsed.hostname.toLowerCase().startsWith('www.') && parsed.hostname.includes('.')) {
+          const wwwUrl = new URL(rawUrl);
+          wwwUrl.hostname = `www.${parsed.hostname}`;
+          addUnique(wwwUrl.toString());
+        }
+
+        addUnique(rawUrl);
+
+        if (parsed.hostname.toLowerCase().startsWith('www.')) {
+          const apexUrl = new URL(rawUrl);
+          apexUrl.hostname = parsed.hostname.replace(/^www\./i, '');
+          addUnique(apexUrl.toString());
+        }
+      } catch {
+        addUnique(rawUrl);
+      }
+
+      return variants;
+    };
+
+    const directVariants = buildDirectVariants(cleanUrl);
+
+    const tryFetchBlob = async (
+      fetchUrl: string,
+      timeoutMs: number,
+      isProxyServer = false
+    ): Promise<{ blob: Blob | null; error?: string }> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const resp = await fetch(fetchUrl, {
           method: 'GET',
-          signal: controller.signal,
-          credentials: 'omit'
+          mode: 'cors',
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: controller.signal
         });
         clearTimeout(timer);
 
         if (!resp.ok) {
           let errText = `HTTP ${resp.status}`;
-          if (candidate.label === 'proxy-server') {
+          if (isProxyServer) {
             try {
               const jsonErr = await resp.json();
               if (jsonErr?.error) errText = String(jsonErr.error);
@@ -476,25 +506,155 @@ export const articleService = {
               // ignore non-JSON
             }
           }
-          lastDownloadError = errText;
-          continue;
+          return { blob: null, error: errText };
         }
 
         const ct = String(resp.headers.get('content-type') || '').toLowerCase();
         if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('image/svg')) {
-          lastDownloadError = `Format respons bukan gambar (${ct || 'unknown'})`;
-          continue;
+          return { blob: null, error: `Respons bukan file gambar (${ct || 'unknown'})` };
         }
 
         const blob = await resp.blob();
         if (blob.size > 0 && blob.size <= 10 * 1024 * 1024) {
-          downloadedBlob = blob;
-          break;
+          return { blob };
         }
-        lastDownloadError = blob.size === 0 ? 'File gambar kosong (0 byte).' : 'Ukuran gambar melebihi 10MB.';
+        return {
+          blob: null,
+          error: blob.size === 0 ? 'File gambar kosong (0 byte).' : 'Ukuran gambar melebihi 10MB.'
+        };
       } catch (err: any) {
         clearTimeout(timer);
-        lastDownloadError = err?.name === 'AbortError' ? 'Waktu unduh habis (timeout).' : (err?.message || 'Gagal mengunduh gambar.');
+        return {
+          blob: null,
+          error:
+            err?.name === 'AbortError'
+              ? 'Waktu unduh habis (timeout).'
+              : err?.message || 'Gagal mengunduh gambar (CORS/jaringan).'
+        };
+      }
+    };
+
+    const tryCanvasLoad = (imgUrl: string, timeoutMs = 9000): Promise<string | null> => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return Promise.resolve(null);
+      }
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
+        const timer = setTimeout(() => {
+          img.src = '';
+          resolve(null);
+        }, timeoutMs);
+
+        img.onload = () => {
+          clearTimeout(timer);
+          try {
+            const maxDim = 1280;
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (!w || !h) {
+              resolve(null);
+              return;
+            }
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) {
+                h = Math.max(1, Math.round((h * maxDim) / w));
+                w = maxDim;
+              } else {
+                w = Math.max(1, Math.round((w * maxDim) / h));
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(null);
+              return;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            resolve(dataUrl.startsWith('data:image/jpeg;base64,') ? dataUrl : null);
+          } catch {
+            // Tainted canvas (no ACAO header from remote host)
+            resolve(null);
+          }
+        };
+
+        img.onerror = () => {
+          clearTimeout(timer);
+          resolve(null);
+        };
+
+        // Append cache-buster so Chrome doesn't reuse a cached no-cors <img> response
+        const sep = imgUrl.includes('?') ? '&' : '?';
+        img.src = `${imgUrl}${sep}_cors_cb=${Date.now()}`;
+      });
+    };
+
+    let downloadedBlob: Blob | null = null;
+    let originError = '';
+    let browserCorsBlocked = false;
+
+    // Stage 1: Direct browser CORS fetch (uses user's real browser IP — bypasses Vercel/Cloudflare datacenter firewall!)
+    for (const variantUrl of directVariants) {
+      const res = await tryFetchBlob(variantUrl, 10000, false);
+      if (res.blob) {
+        downloadedBlob = res.blob;
+        break;
+      }
+      if (res.error && /failed to fetch|cors|network/i.test(res.error)) {
+        browserCorsBlocked = true;
+      }
+    }
+
+    // Stage 2: Browser <img> crossOrigin="anonymous" -> canvas export
+    if (!downloadedBlob) {
+      for (const variantUrl of directVariants) {
+        const canvasDataUrl = await tryCanvasLoad(variantUrl, 8000);
+        if (canvasDataUrl) {
+          return uploadNormalizedBase64(canvasDataUrl, `${cleanHint}.jpg`);
+        }
+      }
+    }
+
+    // Stage 3: Same-origin SSRF-safe server proxy (/api/article-image-proxy)
+    if (!downloadedBlob) {
+      const proxyTargets = directVariants.slice(0, 2);
+      for (const targetUrl of proxyTargets) {
+        const res = await tryFetchBlob(
+          `/api/article-image-proxy?url=${encodeURIComponent(targetUrl)}`,
+          15000,
+          true
+        );
+        if (res.blob) {
+          downloadedBlob = res.blob;
+          break;
+        }
+        if (res.error && !originError) {
+          originError = res.error;
+        }
+      }
+    }
+
+    // Stage 4: Public image proxies (weserv / wsrv)
+    if (!downloadedBlob) {
+      const primaryUrl = directVariants[0] || cleanUrl;
+      const strippedProto = primaryUrl.replace(/^https?:\/\//i, '');
+      const publicProxies = [
+        `https://images.weserv.nl/?url=${encodeURIComponent(strippedProto)}&output=jpg&q=85`,
+        `https://wsrv.nl/?url=${encodeURIComponent(primaryUrl)}&output=jpg&q=85`
+      ];
+      for (const proxyUrl of publicProxies) {
+        const res = await tryFetchBlob(proxyUrl, 10000, false);
+        if (res.blob) {
+          downloadedBlob = res.blob;
+          break;
+        }
       }
     }
 
@@ -503,12 +663,13 @@ export const articleService = {
       return uploadNormalizedBase64(dataUrl, fileName);
     }
 
-    // Case 3: Final fallback via Google Apps Script UrlFetchApp (works if latest Code.gs is deployed)
+    // Stage 5: Final fallback via Google Apps Script UrlFetchApp (if latest Code.gs is deployed)
     try {
+      const primaryUrl = directVariants[0] || cleanUrl;
       const gasRes = await postSheetsApi(
         {
           action: 'uploadArticleImageFromUrl',
-          imageUrl: cleanUrl,
+          imageUrl: primaryUrl,
           category: 'thumbnail',
           nameHint: nameHint || cleanHint
         },
@@ -523,8 +684,17 @@ export const articleService = {
       // Ignore if GAS doesn't yet have uploadArticleImageFromUrl deployed
     }
 
+    if (originError && /403|firewall/i.test(originError)) {
+      throw new Error(
+        `${originError}${browserCorsBlocked ? ' & diblokir CORS browser' : ''}. Gunakan "Upload Folder/File" atau "Upload Manual".`
+      );
+    }
+
     throw new Error(
-      lastDownloadError || 'Gambar thumbnail tidak dapat diakses dari server asalnya (404/diblokir/timeout).'
+      originError ||
+        (browserCorsBlocked
+          ? 'Server gambar memblokir akses CORS/unduhan otomatis. Gunakan "Upload Folder/File" atau "Upload Manual".'
+          : 'Gambar thumbnail tidak dapat diunduh dari server asalnya.')
     );
   },
 
@@ -537,6 +707,7 @@ export const articleService = {
     options?: {
       dedupCache?: Map<string, UploadArticleImageResult>;
       reuseIdenticalUrl?: boolean;
+      mirrorOrigin?: string;
     }
   ): Promise<{
     article: Article;
@@ -552,7 +723,7 @@ export const articleService = {
       throw new Error('Thumbnail artikel ini sudah tersimpan di Google Drive.');
     }
 
-    const cacheKey = rawThumb.trim();
+    const cacheKey = `${options?.mirrorOrigin || ''}|${rawThumb.trim()}`;
     const shouldReuse = Boolean(options?.reuseIdenticalUrl && options?.dedupCache);
     let driveResult: UploadArticleImageResult;
     let reusedCache = false;
@@ -561,7 +732,9 @@ export const articleService = {
       driveResult = options!.dedupCache!.get(cacheKey)!;
       reusedCache = true;
     } else {
-      driveResult = await this.migrateThumbnailUrlToDrive(rawThumb, article.slug || article.judul);
+      driveResult = await this.migrateThumbnailUrlToDrive(rawThumb, article.slug || article.judul, {
+        mirrorOrigin: options?.mirrorOrigin
+      });
       if (options?.dedupCache) {
         options.dedupCache.set(cacheKey, driveResult);
       }
@@ -585,6 +758,40 @@ export const articleService = {
       driveResult,
       synced,
       reusedCache
+    };
+  },
+
+  /**
+   * Uploads a local image File directly to Google Drive and updates the article's thumbnail & meta_image
+   * in Google Spreadsheet (used by Manual Upload & Batch Folder Auto-Match tools).
+   */
+  async uploadArticleThumbnailFileAndSave(
+    article: Article,
+    file: File
+  ): Promise<{
+    article: Article;
+    driveResult: UploadArticleImageResult;
+    synced: boolean;
+  }> {
+    const driveResult = await this.uploadArticleImage(file, 'thumbnail', article.slug || article.judul || file.name);
+    const rawThumb = String(article.thumbnail_url || '').trim();
+    const currentMetaImg = String(article.meta_image || '').trim();
+    const shouldUpdateMeta =
+      !currentMetaImg ||
+      currentMetaImg === rawThumb ||
+      !isArticleThumbnailInDrive(currentMetaImg, null);
+
+    const { article: savedArticle, synced } = await this.saveArticle({
+      ...article,
+      thumbnail_url: driveResult.url,
+      thumbnail_drive_id: driveResult.fileId,
+      meta_image: shouldUpdateMeta ? driveResult.url : currentMetaImg
+    });
+
+    return {
+      article: savedArticle,
+      driveResult,
+      synced
     };
   },
 

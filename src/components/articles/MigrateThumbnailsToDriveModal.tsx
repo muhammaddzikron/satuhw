@@ -4,12 +4,15 @@ import {
   CheckCircle2,
   CloudUpload,
   ExternalLink,
+  FolderUp,
+  Globe,
   HardDrive,
   Image as ImageIcon,
   Loader2,
   RefreshCw,
   Search,
   Square,
+  Upload,
   X
 } from 'lucide-react';
 import { Article } from '../../types';
@@ -17,6 +20,7 @@ import { articleService, UploadArticleImageResult } from '../../services/article
 import {
   getExternalImageHost,
   isArticleThumbnailInDrive,
+  isSafeHttpUrl,
   needsThumbnailDriveMigration,
   resolveArticleImageUrl
 } from '../../utils/articleUtils';
@@ -33,8 +37,32 @@ interface MigrateThumbnailsToDriveModalProps {
 type ItemRunState =
   | { status: 'idle' }
   | { status: 'processing' }
-  | { status: 'done'; driveUrl: string; reusedCache?: boolean }
+  | { status: 'done'; driveUrl: string; reusedCache?: boolean; sourceLabel?: string }
   | { status: 'error'; message: string };
+
+function extractFilenameFromUrl(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const last = segments[segments.length - 1] || '';
+    return decodeURIComponent(last).trim().toLowerCase();
+  } catch {
+    const clean = trimmed.split('?')[0].split('#')[0];
+    const parts = clean.split('/').filter(Boolean);
+    return (parts[parts.length - 1] || '').trim().toLowerCase();
+  }
+}
+
+function normalizeImageStem(filename: string): string {
+  return filename
+    .toLowerCase()
+    .replace(/\.[^/.]+$/, '')
+    .replace(/-scaled$/i, '')
+    .replace(/-\d+x\d+$/i, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
 
 export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveModalProps> = ({
   articles,
@@ -44,13 +72,16 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
   showToast
 }) => {
   const cancelRef = useRef(false);
+  const batchFilesInputRef = useRef<HTMLInputElement | null>(null);
+  const batchFolderInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Snapshot the initial list of articles that need migration so newly migrated items remain visible with green status
   const [migratedSnapshotMap, setMigratedSnapshotMap] = useState<Record<string, Article>>({});
   const [itemStates, setItemStates] = useState<Record<string, ItemRunState>>({});
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'pending' | 'drive'>('pending');
   const [reuseIdenticalUrl, setReuseIdenticalUrl] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [mirrorOrigin, setMirrorOrigin] = useState('');
 
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState<{
@@ -65,7 +96,6 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
   updateApiUrlFromStorage();
   const isApiReady = IS_API_VALID;
 
-  // Classify articles (preserving items migrated during this session inside the pending tab so admin sees results)
   const summary = useMemo(() => {
     let externalCount = 0;
     let inDriveCount = 0;
@@ -92,7 +122,6 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
     };
   }, [articles]);
 
-  // Items displayed in "Perlu Dipindahkan" include currently-external articles plus those just migrated in this modal session
   const pendingList = useMemo(() => {
     const map = new Map<string, Article>();
     articles.forEach((art) => {
@@ -177,6 +206,28 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
     setSelectedIds(new Set(failedIds));
   };
 
+  const markArticleSuccess = (artId: string, updatedArticle: Article, driveUrl: string, reusedCache = false, sourceLabel?: string) => {
+    setItemStates((prev) => ({
+      ...prev,
+      [artId]: {
+        status: 'done',
+        driveUrl,
+        reusedCache,
+        sourceLabel
+      }
+    }));
+    setMigratedSnapshotMap((prev) => ({
+      ...prev,
+      [artId]: updatedArticle
+    }));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(artId);
+      return next;
+    });
+    onArticleUpdated(updatedArticle);
+  };
+
   const runMigration = async (targetIds: string[]) => {
     if (isRunning) return;
     updateApiUrlFromStorage();
@@ -185,6 +236,12 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
         'error',
         'URL Google Spreadsheet/Drive Web App belum dikonfigurasi. Atur terlebih dahulu di menu Pengaturan.'
       );
+      return;
+    }
+
+    const cleanMirror = mirrorOrigin.trim();
+    if (cleanMirror && !isSafeHttpUrl(cleanMirror)) {
+      showToast('error', 'URL Domain Pengganti / Mirror tidak valid. Harus diawali https:// atau http://.');
       return;
     }
 
@@ -241,27 +298,11 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
       try {
         const result = await articleService.migrateArticleThumbnailToDrive(art, {
           dedupCache,
-          reuseIdenticalUrl
+          reuseIdenticalUrl,
+          mirrorOrigin: cleanMirror || undefined
         });
         succeeded++;
-        setItemStates((prev) => ({
-          ...prev,
-          [art.id]: {
-            status: 'done',
-            driveUrl: result.driveResult.url,
-            reusedCache: result.reusedCache
-          }
-        }));
-        setMigratedSnapshotMap((prev) => ({
-          ...prev,
-          [art.id]: result.article
-        }));
-        setSelectedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(art.id);
-          return next;
-        });
-        onArticleUpdated(result.article);
+        markArticleSuccess(art.id, result.article, result.driveResult.url, result.reusedCache);
       } catch (err: any) {
         failed++;
         setItemStates((prev) => ({
@@ -314,11 +355,199 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
     } else if (succeeded > 0 && failed > 0) {
       showToast(
         'info',
-        `${succeeded} thumbnail berhasil dipindahkan ke Google Drive, ${failed} gagal. Anda bisa klik "Coba Ulang Gagal".`
+        `${succeeded} thumbnail berhasil dipindahkan ke Google Drive, ${failed} gagal. Anda bisa coba ulang atau upload manual.`
       );
     } else if (failed > 0) {
-      showToast('error', `Gagal memindahkan ${failed} thumbnail. Periksa pesan error di daftar untuk detailnya.`);
+      showToast(
+        'error',
+        `Gagal mengunduh otomatis (${failed} artikel). Anda dapat menggunakan tombol "Upload Folder/File" atau "Upload" di tiap baris.`
+      );
     }
+  };
+
+  /**
+   * Uploads a single local image file directly to Google Drive for a specific article.
+   */
+  const handleManualSingleUpload = async (art: Article, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isRunning) return;
+
+    updateApiUrlFromStorage();
+    if (!IS_API_VALID) {
+      showToast('error', 'URL Google Spreadsheet/Drive Web App belum dikonfigurasi.');
+      return;
+    }
+
+    setItemStates((prev) => ({
+      ...prev,
+      [art.id]: { status: 'processing' }
+    }));
+
+    try {
+      const result = await articleService.uploadArticleThumbnailFileAndSave(art, file);
+      markArticleSuccess(art.id, result.article, result.driveResult.url, false, 'Upload manual');
+      showToast('success', `Thumbnail "${art.judul}" berhasil diunggah ke Google Drive & tersinkron.`);
+      await onCompleted(1);
+    } catch (err: any) {
+      setItemStates((prev) => ({
+        ...prev,
+        [art.id]: {
+          status: 'error',
+          message: err?.message || 'Gagal mengunggah thumbnail manual ke Google Drive.'
+        }
+      }));
+      showToast('error', err?.message || 'Gagal mengunggah thumbnail manual ke Google Drive.');
+    }
+  };
+
+  /**
+   * Auto-matches selected local image files (or an entire WordPress uploads folder) against
+   * pending external thumbnail filenames and uploads all matched thumbnails to Google Drive.
+   */
+  const handleBatchLocalFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFiles: File[] = e.target.files ? Array.from<File>(e.target.files) : [];
+    const fileList = rawFiles.filter(
+      (f) =>
+        /\.(jpe?g|png|webp)$/i.test(f.name) ||
+        ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(f.type.toLowerCase())
+    );
+    e.target.value = '';
+    if (fileList.length === 0 || isRunning) {
+      if (fileList.length === 0) {
+        showToast('info', 'Tidak ada file gambar JPG/PNG/WEBP yang dipilih.');
+      }
+      return;
+    }
+
+    updateApiUrlFromStorage();
+    if (!IS_API_VALID) {
+      showToast('error', 'URL Google Spreadsheet/Drive Web App belum dikonfigurasi.');
+      return;
+    }
+
+    // Build lookup maps by exact lowercase filename and normalized stem
+    const exactMap = new Map<string, File>();
+    const stemMap = new Map<string, File>();
+    fileList.forEach((file) => {
+      const lower = file.name.trim().toLowerCase();
+      if (!exactMap.has(lower)) exactMap.set(lower, file);
+      const stem = normalizeImageStem(lower);
+      if (stem && !stemMap.has(stem)) stemMap.set(stem, file);
+    });
+
+    const pendingTargets = articles.filter(
+      (art) => needsThumbnailDriveMigration(art) && itemStates[art.id]?.status !== 'done'
+    );
+
+    const matchedPairs: Array<{ article: Article; file: File }> = [];
+    pendingTargets.forEach((art) => {
+      const urlFilename = extractFilenameFromUrl(art.thumbnail_url);
+      if (!urlFilename) return;
+      const exactMatch = exactMap.get(urlFilename);
+      if (exactMatch) {
+        matchedPairs.push({ article: art, file: exactMatch });
+        return;
+      }
+      const stem = normalizeImageStem(urlFilename);
+      const stemMatch = stem ? stemMap.get(stem) : undefined;
+      if (stemMatch) {
+        matchedPairs.push({ article: art, file: stemMatch });
+      }
+    });
+
+    if (matchedPairs.length === 0) {
+      showToast(
+        'info',
+        `Dari ${fileList.length} file yang dipilih, tidak ada nama file yang cocok dengan URL thumbnail artikel yang tersisa.`
+      );
+      return;
+    }
+
+    cancelRef.current = false;
+    setIsRunning(true);
+    setViewMode('pending');
+
+    let succeeded = 0;
+    let failed = 0;
+    let done = 0;
+    let cancelled = false;
+
+    setProgress({
+      done: 0,
+      total: matchedPairs.length,
+      currentTitle: matchedPairs[0]?.article.judul || '',
+      succeeded: 0,
+      failed: 0,
+      cancelled: false
+    });
+
+    for (let i = 0; i < matchedPairs.length; i++) {
+      if (cancelRef.current) {
+        cancelled = true;
+        break;
+      }
+      const { article: art, file } = matchedPairs[i];
+      setProgress({
+        done,
+        total: matchedPairs.length,
+        currentTitle: `${art.judul} (${file.name})`,
+        succeeded,
+        failed,
+        cancelled: false
+      });
+      setItemStates((prev) => ({
+        ...prev,
+        [art.id]: { status: 'processing' }
+      }));
+
+      try {
+        const result = await articleService.uploadArticleThumbnailFileAndSave(art, file);
+        succeeded++;
+        markArticleSuccess(art.id, result.article, result.driveResult.url, false, `Cocok file: ${file.name}`);
+      } catch (err: any) {
+        failed++;
+        setItemStates((prev) => ({
+          ...prev,
+          [art.id]: {
+            status: 'error',
+            message: err?.message || 'Gagal mengunggah file lokal ke Google Drive.'
+          }
+        }));
+      }
+
+      done++;
+      setProgress({
+        done,
+        total: matchedPairs.length,
+        currentTitle: matchedPairs[i + 1]?.article.judul || art.judul,
+        succeeded,
+        failed,
+        cancelled: false
+      });
+    }
+
+    setProgress((prev) =>
+      prev
+        ? {
+            ...prev,
+            done,
+            succeeded,
+            failed,
+            cancelled
+          }
+        : null
+    );
+    setIsRunning(false);
+
+    if (succeeded > 0) {
+      await onCompleted(succeeded);
+    }
+
+    showToast(
+      succeeded > 0 ? 'success' : 'error',
+      `Auto-cocokkan selesai: ${succeeded} thumbnail berhasil diunggah ke Google Drive${failed > 0 ? `, ${failed} gagal` : ''}.`
+    );
   };
 
   const handleStop = () => {
@@ -372,9 +601,27 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
           </button>
         </div>
 
+        {/* Hidden batch file & folder inputs */}
+        <input
+          ref={batchFilesInputRef}
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          className="hidden"
+          onChange={handleBatchLocalFiles}
+        />
+        <input
+          ref={batchFolderInputRef}
+          type="file"
+          multiple
+          {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          className="hidden"
+          onChange={handleBatchLocalFiles}
+        />
+
         {/* Body */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
-          {/* API Warning */}
           {!isApiReady && (
             <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
               <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" />
@@ -447,7 +694,65 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
             </div>
           )}
 
-          {/* Tabs + Search + Selection Controls */}
+          {/* Local Auto-Match & Advanced Mirror Bar (helpful when origin server blocks automated fetch with Firewall/CORS) */}
+          {viewMode === 'pending' && summary.externalCount > 0 && (
+            <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-sky-950">
+                  <p className="font-bold">Alternatif Jika Server Asal Memblokir Unduhan Otomatis (403 / CORS)</p>
+                  <p className="text-[11px] text-sky-800/90 mt-0.5">
+                    Pilih folder <span className="font-mono">wp-content/uploads</span> atau kumpulan file gambar lokal untuk dicocokkan otomatis berdasarkan nama file, atau klik <strong>Upload</strong> pada tiap baris.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isRunning || !isApiReady}
+                    onClick={() => batchFolderInputRef.current?.click()}
+                    className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 disabled:opacity-50 text-white rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FolderUp size={13} />
+                    <span>Upload Folder (Auto-Cocokkan)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isRunning || !isApiReady}
+                    onClick={() => batchFilesInputRef.current?.click()}
+                    className="px-3 py-1.5 bg-white hover:bg-sky-100 border border-sky-300 disabled:opacity-50 text-sky-900 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Upload size={13} />
+                    <span>Pilih Banyak File</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvanced((v) => !v)}
+                    className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Globe size={12} />
+                    <span>{showAdvanced ? 'Tutup Mirror' : 'Mirror Domain'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {showAdvanced && (
+                <div className="pt-2 border-t border-sky-200/70 flex flex-col sm:flex-row sm:items-center gap-2">
+                  <label className="text-[11px] font-semibold text-sky-900 shrink-0">
+                    URL Origin / Mirror Pengganti (Opsional):
+                  </label>
+                  <input
+                    type="url"
+                    value={mirrorOrigin}
+                    disabled={isRunning}
+                    onChange={(e) => setMirrorOrigin(e.target.value)}
+                    placeholder="Contoh: https://wp.hwjateng.com (mengganti domain saat mengunduh)"
+                    className="flex-1 px-3 py-1.5 text-xs bg-white border border-sky-200 rounded-lg outline-none focus:border-sky-500"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tabs + Search */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl w-fit">
               <button
@@ -553,7 +858,7 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
               )}
             </div>
           ) : (
-            <div className="border border-slate-200/90 rounded-2xl divide-y divide-slate-100 max-h-[42vh] overflow-y-auto">
+            <div className="border border-slate-200/90 rounded-2xl divide-y divide-slate-100 max-h-[38vh] overflow-y-auto">
               {filteredList.map((art) => {
                 const st: ItemRunState = itemStates[art.id] || { status: 'idle' };
                 const isDone = st.status === 'done' || isArticleThumbnailInDrive(art.thumbnail_url, art.thumbnail_drive_id);
@@ -617,14 +922,14 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
                           Gagal: {st.message}
                         </p>
                       )}
-                      {st.status === 'done' && st.reusedCache && (
+                      {st.status === 'done' && (st.reusedCache || st.sourceLabel) && (
                         <p className="text-[11px] text-emerald-700">
-                          Menggunakan file Drive yang sama dari URL thumbnail identik.
+                          {st.sourceLabel || 'Menggunakan file Drive yang sama dari URL thumbnail identik.'}
                         </p>
                       )}
                     </div>
 
-                    {/* Status Badge */}
+                    {/* Status Badge & Per-row Manual Upload */}
                     <div className="shrink-0 flex items-center gap-1.5">
                       {st.status === 'processing' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-100 text-teal-800 text-[11px] font-bold">
@@ -643,15 +948,33 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
                           <span>Di Drive</span>
                           <ExternalLink size={11} />
                         </a>
-                      ) : st.status === 'error' ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-bold">
-                          <AlertCircle size={12} />
-                          <span>Gagal</span>
-                        </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
-                          URL Luar
-                        </span>
+                        <>
+                          {st.status === 'error' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-bold">
+                              <AlertCircle size={12} />
+                              <span>Gagal</span>
+                            </span>
+                          )}
+                          <label
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                              isRunning || !isApiReady
+                                ? 'opacity-40 pointer-events-none bg-slate-100 border-slate-200 text-slate-500'
+                                : 'bg-white hover:bg-emerald-50 border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 cursor-pointer'
+                            }`}
+                            title="Upload gambar pengganti langsung ke Google Drive untuk artikel ini"
+                          >
+                            <Upload size={11} />
+                            <span>Upload</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                              className="hidden"
+                              disabled={isRunning || !isApiReady}
+                              onChange={(e) => handleManualSingleUpload(art, e)}
+                            />
+                          </label>
+                        </>
                       )}
                     </div>
                   </div>
@@ -670,7 +993,9 @@ export const MigrateThumbnailsToDriveModal: React.FC<MigrateThumbnailsToDriveMod
                 <strong className="text-slate-900 tabular-nums">{selectablePendingIds.length}</strong> artikel siap pindah
               </span>
             ) : (
-              <span>Folder tujuan: <span className="font-mono text-slate-800">SATU_HW/ARTIKEL_BERITA/THUMBNAIL</span></span>
+              <span>
+                Folder tujuan: <span className="font-mono text-slate-800">SATU_HW/ARTIKEL_BERITA/THUMBNAIL</span>
+              </span>
             )}
           </div>
 

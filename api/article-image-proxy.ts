@@ -184,7 +184,11 @@ async function fetchExternalImageSafe(startUrl: string): Promise<{ buffer: Buffe
     }
 
     if (!upstream.ok) {
-      throw new Error(`Server gambar mengembalikan status HTTP ${upstream.status}.`);
+      const mitigated = upstream.headers.get('x-vercel-mitigated');
+      if (upstream.status === 403 && mitigated) {
+        throw new Error(`Server ${safeUrl.hostname} memblokir unduhan server (HTTP 403 Firewall).`);
+      }
+      throw new Error(`Server gambar (${safeUrl.hostname}) mengembalikan status HTTP ${upstream.status}.`);
     }
 
     const contentLength = Number(upstream.headers.get('content-length') || 0);
