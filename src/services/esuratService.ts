@@ -50,6 +50,7 @@ import {
   EsuratPengajuanStatus,
   EsuratTargetScope,
   extractGoogleDriveFolderId,
+  formatEsuratOrgCodes,
   formatOfficialLetterNumber,
   generatePengajuanNumber,
   getEsuratOrgCodeVariants,
@@ -59,6 +60,7 @@ import {
   monthToRoman,
   normalizeEsuratOrgCode,
   parseDateParts,
+  parseEsuratOrgCodes,
 } from '../types/esurat';
 
 const COL_MASUK = 'esurat_masuk';
@@ -374,8 +376,8 @@ function normalizeMasuk(r: Record<string, any>): EsuratMasuk {
     jenis_surat: sanitizeText(r.jenis_surat || 'Surat Umum', ESURAT_FIELD_LIMITS.SHORT_MAX),
     klasifikasi: parseKlasifikasi(r.klasifikasi),
     tahun: Number(r.tahun) || parseDateParts(tgl).year,
-    org_code_terkait: sanitizeText(r.org_code_terkait, 40),
-    org_name_terkait: sanitizeText(r.org_name_terkait, 200),
+    org_code_terkait: formatEsuratOrgCodes(sanitizeText(r.org_code_terkait, 1500)),
+    org_name_terkait: sanitizeText(r.org_name_terkait, 5000),
     ringkasan: sanitizeText(r.ringkasan, ESURAT_FIELD_LIMITS.TEXT_MAX),
     catatan: sanitizeText(r.catatan, ESURAT_FIELD_LIMITS.NOTE_MAX),
     drive_url: sanitizeUrl(r.drive_url),
@@ -406,8 +408,8 @@ function normalizeKeluar(r: Record<string, any>): EsuratKeluar {
     tahun: Number(r.tahun) || parts.year,
     tanggal_surat: tgl,
     tujuan: sanitizeText(r.tujuan, ESURAT_FIELD_LIMITS.TITLE_MAX),
-    org_code_terkait: sanitizeText(r.org_code_terkait, 40),
-    org_name_terkait: sanitizeText(r.org_name_terkait, 200),
+    org_code_terkait: formatEsuratOrgCodes(sanitizeText(r.org_code_terkait, 1500)),
+    org_name_terkait: sanitizeText(r.org_name_terkait, 5000),
     perihal: sanitizeText(r.perihal, ESURAT_FIELD_LIMITS.TITLE_MAX),
     jenis_surat: sanitizeText(r.jenis_surat || '', ESURAT_FIELD_LIMITS.SHORT_MAX),
     ringkasan: sanitizeText(r.ringkasan, ESURAT_FIELD_LIMITS.TEXT_MAX),
@@ -601,12 +603,19 @@ export function inferKeluarTargetScope(
   k: EsuratKeluar,
 ): { scope: EsuratTargetScope; orgCodes: string[]; orgNames: string[] } | null {
   if (!k || k.status !== 'terbit') return null;
-  const linkedCode = normalizeEsuratOrgCode(k.org_code_terkait || '');
-  if (linkedCode) {
+  const linkedCodes = parseEsuratOrgCodes(k.org_code_terkait);
+  if (linkedCodes.length > 0) {
+    const masterOrgs = getKwardaPtmaMasterList();
+    const linkedNames = linkedCodes.map((code) => {
+      const matched = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === code);
+      if (matched) return matched.name;
+      if (linkedCodes.length === 1 && k.org_name_terkait) return k.org_name_terkait;
+      return `Organisasi [${code}]`;
+    });
     return {
       scope: 'selected',
-      orgCodes: [linkedCode],
-      orgNames: k.org_name_terkait ? [k.org_name_terkait] : [],
+      orgCodes: linkedCodes,
+      orgNames: linkedNames,
     };
   }
   const t = String(k.tujuan || '').toLowerCase().replace(/[–—]/g, '-');
@@ -703,21 +712,23 @@ export function filterDistribusiForOrg(distribusi: EsuratDistribusi[], orgCode: 
 }
 
 function buildLinkedOrgLookup(keluarList: EsuratKeluar[]): {
-  byId: Map<string, { code: string; name: string }>;
-  byNomor: Map<string, { code: string; name: string }>;
+  byId: Map<string, { codes: string[]; names: string[] }>;
+  byNomor: Map<string, { codes: string[]; names: string[] }>;
 } {
-  const byId = new Map<string, { code: string; name: string }>();
-  const byNomor = new Map<string, { code: string; name: string }>();
+  const byId = new Map<string, { codes: string[]; names: string[] }>();
+  const byNomor = new Map<string, { codes: string[]; names: string[] }>();
   const masterOrgs = getKwardaPtmaMasterList();
   for (const k of keluarList) {
     if (!k) continue;
-    const code = normalizeEsuratOrgCode(k.org_code_terkait || '');
-    if (!code) continue;
-    const matchedOrg = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === code);
-    const entry = {
-      code,
-      name: String(k.org_name_terkait || matchedOrg?.name || `Organisasi [${code}]`).trim(),
-    };
+    const codes = parseEsuratOrgCodes(k.org_code_terkait);
+    if (codes.length === 0) continue;
+    const names = codes.map((code) => {
+      const matchedOrg = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === code);
+      if (matchedOrg) return matchedOrg.name;
+      if (codes.length === 1 && k.org_name_terkait) return String(k.org_name_terkait).trim();
+      return `Organisasi [${code}]`;
+    });
+    const entry = { codes, names };
     if (k.id) byId.set(String(k.id).trim(), entry);
     const normNomor = String(k.nomor_surat || '').trim().toLowerCase();
     if (normNomor && normNomor !== '(tanpa nomor)') {
@@ -739,21 +750,22 @@ export function applyLinkedOrgRestrictions(
     const linked =
       (d.surat_keluar_id ? byId.get(String(d.surat_keluar_id).trim()) : undefined) ||
       (d.nomor_surat ? byNomor.get(String(d.nomor_surat).trim().toLowerCase()) : undefined);
-    if (!linked) return d;
+    if (!linked || linked.codes.length === 0) return d;
     const currentCodes = Array.isArray(d.target_org_codes)
       ? d.target_org_codes.map((c) => normalizeEsuratOrgCode(c)).filter(Boolean)
       : [];
+    const linkedSet = new Set(linked.codes);
     const alreadyStrict =
       d.target_scope === 'selected' &&
-      currentCodes.length === 1 &&
-      currentCodes[0] === linked.code;
+      currentCodes.length === linked.codes.length &&
+      currentCodes.every((c) => linkedSet.has(c));
     if (alreadyStrict) return d;
     return {
       ...d,
       target_scope: 'selected',
-      target_org_codes: [linked.code],
-      target_org_names: [linked.name],
-      total_penerima: 1,
+      target_org_codes: linked.codes,
+      target_org_names: linked.names,
+      total_penerima: linked.codes.length,
     };
   });
 }
@@ -1524,7 +1536,7 @@ export async function saveEsuratKeluar(
     tahun,
     tanggal_surat: tgl,
     tujuan: input.tujuan,
-    org_code_terkait: normalizeEsuratOrgCode(input.org_code_terkait || ''),
+    org_code_terkait: formatEsuratOrgCodes(input.org_code_terkait || ''),
     org_name_terkait: input.org_name_terkait || '',
     perihal: input.perihal,
     jenis_surat: input.jenis_surat || '',
@@ -1570,14 +1582,23 @@ export async function saveEsuratKeluar(
     // queued for retry
   }
 
-  // Whenever Organisasi Terkait is selected on a letter, strictly scope any existing
-  // distribution rows to that single organization and remove stale recipients for other orgs.
-  if (rec.org_code_terkait) {
-    const linkedCode = normalizeEsuratOrgCode(rec.org_code_terkait);
+  // Whenever Organisasi Terkait (single or multi-checklist) is selected on a letter,
+  // strictly scope any existing distribution rows to those exact organizations
+  // and remove stale recipients belonging to any non-selected organization.
+  const linkedCodes = parseEsuratOrgCodes(rec.org_code_terkait);
+  if (linkedCodes.length > 0) {
+    const linkedCodeSet = new Set(linkedCodes);
     const masterOrgs = getKwardaPtmaMasterList();
-    const matchedOrg = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === linkedCode);
-    const linkedName = rec.org_name_terkait || matchedOrg?.name || `Organisasi [${linkedCode}]`;
-    const linkedType: 'Kwarda' | 'Qabilah PTMA' = matchedOrg?.type || 'Kwarda';
+    const linkedOrgs = linkedCodes.map((code) => {
+      const matchedOrg = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === code);
+      return {
+        code,
+        name:
+          matchedOrg?.name ||
+          (linkedCodes.length === 1 && rec.org_name_terkait ? rec.org_name_terkait : `Organisasi [${code}]`),
+        type: (matchedOrg?.type || 'Kwarda') as 'Kwarda' | 'Qabilah PTMA',
+      };
+    });
     const currentCache = getCachedEsuratBundle();
     const normNomor = String(rec.nomor_surat || '').trim().toLowerCase();
 
@@ -1607,9 +1628,9 @@ export async function saveEsuratKeluar(
           drive_url: rec.drive_url || d.drive_url,
           drive_file_name: rec.drive_file_name || d.drive_file_name,
           target_scope: 'selected',
-          target_org_codes: [linkedCode],
-          target_org_names: [linkedName],
-          total_penerima: 1,
+          target_org_codes: linkedOrgs.map((o) => o.code).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX),
+          target_org_names: linkedOrgs.map((o) => o.name).slice(0, ESURAT_FIELD_LIMITS.RECIPIENTS_MAX),
+          total_penerima: linkedOrgs.length,
           updated_at: ts,
         }),
       );
@@ -1621,33 +1642,35 @@ export async function saveEsuratKeluar(
 
       currentCache.penerima.forEach((p) => {
         if (distIdSet.has(p.distribusi_id) || p.surat_keluar_id === rec.id) {
-          if (normalizeEsuratOrgCode(p.org_code) !== linkedCode) {
+          if (!linkedCodeSet.has(normalizeEsuratOrgCode(p.org_code))) {
             stalePenIds.add(p.id);
           }
         }
       });
 
       updatedDists.forEach((d) => {
-        const penId = `${d.id}__${linkedCode}`;
-        const prev = existingPenById.get(penId);
-        keptRecipients.push(
-          normalizePenerima({
-            ...(prev || {}),
-            id: penId,
-            distribusi_id: d.id,
-            surat_keluar_id: rec.id,
-            nomor_surat: d.nomor_surat || rec.nomor_surat || '(Tanpa Nomor)',
-            org_code: linkedCode,
-            org_name: linkedName,
-            org_type: linkedType,
-            is_read: Boolean(prev?.is_read),
-            read_at: prev?.read_at || '',
-            read_by_id: prev?.read_by_id || '',
-            read_by_name: prev?.read_by_name || '',
-            created_at: prev?.created_at || ts,
-            updated_at: ts,
-          }),
-        );
+        linkedOrgs.forEach((linkedOrg) => {
+          const penId = `${d.id}__${linkedOrg.code}`;
+          const prev = existingPenById.get(penId);
+          keptRecipients.push(
+            normalizePenerima({
+              ...(prev || {}),
+              id: penId,
+              distribusi_id: d.id,
+              surat_keluar_id: rec.id,
+              nomor_surat: d.nomor_surat || rec.nomor_surat || '(Tanpa Nomor)',
+              org_code: linkedOrg.code,
+              org_name: linkedOrg.name,
+              org_type: linkedOrg.type,
+              is_read: Boolean(prev?.is_read),
+              read_at: prev?.read_at || '',
+              read_by_id: prev?.read_by_id || '',
+              read_by_name: prev?.read_by_name || '',
+              created_at: prev?.created_at || ts,
+              updated_at: ts,
+            }),
+          );
+        });
       });
 
       if (!isFirestoreQuotaPaused()) {
@@ -1655,7 +1678,7 @@ export async function saveEsuratKeluar(
           const penSnap = await getDocs(query(collection(db, COL_PENERIMA), where('surat_keluar_id', '==', rec.id)));
           penSnap.docs.forEach((pd) => {
             const pData = pd.data() as any;
-            if (normalizeEsuratOrgCode(pData?.org_code || '') !== linkedCode) {
+            if (!linkedCodeSet.has(normalizeEsuratOrgCode(pData?.org_code || ''))) {
               stalePenIds.add(pd.id);
               stalePenRefs.push(pd.ref);
             }
@@ -2001,20 +2024,24 @@ export async function distributeEsurat(params: {
   const ts = nowIso();
   const masterOrgs = getKwardaPtmaMasterList();
 
-  const linkedOrgCode = normalizeEsuratOrgCode(params.surat.org_code_terkait || '');
+  const linkedOrgCodes = parseEsuratOrgCodes(params.surat.org_code_terkait);
   let effectiveScope: EsuratTargetScope = params.target_scope;
   let targetOrgs: KwardaPtmaEntity[] = [];
-  if (linkedOrgCode) {
-    // Strictly lock distribution to Organisasi Terkait so other Kwarda/PTMA cannot view this letter
+  if (linkedOrgCodes.length > 0) {
+    // Strictly lock distribution to the selected Organisasi Terkait so other Kwarda/PTMA cannot view this letter
     effectiveScope = 'selected';
-    const matchedLinked = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === linkedOrgCode);
-    targetOrgs = matchedLinked
-      ? [matchedLinked]
-      : [{
-          code: linkedOrgCode,
-          name: params.surat.org_name_terkait || `Organisasi [${linkedOrgCode}]`,
-          type: 'Kwarda',
-        } as KwardaPtmaEntity];
+    targetOrgs = linkedOrgCodes.map((linkedCode) => {
+      const matchedLinked = masterOrgs.find((o) => normalizeEsuratOrgCode(o.code) === linkedCode);
+      if (matchedLinked) return matchedLinked;
+      return {
+        code: linkedCode,
+        name:
+          linkedOrgCodes.length === 1 && params.surat.org_name_terkait
+            ? params.surat.org_name_terkait
+            : `Organisasi [${linkedCode}]`,
+        type: 'Kwarda',
+      } as KwardaPtmaEntity;
+    });
   } else if (params.target_scope === 'all') {
     targetOrgs = masterOrgs;
   } else if (params.target_scope === 'kwarda') {

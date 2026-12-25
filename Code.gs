@@ -10449,6 +10449,24 @@ function esuratNormalizeOrgCode_(code) {
   return raw.toUpperCase();
 }
 
+function esuratParseOrgCodes_(raw) {
+  if (raw === null || raw === undefined || raw === '') return [];
+  var items = Array.isArray(raw)
+    ? raw
+    : String(raw).trim().replace(/^\[|\]$/g, '').split(/[,;|]+/);
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < items.length; i++) {
+    var cleaned = String(items[i] === null || items[i] === undefined ? '' : items[i]).replace(/^["'\s]+|["'\s]+$/g, '');
+    var norm = esuratNormalizeOrgCode_(cleaned);
+    if (norm && !seen[norm]) {
+      seen[norm] = true;
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
 function esuratUpsertRow_(sheetName, headers, record) {
   ensureHeaders(sheetName, headers);
   var sheet = getSheet(sheetName);
@@ -10460,9 +10478,13 @@ function esuratUpsertRow_(sheetName, headers, record) {
   var idIdx = effectiveHeaders.indexOf('id');
   var rowData = effectiveHeaders.map(function(h) {
     if (!h) return '';
-    if (h === 'org_code' || h === 'org_code_terkait') {
+    if (h === 'org_code') {
       var oc = esuratNormalizeOrgCode_(record[h]);
       return oc ? "'" + oc : '';
+    }
+    if (h === 'org_code_terkait') {
+      var ocs = esuratParseOrgCodes_(record[h]).join(',');
+      return ocs ? "'" + ocs : '';
     }
     return esuratSerializeCell_(record[h]);
   });
@@ -10512,9 +10534,13 @@ function esuratBatchUpsertRows_(sheetName, headers, records) {
     var id = String(rec.id).trim();
     var rowData = effectiveHeaders.map(function(h) {
       if (!h) return '';
-      if (h === 'org_code' || h === 'org_code_terkait') {
+      if (h === 'org_code') {
         var oc = esuratNormalizeOrgCode_(rec[h]);
         return oc ? "'" + oc : '';
+      }
+      if (h === 'org_code_terkait') {
+        var ocs = esuratParseOrgCodes_(rec[h]).join(',');
+        return ocs ? "'" + ocs : '';
       }
       return esuratSerializeCell_(rec[h]);
     });
@@ -10643,20 +10669,20 @@ function handleGetEsuratBundle(orgCode, orgType) {
     var linkedOrgByNomor = {};
     for (var kIdx = 0; kIdx < keluarRowsForScope.length; kIdx++) {
       var kr = keluarRowsForScope[kIdx];
-      var linkedCode = esuratNormalizeOrgCode_(kr.org_code_terkait || '');
-      if (!linkedCode) continue;
-      if (kr.id) linkedOrgByKeluarId[String(kr.id).trim()] = linkedCode;
+      var linkedCodes = esuratParseOrgCodes_(kr.org_code_terkait || '');
+      if (!linkedCodes.length) continue;
+      if (kr.id) linkedOrgByKeluarId[String(kr.id).trim()] = linkedCodes;
       var normNo = String(kr.nomor_surat || '').trim().toLowerCase();
-      if (normNo && normNo !== '(tanpa nomor)') linkedOrgByNomor[normNo] = linkedCode;
+      if (normNo && normNo !== '(tanpa nomor)') linkedOrgByNomor[normNo] = linkedCodes;
     }
 
     pengajuan = pengajuan.filter(function(p) { return esuratNormalizeOrgCode_(p.org_code) === code; });
     distribusi = distribusi.filter(function(d) {
       var dKeluarId = String(d.surat_keluar_id || '').trim();
       var dNomor = String(d.nomor_surat || '').trim().toLowerCase();
-      var restrictedCode = (dKeluarId && linkedOrgByKeluarId[dKeluarId]) || (dNomor && linkedOrgByNomor[dNomor]) || '';
-      if (restrictedCode) {
-        return restrictedCode === code;
+      var restrictedCodes = (dKeluarId && linkedOrgByKeluarId[dKeluarId]) || (dNomor && linkedOrgByNomor[dNomor]) || null;
+      if (restrictedCodes && restrictedCodes.length > 0) {
+        return restrictedCodes.indexOf(code) !== -1;
       }
       var scope = String(d.target_scope || 'all').toLowerCase().trim();
       if (scope === 'all' || scope === 'semua') return true;
@@ -10747,11 +10773,22 @@ function handleSaveEsuratKeluar(record, shouldPublish) {
     }
     var saved = esuratUpsertRow_('ESURAT_KELUAR', ESURAT_KELUAR_HEADERS_, record);
 
-    // Enforce Organisasi Terkait visibility strictly on existing ESURAT_DISTRIBUSI & ESURAT_PENERIMA rows
+    // Enforce Organisasi Terkait (single or multi-checklist) visibility strictly on existing ESURAT_DISTRIBUSI & ESURAT_PENERIMA rows
     try {
-      var restrictedCode = esuratNormalizeOrgCode_(saved.org_code_terkait || '');
-      if (restrictedCode && saved.id) {
-        var restrictedName = String(saved.org_name_terkait || ('Organisasi [' + restrictedCode + ']')).trim();
+      var restrictedCodes = esuratParseOrgCodes_(saved.org_code_terkait || '');
+      if (restrictedCodes.length > 0 && saved.id) {
+        var rawNames = String(saved.org_name_terkait || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+        var restrictedNames = restrictedCodes.map(function(rc, idx) {
+          if (rawNames.length === restrictedCodes.length && rawNames[idx]) return rawNames[idx];
+          if (typeof KWARDA_QABILAH_JATENG !== 'undefined' && Array.isArray(KWARDA_QABILAH_JATENG)) {
+            for (var ki = 0; ki < KWARDA_QABILAH_JATENG.length; ki++) {
+              if (esuratNormalizeOrgCode_(KWARDA_QABILAH_JATENG[ki].code) === rc) {
+                return KWARDA_QABILAH_JATENG[ki].name;
+              }
+            }
+          }
+          return 'Organisasi [' + rc + ']';
+        });
         var distRows = esuratReadAll_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_);
         var normSavedNo = String(saved.nomor_surat || '').trim().toLowerCase();
         var updatedDistIds = {};
@@ -10760,15 +10797,15 @@ function handleSaveEsuratKeluar(record, shouldPublish) {
           var drNo = String(dr.nomor_surat || '').trim().toLowerCase();
           if (drKeluarId === String(saved.id).trim() || (normSavedNo && normSavedNo !== '(tanpa nomor)' && drNo === normSavedNo)) {
             dr.target_scope = 'selected';
-            dr.target_org_codes = [restrictedCode];
-            dr.target_org_names = [restrictedName];
-            dr.total_penerima = 1;
+            dr.target_org_codes = restrictedCodes;
+            dr.target_org_names = restrictedNames;
+            dr.total_penerima = restrictedCodes.length;
             dr.updated_at = new Date().toISOString();
             esuratUpsertRow_('ESURAT_DISTRIBUSI', ESURAT_DISTRIBUSI_HEADERS_, dr);
             if (dr.id) updatedDistIds[String(dr.id).trim()] = true;
           }
         });
-        // Remove stale recipient rows belonging to any other organization
+        // Remove stale recipient rows belonging to any non-selected organization
         ensureHeaders('ESURAT_PENERIMA', ESURAT_PENERIMA_HEADERS_);
         var penSheet = getSheet('ESURAT_PENERIMA');
         var penVals = penSheet.getDataRange().getValues();
@@ -10781,7 +10818,7 @@ function handleSaveEsuratKeluar(record, shouldPublish) {
             var pDistId = pDistIdx !== -1 ? String(penVals[pr][pDistIdx] || '').trim() : '';
             var pKelId = pKelIdx !== -1 ? String(penVals[pr][pKelIdx] || '').trim() : '';
             var pOrg = pOrgIdx !== -1 ? esuratNormalizeOrgCode_(penVals[pr][pOrgIdx] || '') : '';
-            if ((pKelId === String(saved.id).trim() || updatedDistIds[pDistId]) && pOrg !== restrictedCode) {
+            if ((pKelId === String(saved.id).trim() || updatedDistIds[pDistId]) && restrictedCodes.indexOf(pOrg) === -1) {
               penSheet.deleteRow(pr + 1);
             }
           }

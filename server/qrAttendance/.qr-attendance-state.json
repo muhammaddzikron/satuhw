@@ -634,7 +634,7 @@
       "membershipType": "Anggota HW · Penuntun",
       "kwarda": "Universitas Muhammadiyah Kudus (UMKU)",
       "qabilah": "",
-      "updatedAt": "2026-12-14T10:26:18.118Z",
+      "updatedAt": "2026-12-24T11:41:12.743Z",
       "createdAt": "2026-12-14T10:18:01.597Z"
     },
     {
@@ -1039,6 +1039,32 @@
       "qabilah": "SMK Muhammadiyah 3 Karanganyar",
       "updatedAt": "2026-12-23T14:49:09.163Z",
       "createdAt": "2026-12-23T14:49:09.163Z"
+    },
+    {
+      "memberId": "user-abdidefender_ad_gmail_com",
+      "memberEmail": "abdidefender.ad@gmail.com",
+      "memberName": "Abdi Bohan",
+      "ktaNumber": "11.22.0036",
+      "qrToken": "HWJTG-UDVEB-WDGHP-MY29N-UV3BP",
+      "qrStatus": "AKTIF",
+      "membershipType": "Anggota HW",
+      "kwarda": "Kabupaten Rembang",
+      "qabilah": "SMK MUHAMMADIYAH REMBANG",
+      "updatedAt": "2026-12-25T01:41:16.097Z",
+      "createdAt": "2026-12-25T01:33:05.384Z"
+    },
+    {
+      "memberId": 1784380133197,
+      "memberEmail": "haedardzaky17@gmail.com",
+      "memberName": "Mirza Haedar Dzaky",
+      "ktaNumber": "11.17.0041",
+      "qrToken": "HWJTG-PHEKA-WBDHH-ZZD2B-QSSWB",
+      "qrStatus": "AKTIF",
+      "membershipType": "Anggota HW · Penghela",
+      "kwarda": "Kabupaten Pati",
+      "qabilah": "",
+      "updatedAt": "2026-12-25T03:34:04.184Z",
+      "createdAt": "2026-12-25T03:07:59.689Z"
     }
   ],
   "attendances": [],

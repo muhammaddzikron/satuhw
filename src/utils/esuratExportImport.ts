@@ -18,6 +18,7 @@ import {
   formatEsuratDate,
   getTodayIsoDate,
   normalizeEsuratOrgCode,
+  parseEsuratOrgCodes,
 } from '../types/esurat';
 import { KwardaPtmaEntity } from '../types';
 import { getKwardaPtmaMasterList } from './kwardaPtmaUtils';
@@ -652,7 +653,23 @@ export function mapRowsToKeluarImports(
       status = 'draft';
     }
     const orgRaw = getRowField(row, ['kode_organisasi_terkait', 'org_code_terkait', 'organisasi_terkait', 'kode_org']);
-    const resolvedOrg = resolveOrgFromRaw(orgRaw, masterOrgs);
+    const resolvedOrgList = orgRaw
+      ? orgRaw
+          .split(/[,;|]+/)
+          .map((token) => resolveOrgFromRaw(token, masterOrgs))
+          .filter((item) => Boolean(item.code))
+      : [];
+    const uniqueOrgCodes: string[] = [];
+    const uniqueOrgNames: string[] = [];
+    const seenOrgCodes = new Set<string>();
+    resolvedOrgList.forEach((item) => {
+      const norm = normalizeEsuratOrgCode(item.code);
+      if (norm && !seenOrgCodes.has(norm)) {
+        seenOrgCodes.add(norm);
+        uniqueOrgCodes.push(norm);
+        uniqueOrgNames.push(item.name || `Organisasi [${norm}]`);
+      }
+    });
     const kode_surat = parseKodeKhusus(getRowField(row, ['kode_surat', 'kode']), 'SK');
     const kodeMeta = ESURAT_KODE_KHUSUS_LIST.find((k) => k.code === kode_surat);
     const klasifikasi = parseKlasifikasi(
@@ -670,8 +687,8 @@ export function mapRowsToKeluarImports(
         klasifikasi,
         tanggal_surat,
         tujuan,
-        org_code_terkait: resolvedOrg.code,
-        org_name_terkait: resolvedOrg.name,
+        org_code_terkait: uniqueOrgCodes.join(','),
+        org_name_terkait: uniqueOrgNames.join(', '),
         perihal,
         jenis_surat: getRowField(row, ['jenis_surat', 'jenis']),
         ringkasan: getRowField(row, ['ringkasan', 'isi_pokok']),
@@ -714,15 +731,15 @@ export function mapRowsToDistribusiImports(
       };
     }
 
-    const linkedOrgCode = normalizeEsuratOrgCode(matchedSurat.org_code_terkait || '');
+    const linkedOrgCodes = parseEsuratOrgCodes(matchedSurat.org_code_terkait);
     const rawSasaran = getRowField(row, ['sasaran', 'target_scope', 'cakupan']).toLowerCase();
     const rawCodes = getRowField(row, ['kode_penerima', 'target_org_codes', 'kode_organisasi']);
     let target_scope: EsuratTargetScope = 'all';
     let selected_org_codes: string[] = [];
 
-    if (linkedOrgCode) {
+    if (linkedOrgCodes.length > 0) {
       target_scope = 'selected';
-      selected_org_codes = [linkedOrgCode];
+      selected_org_codes = linkedOrgCodes;
     } else if (rawSasaran.includes('kwarda') && !rawSasaran.includes('ptma') && !rawSasaran.includes('semua') && !rawSasaran.includes('all')) {
       target_scope = 'kwarda';
     } else if (rawSasaran.includes('ptma') && !rawSasaran.includes('kwarda') && !rawSasaran.includes('semua') && !rawSasaran.includes('all')) {

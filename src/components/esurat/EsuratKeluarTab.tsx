@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, Eye, Lock, Pencil, Plus, Search, Send, Trash2 } from 'lucide-react';
+import { Archive, CheckSquare, Eye, Globe, Lock, Pencil, Plus, Search, Send, Trash2, Users, X } from 'lucide-react';
 import { User } from '../../types';
 import {
   ESURAT_KLASIFIKASI_LIST,
@@ -12,7 +12,10 @@ import {
   EsuratKonfigurasi,
   EsuratTargetScope,
   formatEsuratDate,
+  formatEsuratOrgCodes,
   getTodayIsoDate,
+  normalizeEsuratOrgCode,
+  parseEsuratOrgCodes,
 } from '../../types/esurat';
 import {
   appendEsuratLog,
@@ -75,6 +78,10 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
   const [statusFilter, setStatusFilter] = useState('all');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [orgScopeMode, setOrgScopeMode] = useState<'umum' | 'khusus'>('umum');
+  const [selectedOrgCodes, setSelectedOrgCodes] = useState<string[]>([]);
+  const [orgChecklistSearch, setOrgChecklistSearch] = useState('');
+  const [orgChecklistType, setOrgChecklistType] = useState<'all' | 'Kwarda' | 'Qabilah PTMA'>('all');
   const [formDistOption, setFormDistOption] = useState<PublishDistOption>('all');
   const [editingLocked, setEditingLocked] = useState<EsuratKeluar | null>(null);
   const [saving, setSaving] = useState(false);
@@ -85,6 +92,61 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
   const [publishDistOption, setPublishDistOption] = useState<PublishDistOption>('all');
   const [confirmArchive, setConfirmArchive] = useState<EsuratKeluar | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const masterOrgByCode = useMemo(() => {
+    const map = new Map<string, (typeof masterOrgs)[number]>();
+    masterOrgs.forEach((o) => map.set(normalizeEsuratOrgCode(o.code), o));
+    return map;
+  }, [masterOrgs]);
+
+  const filteredChecklistOrgs = useMemo(() => {
+    const q = orgChecklistSearch.trim().toLowerCase();
+    return masterOrgs.filter((o) => {
+      if (orgChecklistType !== 'all' && o.type !== orgChecklistType) return false;
+      if (!q) return true;
+      return (
+        o.name.toLowerCase().includes(q) ||
+        o.code.toLowerCase().includes(q) ||
+        o.type.toLowerCase().includes(q)
+      );
+    });
+  }, [masterOrgs, orgChecklistSearch, orgChecklistType]);
+
+  const resolveOrgDisplayNames = (codes: string[], fallbackName?: string): string[] =>
+    codes.map((code) => {
+      const norm = normalizeEsuratOrgCode(code);
+      const matched = masterOrgByCode.get(norm);
+      if (matched) return matched.name;
+      if (codes.length === 1 && fallbackName) return fallbackName;
+      return `Organisasi [${norm}]`;
+    });
+
+  const syncSelectedOrgsToForm = (nextCodes: string[]) => {
+    const normalized = parseEsuratOrgCodes(nextCodes);
+    const names = resolveOrgDisplayNames(normalized);
+    setSelectedOrgCodes(normalized);
+    setForm((prev) => ({
+      ...prev,
+      org_code_terkait: formatEsuratOrgCodes(normalized),
+      org_name_terkait: names.join(', '),
+    }));
+    setFormDistOption(normalized.length > 0 ? 'selected' : 'all');
+  };
+
+  const toggleOrgCode = (code: string) => {
+    const norm = normalizeEsuratOrgCode(code);
+    const next = selectedOrgCodes.includes(norm)
+      ? selectedOrgCodes.filter((c) => c !== norm)
+      : [...selectedOrgCodes, norm];
+    syncSelectedOrgsToForm(next);
+  };
+
+  const switchOrgScopeMode = (mode: 'umum' | 'khusus') => {
+    setOrgScopeMode(mode);
+    if (mode === 'umum') {
+      syncSelectedOrgsToForm([]);
+    }
+  };
 
   const realDistributedKeluarIds = useMemo(() => {
     const set = new Set<string>();
@@ -114,7 +176,8 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
         item.nomor_surat.toLowerCase().includes(q) ||
         item.perihal.toLowerCase().includes(q) ||
         item.tujuan.toLowerCase().includes(q) ||
-        item.kode_surat.toLowerCase().includes(q)
+        item.kode_surat.toLowerCase().includes(q) ||
+        (item.org_name_terkait || '').toLowerCase().includes(q)
       );
     });
   }, [items, search, yearFilter, statusFilter]);
@@ -122,11 +185,16 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
   const openCreate = () => {
     setEditingLocked(null);
     setForm(emptyForm());
+    setOrgScopeMode('umum');
+    setSelectedOrgCodes([]);
+    setOrgChecklistSearch('');
+    setOrgChecklistType('all');
     setFormDistOption('all');
     setShowForm(true);
   };
 
   const openEdit = (item: EsuratKeluar) => {
+    const existingCodes = parseEsuratOrgCodes(item.org_code_terkait);
     setEditingLocked(item.nomor_terkunci ? item : null);
     setForm({
       id: item.id,
@@ -135,8 +203,11 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
       klasifikasi: item.klasifikasi,
       tanggal_surat: item.tanggal_surat,
       tujuan: item.tujuan,
-      org_code_terkait: item.org_code_terkait,
-      org_name_terkait: item.org_name_terkait,
+      org_code_terkait: formatEsuratOrgCodes(existingCodes),
+      org_name_terkait:
+        existingCodes.length > 0
+          ? resolveOrgDisplayNames(existingCodes, item.org_name_terkait).join(', ')
+          : '',
       perihal: item.perihal,
       jenis_surat: item.jenis_surat,
       ringkasan: item.ringkasan,
@@ -144,13 +215,18 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
       drive_url: item.drive_url,
       drive_file_name: item.drive_file_name,
     });
-    setFormDistOption(item.org_code_terkait ? 'selected' : 'all');
+    setOrgScopeMode(existingCodes.length > 0 ? 'khusus' : 'umum');
+    setSelectedOrgCodes(existingCodes);
+    setOrgChecklistSearch('');
+    setOrgChecklistType('all');
+    setFormDistOption(existingCodes.length > 0 ? 'selected' : 'all');
     setShowForm(true);
   };
 
   const openPublishModal = (item: EsuratKeluar) => {
+    const existingCodes = parseEsuratOrgCodes(item.org_code_terkait);
     setPublishManualNomor(item.nomor_surat || '');
-    setPublishDistOption(item.org_code_terkait ? 'selected' : 'all');
+    setPublishDistOption(existingCodes.length > 0 ? 'selected' : 'all');
     setConfirmPublish(item);
   };
 
@@ -159,11 +235,12 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
     option: PublishDistOption,
   ): Promise<number | null> => {
     if (option === 'none') return null;
-    if (option === 'selected' && !surat.org_code_terkait) return null;
+    const linkedCodes = parseEsuratOrgCodes(surat.org_code_terkait);
+    if (option === 'selected' && linkedCodes.length === 0) return null;
     const res = await distributeEsurat({
       surat,
       target_scope: option,
-      selected_org_codes: option === 'selected' && surat.org_code_terkait ? [surat.org_code_terkait] : undefined,
+      selected_org_codes: option === 'selected' && linkedCodes.length > 0 ? linkedCodes : undefined,
       catatan: surat.ringkasan || surat.catatan || '',
       drive_url: surat.drive_url || '',
       user: currentUser,
@@ -176,15 +253,22 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
       onNotify('error', 'Perihal dan tujuan surat keluar wajib diisi.');
       return;
     }
+    if (orgScopeMode === 'khusus' && selectedOrgCodes.length === 0) {
+      onNotify('error', 'Pilih minimal satu Kwarda / PTMA pada daftar ceklist, atau pilih mode Umum / Lintas Organisasi.');
+      return;
+    }
     if (publish && !editingLocked && !form.nomor_surat.trim()) {
       onNotify('error', 'Nomor surat resmi wajib diisi secara manual sebelum menerbitkan surat.');
       return;
     }
     setSaving(true);
     try {
-      const selectedOrg = masterOrgs.find((o) => o.code === form.org_code_terkait);
-      const effectiveOrgCode = form.org_code_terkait.trim();
-      const effectiveOrgName = effectiveOrgCode ? (selectedOrg ? selectedOrg.name : form.org_name_terkait) : '';
+      const effectiveCodes = orgScopeMode === 'khusus' ? parseEsuratOrgCodes(selectedOrgCodes) : [];
+      const effectiveOrgCode = formatEsuratOrgCodes(effectiveCodes);
+      const effectiveOrgName =
+        effectiveCodes.length > 0
+          ? resolveOrgDisplayNames(effectiveCodes, form.org_name_terkait).join(', ')
+          : '';
       const saved = await saveEsuratKeluar(
         {
           ...form,
@@ -198,8 +282,9 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
         currentUser,
       );
       let distributedCount: number | null = null;
+      const hasLinkedOrgs = parseEsuratOrgCodes(saved.org_code_terkait).length > 0;
       const effectiveDistOption: PublishDistOption =
-        saved.org_code_terkait && formDistOption !== 'none' ? 'selected' : formDistOption;
+        hasLinkedOrgs && formDistOption !== 'none' ? 'selected' : formDistOption;
       if (publish && !editingLocked && effectiveDistOption !== 'none') {
         try {
           distributedCount = await maybeAutoDistribute(saved, effectiveDistOption);
@@ -259,8 +344,9 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
         currentUser,
       );
       let distributedCount: number | null = null;
+      const hasLinkedOrgs = parseEsuratOrgCodes(saved.org_code_terkait).length > 0;
       const effectivePublishDistOption: PublishDistOption =
-        saved.org_code_terkait && publishDistOption !== 'none' ? 'selected' : publishDistOption;
+        hasLinkedOrgs && publishDistOption !== 'none' ? 'selected' : publishDistOption;
       if (effectivePublishDistOption !== 'none') {
         try {
           distributedCount = await maybeAutoDistribute(saved, effectivePublishDistOption);
@@ -502,7 +588,29 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
                     </td>
                     <td className="px-4 py-3 align-top">
                       <div className="font-medium text-slate-800">{item.tujuan}</div>
-                      {item.org_name_terkait && <div className="text-xs text-emerald-700">{item.org_name_terkait}</div>}
+                      {(() => {
+                        const codes = parseEsuratOrgCodes(item.org_code_terkait);
+                        if (codes.length === 0) return null;
+                        if (codes.length === 1) {
+                          return (
+                            <div className="mt-0.5 text-xs font-medium text-emerald-700">
+                              {item.org_name_terkait || resolveOrgDisplayNames(codes)[0]}
+                            </div>
+                          );
+                        }
+                        const names = resolveOrgDisplayNames(codes, item.org_name_terkait);
+                        return (
+                          <div className="mt-1 space-y-0.5" title={names.join(', ')}>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              <Users className="h-3 w-3" />
+                              Khusus {codes.length} Kwarda/PTMA
+                            </span>
+                            <div className="max-w-[240px] truncate text-[11px] text-emerald-700">
+                              {names.join(', ')}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 align-top"><EsuratDriveLinks url={item.drive_url} fileName={item.drive_file_name} compact /></td>
                     <td className="px-4 py-3 align-top"><EsuratKeluarBadge status={item.status} locked={item.nomor_terkunci} /></td>
@@ -582,25 +690,212 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
                 <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Surat</label>
                 <input disabled={Boolean(editingLocked)} type="date" value={form.tanggal_surat} onChange={(e) => setForm({ ...form, tanggal_surat: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100" />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Organisasi Terkait (Opsional)</label>
-                <select
-                  value={form.org_code_terkait}
-                  onChange={(e) => {
-                    const nextCode = e.target.value;
-                    const org = masterOrgs.find((o) => o.code === nextCode);
-                    setForm({ ...form, org_code_terkait: nextCode, org_name_terkait: nextCode ? (org?.name || '') : '' });
-                    setFormDistOption(nextCode ? 'selected' : 'all');
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="">-- Umum / Lintas Organisasi --</option>
-                  {masterOrgs.map((org) => <option key={org.code} value={org.code}>[{org.code}] {org.name}</option>)}
-                </select>
-                {form.org_code_terkait && (
-                  <p className="mt-1 text-[11px] font-medium text-emerald-700">
-                    Hanya <strong>{form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</strong> yang dapat melihat surat ini. Kwarda / PTMA lain tidak dapat melihatnya.
-                  </p>
+              <div className="sm:col-span-2">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Organisasi Terkait (Opsional — Pembaca Khusus)
+                </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => switchOrgScopeMode('umum')}
+                    className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                      orgScopeMode === 'umum'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-100'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <Globe className={`mt-0.5 h-4 w-4 shrink-0 ${orgScopeMode === 'umum' ? 'text-emerald-700' : 'text-slate-400'}`} />
+                    <div>
+                      <div className="text-xs font-bold">Umum / Lintas Organisasi</div>
+                      <div className="text-[11px] text-slate-500">Tidak dikunci ke organisasi tertentu</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchOrgScopeMode('khusus')}
+                    className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                      orgScopeMode === 'khusus'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-100'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <CheckSquare className={`mt-0.5 h-4 w-4 shrink-0 ${orgScopeMode === 'khusus' ? 'text-emerald-700' : 'text-slate-400'}`} />
+                    <div>
+                      <div className="text-xs font-bold">
+                        Khusus Kwarda / PTMA Terpilih (Ceklist)
+                        {selectedOrgCodes.length > 0 && (
+                          <span className="ml-1.5 rounded-full bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                            {selectedOrgCodes.length}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500">Pilih 1 atau lebih pembaca khusus bersama</div>
+                    </div>
+                  </button>
+                </div>
+
+                {orgScopeMode === 'khusus' && (
+                  <div className="mt-2.5 rounded-xl border border-emerald-200 bg-slate-50/90 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        Ceklist Kwarda / PTMA Pembaca Khusus ({selectedOrgCodes.length} dipilih)
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const merged = Array.from(new Set([...selectedOrgCodes, ...filteredChecklistOrgs.map((o) => normalizeEsuratOrgCode(o.code))]));
+                            syncSelectedOrgsToForm(merged);
+                          }}
+                          className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          Pilih Semua{orgChecklistSearch || orgChecklistType !== 'all' ? ' (Hasil Filter)' : ''}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const kwardaCodes = masterOrgs.filter((o) => o.type === 'Kwarda').map((o) => normalizeEsuratOrgCode(o.code));
+                            syncSelectedOrgsToForm(Array.from(new Set([...selectedOrgCodes, ...kwardaCodes])));
+                          }}
+                          className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                        >
+                          + Semua Kwarda
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ptmaCodes = masterOrgs.filter((o) => o.type === 'Qabilah PTMA').map((o) => normalizeEsuratOrgCode(o.code));
+                            syncSelectedOrgsToForm(Array.from(new Set([...selectedOrgCodes, ...ptmaCodes])));
+                          }}
+                          className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                        >
+                          + Semua PTMA
+                        </button>
+                        {selectedOrgCodes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => syncSelectedOrgsToForm([])}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <div className="relative flex-1">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={orgChecklistSearch}
+                          onChange={(e) => setOrgChecklistSearch(e.target.value)}
+                          placeholder="Cari nama atau kode Kwarda / PTMA..."
+                          className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                        {(['all', 'Kwarda', 'Qabilah PTMA'] as const).map((tp) => (
+                          <button
+                            key={tp}
+                            type="button"
+                            onClick={() => setOrgChecklistType(tp)}
+                            className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                              orgChecklistType === tp
+                                ? 'bg-emerald-700 text-white'
+                                : 'text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            {tp === 'all' ? 'Semua' : tp === 'Kwarda' ? 'Kwarda' : 'PTMA'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {selectedOrgCodes.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 rounded-lg border border-emerald-200/80 bg-white p-2 max-h-24 overflow-y-auto">
+                        {selectedOrgCodes.map((code) => {
+                          const org = masterOrgByCode.get(code);
+                          return (
+                            <span
+                              key={code}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-900"
+                            >
+                              <span className="max-w-[200px] truncate">[{code}] {org?.name || `Organisasi [${code}]`}</span>
+                              <button
+                                type="button"
+                                onClick={() => toggleOrgCode(code)}
+                                className="rounded p-0.5 text-emerald-700 hover:bg-emerald-200/70 cursor-pointer"
+                                title="Hapus dari pilihan"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="grid max-h-48 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                      {filteredChecklistOrgs.length === 0 ? (
+                        <div className="col-span-full py-4 text-center text-xs text-slate-500">
+                          Tidak ada Kwarda / PTMA yang sesuai pencarian.
+                        </div>
+                      ) : (
+                        filteredChecklistOrgs.map((org) => {
+                          const normCode = normalizeEsuratOrgCode(org.code);
+                          const checked = selectedOrgCodes.includes(normCode);
+                          return (
+                            <label
+                              key={org.code}
+                              className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+                                checked
+                                  ? 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleOrgCode(normCode)}
+                                  className="h-3.5 w-3.5 shrink-0 accent-emerald-700"
+                                />
+                                <span className="truncate">[{org.code}] {org.name}</span>
+                              </span>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  org.type === 'Qabilah PTMA'
+                                    ? 'bg-indigo-50 text-indigo-700'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {org.type === 'Qabilah PTMA' ? 'PTMA' : 'Kwarda'}
+                              </span>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {selectedOrgCodes.length > 0 ? (
+                      <p className="text-[11px] font-medium text-emerald-800">
+                        {selectedOrgCodes.length === 1 ? (
+                          <>
+                            Hanya <strong>{resolveOrgDisplayNames(selectedOrgCodes)[0]}</strong> yang dapat melihat surat ini. Kwarda / PTMA lain tidak dapat melihatnya.
+                          </>
+                        ) : (
+                          <>
+                            Hanya <strong>{selectedOrgCodes.length} Kwarda / PTMA terpilih</strong> di atas yang dapat membaca surat ini secara khusus bersama-sama. Kwarda / PTMA lain tidak dapat melihatnya.
+                          </>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-amber-700">
+                        Centang minimal 1 Kwarda / PTMA di atas agar surat hanya tampil untuk organisasi terpilih.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -638,9 +933,13 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
               <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
                 <label className="mb-1 block text-xs font-bold text-sky-900">Distribusi Otomatis Saat Diterbitkan</label>
                 <select value={formDistOption} onChange={(e) => setFormDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm text-slate-800">
-                  {form.org_code_terkait ? (
+                  {orgScopeMode === 'khusus' && selectedOrgCodes.length > 0 ? (
                     <>
-                      <option value="selected">Hanya {form.org_name_terkait || `Organisasi [${form.org_code_terkait}]`}</option>
+                      <option value="selected">
+                        {selectedOrgCodes.length === 1
+                          ? `Hanya ${resolveOrgDisplayNames(selectedOrgCodes)[0]}`
+                          : `Hanya ${selectedOrgCodes.length} Kwarda / PTMA Terpilih`}
+                      </option>
                       <option value="none">Jangan distribusikan dulu (Internal)</option>
                     </>
                   ) : (
@@ -653,8 +952,10 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
                   )}
                 </select>
                 <p className="mt-1 text-[11px] text-sky-800">
-                  {form.org_code_terkait
-                    ? 'Karena Organisasi Terkait dipilih, distribusi dikunci khusus untuk organisasi tersebut.'
+                  {orgScopeMode === 'khusus' && selectedOrgCodes.length > 0
+                    ? selectedOrgCodes.length === 1
+                      ? 'Karena Organisasi Terkait dipilih, distribusi dikunci khusus untuk organisasi tersebut.'
+                      : `Karena ${selectedOrgCodes.length} Organisasi Terkait dicentang, distribusi dikunci khusus agar hanya dapat dibaca bersama-sama oleh ${selectedOrgCodes.length} Kwarda / PTMA terpilih.`
                     : <>Saat Anda menekan <strong>Terbitkan Resmi</strong>, surat akan langsung dikirim ke dasbor tujuan lengkap dengan notifikasi belum dibaca.</>}
                 </p>
               </div>
@@ -685,7 +986,31 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
               <div><p className="text-xs text-slate-500">Tanggal Surat</p><p className="font-semibold text-slate-800">{formatEsuratDate(detail.tanggal_surat)}</p></div>
               <div><p className="text-xs text-slate-500">Kode & Klasifikasi</p><p className="font-semibold text-slate-800">{detail.kode_surat} • Klas. {detail.klasifikasi}</p></div>
               <div><p className="text-xs text-slate-500">Tujuan</p><p className="font-semibold text-slate-800">{detail.tujuan}</p></div>
-              <div><p className="text-xs text-slate-500">Organisasi Terkait</p><p className="font-semibold text-slate-800">{detail.org_name_terkait || '-'}</p></div>
+              <div className="sm:col-span-2">
+                <p className="text-xs text-slate-500">Organisasi Terkait (Pembaca Khusus)</p>
+                {(() => {
+                  const codes = parseEsuratOrgCodes(detail.org_code_terkait);
+                  if (codes.length === 0) {
+                    return <p className="font-semibold text-slate-800">Umum / Lintas Organisasi</p>;
+                  }
+                  const names = resolveOrgDisplayNames(codes, detail.org_name_terkait);
+                  if (codes.length === 1) {
+                    return <p className="font-semibold text-emerald-800">[{codes[0]}] {names[0]}</p>;
+                  }
+                  return (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {codes.map((code, idx) => (
+                        <span
+                          key={code}
+                          className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-900"
+                        >
+                          [{code}] {names[idx]}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
             {detail.ringkasan && <div><p className="text-xs font-semibold text-slate-500">Ringkasan</p><p className="mt-1 whitespace-pre-line text-slate-700">{detail.ringkasan}</p></div>}
             <div><p className="mb-1.5 text-xs font-semibold text-slate-500">Dokumen Surat</p><EsuratDriveLinks url={detail.drive_url} fileName={detail.drive_file_name} /></div>
@@ -714,19 +1039,30 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
             <div>
               <label className="mb-1 block text-xs font-bold text-slate-700">Distribusi ke Dasbor Kwarda / PTMA</label>
               <select value={publishDistOption} onChange={(e) => setPublishDistOption(e.target.value as PublishDistOption)} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
-                {confirmPublish.org_code_terkait ? (
-                  <>
-                    <option value="selected">Hanya {confirmPublish.org_name_terkait || `Organisasi [${confirmPublish.org_code_terkait}]`}</option>
-                    <option value="none">Jangan distribusikan dulu (Internal)</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
-                    <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
-                    <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
-                    <option value="none">Jangan distribusikan dulu (Internal)</option>
-                  </>
-                )}
+                {(() => {
+                  const lockedCodes = parseEsuratOrgCodes(confirmPublish.org_code_terkait);
+                  if (lockedCodes.length > 0) {
+                    const lockedNames = resolveOrgDisplayNames(lockedCodes, confirmPublish.org_name_terkait);
+                    return (
+                      <>
+                        <option value="selected">
+                          {lockedCodes.length === 1
+                            ? `Hanya ${lockedNames[0]}`
+                            : `Hanya ${lockedCodes.length} Kwarda / PTMA Terpilih`}
+                        </option>
+                        <option value="none">Jangan distribusikan dulu (Internal)</option>
+                      </>
+                    );
+                  }
+                  return (
+                    <>
+                      <option value="all">{ESURAT_TARGET_SCOPE_LABELS.all}</option>
+                      <option value="kwarda">{ESURAT_TARGET_SCOPE_LABELS.kwarda}</option>
+                      <option value="ptma">{ESURAT_TARGET_SCOPE_LABELS.ptma}</option>
+                      <option value="none">Jangan distribusikan dulu (Internal)</option>
+                    </>
+                  );
+                })()}
               </select>
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">

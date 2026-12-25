@@ -410,6 +410,40 @@ export function getEsuratOrgCodeVariants(code?: string | number | null): string[
   return Array.from(set).filter(Boolean);
 }
 
+/**
+ * Parses single or comma/semicolon/pipe-separated organization codes (or string array)
+ * into a deduplicated list of normalized org codes.
+ * Fully backward-compatible with legacy single-code strings like "02" or "36".
+ */
+export function parseEsuratOrgCodes(raw?: string | string[] | null): string[] {
+  if (!raw) return [];
+  const parts: string[] = Array.isArray(raw)
+    ? raw.map((item) => String(item ?? ''))
+    : String(raw)
+        .trim()
+        .replace(/^\[|\]$/g, '')
+        .split(/[,;|]+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of parts) {
+    const cleaned = part.replace(/^["'\s]+|["'\s]+$/g, '');
+    const norm = normalizeEsuratOrgCode(cleaned);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+/**
+ * Joins normalized organization codes into a canonical storage string
+ * ("" when empty, "02" for 1 org, "01,02,36" for multiple orgs).
+ */
+export function formatEsuratOrgCodes(codes?: string[] | string | null): string {
+  return parseEsuratOrgCodes(codes).join(',');
+}
+
 export function monthToRoman(month1to12: number): string {
   const idx = Math.max(1, Math.min(12, Math.floor(month1to12 || 1))) - 1;
   return ESURAT_ROMAN_MONTHS[idx] || 'I';
