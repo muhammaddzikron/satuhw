@@ -1078,6 +1078,19 @@
       "qabilah": "",
       "updatedAt": "2026-12-25T05:27:23.527Z",
       "createdAt": "2026-12-25T05:27:23.527Z"
+    },
+    {
+      "memberId": "user-firenzefrozen_gmail_com",
+      "memberEmail": "firenzefrozen@gmail.com",
+      "memberName": "Kurniati Retno Pamungkas",
+      "ktaNumber": "11.07.0160",
+      "qrToken": "HWJTG-DZSCH-HZEXN-QA9IH-8ZYYN",
+      "qrStatus": "AKTIF",
+      "membershipType": "Anggota HW",
+      "kwarda": "Kabupaten Cilacap",
+      "qabilah": "SMK Migas Muhammadiyah Cilacap",
+      "updatedAt": "2026-12-25T22:49:09.556Z",
+      "createdAt": "2026-12-25T22:49:09.556Z"
     }
   ],
   "attendances": [],

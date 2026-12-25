@@ -48,7 +48,7 @@ export default defineConfig(({mode}) => {
         'axios',
         '@google/genai',
         'page-flip',
-        'pdfjs-dist',
+        'pdfjs-dist/legacy/build/pdf.mjs',
       ],
     },
     build: {

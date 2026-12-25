@@ -297,7 +297,37 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       if (!slotEl) return;
 
       const taskPromise = (async () => {
-        try {
+        const setSlotStatus = (text: string, isRetryableError = false) => {
+          const placeholder = slotEl.querySelector('.emag-page-loading') as HTMLElement | null;
+          if (!placeholder) return;
+          placeholder.style.display = 'flex';
+          placeholder.style.opacity = '1';
+          const label = placeholder.querySelector('.emag-page-loading-label');
+          if (label) label.textContent = text;
+          const existingBtn = placeholder.querySelector('.emag-page-retry-btn');
+          if (existingBtn) existingBtn.remove();
+          if (isRetryableError) {
+            placeholder.classList.remove('pointer-events-none');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className =
+              'emag-page-retry-btn mt-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs cursor-pointer';
+            btn.textContent = 'Muat Ulang Halaman';
+            btn.onclick = (ev) => {
+              ev.stopPropagation();
+              placeholder.classList.add('pointer-events-none');
+              btn.remove();
+              setSlotStatus(`MEMUAT HALAMAN ${pageNum}...`, false);
+              renderedZoomRef.current.delete(pageNum);
+              void renderPageIntoSlot(pageNum, singleW, true);
+            };
+            placeholder.appendChild(btn);
+          } else {
+            placeholder.classList.add('pointer-events-none');
+          }
+        };
+
+        const attemptRender = async () => {
           const page = await pdfDoc.getPage(pageNum);
           if (pdfDocRef.current !== pdfDoc) return;
 
@@ -309,7 +339,8 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
           // Render onto a fresh canvas then swap atomically to avoid flicker & PDF.js concurrent-canvas errors
           const nextCanvas = document.createElement('canvas');
-          nextCanvas.className = 'emag-page-canvas w-full h-full block object-contain bg-white select-none';
+          nextCanvas.className =
+            'emag-page-canvas absolute inset-0 w-full h-full block object-contain bg-white select-none z-[1]';
           nextCanvas.width = Math.max(1, Math.floor(viewport.width));
           nextCanvas.height = Math.max(1, Math.floor(viewport.height));
 
@@ -345,21 +376,37 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
           renderedZoomRef.current.set(pageNum, currentZoomBoost);
 
-          const placeholder = slotEl.querySelector('.emag-page-loading');
+          const placeholder = slotEl.querySelector('.emag-page-loading') as HTMLElement | null;
           if (placeholder) {
-            (placeholder as HTMLElement).style.opacity = '0';
+            placeholder.style.opacity = '0';
+            placeholder.style.display = 'none';
           }
           page.cleanup();
+        };
+
+        try {
+          await attemptRender();
         } catch (err: any) {
-          if (err?.name !== 'RenderingCancelledException') {
-            // Keep loading indicator subtle
+          if (err?.name === 'RenderingCancelledException') {
+            return;
+          }
+          // One automatic retry after a brief delay for transient range/network blips
+          if (pdfDocRef.current === pdfDoc && pageElementsRef.current[pageNum - 1] === slotEl) {
+            try {
+              await new Promise((r) => window.setTimeout(r, 450));
+              if (pdfDocRef.current === pdfDoc && pageElementsRef.current[pageNum - 1] === slotEl) {
+                await attemptRender();
+                return;
+              }
+            } catch (retryErr: any) {
+              if (retryErr?.name !== 'RenderingCancelledException') {
+                console.warn(`[E-Majalah] Gagal merender halaman ${pageNum}:`, retryErr);
+                setSlotStatus(`Halaman ${pageNum} gagal dimuat`, true);
+              }
+            }
           }
         } finally {
-          if (activeRenderTasksRef.current.get(pageNum) && !forceUpgrade) {
-            activeRenderTasksRef.current.delete(pageNum);
-          } else {
-            activeRenderTasksRef.current.delete(pageNum);
-          }
+          activeRenderTasksRef.current.delete(pageNum);
           if (inFlightPagesRef.current.get(pageNum) === taskPromise) {
             inFlightPagesRef.current.delete(pageNum);
           }
@@ -384,6 +431,7 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         }
         const placeholder = slotEl?.querySelector('.emag-page-loading') as HTMLElement | null;
         if (placeholder) {
+          placeholder.style.display = 'flex';
           placeholder.style.opacity = '1';
         }
         renderedZoomRef.current.delete(renderedPage);
@@ -399,18 +447,31 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
       const start = Math.max(1, centerPage - RENDER_BUFFER_RADIUS);
       const end = Math.min(maxP, centerPage + RENDER_BUFFER_RADIUS);
 
-      const order: number[] = [];
+      const primaryPages = getVisibleSpreadPages(centerPage, maxP, layoutMetrics.isPortraitMode);
+      const primarySet = new Set(primaryPages);
+      const bufferPages: number[] = [];
       for (let offset = 0; offset <= RENDER_BUFFER_RADIUS; offset++) {
-        if (centerPage + offset <= end) order.push(centerPage + offset);
-        if (offset > 0 && centerPage - offset >= start) order.push(centerPage - offset);
+        if (centerPage + offset <= end && !primarySet.has(centerPage + offset)) {
+          bufferPages.push(centerPage + offset);
+        }
+        if (offset > 0 && centerPage - offset >= start && !primarySet.has(centerPage - offset)) {
+          bufferPages.push(centerPage - offset);
+        }
       }
 
-      for (const p of order) {
-        void renderPageIntoSlot(p, layoutMetrics.singleW, false);
-      }
+      const runOrdered = async () => {
+        // Render visible spread first so current page(s) appear immediately without competing with prefetch requests
+        await Promise.all(primaryPages.map((p) => renderPageIntoSlot(p, layoutMetrics.singleW, false)));
+        for (const p of bufferPages) {
+          if (pdfDocRef.current !== pdfDoc) return;
+          await renderPageIntoSlot(p, layoutMetrics.singleW, false);
+        }
+      };
+
+      void runOrdered();
       cleanupDistantPages(centerPage);
     },
-    [cleanupDistantPages, layoutMetrics.singleW, renderPageIntoSlot]
+    [cleanupDistantPages, layoutMetrics.isPortraitMode, layoutMetrics.singleW, renderPageIntoSlot]
   );
 
   // Re-render visible spread crisply when zoomed in
@@ -534,7 +595,6 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
         if (vp1.width > 0 && vp1.height > 0) {
           setPageRatio(Number((vp1.width / vp1.height).toFixed(4)));
         }
-        page1.cleanup();
 
         setLoading(false);
 
@@ -610,9 +670,9 @@ export const FlipbookReaderModal: React.FC<FlipbookReaderModalProps> = ({
 
       const placeholder = document.createElement('div');
       placeholder.className =
-        'emag-page-loading absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-50 text-slate-400 transition-opacity duration-200 pointer-events-none';
+        'emag-page-loading absolute inset-0 z-[2] flex flex-col items-center justify-center gap-2 bg-slate-50 text-slate-400 transition-opacity duration-200 pointer-events-none';
       const label = document.createElement('span');
-      label.className = 'text-[11px] font-mono tabular-nums font-semibold tracking-wider text-slate-400';
+      label.className = 'emag-page-loading-label text-[11px] font-mono tabular-nums font-semibold tracking-wider text-slate-400';
       label.textContent = `HALAMAN ${i}`;
       placeholder.appendChild(label);
       pageEl.appendChild(placeholder);

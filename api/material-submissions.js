@@ -128,8 +128,17 @@ function isAdminUserRecord(u) {
   const adminType = String(getFieldCI(u, ["adminType"]) || "").trim().toLowerCase();
   const roles = parseListField(getFieldCI(u, ["roles", "hakAkses", "Hak Akses"]));
   const isSuperAdmin = role === "superadmin" || activeRole === "superadmin" || roles.includes("superadmin");
-  const isAdmin = isSuperAdmin || role === "admin" || role === "diklat" || role === "admin_diklat" || activeRole === "admin" || roles.includes("admin") || roles.includes("diklat") || roles.includes("admin_diklat") || ["admin", "diklat", "materi", "medkom"].includes(adminType);
+  const isAdmin = isSuperAdmin || role === "admin" || role === "diklat" || role === "admin_diklat" || role === "admin_pandu" || activeRole === "admin" || activeRole === "admin_pandu" || roles.includes("admin") || roles.includes("diklat") || roles.includes("admin_diklat") || roles.includes("admin_pandu") || ["admin", "diklat", "materi", "medkom", "pandu", "admin_pandu"].includes(adminType);
   return { isAdmin, isSuperAdmin };
+}
+function isKwardaPtmaUserRecord(u) {
+  if (!u) return false;
+  const role = String(getFieldCI(u, ["role"]) || "").trim().toLowerCase();
+  const activeRole = String(getFieldCI(u, ["activeRole"]) || "").trim().toLowerCase();
+  const roles = parseListField(getFieldCI(u, ["roles", "hakAkses", "Hak Akses"]));
+  const kwardaKeys = /* @__PURE__ */ new Set(["kwarda", "admin_kwarda", "ptma", "qabilah", "qabilah_ptma"]);
+  if (kwardaKeys.has(role) || kwardaKeys.has(activeRole)) return true;
+  return roles.some((r) => kwardaKeys.has(r));
 }
 function resolveAllowedCategories(userRecord, trainingApps = []) {
   const { isAdmin } = isAdminUserRecord(userRecord);
@@ -224,7 +233,7 @@ function findMatchingSheetMember(members, resolvedId, email) {
   });
 }
 function stripUnverifiedAdminClaims(record) {
-  const adminRoles = /* @__PURE__ */ new Set(["superadmin", "admin", "diklat", "admin_diklat"]);
+  const adminRoles = /* @__PURE__ */ new Set(["superadmin", "admin", "diklat", "admin_diklat", "admin_pandu", "admin_bendahara"]);
   const filteredRoles = parseListField(record.roles).filter((r) => !adminRoles.has(r));
   const rawRole = String(record.role || "").trim().toLowerCase();
   const rawActive = String(record.activeRole || "").trim().toLowerCase();
@@ -306,6 +315,7 @@ async function resolveVerifiedUserFromLoginPayload(body) {
     authoritativeRecord = stripUnverifiedAdminClaims(rawUser);
   }
   const { isAdmin, isSuperAdmin } = isAdminUserRecord(authoritativeRecord);
+  const isKwardaPtma = isKwardaPtmaUserRecord(authoritativeRecord);
   const hasKta = isAdmin || hasValidKtaNumber(authoritativeRecord);
   const trainingApps = Array.isArray(body?.trainingApps) ? body.trainingApps : [];
   const allowedCategories = resolveAllowedCategories(authoritativeRecord, trainingApps);
@@ -315,6 +325,7 @@ async function resolveVerifiedUserFromLoginPayload(body) {
     displayName,
     isAdmin,
     isSuperAdmin,
+    isKwardaPtma,
     hasKta,
     allowedCategories
   };
@@ -351,6 +362,7 @@ function verifySessionToken(token) {
       displayName: String(decoded.displayName || "Anggota HW"),
       isAdmin: Boolean(decoded.isAdmin),
       isSuperAdmin: Boolean(decoded.isSuperAdmin),
+      isKwardaPtma: Boolean(decoded.isKwardaPtma),
       hasKta: Boolean(decoded.hasKta),
       allowedCategories: Array.isArray(decoded.allowedCategories) ? decoded.allowedCategories : ["umum"]
     };

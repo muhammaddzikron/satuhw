@@ -458,7 +458,7 @@ export function createEmagazineRouter() {
     const isAdminCaller = Boolean(sessionUser?.isAdmin);
 
     const callerKey = sessionUser?.userId || String(req.ip || 'anon');
-    const rate = checkUserRateLimit(`emagazine-pdf:${callerKey}`, 60, 60);
+    const rate = checkUserRateLimit(`emagazine-pdf:${callerKey}`, 300, 60);
     if (!rate.allowed) {
       res.status(429).json({
         code: 'DRIVE_RATE_LIMIT',

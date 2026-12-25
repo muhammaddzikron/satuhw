@@ -1,5 +1,5 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 let workerConfigured = false;
 export function ensurePdfWorker(): void {
@@ -660,7 +660,7 @@ class DrivePdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
         { url: this.fallbackUrl, headers: this.fallbackHeaders }
       ];
 
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         for (const target of targets) {
           if (localCtrl.signal.aborted || this.aborted) return;
           try {
@@ -694,13 +694,12 @@ class DrivePdfRangeTransport extends pdfjsLib.PDFDataRangeTransport {
             if (err?.name === 'AbortError') return;
           }
         }
-        if (attempt === 0 && !localCtrl.signal.aborted && !this.aborted) {
-          await new Promise((r) => window.setTimeout(r, 350));
+        if (attempt < 2 && !localCtrl.signal.aborted && !this.aborted) {
+          await new Promise((r) => window.setTimeout(r, 320 * (attempt + 1)));
         }
       }
 
-      // Prevent infinite PDF.js stall if every endpoint & retry fails
-      if (!localCtrl.signal.aborted && !this.aborted) {
+      if (this.signal?.aborted) {
         this.abort();
       }
     };
@@ -743,7 +742,8 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       url: localUrl,
       rangeChunkSize: 262144,
       disableAutoFetch: false,
-      disableFontFace: false
+      disableFontFace: false,
+      useSystemFonts: true
     });
     attachLoadingProgress(streamTask, options.onProgress);
     try {
@@ -769,7 +769,8 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       }
       const loadingTask = pdfjsLib.getDocument({
         data: new Uint8Array(buffer),
-        disableFontFace: false
+        disableFontFace: false,
+        useSystemFonts: true
       });
       const pdfDoc = await loadingTask.promise;
       options.onProgress?.(100);
@@ -809,7 +810,8 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
       rangeChunkSize: RANGE_CHUNK_SIZE,
       disableAutoFetch: true,
       disableStream: true,
-      disableFontFace: false
+      disableFontFace: false,
+      useSystemFonts: true
     });
     try {
       const pdfDoc = await rangeTask.promise;
@@ -827,7 +829,8 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
     const pdfBytes = await fetchDrivePdfBytes(effectiveOptions);
     const loadingTask = pdfjsLib.getDocument({
       data: pdfBytes,
-      disableFontFace: false
+      disableFontFace: false,
+      useSystemFonts: true
     });
     const pdfDoc = await loadingTask.promise;
     effectiveOptions.onProgress?.(100);
@@ -855,7 +858,8 @@ export async function openDrivePdfDocument(options: DrivePdfFetchOptions): Promi
         rangeChunkSize: RANGE_CHUNK_SIZE,
         disableAutoFetch: true,
         disableStream: true,
-        disableFontFace: false
+        disableFontFace: false,
+        useSystemFonts: true
       });
       try {
         const pdfDoc = await fallbackTask.promise;
