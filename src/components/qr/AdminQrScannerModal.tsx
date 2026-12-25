@@ -217,13 +217,7 @@ export const AdminQrScannerModal: React.FC<AdminQrScannerModalProps> = ({
         await scanner.start(
           cameraConfig,
           {
-            fps: 10,
-            qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-              const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-              const size = Math.max(180, Math.min(280, Math.floor(minEdge * 0.72)));
-              return { width: size, height: size };
-            },
-            aspectRatio: 1.0
+            fps: 12
           },
           (decodedText) => {
             void handleDecodedQr(decodedText, 'camera');
@@ -300,7 +294,7 @@ export const AdminQrScannerModal: React.FC<AdminQrScannerModalProps> = ({
 
   const modal = (
     <div
-      className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5 overflow-y-auto"
       onClick={() => {
         void stopScanner();
         onClose();
@@ -310,7 +304,7 @@ export const AdminQrScannerModal: React.FC<AdminQrScannerModalProps> = ({
       aria-label="Scan Presensi QR Code Kegiatan"
     >
       <div
-        className="bg-white rounded-[2rem] max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto"
+        className="bg-white rounded-3xl sm:rounded-[2rem] max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -362,11 +356,22 @@ export const AdminQrScannerModal: React.FC<AdminQrScannerModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="p-3 sm:p-6 max-h-[85vh] overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
           {/* Left: Camera Viewport & Controls */}
           <div className="lg:col-span-6 space-y-3.5">
-            <div className="relative rounded-3xl overflow-hidden bg-slate-950 border-2 border-slate-800 aspect-square max-h-[380px] w-full mx-auto flex items-center justify-center">
+            <div className="relative rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950 border-2 border-slate-800 aspect-square w-full mx-auto flex items-center justify-center">
               <div id={scannerRegionId} className="w-full h-full" />
+
+              {isScanning && !isStartingCamera && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="relative w-[80%] aspect-square rounded-2xl shadow-[0_0_0_9999px_rgba(2,6,23,0.42)]">
+                    <span className="absolute -top-0.5 -left-0.5 w-8 h-8 border-t-4 border-l-4 border-white rounded-tl-xl" />
+                    <span className="absolute -top-0.5 -right-0.5 w-8 h-8 border-t-4 border-r-4 border-white rounded-tr-xl" />
+                    <span className="absolute -bottom-0.5 -left-0.5 w-8 h-8 border-b-4 border-l-4 border-white rounded-bl-xl" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-8 h-8 border-b-4 border-r-4 border-white rounded-br-xl" />
+                  </div>
+                </div>
+              )}
 
               {!isScanning && !isStartingCamera && (
                 <div className="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center p-6 text-center space-y-3">
