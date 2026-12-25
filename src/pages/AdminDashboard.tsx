@@ -5671,34 +5671,42 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
       }
     }
 
+    const cleanExcelField = (val: unknown): string => {
+      const cleaned = String(val ?? '').replace(/^'+/, '').trim();
+      return cleaned || '-';
+    };
+
     const headers = ['No', 'Nama Lengkap', 'Nomor KTA HW Jateng', 'Nama Kegiatan', 'Unsur', 'Utusan / Qabilah', 'Jabatan', 'Kategori Undangan', 'No. WhatsApp', 'Tanggal Daftar'];
     const data = list.map((app, idx) => [
       idx + 1,
-      app.namaLengkap || '-',
-      app.noKta || app.nomorKta ? `'${app.noKta || app.nomorKta}` : '-',
-      app.namaKegiatan || '-',
-      app.unsur || app.asalKwarda || '-',
-      app.utusan || app.qabilahPtma || app.qabilah || '-',
-      app.jabatan || '-',
-      app.kategoriUndangan || '-',
-      app.noHp ? `'${app.noHp}` : '-',
+      cleanExcelField(app.namaLengkap),
+      cleanExcelField(app.noKta || app.nomorKta),
+      cleanExcelField(app.namaKegiatan),
+      cleanExcelField(app.unsur || app.asalKwarda),
+      cleanExcelField(app.utusan || app.qabilahPtma || app.qabilah),
+      cleanExcelField(app.jabatan),
+      cleanExcelField(app.kategoriUndangan),
+      cleanExcelField(app.noHp || app.noWa),
       app.tanggalDaftar ? new Date(app.tanggalDaftar).toLocaleDateString('id-ID') : '-'
     ]);
 
-    let csvContent = "\ufeff" 
-      + headers.join(",") + "\n"
-      + data.map(e => e.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const rows =
+      data.length > 0
+        ? mapMatrixToXlsxRows(headers, data)
+        : [
+            headers.reduce<Record<string, any>>((acc, header) => {
+              acc[header] = '';
+              return acc;
+            }, {})
+          ];
 
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
     const dateStr = new Date().toISOString().split('T')[0];
-    link.setAttribute("download", `Daftar_Hadir_Peserta_${activityName}_${dateStr}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    exportRowsToXlsx(
+      rows,
+      'Daftar Peserta Kegiatan',
+      `Daftar_Hadir_Peserta_${activityName}_${dateStr}.xlsx`,
+      [6, 28, 22, 38, 18, 24, 20, 20, 20, 16]
+    );
   };
 
   const exportActivityParticipantsToPDF = () => {
@@ -11094,14 +11102,14 @@ Kwartir Wilayah Gerakan Kepanduan Hizbul Wathan Jawa Tengah hadir sebagai wadah 
                           type="button"
                           onClick={exportActivityParticipantsToExcel}
                           className="p-3 rounded-xl bg-white border border-green-200 hover:border-green-400 hover:bg-green-50/60 text-left flex items-center gap-2.5 sm:gap-3 transition-all active:scale-[0.98] cursor-pointer shadow-2xs group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600"
-                          title="Export Daftar Hadir ke Excel (CSV)"
+                          title="Export Daftar Hadir ke Excel (.xlsx)"
                         >
                           <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
                             <FileSpreadsheet size={16} />
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-900 truncate">Export Excel</div>
-                            <div className="text-[11px] text-slate-500 truncate">Unduh format CSV</div>
+                            <div className="text-[11px] text-slate-500 truncate">Unduh format Excel (.xlsx)</div>
                           </div>
                         </button>
 
