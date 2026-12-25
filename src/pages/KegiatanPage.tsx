@@ -139,6 +139,8 @@ export default function KegiatanPage() {
 
   const [isParticipantsModalOpen, setIsParticipantsModalOpen] = useState(false);
   const [selectedActivityForParticipants, setSelectedActivityForParticipants] = useState<any | null>(null);
+  const [participantsModalSearch, setParticipantsModalSearch] = useState('');
+  const [detailParticipantsSearch, setDetailParticipantsSearch] = useState('');
 
   // Add & Edit Activity Modal State
   const [isAddActivityModalOpen, setIsAddActivityModalOpen] = useState(false);
@@ -620,12 +622,80 @@ export default function KegiatanPage() {
     return sortActivityAppsByDate(filtered, true);
   }, [selectedActivityForParticipants, activityApps]);
 
+  const filteredActiveParticipantsList = useMemo(() => {
+    const indexed = activeParticipantsList.map((app, idx) => ({ app, orderNo: idx + 1 }));
+    const q = participantsModalSearch.trim().toLowerCase();
+    if (!q) return indexed;
+    return indexed.filter(({ app, orderNo }) => {
+      const haystack = [
+        `#${orderNo}`,
+        String(orderNo),
+        app.namaLengkap,
+        app.noKta,
+        app.nomorKta,
+        app.utusan,
+        app.qabilahPtma,
+        app.unsur,
+        app.asalDaerah,
+        app.kwarda,
+        app.jabatan,
+        app.kategoriUndangan,
+        app.kategori,
+        canViewWaContact ? (app.noHp || app.noWa) : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [activeParticipantsList, participantsModalSearch, canViewWaContact]);
+
   const detailParticipantsList = useMemo(() => {
     if (!selectedActivity || !activityApps?.length) return [];
     if (isExternalRegistration(selectedActivity)) return [];
     const filtered = activityApps.filter(app => isParticipantOfActivity(app, selectedActivity));
     return sortActivityAppsByDate(filtered, true);
   }, [selectedActivity, activityApps]);
+
+  const filteredDetailParticipantsList = useMemo(() => {
+    const indexed = detailParticipantsList.map((app, idx) => ({ app, orderNo: idx + 1 }));
+    const q = detailParticipantsSearch.trim().toLowerCase();
+    if (!q) return indexed;
+    return indexed.filter(({ app, orderNo }) => {
+      const haystack = [
+        `#${orderNo}`,
+        String(orderNo),
+        app.namaLengkap,
+        app.noKta,
+        app.nomorKta,
+        app.utusan,
+        app.qabilahPtma,
+        app.unsur,
+        app.asalDaerah,
+        app.kwarda,
+        app.jabatan,
+        app.kategoriUndangan,
+        app.kategori,
+        canViewWaContact ? (app.noHp || app.noWa) : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [detailParticipantsList, detailParticipantsSearch, canViewWaContact]);
+
+  useEffect(() => {
+    if (!isParticipantsModalOpen) {
+      setParticipantsModalSearch('');
+    }
+  }, [isParticipantsModalOpen, selectedActivityForParticipants?.id]);
+
+  useEffect(() => {
+    if (!isDetailModalOpen) {
+      setDetailParticipantsSearch('');
+    }
+  }, [isDetailModalOpen, selectedActivity?.id]);
 
   const filteredActivities = useMemo(() => {
     const q = (searchQuery || '').trim().toLowerCase();
@@ -1930,26 +2000,72 @@ export default function KegiatanPage() {
                       </div>
                     ) : (
                       <div className="space-y-3">
-                        <div className={cn(
-                          "space-y-2.5",
-                          detailParticipantsList.length > 10 ? "max-h-[620px] overflow-y-auto pr-1.5" : ""
-                        )}>
-                          {detailParticipantsList.map((app, idx) => {
-                            const rawWa = String(app.noHp || app.noWa || '').trim();
-                            const formattedWa = buildWaDigits(rawWa);
-                            const waChatHref = formattedWa
-                              ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivity.namaKegiatan}...`)}`
-                              : '';
-
-                            return (
-                              <div 
-                                key={app.id || idx} 
-                                id={`participant-card-${idx + 1}`}
-                                className="bg-white hover:bg-emerald-50/30 p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-400 flex items-start justify-between gap-3 shadow-2xs hover:shadow-xs transition-all"
+                        <div className="space-y-1.5">
+                          <div className="relative">
+                            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={detailParticipantsSearch}
+                              onChange={(e) => setDetailParticipantsSearch(e.target.value)}
+                              placeholder="Cari nama peserta, No. KTA, utusan, jabatan, atau kategori..."
+                              className="w-full pl-9 pr-9 py-2.5 bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all"
+                              aria-label="Cari data peserta terdaftar"
+                            />
+                            {detailParticipantsSearch && (
+                              <button
+                                type="button"
+                                onClick={() => setDetailParticipantsSearch('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                                title="Hapus pencarian"
+                                aria-label="Hapus pencarian"
                               >
-                                <div className="flex items-start gap-3 flex-1 min-w-0">
-                                  <div className="w-7 h-7 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
-                                    {idx + 1}
+                                <X size={13} />
+                              </button>
+                            )}
+                          </div>
+                          {detailParticipantsSearch.trim() && (
+                            <p className="text-[11px] font-semibold text-slate-500 px-1">
+                              Menampilkan <span className="font-black text-emerald-700">{filteredDetailParticipantsList.length}</span> dari {detailParticipantsList.length} peserta
+                            </p>
+                          )}
+                        </div>
+
+                        {filteredDetailParticipantsList.length === 0 ? (
+                          <div className="py-8 px-4 bg-white rounded-2xl border border-dashed border-slate-300 text-center space-y-2">
+                            <Search size={24} className="mx-auto text-slate-300" />
+                            <p className="text-xs font-bold text-slate-700">Data peserta tidak ditemukan</p>
+                            <p className="text-[11px] text-slate-500">
+                              Tidak ada peserta yang cocok dengan kata kunci &ldquo;{detailParticipantsSearch.trim()}&rdquo;.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDetailParticipantsSearch('')}
+                              className="mt-1 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              <X size={12} /> Bersihkan Pencarian
+                            </button>
+                          </div>
+                        ) : (
+                          <div className={cn(
+                            "space-y-2.5",
+                            filteredDetailParticipantsList.length > 10 ? "max-h-[620px] overflow-y-auto pr-1.5" : ""
+                          )}>
+                            {filteredDetailParticipantsList.map(({ app, orderNo }, idx) => {
+                              const rawWa = String(app.noHp || app.noWa || '').trim();
+                              const formattedWa = buildWaDigits(rawWa);
+                              const waChatHref = formattedWa
+                                ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivity.namaKegiatan}...`)}`
+                                : '';
+
+                              return (
+                                <div 
+                                  key={app.id || idx} 
+                                  id={`participant-card-${orderNo}`}
+                                  className="bg-white hover:bg-emerald-50/30 p-3.5 rounded-2xl border border-slate-200 hover:border-emerald-400 flex items-start justify-between gap-3 shadow-2xs hover:shadow-xs transition-all"
+                                >
+                                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                                    <div className="w-7 h-7 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
+                                      {orderNo}
                                   </div>
                                   <div className="space-y-1.5 flex-1 min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
@@ -2032,11 +2148,12 @@ export default function KegiatanPage() {
                               </div>
                             );
                           })}
-                        </div>
+                          </div>
+                        )}
 
-                        {detailParticipantsList.length > 10 && (
+                        {filteredDetailParticipantsList.length > 10 && (
                           <p className="text-center text-[10px] text-gray-400 font-medium italic">
-                            Menampilkan {detailParticipantsList.length} peserta (gulir ke bawah untuk melihat lebih banyak)
+                            Menampilkan {filteredDetailParticipantsList.length} peserta (gulir ke bawah untuk melihat lebih banyak)
                           </p>
                         )}
 
@@ -2557,23 +2674,70 @@ export default function KegiatanPage() {
                       )}
                     </div>
 
-                    <div className="space-y-2.5">
-                      {activeParticipantsList.map((app, idx) => {
-                        const rawWa = String(app.noHp || app.noWa || '').trim();
-                        const formattedWa = buildWaDigits(rawWa);
-                        const waChatHref = formattedWa
-                          ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivityForParticipants.namaKegiatan}...`)}`
-                          : '';
+                    <div className="space-y-1.5">
+                      <div className="relative">
+                        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={participantsModalSearch}
+                          onChange={(e) => setParticipantsModalSearch(e.target.value)}
+                          placeholder="Cari nama peserta, No. KTA, utusan, jabatan, atau kategori..."
+                          className="w-full pl-9 pr-9 py-2.5 bg-white border border-slate-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl text-xs font-medium text-slate-800 placeholder:text-slate-400 outline-none transition-all shadow-2xs"
+                          aria-label="Cari data peserta kegiatan"
+                        />
+                        {participantsModalSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setParticipantsModalSearch('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+                            title="Hapus pencarian"
+                            aria-label="Hapus pencarian"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                      {participantsModalSearch.trim() && (
+                        <p className="text-[11px] font-semibold text-slate-500 px-1">
+                          Menampilkan <span className="font-black text-emerald-700">{filteredActiveParticipantsList.length}</span> dari {activeParticipantsList.length} peserta
+                        </p>
+                      )}
+                    </div>
 
-                        return (
-                          <div key={app.id || idx} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-150 flex items-start justify-between gap-3 hover:bg-gray-100/80 transition-colors">
-                            <div className="space-y-1 flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                                  #{idx + 1}
-                                </span>
-                                <h4 className="text-xs font-black text-gray-900 truncate">{app.namaLengkap}</h4>
-                              </div>
+                    {filteredActiveParticipantsList.length === 0 ? (
+                      <div className="py-10 text-center text-gray-400 space-y-2.5 bg-gray-50 rounded-2xl border border-dashed border-gray-200 p-6">
+                        <Search size={28} className="mx-auto text-gray-300" />
+                        <p className="text-xs font-bold text-gray-700">Peserta tidak ditemukan</p>
+                        <p className="text-[11px] text-gray-500 max-w-xs mx-auto">
+                          Tidak ada data peserta yang cocok dengan &ldquo;{participantsModalSearch.trim()}&rdquo;.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setParticipantsModalSearch('')}
+                          className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <X size={13} />
+                          <span>Bersihkan Pencarian</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {filteredActiveParticipantsList.map(({ app, orderNo }, idx) => {
+                          const rawWa = String(app.noHp || app.noWa || '').trim();
+                          const formattedWa = buildWaDigits(rawWa);
+                          const waChatHref = formattedWa
+                            ? `https://wa.me/${formattedWa}?text=${encodeURIComponent(`Assalamu'alaikum Sdr/i ${app.namaLengkap}, terkait kegiatan ${selectedActivityForParticipants.namaKegiatan}...`)}`
+                            : '';
+
+                          return (
+                            <div key={app.id || idx} className="bg-gray-50 p-3.5 rounded-2xl border border-gray-150 flex items-start justify-between gap-3 hover:bg-gray-100/80 transition-colors">
+                              <div className="space-y-1 flex-1 min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                    #{orderNo}
+                                  </span>
+                                  <h4 className="text-xs font-black text-gray-900 truncate">{app.namaLengkap}</h4>
+                                </div>
                               <div className="text-[11px] text-gray-600 font-medium space-y-0.5">
                                 {(app.noKta || app.nomorKta) && (
                                   <p><strong>No. KTA HW Jateng:</strong> <span className="font-mono font-bold text-teal-800">{app.noKta || app.nomorKta}</span></p>
@@ -2646,9 +2810,10 @@ export default function KegiatanPage() {
                               )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
