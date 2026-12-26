@@ -495,26 +495,44 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
     return { imported, failed, errors };
   };
 
+  const hasActiveFilters = Boolean(search.trim()) || yearFilter !== 'all' || statusFilter !== 'all';
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-1 sm:flex-wrap sm:items-center">
+          <div className="relative col-span-2 sm:min-w-[220px] sm:flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor surat, perihal, tujuan..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nomor surat, perihal, tujuan..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700">
             <option value="all">Semua Tahun</option>
             {years.map((y) => <option key={y} value={String(y)}>{y}</option>)}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700">
             <option value="all">Semua Status</option>
             <option value="draft">Draft</option>
             <option value="terbit">Terbit</option>
             <option value="arsip">Arsip</option>
           </select>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           <EsuratDataToolbar
             moduleLabel="Surat Keluar"
             templateType="keluar"
@@ -526,7 +544,7 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
             onNotify={onNotify}
             compact
           />
-          <button type="button" onClick={openCreate} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
+          <button type="button" onClick={openCreate} className="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 sm:py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-emerald-800">
             <Plus className="h-4 w-4" />
             Buat Surat Keluar
           </button>
@@ -534,14 +552,14 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
       </div>
 
       {undistributedPublished.length > 0 && onDistribute && (
-        <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 sm:px-4 py-3 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="leading-relaxed">
             <strong>{undistributedPublished.length} surat keluar terbit</strong> belum tercatat di rekap <strong>Distribusi Surat</strong> resmi. Surat yang ditujukan ke Kwarda/PTMA sudah dapat dibaca otomatis di dasbor terkait; klik tombol di samping untuk mencatat distribusi &amp; rekap pembacaan penuh.
           </div>
           <button
             type="button"
             onClick={() => onDistribute(undistributedPublished[0])}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+            className="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700"
           >
             <Send className="h-3.5 w-3.5" />
             Catat Distribusi
@@ -550,7 +568,185 @@ export const EsuratKeluarTab: React.FC<Props> = ({ items, distribusiItems = [], 
       )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        {/* Mobile & iPad Card View (< xl) */}
+        <div className="block xl:hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-3.5 sm:px-4 py-2.5 text-[11px] font-semibold text-slate-500">
+            <span>Menampilkan {filtered.length} surat keluar</span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setYearFilter('all');
+                  setStatusFilter('all');
+                }}
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800"
+              >
+                <X className="h-3 w-3" /> Reset Filter
+              </button>
+            )}
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-slate-500">
+              Belum ada surat keluar yang sesuai filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+              {filtered.map((item) => {
+                const codes = parseEsuratOrgCodes(item.org_code_terkait);
+                const orgNames = codes.length > 0 ? resolveOrgDisplayNames(codes, item.org_name_terkait) : [];
+                return (
+                  <div
+                    key={`keluar-card-${item.id}`}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-2xs transition hover:border-emerald-200"
+                  >
+                    {/* Header: Nomor Surat, Tanggal, Status Badge */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          {item.nomor_surat ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-bold text-emerald-900 break-all">
+                                {item.nomor_surat}
+                              </span>
+                              <EsuratCopyButton text={item.nomor_surat} />
+                            </div>
+                          ) : (
+                            <span className="text-xs italic font-medium text-amber-600">
+                              Belum bernomor (Draft)
+                            </span>
+                          )}
+                          <p className="mt-1 text-[11px] font-medium text-slate-500">
+                            {formatEsuratDate(item.tanggal_surat)}
+                          </p>
+                        </div>
+                        <div className="shrink-0">
+                          <EsuratKeluarBadge status={item.status} locked={item.nomor_terkunci} />
+                        </div>
+                      </div>
+
+                      {/* Perihal & Kode */}
+                      <div className="border-t border-slate-100 pt-2.5">
+                        <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
+                          {item.perihal}
+                        </h4>
+                        <div className="mt-1.5 flex flex-wrap gap-1 text-[11px]">
+                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+                            {item.kode_surat}
+                          </span>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-600">
+                            Klas. {item.klasifikasi}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Tujuan & Organisasi Terkait */}
+                      <div className="border-t border-slate-100 pt-2.5 text-xs">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Tujuan
+                        </p>
+                        <p className="mt-0.5 font-semibold text-slate-800 break-words">
+                          {item.tujuan}
+                        </p>
+                        {codes.length === 1 && (
+                          <p className="mt-0.5 text-xs font-medium text-emerald-700 break-words">
+                            {item.org_name_terkait || orgNames[0]}
+                          </p>
+                        )}
+                        {codes.length > 1 && (
+                          <div className="mt-1.5 space-y-1" title={orgNames.join(', ')}>
+                            <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              <Users className="h-3 w-3 shrink-0" />
+                              Khusus {codes.length} Kwarda/PTMA
+                            </span>
+                            <p className="line-clamp-2 text-[11px] text-emerald-700">
+                              {orgNames.join(', ')}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Dokumen */}
+                      <div className="border-t border-slate-100 pt-2.5">
+                        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Dokumen
+                        </p>
+                        <EsuratDriveLinks url={item.drive_url} fileName={item.drive_file_name} compact />
+                      </div>
+                    </div>
+
+                    {/* Footer Action Buttons */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetail(item)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                          title="Detail & Riwayat"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> Detail
+                        </button>
+                        {item.status === 'draft' && !item.nomor_terkunci && (
+                          <button
+                            type="button"
+                            onClick={() => openPublishModal(item)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                            title="Terbitkan dengan Nomor Manual"
+                          >
+                            <Send className="h-3.5 w-3.5" /> Terbitkan
+                          </button>
+                        )}
+                        {item.status === 'terbit' && onDistribute && (
+                          <button
+                            type="button"
+                            onClick={() => onDistribute(item)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                            title="Distribusikan ke Kwarda / PTMA"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>{realDistributedKeluarIds.has(item.id) ? 'Kirim Lagi' : 'Kirim'}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(item)}
+                          className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700"
+                          title={item.nomor_terkunci ? 'Edit Metadata' : 'Edit Draft'}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        {item.status === 'terbit' && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmArchive(item)}
+                            className="rounded-xl border border-slate-200 p-2 text-slate-600 hover:bg-slate-100"
+                            title="Arsipkan"
+                          >
+                            <Archive className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(item)}
+                          className="rounded-xl border border-slate-200 p-2 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                          title={item.status === 'draft' ? 'Hapus Draft' : 'Hapus Surat Keluar'}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View (xl+) */}
+        <div className="hidden xl:block overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
               <tr>

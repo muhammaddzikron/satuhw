@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Eye, FileCheck2, Search, Send, Trash2, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, FileCheck2, Search, Send, Trash2, X, XCircle } from 'lucide-react';
 import { User } from '../../types';
 import {
   ESURAT_KODE_KHUSUS_LIST,
@@ -187,21 +187,137 @@ export const EsuratPengajuanTab: React.FC<Props> = ({
     }
   };
 
+  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== 'all';
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nomor pengajuan, Kwarda/PTMA, pemohon, perihal..." className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nomor pengajuan, Kwarda/PTMA, pemohon, perihal..."
+            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700">
           <option value="all">Semua Status</option>
           {ESURAT_PENGAJUAN_STATUS_LIST.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+        {/* Mobile & iPad Card View (< xl) */}
+        <div className="block xl:hidden">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/90 px-3.5 sm:px-4 py-2.5 text-[11px] font-semibold text-slate-500">
+            <span>Menampilkan {filtered.length} pengajuan surat</span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('all');
+                }}
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800"
+              >
+                <X className="h-3 w-3" /> Reset Filter
+              </button>
+            )}
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-slate-500">
+              Belum ada pengajuan surat yang sesuai filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+              {filtered.map((item) => (
+                <div
+                  key={`pengajuan-card-${item.id}`}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-2xs transition hover:border-emerald-200"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-xs font-bold text-slate-800 break-all">
+                          {item.nomor_pengajuan}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {formatEsuratDate(item.created_at, true)}
+                        </p>
+                        {item.tanggal_kebutuhan && (
+                          <p className="mt-0.5 text-[11px] font-medium text-amber-700">
+                            Butuh: {formatEsuratDate(item.tanggal_kebutuhan)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="shrink-0">
+                        <EsuratPengajuanBadge status={item.status} />
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-100 pt-2.5">
+                      <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">
+                        {item.perihal}
+                      </h4>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {item.jenis_surat} • Klas. {item.klasifikasi}
+                      </p>
+                      {item.nomor_surat_terbit && (
+                        <div className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800 break-all">
+                          No. Terbit: {item.nomor_surat_terbit}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-t border-slate-100 pt-2.5 text-xs">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Organisasi &amp; Pemohon
+                      </p>
+                      <p className="mt-0.5 font-semibold text-slate-900 break-words">
+                        {item.org_name} <span className="font-medium text-emerald-700">({item.org_type})</span>
+                      </p>
+                      <p className="text-xs text-slate-500 break-words">{item.pemohon_nama}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => openDetail(item)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Periksa Pengajuan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(item)}
+                      className="rounded-xl border border-slate-200 p-2 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                      title="Hapus Pengajuan"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View (xl+) */}
+        <div className="hidden xl:block overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
               <tr>

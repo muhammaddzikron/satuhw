@@ -98,15 +98,15 @@ export const EsuratDataToolbar: React.FC<EsuratDataToolbarProps> = ({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+      <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:items-center print:hidden">
         <button
           type="button"
           onClick={handleOpenImport}
           className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 font-semibold text-sky-800 transition hover:bg-sky-100 ${btnPad}`}
           title={`Import Excel ${moduleLabel}`}
         >
-          <Upload className="h-3.5 w-3.5" />
-          Import Excel
+          <Upload className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Import Excel</span>
         </button>
         <button
           type="button"
@@ -116,8 +116,8 @@ export const EsuratDataToolbar: React.FC<EsuratDataToolbarProps> = ({
           className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 font-semibold text-emerald-800 transition hover:bg-emerald-100 ${btnPad}`}
           title={`Export Excel ${moduleLabel}`}
         >
-          <FileSpreadsheet className="h-3.5 w-3.5" />
-          Export Excel
+          <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Export Excel</span>
         </button>
         <button
           type="button"
@@ -127,8 +127,8 @@ export const EsuratDataToolbar: React.FC<EsuratDataToolbarProps> = ({
           className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 font-semibold text-rose-700 transition hover:bg-rose-100 ${btnPad}`}
           title={`Export PDF ${moduleLabel}`}
         >
-          <FileDown className="h-3.5 w-3.5" />
-          Export PDF
+          <FileDown className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Export PDF</span>
         </button>
       </div>
 

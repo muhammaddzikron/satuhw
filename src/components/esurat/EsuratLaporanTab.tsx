@@ -230,14 +230,14 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={category} onChange={(e) => setCategory(e.target.value as ReportCategory)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+          <select value={category} onChange={(e) => setCategory(e.target.value as ReportCategory)} className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-800">
             <option value="keluar">Surat Keluar</option><option value="masuk">Surat Masuk</option><option value="pengajuan">Pengajuan Surat</option><option value="distribusi">Distribusi Surat</option>
           </select>
-          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
+          <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="w-full sm:w-auto rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700"><option value="all">Semua Tahun</option>{years.map((y) => <option key={y} value={String(y)}>{y}</option>)}</select>
         </div>
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center print:hidden">
           <EsuratDataToolbar
             moduleLabel={labelMap[category]}
             templateType={category}
@@ -249,18 +249,71 @@ export const EsuratLaporanTab: React.FC<Props> = ({ masuk, keluar, pengajuan, di
             onNotify={onNotify}
             compact
           />
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Cetak</button>
+          <button type="button" onClick={() => window.print()} className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Cetak</button>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5"><p className="text-xs text-slate-500">Total Surat Masuk</p><p className="text-xl font-bold text-slate-900">{masuk.length}</p></div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5"><p className="text-xs text-emerald-700">Total Surat Keluar</p><p className="text-xl font-bold text-emerald-900">{keluar.length}</p></div>
-        <div className="rounded-xl border border-sky-200 bg-sky-50 p-3.5"><p className="text-xs text-sky-700">Total Pengajuan</p><p className="text-xl font-bold text-sky-900">{pengajuan.length}</p></div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5"><p className="text-xs text-amber-700">Total Distribusi</p><p className="text-xl font-bold text-amber-900">{distribusi.length}</p></div>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5"><p className="text-[11px] sm:text-xs text-slate-500">Total Surat Masuk</p><p className="text-xl font-bold text-slate-900">{masuk.length}</p></div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5"><p className="text-[11px] sm:text-xs text-emerald-700">Total Surat Keluar</p><p className="text-xl font-bold text-emerald-900">{keluar.length}</p></div>
+        <div className="rounded-xl border border-sky-200 bg-sky-50 p-3.5"><p className="text-[11px] sm:text-xs text-sky-700">Total Pengajuan</p><p className="text-xl font-bold text-sky-900">{pengajuan.length}</p></div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5"><p className="text-[11px] sm:text-xs text-amber-700">Total Distribusi</p><p className="text-xl font-bold text-amber-900">{distribusi.length}</p></div>
       </div>
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-800">{labelMap[category]} ({rows.length} baris)</div>
-        <div className="overflow-x-auto">
+
+        {/* Mobile & iPad Card View (< xl, hidden when printing) */}
+        <div className="block xl:hidden print:hidden">
+          {rowEntries.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-slate-500">
+              Tidak ada data pada kategori dan tahun terpilih.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+              {rowEntries.map((entry) => {
+                const record = entry.data as Record<string, any>;
+                const detailHeaders = headers.filter((h) => h !== 'No');
+                return (
+                  <div
+                    key={`lap-card-${entry.key}`}
+                    className="flex flex-col justify-between gap-2.5 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-2xs"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                          #{record.No}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(entry.target)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                          title="Hapus Data"
+                        >
+                          <Trash2 className="h-3 w-3" /> Hapus
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        {detailHeaders.map((h) => {
+                          const isWide = h === 'Perihal' || h === 'Judul' || h === 'Tujuan' || h === 'Organisasi' || h === 'Pengirim';
+                          return (
+                            <div key={h} className={isWide ? 'col-span-2 min-w-0' : 'min-w-0'}>
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{h}</p>
+                              <p className={`mt-0.5 break-words ${h.includes('Nomor') || h.includes('No ') ? 'font-mono font-bold text-emerald-800' : 'font-medium text-slate-800'}`}>
+                                {String(record[h] ?? '-')}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop & Print Table View (xl+ / print) */}
+        <div className="hidden xl:block print:block overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead className="bg-slate-50 font-bold uppercase text-slate-600">
               <tr>

@@ -14,6 +14,7 @@ import {
   Edit3,
   FileText,
   Trash2,
+  X,
 } from 'lucide-react';
 import { KwardaPtmaEntity, User } from '../../types';
 import {
@@ -385,9 +386,9 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
   const readInboxCount = orgDistribusi.length - unreadInboxCount;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5 pb-20 xl:pb-0">
       {/* Header Banner */}
-      <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-900 via-teal-800 to-emerald-800 p-5 text-white shadow-sm">
+      <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-900 via-teal-800 to-emerald-800 p-4 sm:p-5 text-white shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
@@ -470,11 +471,11 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
 
       {/* Sub-tab Navigation */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab('inbox')}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'inbox'
                 ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -493,7 +494,7 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('ajukan')}
-              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                 activeTab === 'ajukan'
                   ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -507,7 +508,7 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('status')}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'status'
                 ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -525,7 +526,7 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('riwayat')}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
               activeTab === 'riwayat'
                 ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -544,8 +545,18 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari nomor, perihal..."
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-9 text-xs text-slate-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -916,62 +927,121 @@ export const KwardaEsuratPanel: React.FC<KwardaEsuratPanelProps> = ({
               <p className="mt-2 text-sm font-semibold text-slate-700">Belum ada riwayat surat selesai</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                  <tr>
-                    <th className="px-4 py-3 font-bold">No. Pengajuan / Resmi</th>
-                    <th className="px-4 py-3 font-bold">Perihal & Jenis</th>
-                    <th className="px-4 py-3 font-bold">Status</th>
-                    <th className="px-4 py-3 font-bold">Dokumen Hasil</th>
-                    <th className="px-4 py-3 font-bold text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+            <>
+              {/* Mobile & iPad Card View (< xl) */}
+              <div className="block xl:hidden">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
                   {filteredRiwayat.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 align-top">
-                        <p className="font-mono font-bold text-slate-800">{item.nomor_pengajuan}</p>
-                        {item.nomor_surat_terbit && (
-                          <p className="mt-0.5 font-mono text-[11px] font-bold text-emerald-700">{item.nomor_surat_terbit}</p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <p className="font-bold text-slate-900">{item.perihal}</p>
-                        <p className="text-[11px] text-slate-500">{item.jenis_surat} • {formatEsuratDate(item.updated_at)}</p>
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <EsuratPengajuanBadge status={item.status} />
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <EsuratDriveLinks url={item.file_hasil_drive_url} compact />
-                      </td>
-                      <td className="px-4 py-3 align-top text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                    <div
+                      key={`riwayat-card-${item.id}`}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 shadow-2xs"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-mono text-xs font-bold text-slate-800 break-all">{item.nomor_pengajuan}</p>
+                            {item.nomor_surat_terbit && (
+                              <p className="mt-0.5 font-mono text-[11px] font-bold text-emerald-700 break-all">{item.nomor_surat_terbit}</p>
+                            )}
+                          </div>
+                          <div className="shrink-0">
+                            <EsuratPengajuanBadge status={item.status} />
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-100 pt-2.5">
+                          <h4 className="text-sm font-bold text-slate-900 leading-snug break-words">{item.perihal}</h4>
+                          <p className="mt-0.5 text-[11px] text-slate-500">{item.jenis_surat} • {formatEsuratDate(item.updated_at)}</p>
+                        </div>
+
+                        <div className="border-t border-slate-100 pt-2.5">
+                          <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Dokumen Hasil</p>
+                          <EsuratDriveLinks url={item.file_hasil_drive_url} compact />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPengajuanDetail(item)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Eye className="h-3.5 w-3.5" /> Detail
+                        </button>
+                        {canManage && !item.nomor_surat_terbit && (
                           <button
                             type="button"
-                            onClick={() => handleOpenPengajuanDetail(item)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                            onClick={() => setConfirmDeletePengajuan(item)}
+                            className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-rose-600 hover:bg-rose-100"
+                            title="Hapus Pengajuan"
                           >
-                            <Eye className="h-3 w-3" /> Detail
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
-                          {canManage && !item.nomor_surat_terbit && (
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Desktop Table View (xl+) */}
+              <div className="hidden xl:block overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3 font-bold">No. Pengajuan / Resmi</th>
+                      <th className="px-4 py-3 font-bold">Perihal & Jenis</th>
+                      <th className="px-4 py-3 font-bold">Status</th>
+                      <th className="px-4 py-3 font-bold">Dokumen Hasil</th>
+                      <th className="px-4 py-3 font-bold text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredRiwayat.map((item) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 align-top">
+                          <p className="font-mono font-bold text-slate-800">{item.nomor_pengajuan}</p>
+                          {item.nomor_surat_terbit && (
+                            <p className="mt-0.5 font-mono text-[11px] font-bold text-emerald-700">{item.nomor_surat_terbit}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <p className="font-bold text-slate-900">{item.perihal}</p>
+                          <p className="text-[11px] text-slate-500">{item.jenis_surat} • {formatEsuratDate(item.updated_at)}</p>
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <EsuratPengajuanBadge status={item.status} />
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <EsuratDriveLinks url={item.file_hasil_drive_url} compact />
+                        </td>
+                        <td className="px-4 py-3 align-top text-right">
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setConfirmDeletePengajuan(item)}
-                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
-                              title="Hapus Pengajuan"
+                              onClick={() => handleOpenPengajuanDetail(item)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                             >
-                              <Trash2 className="h-3 w-3" />
+                              <Eye className="h-3 w-3" /> Detail
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                            {canManage && !item.nomor_surat_terbit && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePengajuan(item)}
+                                className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                                title="Hapus Pengajuan"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}

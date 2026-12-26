@@ -125,28 +125,28 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
   ];
 
   return (
-    <div className="w-full space-y-5">
-      <div className="rounded-2xl border border-emerald-900/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 p-5 text-white shadow-lg">
+    <div className="w-full space-y-4 sm:space-y-5 pb-20 xl:pb-0">
+      <div className="rounded-2xl border border-emerald-900/15 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 p-4 sm:p-5 text-white shadow-lg">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/30 bg-amber-400/15 text-amber-300"><Mail className="h-6 w-6" /></div>
-            <div>
+            <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-2xl border border-amber-300/30 bg-amber-400/15 text-amber-300"><Mail className="h-5 w-5 sm:h-6 sm:w-6" /></div>
+            <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Sistem Administrasi Persuratan Terintegrasi</p>
-              <h2 className="text-xl sm:text-2xl font-bold">E-Surat Kwarwil HW Jawa Tengah</h2>
-              <p className="mt-0.5 text-xs sm:text-sm text-emerald-100/90">Kode wilayah: <strong className="text-white">{bundle.konfigurasi.kode_wilayah}</strong> • Tahun aktif: <strong className="text-white">{bundle.konfigurasi.tahun_aktif}</strong> • Penomoran: <strong className="text-amber-300">Manual</strong> • Tersinkron realtime</p>
+              <h2 className="text-lg sm:text-2xl font-bold leading-tight">E-Surat Kwarwil HW Jawa Tengah</h2>
+              <p className="mt-1 text-xs sm:text-sm text-emerald-100/90 leading-relaxed">Kode wilayah: <strong className="text-white">{bundle.konfigurasi.kode_wilayah}</strong> • Tahun aktif: <strong className="text-white">{bundle.konfigurasi.tahun_aktif}</strong> • Penomoran: <strong className="text-amber-300">Manual</strong> • Tersinkron realtime</p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { setCfgForm({ ...bundle.konfigurasi }); setShowConfig(true); }} className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"><Settings className="h-4 w-4" />Konfigurasi</button>
-            <button type="button" onClick={() => setShowLogs(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"><History className="h-4 w-4" />Log Audit</button>
-            <button type="button" onClick={refresh} disabled={loading} className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-emerald-950 hover:bg-amber-300 disabled:opacity-60"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Sinkronkan</button>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <button type="button" onClick={() => { setCfgForm({ ...bundle.konfigurasi }); setShowConfig(true); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"><Settings className="h-4 w-4" />Konfigurasi</button>
+            <button type="button" onClick={() => setShowLogs(true)} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"><History className="h-4 w-4" />Log Audit</button>
+            <button type="button" onClick={refresh} disabled={loading} className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-emerald-950 hover:bg-amber-300 disabled:opacity-60"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Sinkronkan</button>
           </div>
         </div>
       </div>
 
       <EsuratToastBanner toast={toast} onDismiss={() => setToast(null)} />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-4 xl:grid-cols-7">
         <KpiCard label="Total Surat Masuk" value={kpis.masuk} icon={FileInput} tone="emerald" />
         <KpiCard label="Total Surat Keluar" value={kpis.keluar} icon={FileOutput} tone="teal" />
         <KpiCard label="Total Pengajuan" value={kpis.pengajuan} icon={FileText} tone="sky" />
@@ -157,13 +157,13 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap no-scrollbar">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
-              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`relative inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold transition ${active ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>
-                <Icon className="h-4 w-4" />
+              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 rounded-xl px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold transition ${active ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>
+                <Icon className="h-4 w-4 shrink-0" />
                 <span>{tab.label}</span>
                 {typeof tab.badge === 'number' && tab.badge > 0 && <span className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${active ? 'bg-amber-400 text-emerald-950' : 'bg-rose-600 text-white'}`}>{tab.badge}</span>}
               </button>
@@ -172,7 +172,7 @@ export const AdminEsuratManager: React.FC<Props> = ({ currentUser, onPendingCoun
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:p-5">
         {activeTab === 'masuk' && <EsuratMasukTab items={bundle.masuk} currentUser={currentUser} defaultDriveFolderUrl={bundle.konfigurasi.folder_drive_masuk_url || bundle.konfigurasi.folder_drive_utama_url} onRefresh={refresh} onNotify={notify} />}
         {activeTab === 'keluar' && (
           <EsuratKeluarTab
