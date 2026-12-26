@@ -650,18 +650,24 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
     ? String(selectedActivity.status || 'Buka').trim().toLowerCase() !== 'tutup'
     : false;
 
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    kwardaFilter !== 'semua' ||
+    qabilahFilter !== 'semua' ||
+    statusFilter !== 'semua';
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5 pb-20 xl:pb-0">
       {/* Top Action & Activity Selector Bar */}
-      <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+      <div className="bg-slate-50 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
           <span className="text-xs font-black text-slate-500 uppercase tracking-wider shrink-0">
             Kegiatan:
           </span>
           <select
             value={selectedEventId}
             onChange={(e) => setSelectedEventId(e.target.value)}
-            className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 flex-1 min-w-0"
+            className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 flex-1 min-w-0"
           >
             {!ownerMode && <option value="semua">Semua Kegiatan HW Jateng</option>}
             {activities.map((act) => (
@@ -681,7 +687,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                   setDirectSearch('');
                   setDirectModalOpen(true);
                 }}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                 title="Catat presensi langsung dari daftar peserta terdaftar tanpa scan QR"
               >
                 <UserCheck size={15} /> Presensi Langsung
@@ -689,7 +695,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
               <button
                 type="button"
                 onClick={() => onOpenScanner(selectedActivity)}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <QrCode size={15} /> Scan Presensi
               </button>
@@ -703,7 +709,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
               else void loadLogs(true);
             }}
             disabled={loading}
-            className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
@@ -711,11 +717,11 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       </div>
 
       {/* Sub-navigation: Rekap Presensi / Manajemen QR / Log Scan */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap no-scrollbar">
         <button
           type="button"
           onClick={() => setSubView('recap')}
-          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
             subView === 'recap'
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -727,7 +733,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
           <button
             type="button"
             onClick={() => setSubView('qr_tokens')}
-            className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
               subView === 'qr_tokens'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -739,7 +745,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
         <button
           type="button"
           onClick={() => setSubView('logs')}
-          className={`px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
             subView === 'logs'
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -752,43 +758,53 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       {subView === 'recap' && (
         <>
           {/* 4 KPI Stats */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs">
               <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Peserta Terdaftar</p>
-              <p className="text-2xl font-display font-black text-slate-900 mt-1">{stats.totalParticipants}</p>
+              <p className="text-xl sm:text-2xl font-display font-black text-slate-900 mt-1">{stats.totalParticipants}</p>
             </div>
-            <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 shadow-2xs">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 shadow-2xs">
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700">Total Hadir</p>
-              <p className="text-2xl font-display font-black text-emerald-800 mt-1">{stats.totalPresent}</p>
+              <p className="text-xl sm:text-2xl font-display font-black text-emerald-800 mt-1">{stats.totalPresent}</p>
             </div>
-            <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 shadow-2xs">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/70 border border-amber-200 shadow-2xs">
               <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">Total Belum Hadir</p>
-              <p className="text-2xl font-display font-black text-amber-800 mt-1">{stats.totalAbsent}</p>
+              <p className="text-xl sm:text-2xl font-display font-black text-amber-800 mt-1">{stats.totalAbsent}</p>
             </div>
-            <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
               <p className="text-[10px] font-black uppercase tracking-wider text-emerald-100">Persentase Kehadiran</p>
-              <p className="text-2xl font-display font-black mt-1">{formatPercent(stats.attendancePercentage)}</p>
+              <p className="text-xl sm:text-2xl font-display font-black mt-1">{formatPercent(stats.attendancePercentage)}</p>
             </div>
           </div>
 
           {/* Search, Filter, Sort, Export Controls */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              <div className="relative lg:col-span-2">
+          <div className="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <div className="relative sm:col-span-3 lg:col-span-2">
                 <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari nama anggota atau Nomor KTA..."
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
 
               <select
                 value={kwardaFilter}
                 onChange={(e) => setKwardaFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
               >
                 <option value="semua">Semua Kwarda</option>
                 {kwardaOptions.map((k) => (
@@ -799,7 +815,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
               <select
                 value={qabilahFilter}
                 onChange={(e) => setQabilahFilter(e.target.value)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
               >
                 <option value="semua">Semua Qabilah / PTMA</option>
                 {qabilahOptions.map((q) => (
@@ -810,7 +826,7 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-700 outline-none"
               >
                 <option value="semua">Semua Status</option>
                 <option value="HADIR">Hadir</option>
@@ -818,13 +834,13 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
               </select>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-2">
-                <ArrowUpDown size={14} className="text-slate-400" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-slate-100">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <ArrowUpDown size={14} className="text-slate-400 shrink-0" />
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
-                  className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none"
+                  className="flex-1 sm:flex-none bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 outline-none"
                 >
                   <option value="time_desc">Urutkan: Waktu Presensi Terbaru</option>
                   <option value="time_asc">Urutkan: Waktu Presensi Terlama</option>
@@ -832,18 +848,18 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                 </select>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={handleExportExcel}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="justify-center px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileSpreadsheet size={14} /> Export Excel
                 </button>
                 <button
                   type="button"
                   onClick={handleExportPdf}
-                  className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  className="justify-center px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileText size={14} /> Export PDF
                 </button>
@@ -851,9 +867,231 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
             </div>
           </div>
 
-          {/* 7-Column Attendance Recap Table */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 overflow-hidden shadow-2xs">
-            <div className="overflow-x-auto">
+          {/* Attendance Recap: Mobile & iPad Card Layout + Desktop Table */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
+            {/* Mobile & iPad Card View (< xl) */}
+            <div className="block xl:hidden">
+              <div className="px-3.5 sm:px-4 py-2.5 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+                <span>Menampilkan {filteredRows.length} peserta</span>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setKwardaFilter('semua');
+                      setQabilahFilter('semua');
+                      setStatusFilter('semua');
+                    }}
+                    className="text-emerald-700 hover:text-emerald-800 font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X size={12} /> Reset Filter
+                  </button>
+                )}
+              </div>
+
+              {loading && filteredRows.length === 0 ? (
+                <div className="py-12 px-4 text-center text-slate-400 font-bold text-xs">
+                  <Loader2 size={22} className="animate-spin mx-auto mb-2 text-emerald-600" />
+                  Memuat data presensi...
+                </div>
+              ) : filteredRows.length === 0 ? (
+                <div className="py-12 px-4 text-center text-slate-400 font-bold text-xs">
+                  Belum ada data presensi untuk filter/kegiatan yang dipilih.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+                  {filteredRows.map((row, idx) => {
+                    const rowKey = getRowKey(row);
+                    const isRowCheckingIn = checkingInKey === rowKey;
+                    const isRowCancelling = cancellingKey === rowKey;
+                    const rowEvent = activities.find((a) => String(a.id) === String(row.eventId));
+                    const canDirectCheckIn =
+                      row.attendanceStatus !== 'HADIR' &&
+                      (!rowEvent || String(rowEvent.status || 'Buka').trim().toLowerCase() !== 'tutup');
+                    const memberHasKta = hasValidKtaNumber(row.ktaNumber);
+                    const unitLabel =
+                      [row.kwarda, row.qabilah].filter((v) => v && v !== '-').join(' / ') || '-';
+
+                    return (
+                      <div
+                        key={`card-${row.eventId}-${row.memberId}-${idx}`}
+                        className="rounded-2xl border bg-white border-slate-200/90 hover:border-slate-300 p-3.5 sm:p-4 flex flex-col justify-between gap-3 shadow-2xs transition-all"
+                      >
+                        {/* Card Top: Index, Name, Account Status, Attendance Status */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start gap-2">
+                              <span className="inline-flex items-center justify-center min-w-[24px] h-5 px-1.5 rounded-md bg-slate-100 text-[10px] font-black text-slate-500 shrink-0 mt-0.5">
+                                #{idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+                                  {row.memberName}
+                                </h4>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  {row.accountMatched ? (
+                                    <span
+                                      className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md"
+                                      title={
+                                        row.matchedVia === 'KTA'
+                                          ? 'Terhubung otomatis ke akun anggota melalui kecocokan Nomor KTA'
+                                          : 'Terhubung ke akun anggota HW Jawa Tengah'
+                                      }
+                                    >
+                                      <ShieldCheck size={10} />
+                                      Akun HW Terhubung
+                                    </span>
+                                  ) : (
+                                    <span className="inline-block text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md">
+                                      Daftar Tanpa Login
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black tracking-wider ${
+                              row.attendanceStatus === 'HADIR'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : row.attendanceStatus === 'IZIN'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {row.attendanceStatus === 'HADIR' ? (
+                              <>
+                                <CheckCircle2 size={12} /> HADIR
+                              </>
+                            ) : row.attendanceStatus === 'IZIN' ? (
+                              'IZIN'
+                            ) : (
+                              'BELUM HADIR'
+                            )}
+                          </span>
+                        </div>
+
+                        {/* Card Details Grid */}
+                        <div className="grid grid-cols-2 gap-2.5 text-xs pt-2.5 border-t border-slate-100">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Nomor KTA
+                            </p>
+                            <p className="font-mono font-bold text-emerald-700 mt-0.5 break-all">
+                              {row.ktaNumber || '-'}
+                            </p>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Jenis Keanggotaan
+                            </p>
+                            <p className="font-semibold text-slate-700 mt-0.5 break-words">
+                              {row.membershipType || '-'}
+                            </p>
+                          </div>
+                          <div className="col-span-2 min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Kwarda / Qabilah PTMA
+                            </p>
+                            <p className="text-slate-700 font-medium mt-0.5 break-words">
+                              {unitLabel}
+                            </p>
+                          </div>
+                          <div className="col-span-2 min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Waktu Presensi
+                            </p>
+                            <p className="text-slate-600 font-medium mt-0.5">
+                              {row.checkInTime ? formatWibDateTime(row.checkInTime) : '-'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Card Action Buttons */}
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 flex-1">
+                            {canDirectCheckIn && (
+                              <button
+                                type="button"
+                                disabled={isRowCheckingIn}
+                                onClick={() => void handleDirectCheckIn(row)}
+                                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                                title="Catat hadir langsung tanpa scan QR"
+                              >
+                                {isRowCheckingIn ? (
+                                  <Loader2 size={13} className="animate-spin" />
+                                ) : (
+                                  <UserCheck size={13} />
+                                )}
+                                Hadir
+                              </button>
+                            )}
+                            {row.attendanceStatus === 'HADIR' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (memberHasKta) {
+                                      setPiagamRow(row);
+                                    } else {
+                                      showToast?.('error', MISSING_KTA_PIAGAM_MESSAGE);
+                                      setMissingKtaRow(row);
+                                    }
+                                  }}
+                                  className={`px-3 py-2 rounded-xl text-[11px] font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                    memberHasKta
+                                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                      : 'bg-slate-200 hover:bg-amber-100 text-slate-600 hover:text-amber-900 border border-slate-300'
+                                  }`}
+                                  title={
+                                    memberHasKta
+                                      ? 'Download piagam kegiatan (PDF / PNG)'
+                                      : MISSING_KTA_PIAGAM_MESSAGE
+                                  }
+                                >
+                                  <Award size={13} />
+                                  Piagam
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowCancelling}
+                                  onClick={() => {
+                                    setCancelReason('');
+                                    setCancelConfirmRow(row);
+                                  }}
+                                  className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-black inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                                  title="Batalkan presensi / kembalikan status ke Belum Hadir"
+                                >
+                                  {isRowCancelling ? (
+                                    <Loader2 size={13} className="animate-spin" />
+                                  ) : (
+                                    <UserX size={13} />
+                                  )}
+                                  Batal Hadir
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setDetailRow(row)}
+                            className="shrink-0 px-3 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            title="Lihat detail anggota"
+                          >
+                            <Eye size={13} /> Detail
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table View (xl+) */}
+            <div className="hidden xl:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
@@ -1022,13 +1260,13 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       )}
 
       {subView === 'qr_tokens' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h4 className="text-sm font-display font-black text-slate-900">
                 Daftar Kartu Anggota Digital &amp; Token QR ({qrList.length})
               </h4>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 mt-0.5">
                 {canManageQrStatus
                   ? 'Super Admin dapat menonaktifkan, mengaktifkan kembali, atau memperbarui token QR anggota.'
                   : 'Daftar status kartu digital anggota HW Jawa Tengah yang aktif.'}
@@ -1041,12 +1279,117 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
                 value={qrSearch}
                 onChange={(e) => setQrSearch(e.target.value)}
                 placeholder="Cari nama, KTA, Kwarda..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none"
+                className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
+              {qrSearch && (
+                <button
+                  type="button"
+                  onClick={() => setQrSearch('')}
+                  aria-label="Hapus pencarian kartu QR"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile & iPad Card View (< xl) */}
+          <div className="block xl:hidden">
+            {filteredQrList.length === 0 ? (
+              <div className="py-10 px-4 text-center text-slate-400 font-bold text-xs">
+                Belum ada Kartu Anggota Digital yang diterbitkan.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+                {filteredQrList.map((item) => {
+                  const unitLabel =
+                    [item.kwarda, item.qabilah].filter((v) => v && v !== '-').join(' / ') || '-';
+                  return (
+                    <div
+                      key={`qr-card-${item.memberId}`}
+                      className="rounded-2xl border bg-white border-slate-200/90 hover:border-slate-300 p-3.5 sm:p-4 flex flex-col justify-between gap-3 shadow-2xs"
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <p className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+                            {item.memberName}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                            {item.membershipType || '-'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black ${
+                            item.qrStatus === 'AKTIF'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {item.qrStatus === 'AKTIF' ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
+                          {item.qrStatus}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs pt-2.5 border-t border-slate-100">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Nomor KTA
+                          </p>
+                          <p className="font-mono font-bold text-emerald-700 mt-0.5 break-all">
+                            {item.ktaNumber || '-'}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Kwarda / Qabilah
+                          </p>
+                          <p className="text-slate-700 font-medium mt-0.5 break-words">
+                            {unitLabel}
+                          </p>
+                        </div>
+                      </div>
+
+                      {canManageQrStatus && (
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                          {item.qrStatus === 'AKTIF' ? (
+                            <button
+                              type="button"
+                              disabled={updatingQrMemberId === item.memberId}
+                              onClick={() => void handleToggleQrStatus(item, 'NONAKTIF')}
+                              className="flex-1 justify-center px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center cursor-pointer disabled:opacity-50"
+                            >
+                              Nonaktifkan
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={updatingQrMemberId === item.memberId}
+                              onClick={() => void handleToggleQrStatus(item, 'AKTIF')}
+                              className="flex-1 justify-center px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold inline-flex items-center cursor-pointer disabled:opacity-50"
+                            >
+                              Aktifkan
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={updatingQrMemberId === item.memberId}
+                            onClick={() => void handleRegenerateQrToken(item)}
+                            className="flex-1 justify-center px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center cursor-pointer disabled:opacity-50"
+                          >
+                            Reset Token
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table View (xl+) */}
+          <div className="hidden xl:block overflow-x-auto p-5 pt-3">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
@@ -1128,14 +1471,73 @@ export const AdminAttendanceRecapPanel: React.FC<AdminAttendanceRecapPanelProps>
       )}
 
       {subView === 'logs' && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Activity size={16} className="text-emerald-600" />
+        <div className="bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-xs">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center gap-2">
+            <Activity size={16} className="text-emerald-600 shrink-0" />
             <h4 className="text-sm font-display font-black text-slate-900">
               Log Aktivitas Pemindaian &amp; Keamanan QR ({scanLogs.length})
             </h4>
           </div>
-          <div className="overflow-x-auto">
+
+          {/* Mobile & iPad Card View (< xl) */}
+          <div className="block xl:hidden">
+            {scanLogs.length === 0 ? (
+              <div className="py-10 px-4 text-center text-slate-400 font-bold text-xs">
+                Belum ada catatan aktivitas pemindaian.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4 bg-slate-50/40">
+                {scanLogs.map((log) => (
+                  <div
+                    key={`log-card-${log.logId}`}
+                    className="rounded-2xl border bg-white border-slate-200/90 p-3.5 sm:p-4 space-y-2.5 shadow-2xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                          log.action === 'CANCEL_CHECKIN'
+                            ? 'bg-amber-100 text-amber-800'
+                            : log.result === 'SUCCESS'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {log.action} · {log.result}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500">
+                        {formatWibDateTime(log.createdAt)}
+                      </span>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                      <div>
+                        <p className="font-extrabold text-slate-900 break-words">
+                          {log.memberName || '-'}
+                        </p>
+                        <p className="text-[11px] font-mono text-emerald-700 font-semibold">
+                          {log.ktaNumber || '-'}
+                        </p>
+                      </div>
+                      {log.reason && (
+                        <p className="text-slate-700 bg-slate-50 rounded-xl px-2.5 py-2 text-[11px] leading-relaxed">
+                          {log.reason}
+                        </p>
+                      )}
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                        <span className="font-bold text-slate-700">
+                          Admin: {log.scannerAdminName || '-'}
+                        </span>
+                        <span className="truncate max-w-full">{log.scannerDevice || '-'}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table View (xl+) */}
+          <div className="hidden xl:block overflow-x-auto p-5 pt-3">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500">
